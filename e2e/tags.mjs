@@ -224,7 +224,7 @@ await dialog(p).getByText('Diesen Tag gibt es schon.').waitFor();
 await bilder(p, 'tag-doppelt');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
-assert.match(await zeile('Kartenverkauf').innerText(), /0 Personen/);
+assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
 // ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
@@ -355,6 +355,10 @@ await p.getByText('Sie dürfen Tags ansehen, aber nicht ändern.').waitFor();
 await zeile('Kartenverkauf').waitFor();
 assert.equal(await p.getByRole('button', { name: /Neuer Tag|bearbeiten/i }).count(), 0);
 await bilder(p, 'tags-ohne-recht');
+// Without the actions column the count still stays next to the name.
+const nameLeft = (await p.getByRole('columnheader', { name: 'Name' }).boundingBox()).x;
+const countLeft = (await p.getByRole('columnheader', { name: 'Personen' }).boundingBox()).x;
+assert.ok(countLeft - nameLeft <= 400, `count column starts ${countLeft - nameLeft}px right of the name`);
 await p.unroute(sitzung);
 await p.reload();
 
@@ -403,6 +407,23 @@ await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor()
 await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
 await bilder(p, 'tags-liste');
 
+// Tag list: people column, narrow list, an empty tag says so in grey and has no link.
+assert.equal(await p.getByRole('columnheader', { name: 'Personen', exact: true }).count(), 1, 'column „Personen“ missing');
+assert.equal(await p.getByRole('columnheader', { name: 'Adressen' }).count(), 0, 'old column „Adressen“ still there');
+await p.setViewportSize({ width: 1920, height: 1080 });
+const tableWidth = (await p.getByRole('table').boundingBox()).width;
+assert.ok(tableWidth <= 880, `tag list is ${tableWidth}px wide`);
+await p.setViewportSize(RECHNER);
+const emptyTag = () => zeile('Adventsmarkt').getByText('Noch niemand', { exact: true });
+await emptyTag().waitFor();
+assert.equal(await zeile('Adventsmarkt').getByRole('link').count(), 0, 'empty tag still links to the recipients');
+assert.match(await emptyTag().getAttribute('class'), /text-muted-foreground/);
+await p.setViewportSize(HANDY);
+const emptyItem = p.getByRole('listitem').filter({ hasText: 'Adventsmarkt' });
+await emptyItem.getByText('Noch niemand', { exact: true }).waitFor();
+assert.equal(await emptyItem.getByRole('link').count(), 0, 'empty tag still links to the recipients on the phone');
+await p.setViewportSize(RECHNER);
+
 // ---------------------------------------------------------------- Bestätigungs-Mail abschalten (Karte 07198739)
 
 /** Nur der Ausschnitt (Abschnitt oder Dialog), in vier Fassungen, groß genug zum Lesen. */
@@ -446,7 +467,7 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 // Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
 const sofort = `tags-sofort-${lauf}@example.test`;
 await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByRole('link', { name: '0 Personen' }).waitFor();
+await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
 await p.reload();
 await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
 await p.getByRole('link', { name: sofort }).first().click();
@@ -740,7 +761,8 @@ await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging kein
 
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
-const audienceTags = '**/verwaltung/api/versaende/tags';
+// The list of tag choices; a saved draft names itself, the count of a selection (`?ids=`) stays untouched.
+const audienceTags = /\/verwaltung\/api\/versaende\/tags(\?versand=\d+)?$/;
 const rightsSentence = /Rechten für alle Newsletter/;
 const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
 // A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.

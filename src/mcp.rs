@@ -37,8 +37,9 @@ Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
- einer) oder \"all\" (und: alle). Er erreicht nur, wer sich selbst eingetragen hat; die \
-Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
+ einer) oder \"all\" (und: alle). Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
+und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
+eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
 nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
@@ -145,11 +146,18 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_customers"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "customer_assign"
         | "customer_rename"
+        | "customer_create"
+        | "customer_archive"
+        | "customer_restore"
+        | "customer_consent_proofs"
+        | "customer_delete"
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -172,9 +180,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
-        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
-            Some("versand.bearbeiten")
-        }
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy"
+        | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -265,7 +272,7 @@ impl Server {
     /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -467,6 +474,21 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
+        // Who manages all customers also learns which ones are deactivated (restore, delete).
+        let mut archived = Vec::new();
+        if self.only_superadmin(user).await.is_ok() {
+            let all = crate::mandanten::liste(&self.store)
+                .await
+                .map_err(|e| e.to_string())?;
+            archived.extend(
+                all.into_iter()
+                    .filter(|m| m.archived_at.is_some())
+                    .map(|m| m.name),
+            );
+        }
+        if !archived.is_empty() {
+            text.push_str(&format!(" Stillgelegt: {}.", archived.join(", ")));
+        }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
             let url = m.basis(&self.settings.public_url);
@@ -475,7 +497,7 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
@@ -530,8 +552,14 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
+            "customer_create" => return self.customer_create(args, user).await,
+            "customer_archive" => return self.customer_archive(args, user).await,
+            "customer_restore" => return self.customer_restore(args, user).await,
+            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
+            "customer_delete" => return self.customer_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -549,6 +577,7 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "draft_delete",
         ];
         let customer = if english.contains(&name) || name.starts_with("mail_server") {
             args["customer"].as_str().or(args["kunde"].as_str())
@@ -567,6 +596,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -1372,7 +1402,7 @@ fn werkzeuge() -> Value {
             "name": "import_mailchimp",
             "title": "Kontakte aus Mailchimp importieren",
             "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab, \
-                            samt Tags (Spalte TAGS; sie gelten nicht als eigene Eintragung). Ohne \
+                            samt Tags (Spalte TAGS; sie zählen beim Versand an Tags). Ohne \
                             ausfuehren_code ein Probelauf (speichert nichts) mit Bericht und Code. Speichern nur \
                             nach Zustimmung der Person mit dem Code des Probelaufs. Verschickt nie Mails.",
             "inputSchema": {"type": "object", "properties": {

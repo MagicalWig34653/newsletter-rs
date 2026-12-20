@@ -8,6 +8,7 @@
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
+  import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -55,7 +56,7 @@
 
   async function loadTags() {
     tagsFailed = false;
-    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
+    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', `versaende/tags${neu ? '' : `?versand=${id}`}`);
     if (r.status !== 200) {
       tagsFailed = true;
       return;
@@ -68,7 +69,7 @@
   let recount = $state(0);
   $effect(() => {
     void recount;
-    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}` : '';
+    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}${neu ? '' : `&versand=${id}`}` : '';
     selection = null;
     countFailed = false;
     if (!query) return;
@@ -105,11 +106,12 @@
   const audienceChanged = $derived(!!mayChoose && key(picked, match) !== key(savedTags.map((t) => t.id), d?.versand.tag_match ?? null));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
 
-  function byHand(n: number) {
+  // Who has the tag and still gets nothing: neither subscribed nor entered themselves.
+  function leftOut(n: number) {
     if (n === 0) return '';
-    const several = picked.length > 1;
-    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter oder importierter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand oder durch den Import bekommen und erhält die Mail nicht.';
-    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter oder importierter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand oder durch den Import bekommen und erhalten die Mail nicht.`;
+    const has = picked.length > 1 ? 'passende Tags' : 'den Tag';
+    const why = 'aber weder den Newsletter abonniert noch sich selbst dafür eingetragen';
+    return n === 1 ? ` 1 weitere Person hat ${has}, ${why}, und erhält die Mail nicht.` : ` ${zahl(n)} weitere Personen haben ${has}, ${why}, und erhalten die Mail nicht.`;
   }
 
   const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
@@ -121,7 +123,7 @@
     if (!selection) return 'Empfänger werden gezählt …';
     const word = picked.length > 1 ? 'diese Tags' : 'diesen Tag';
     const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
-    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt nur, wer sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Austragen.${byHand(selection.without_proof)}${none}`;
+    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 
   async function auswahlLaden() {
@@ -178,6 +180,12 @@
   });
 
   const bearbeitbar = $derived(app.darf('versand.bearbeiten'));
+
+  // The list shows what became of it: this page has nothing left to show.
+  function deleted(result: Deletion) {
+    app.meldung = deletionMessage(result);
+    geheZu('/drafts');
+  }
   // Test-Mail zum aktuellen Stand ist raus: ab jetzt ist der Code dran (Schritt 2).
   const getestet = $derived(!!d?.versand.getestet && !geaendert);
 
@@ -258,8 +266,11 @@
     {#if d}<p class="m-0 text-muted-foreground">{resume ? 'Angehaltener Versand' : 'Entwurf'} · angelegt {zeit(d.versand.angelegt)}</p>{/if}
     <!-- In the head, not as a box above the columns: at 1280x800 a box pushes the resume button out of view. -->
     {#if resume && d}<p class="m-0 text-sm font-medium">{d.bericht.sent === 0 ? 'Noch hat niemand die Mail bekommen.' : `${people(d.bericht.sent)} ${d.bericht.sent === 1 ? 'hat' : 'haben'} die Mail schon.`} {d.bericht.pending === 1 ? 'Änderungen bekommt nur die eine noch offene Person.' : `Änderungen bekommen nur die ${zahl(d.bericht.pending)} noch offenen Empfänger.`}</p>{/if}
-    {#if d && !neu && !resume && app.darf('superadmin')}
-      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
+    {#if d && !neu && !resume && (app.darf('superadmin') || (bearbeitbar && !locked))}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />
+        {#if bearbeitbar && !locked}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
+      </div>
     {/if}
   </div>
 
@@ -408,7 +419,7 @@
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
           </Feld>
           <div class="draft-text">
-          <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
+          <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
           </div>

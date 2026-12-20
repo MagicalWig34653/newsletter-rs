@@ -92,6 +92,14 @@
 
 {#if tags && !darf}<p class="text-sm text-muted-foreground">Sie dürfen Tags ansehen, aber nicht ändern.</p>{/if}
 
+{#snippet people(tag: Tag, classes: string)}
+  {#if tag.anzahl === 0}
+    <span class="{classes} text-muted-foreground">Noch niemand</span>
+  {:else}
+    <a class="{classes} underline underline-offset-2" href={href(`/empfaenger?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
+  {/if}
+{/snippet}
+
 <div class="page-scroll">
   {#if fehler}
     <Ladefehler text="Die Tags konnten nicht geladen werden." erneut={laden} />
@@ -106,13 +114,13 @@
       {/if}
     </div>
   {:else}
-    <div class="inhalt-ein">
+    <div class="inhalt-ein max-w-[55rem]">
       <div class="hidden overflow-hidden rounded-xl border md:block">
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">
             <tr>
-              <th scope="col" class="px-4 py-2.5 font-medium">Name</th>
-              <th scope="col" class="w-40 px-4 py-2.5 font-medium">Adressen</th>
+              <th scope="col" class="w-80 px-4 py-2.5 font-medium">Name</th>
+              <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'w-40' : ''}">Personen</th>
               {#if darf}<th scope="col" class="w-40 px-4 py-2.5 lg:w-96"><span class="sr-only">Aktionen</span></th>{/if}
             </tr>
           </thead>
@@ -120,7 +128,7 @@
             {#each tags as t (t.id)}
               <tr class="border-t hover:bg-muted/40">
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
-                <td class="px-4 py-2.5"><a class="underline underline-offset-2" href={href(`/empfaenger?tag=${t.id}`)}>{personen(t.anzahl)}</a></td>
+                <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
                   <td class="px-4 py-2">
                     <div class="flex flex-wrap justify-end gap-2">
@@ -140,7 +148,7 @@
             <div class="min-w-0">
               <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
               {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}
-              <a class="inline-block py-1.5 text-sm underline underline-offset-2" href={href(`/empfaenger?tag=${t.id}`)}>{personen(t.anzahl)}</a>
+              {@render people(t, 'inline-block py-1.5 text-sm')}
             </div>
             {#if darf}
               <Button variant="outline" class="min-h-11 shrink-0" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>

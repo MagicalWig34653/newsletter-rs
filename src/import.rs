@@ -643,8 +643,8 @@ impl Bericht {
     }
 }
 
-const TAG_NOTE: &str = "Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese \
-                        Personen deswegen nicht.";
+const TAG_NOTE: &str = "Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten \
+                        Personen mit diesem Tag.";
 const NO_SET: &str = "nicht übernommen: Dafür fehlt das Recht, Adressen aller Newsletter zu ändern";
 const NO_CREATE: &str = "nicht übernommen: Neue Tags anlegen darf nur, wer Newsletter verwaltet";
 

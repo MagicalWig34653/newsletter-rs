@@ -80,6 +80,7 @@ pub(crate) async fn pass(
     let due: Vec<Row> = sqlx::query_as(
         "SELECT id, mandant_id, contact_id, tag_id, token, attempts FROM confirmation_queue \
          WHERE sent_at IS NULL AND failed_at IS NULL AND locked_at IS NULL AND next_attempt_at <= ? \
+         AND mandant_id NOT IN (SELECT id FROM mandanten WHERE archived_at IS NOT NULL) \
          ORDER BY next_attempt_at, id LIMIT 200",
     )
     .bind(millis(now))

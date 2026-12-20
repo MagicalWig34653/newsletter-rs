@@ -5,27 +5,72 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.17.0] – 2026-12-20
+
+### Neu
+- Newsletter stilllegen und endgültig löschen (nur für Betreiber): „Stilllegen“ schaltet einen Newsletter ab (keine
+  Anmeldung, kein Versand, alles bleibt gespeichert) und lässt sich mit „Wieder einschalten“ zurücknehmen. „Endgültig
+  löschen“ ist auch direkt aus einem aktiven Newsletter möglich: Der Dialog zeigt vorher, was verschwindet (Personen,
+  Versände, Entwürfe), bietet die Einwilligungsnachweise als CSV zum Herunterladen an und verlangt den Namen des
+  Newsletters, ein Häkchen und die Bestätigung per Mail. Personen, die nur in diesem Newsletter waren, werden mit
+  gelöscht. Der erste Newsletter bleibt (über ihn laufen Anmelde- und Einladungsmails). Der Assistent kann dasselbe
+  mit `customer_archive`, `customer_restore`, `customer_delete` und `customer_consent_proofs`.
+- „Personen & Rechte“: Eine Person lässt sich ohne Einladungsmail anlegen. Der Einrichtungslink wird dann angezeigt
+  und von Hand weitergegeben (48 Stunden, einmal benutzbar); später auch auf der Seite der Person, solange sie noch
+  nicht eingerichtet ist. Der Assistent (`person_create`) legt Personen an, zeigt aber nie einen Link.
+- „Zugang zurücksetzen“ auf der Seite der Person: Die Person bekommt einen Link per E-Mail. Bis sie ihn benutzt, gilt
+  der alte Zugang; danach gelten das alte Passwort und die alten Passkeys nicht mehr. Der Assistent kennt
+  `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
+
 ### Geändert
+- Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
+  Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+
+## [0.16.0] – 2026-12-20
+
+### Neu
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
+
+### Geändert
+- Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
+- Tag-Liste: Die Spalte heißt „Personen“, die Liste ist höchstens 880 px breit (Zahl und „Bearbeiten“ rücken näher an den
+  Namen), und ein Tag ohne Personen zeigt grau „Noch niemand“ statt eines Links „0 Personen“ (Karte 7E084740).
+
+## [0.15.0] – 2026-12-20
+
+### Geändert
+- Ein Tag ist ein Empfängerfilter: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich
+  ob er importiert, von Hand gesetzt oder selbst eingetragen wurde. Schon importierte Tags zählen ohne neuen Import.
+  Wer nur vorgemerkt ist, bekommt wie bisher nur, wofür er sich selbst eingetragen hat.
 - „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
   Überall heißt es jetzt „Person“ statt „Benutzer“.
 - Entwurf am Laptop (ab 1280 px): Das Textfeld ist wieder höher und lässt sich größer ziehen. Die Tags zur
   Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da. Wer einen Entwurf nur ansehen darf, sieht die Vorschau jetzt ganz.
 
+### Behoben
+- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
+  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
+
+## [0.14.0] – 2026-12-20
+
 ### Neu
+- Entwürfe: Mehrere Entwürfe lassen sich abhaken und zusammen löschen oder (wer alle Kunden verwaltet) einem anderen
+  Kunden zuweisen. Das Löschen fragt mit den Betreffzeilen nach und ist endgültig; freigegebene und verschickte
+  Newsletter bleiben, die Meldung nennt sie. Löschen gibt es auch im geöffneten Entwurf und für den Assistenten
+  (`draft_delete`, erst nach dem Ja der Person). Die Auswahlleiste bleibt beim Scrollen unter der Kopfzeile
+  sichtbar, auch bei den Empfängern.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
-  Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
   Auch über den Assistenten.
 - Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
   freigegebene Newsletter gehen nicht an die neuen Kontakte.“
 
 ### Behoben
-- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
-  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
 - „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
   Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
   ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.

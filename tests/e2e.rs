@@ -11,12 +11,18 @@ use std::time::Duration;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/access.rs"]
+mod access;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/customer_lifecycle.rs"]
+mod customer_lifecycle;
+#[path = "e2e_teile/draft_delete.rs"]
+mod draft_delete;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/mail_servers.rs"]
@@ -2020,15 +2026,23 @@ impl ImportWithOpenSend {
     }
 
     async fn new() -> Self {
-        let app = start().await;
+        // One mail per minute and two recipients: the send cannot finish before it is paused.
+        let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "1")]).await;
         let admin = app.verwalter(&["Verwaltung"]).await;
         app.kontakt(&unique("before-import"), "subscribed").await;
+        app.kontakt(&unique("before-import-too"), "subscribed")
+            .await;
         let campaign = app.newsletter("Approved before the import");
         app.freigeben(&campaign).await;
         let (s, j) = app
             .v_post(&admin, &format!("versaende/{campaign}/anhalten"), json!({}))
             .await;
         assert_eq!(s, 200, "{j}");
+        // Lift the limit at the mail server, so the resumed send finishes at once.
+        sqlx::query("UPDATE mailserver SET pro_minute = 0")
+            .execute(app.store.pool())
+            .await
+            .unwrap();
         let imported: Vec<String> = ["imp-anna", "imp-bert"].map(unique).into();
         let csv = format!(
             "Email Address,OPTIN_TIME,CONFIRM_TIME,TAGS\n\

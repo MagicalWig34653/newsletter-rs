@@ -14,7 +14,7 @@
   const token = new URLSearchParams(app.suche).get('token') ?? '';
   let zustand = $state<'pruefen' | 'gueltig' | 'ungueltig' | 'ausfall' | 'fertig'>('pruefen');
   let grund = $state('');
-  let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false });
+  let person = $state({ name: '', email: '', eingerichtet: false, passkeys: true, absender: '', noch_minuten: 0, zweistufig: false, passwort_erlaubt: false, hat_passwort: false, replaces_access: false });
   // Passwort oder Passkey: Die Person wählt; ohne Passwort-Erlaubnis bleibt nur der Passkey.
   let wahl = $state<'passwort' | 'passkey' | null>(null);
   let fertigMit = $state<'passwort' | 'passkey'>('passkey');
@@ -142,7 +142,9 @@
     </span>
     <h1 class="break-words">Willkommen, {person.name}.</h1>
     <p class="einleitung">
-      {#if person.eingerichtet}
+      {#if person.replaces_access}
+        Ihr Zugang wird zurückgesetzt. Sobald Sie hier etwas Neues einrichten, gelten das bisherige Passwort und die bisherigen Passkeys nicht mehr. Offene Anmeldungen werden beendet.
+      {:else if person.eingerichtet}
         Legen Sie fest, wie Sie sich wieder anmelden. Offene Anmeldungen werden beendet{person.hat_passwort ? ', gemerkte Geräte vergessen' : ''}.
       {:else}
         Sie wurden zur Newsletter-Verwaltung von {person.absender} eingeladen. {!person.passwort_erlaubt ? 'Richten Sie jetzt Ihren Passkey ein, dann melden Sie sich künftig ohne Passwort an.' : wahl === null ? 'Wie möchten Sie sich künftig anmelden?' : ''}
@@ -186,7 +188,7 @@
           {laeuft ? 'Warte auf den Passkey …' : 'Passkey einrichten'}
         </Button>
       </div>
-      {#if person.hat_passwort}<p class="hinweis">Ihr Passwort bleibt gültig. Ändern oder entfernen können Sie es unter „Mein Konto“.</p>{/if}
+      {#if person.hat_passwort && !person.replaces_access}<p class="hinweis">Ihr Passwort bleibt gültig. Ändern oder entfernen können Sie es unter „Mein Konto“.</p>{/if}
       <p class="hinweis">Ihr Gerät fragt nach Fingerabdruck, Gesicht oder PIN. Der Link gilt noch {restzeit}.</p>
     {/if}
     {#if wahl !== null && person.passwort_erlaubt}
