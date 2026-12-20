@@ -531,7 +531,9 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 ```
 
 Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
-außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Wiederherstellen (überschreibt
+außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
+(`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
+(Standard 14). Wiederherstellen (überschreibt
 die Tabellen der Datenbank):
 
 ```sh
