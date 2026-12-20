@@ -786,8 +786,8 @@ const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
 /** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
-  const change = audience.getByRole('button', { name: 'Ändern', exact: true });
-  const close = audience.getByRole('button', { name: 'Fertig', exact: true });
+  const change = p.getByRole('button', { name: 'Ändern', exact: true });
+  const close = p.getByRole('button', { name: 'Fertig', exact: true });
   await change.or(close).or(audience.getByRole('checkbox').first()).waitFor();
   if (await change.isVisible()) await change.click();
 }
