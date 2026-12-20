@@ -42,13 +42,25 @@ Dein Wortlaut: „was durch wen gemacht“.
 *Bild 11.1 · Protokoll mit drei Filtern. Hier prüfen: Ist zu erkennen, wer, wann, was und woran, auch beim Assistenten
 („über den Assistenten“)?*
 
+| 11.1 Rechner dunkel | 11.1 Handy hell | 11.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/11-1-protokoll-desktop-dunkel.png) | ![](../../target/concept-images/11-1-protokoll-phone-hell.png) | ![](../../target/concept-images/11-1-protokoll-phone-dunkel.png) |
+
 ![Bild 11.2](../../target/concept-images/11-2-verlauf-desktop-hell.png)
 
-*Bild 11.2 · Am Entwurf: „Zuletzt geändert von … · Verlauf ansehen“ führt ins gefilterte Protokoll.*
+*Bild 11.2 · Wohin „Verlauf ansehen“ führt: dasselbe Protokoll, gefiltert auf diesen Entwurf, mit „‹ Zurück zum
+Entwurf“. Hier prüfen: Ist das die Seite, die du nach einem Klick am Entwurf erwartest?*
+
+| 11.2 Rechner dunkel | 11.2 Handy hell | 11.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/11-2-verlauf-desktop-dunkel.png) | ![](../../target/concept-images/11-2-verlauf-phone-hell.png) | ![](../../target/concept-images/11-2-verlauf-phone-dunkel.png) |
+
+Am Entwurf steht dazu im Kopf unter dem Titel „Zuletzt geändert von Mia Muster · Verlauf ansehen“. Dieselbe Zeile gibt es
+an Empfängern, Personen, Tags, Formularen und Mailservern; alle führen in diese eine Liste.
 
 - **Wer:** Name der Person; beim Assistenten „Mia Muster über den Assistenten“ (der Assistent handelt immer für eine
   Person), sonst „Server (Befehlszeile)“ oder „System“ (z. B. nächtliche Sicherung).
-- **Was:** ein deutscher Satz je Aktion, mit Zahl wo sinnvoll („Versand angehalten nach 412 von 1.234 Mails“).
+- **Was:** ein deutscher Satz je Aktion, mit Zahl wo sinnvoll („Versand angehalten nach 412 von 2.310 Mails“).
 - **Woran:** Name des Objekts als Link; bei Empfängern nur die Nummer und „Empfänger ansehen“ (keine Adressen im Protokoll).
 - **Bereiche im Filter:** Empfänger, Tags und Gruppen, Formulare, Entwürfe und Versände, Mailserver, Domains & Website,
   Personen & Rollen, Einstellungen, Anmeldungen, Kunden (nur wer alle Kunden verwaltet; dort zusätzlich Filter „Kunde“).
@@ -68,7 +80,11 @@ Entwürfe, Mailserver und Formulare; unter „Personen“ sucht es niemand.
 
 ![Bild 11.3](../../target/concept-images/11-3-leer-desktop-hell.png)
 
-*Bild 11.3 · Keine Einträge für diesen Filter.*
+*Bild 11.3 · Keine Einträge für diesen Filter. Hier prüfen: Ist der Knopf für einen längeren Zeitraum der richtige Ausweg?*
+
+| 11.3 Rechner dunkel | 11.3 Handy hell | 11.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/11-3-leer-desktop-dunkel.png) | ![](../../target/concept-images/11-3-leer-phone-hell.png) | ![](../../target/concept-images/11-3-leer-phone-dunkel.png) |
 
 ## Server und Assistent
 

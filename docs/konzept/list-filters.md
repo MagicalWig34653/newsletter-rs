@@ -14,7 +14,7 @@ Skizzen mit erfundenen Beispieldaten.
   die Zahl der Treffer, live (Bild 8.2). So entsteht „A und (B oder C), ohne D“, ohne dass man je ein UND oder ODER wählt.
 - **Gespeicherte Ansichten:** „Ansicht: Alle Empfänger ▾“ über der Leiste; aktuelle Filter als Ansicht speichern, für
   sich oder für alle dieses Kunden (Bild 8.4). Der Link mit Filtern bleibt teilbar.
-- **Dieselbe Tag-Regel beim Versand** (Entwurf, „An wen geht dieser Newsletter?“, Bild 8.5) – erweitert, was mit
+- **Dieselbe Tag-Regel beim Versand** (Entwurf, Spalte „Versand“ aus Konzept 6, „Ändern“ bei den Empfängern, Bild 8.5) – erweitert, was mit
   03B32A13 gebaut ist, und gilt für die Gruppen aus BD23868F.
 - **Eine Filterregel im Server** für Liste, Herunterladen, „alle Treffer auswählen“, die Empfänger-Vorschau (Konzept 7),
   das Protokoll (Konzept 11) und den Assistenten.
@@ -57,37 +57,71 @@ Skizzen mit erfundenen Beispieldaten.
 
 ![Bild 8.1](../../target/concept-images/8-1-filter-desktop-hell.png)
 
-*Bild 8.1 · Empfänger mit drei Filtern. Hier prüfen: Liest sich der Tag-Chip wie ein Satz? Ist „Als Ansicht speichern“
-zu finden?*
+*Bild 8.1 · Empfänger mit zwei Filtern (angemeldet, Tag-Regel): 312 Treffer, jede Zeile erfüllt „Patienteninfo und
+(Konzerte oder Vorstand)“. Hier prüfen: Liest sich der Tag-Chip wie ein Satz? Ist „Als Ansicht speichern“ zu finden?*
+
+| 8.1 Rechner dunkel | 8.1 Handy hell | 8.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-1-filter-desktop-dunkel.png) | ![](../../target/concept-images/8-1-filter-phone-hell.png) | ![](../../target/concept-images/8-1-filter-phone-dunkel.png) |
+
+Dieselben Zahlen gelten in allen Bildern: nur „angemeldet“ = 2.310, Tag „Patienteninfo“ allein = 1.234 (Konzepte 6 und
+7), die Regel mit drei Fächern = 312.
 
 ![Bild 8.2](../../target/concept-images/8-2-tags-desktop-hell.png)
 
-*Bild 8.2 · Filter „Tags“ geöffnet, gerade wird „Ko…“ getippt. Hier prüfen: Versteht man die drei Fächer ohne Erklärung,
-und hilft der Satz mit Klammern darunter?*
+*Bild 8.2 · Filter „Tags“ geöffnet, gerade wird „Ko…“ getippt. Die Liste dahinter zeigt noch 2.310 (nur „angemeldet“);
+die Regel im Fenster ergäbe 312, übernommen wird sie mit „312 anzeigen“. Hier prüfen: Versteht man die drei Fächer ohne
+Erklärung, und hilft der Satz mit Klammern darunter?*
 
-Auf dem Handy öffnet sich der Filter als Blatt von unten über die volle Breite (Bild 8.2 „Handy“ im Anhang).
+| 8.2 Rechner dunkel | 8.2 Handy hell | 8.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-2-tags-desktop-dunkel.png) | ![](../../target/concept-images/8-2-tags-phone-hell.png) | ![](../../target/concept-images/8-2-tags-phone-dunkel.png) |
+
+Auf dem Handy öffnet sich der Filter als Blatt von unten über die volle Breite (Bild 8.2 Handy, unten neben dem
+Rechner-Bild).
 
 ![Bild 8.4](../../target/concept-images/8-4-ansichten-desktop-hell.png)
 
-*Bild 8.4 · Ansichten: gespeicherte Filter wählen und die aktuellen speichern. Hier prüfen: Reicht „nur für mich / für
-alle“?*
+*Bild 8.4 · Ansichten: gespeicherte Filter wählen, die aktuellen speichern, und über „⋯“ an jeder Ansicht umbenennen,
+sichtbar für mich/alle umstellen, mit den aktuellen Filtern überschreiben oder löschen. Hier prüfen: Reicht „nur für mich
+/ für alle“, und findet man „⋯“?*
+
+| 8.4 Rechner dunkel | 8.4 Handy hell | 8.4 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-4-ansichten-desktop-dunkel.png) | ![](../../target/concept-images/8-4-ansichten-phone-hell.png) | ![](../../target/concept-images/8-4-ansichten-phone-dunkel.png) |
+
+Löschen fragt nach („Ansicht „…“ löschen? Die Filter selbst bleiben erhalten.“). Die Standard-Ansicht „Alle Empfänger“
+lässt sich nicht löschen. Ändern und Löschen darf, wer die Ansicht angelegt hat, und wer `kunde.verwalten` hat.
 
 ![Bild 8.5](../../target/concept-images/8-5-entwurf-desktop-hell.png)
 
-*Bild 8.5 · Dieselben drei Fächer am Entwurf. Hier prüfen: Ist klar, dass die Zahl genau die Empfänger dieses Newsletters
-ist?*
+*Bild 8.5 · Dieselbe Entwurfsseite wie in Konzept 6 und 7: „Ändern“ bei den Empfängern klappt in der Spalte „Versand“
+dieselben drei Fächer auf; Kopf und Fächer nennen dieselbe Zahl (312). Hier prüfen: Ist klar, dass die Zahl genau die
+Empfänger dieses Newsletters ist?*
+
+| 8.5 Rechner dunkel | 8.5 Handy hell | 8.5 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-5-entwurf-desktop-dunkel.png) | ![](../../target/concept-images/8-5-entwurf-phone-hell.png) | ![](../../target/concept-images/8-5-entwurf-phone-dunkel.png) |
 
 ## Verworfene Varianten
 
 ![Bild 8.6](../../target/concept-images/8-6-zeilen-desktop-hell.png)
 
 *Bild 8.6 · Verworfen: Bedingungs-Zeilen mit Auswahlfeldern und UND/ODER dazwischen (wie Mailchimp-Segmente). Viele
-Klicks, Klammern unsichtbar, schwer zu lesen.*
+Klicks, Klammern unsichtbar, schwer zu lesen. Hier prüfen: Einverstanden, dass es diese Form nicht gibt?*
+
+| 8.6 Rechner dunkel | 8.6 Handy hell | 8.6 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-6-zeilen-desktop-dunkel.png) | ![](../../target/concept-images/8-6-zeilen-phone-hell.png) | ![](../../target/concept-images/8-6-zeilen-phone-dunkel.png) |
 
 ![Bild 8.0](../../target/concept-images/8-0-seitenleiste-desktop-hell.png)
 
 *Bild 8.0 · Verworfen: feste Filterspalte links. Nimmt der Liste Platz weg, passt nicht aufs Handy, aktive Filter sieht man
-nicht auf einen Blick.*
+nicht auf einen Blick. Hier prüfen: Einverstanden, dass es diese Spalte nicht gibt?*
+
+| 8.0 Rechner dunkel | 8.0 Handy hell | 8.0 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-0-seitenleiste-desktop-dunkel.png) | ![](../../target/concept-images/8-0-seitenleiste-phone-hell.png) | ![](../../target/concept-images/8-0-seitenleiste-phone-dunkel.png) |
 
 - **Nur eine Abfragezeile zum Tippen** („tag:A und (tag:B oder tag:C)“): für Fachleute schnell, für alle anderen eine
   Hürde. Kann später als zusätzliche Eingabe in die Suche kommen, die beim Tippen zu Chips wird.
@@ -107,7 +141,11 @@ nicht auf einen Blick.*
 
 ![Bild 8.3](../../target/concept-images/8-3-keine-treffer-desktop-hell.png)
 
-*Bild 8.3 · Kein Treffer mit Erklärung und Ausweg.*
+*Bild 8.3 · Kein Treffer mit Erklärung und Ausweg. Hier prüfen: Hilft „Einer von beiden reicht“ als nächster Schritt?*
+
+| 8.3 Rechner dunkel | 8.3 Handy hell | 8.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/8-3-keine-treffer-desktop-dunkel.png) | ![](../../target/concept-images/8-3-keine-treffer-phone-hell.png) | ![](../../target/concept-images/8-3-keine-treffer-phone-dunkel.png) |
 
 ## Server und Assistent
 
@@ -118,8 +156,9 @@ nicht auf einen Blick.*
   `any`/`all` wird beim Lesen in die Fächer übersetzt (nur hinzufügende Migration, alte Entwürfe bleiben gültig).
 - Ansichten: Tabelle `saved_views` (`customer_id`, `list`, `name`, `filter` als JSON, `owner_id`, `shared`).
 - Der Satz entsteht an einer Stelle (Server), damit Oberfläche, Protokoll und Assistent dasselbe sagen.
-- MCP: `contacts` (zählen und seitenweise lesen mit denselben Filtern, Recht `kontakte.lesen`), `saved_views` (lesen,
-  anlegen); die Versand-Werkzeuge nehmen `tags_all`/`tags_any`/`tags_none`. Antworten enthalten den Satz.
+- MCP: `contacts` (zählen und seitenweise lesen mit denselben Filtern, Recht `kontakte.lesen`), `saved_views_list`,
+  `saved_view_create`, `saved_view_update` (Name, Filter, sichtbar für alle) und `saved_view_delete` (mit denselben
+  Rechten wie in der Oberfläche); die Versand-Werkzeuge nehmen `tags_all`/`tags_any`/`tags_none`. Antworten enthalten den Satz.
 - Tests: Rust-Test der Filterregel mit Gegenprobe je Fach und Kombination; E2E: Fächer füllen, Liste, Herunterladen und
   Entwurfszahl liefern dieselben Adressen; Link und Ansicht laden dieselbe Liste.
 

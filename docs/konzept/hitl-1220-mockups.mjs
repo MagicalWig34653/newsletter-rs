@@ -59,7 +59,7 @@ const extraCss = `<style>
 .pop{position:absolute;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 30px #0003;padding:14px;width:330px;z-index:5}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.dtile{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}.dtile .thumb{height:190px;align-items:flex-start;background:var(--soft);display:flex;justify-content:center;overflow:hidden;padding-top:10px}.dtile .meta{padding:10px 12px;border-top:1px solid var(--line)}
 .wgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.w{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px;position:relative}.w .t{font-size:13px;color:var(--mut)}.w .v{font-size:28px;font-weight:600;letter-spacing:-.01em}
-.edit .w{border-style:dashed;border-color:#2f80ed99}.wbar{position:absolute;top:8px;right:8px;display:flex;gap:4px;color:var(--mut)}.wbar span{border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:11px;background:var(--bg)}
+.edit .w{border-style:dashed;border-color:#2f80ed99}.wbar{position:absolute;top:8px;right:8px;display:flex;gap:4px;color:var(--mut)}.wbar span{border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:11px;background:var(--bg)}.edit .wbar{position:static;justify-content:flex-end;margin:-6px -6px 6px 0}
 .axis{font-size:11px;fill:var(--mut)}.gridl{stroke:var(--line);stroke-width:1}
 .dns{font:12px/1.4 "SF Mono",Menlo,monospace}
 .log .day{font-size:13px;font-weight:700;color:var(--mut);margin:14px 0 6px}.av{display:inline-flex;width:24px;height:24px;border-radius:99px;background:var(--soft);font-size:11px;font-weight:700;align-items:center;justify-content:center;margin-right:6px;flex:none}
@@ -72,7 +72,7 @@ const withDomains = (html, active) => html.replace(/(<span class="item [^"]*">(?
 const withLog = (html, active) => html.replace(/(<span class="item [^"]*">(?:(?!<\/span>).)*Einstellungen<\/span>)/s, `<span class="item ${active ? 'active' : ''}">${svg('<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/>', 18)}Protokoll</span>$1`);
 
 // The example mail (Beispielpraxis). `mode`: build | text | plain
-const mail = ({ mode = 'plain', foreign = false } = {}) => {
+const mail = ({ mode = 'plain', foreign = false, title = 'Unsere Sprechzeiten zwischen den Jahren', body = '', img = 'Foto: unser Wartezimmer', grad = '', cta = 'Termin online buchen' } = {}) => {
   const block = (inner, i) => {
     if (mode !== 'build') return `<div class="b">${inner}</div>`;
     const sel = i === 4;
@@ -81,39 +81,44 @@ const mail = ({ mode = 'plain', foreign = false } = {}) => {
   const t = (s, hot) => (mode === 'text' && hot ? `<span class="hov">${s}</span>` : s);
   const head = foreign ? '<div class="bar" style="background:#264653">PRAXIS-NEWS · Dezember</div>' : '<div class="bar">Beispielpraxis</div>';
   return `<div class="mail">${head}
-  ${block(`<h4>${t('Unsere Sprechzeiten zwischen den Jahren', false)}</h4>`, 1)}
-  ${block('<div class="img">Foto: unser Wartezimmer</div>', 2)}
-  ${block(`<p style="margin:6px 0">${mode === 'text' ? 'Vom 27. bis 30. Dezember sind wir <b>vormittags von 8 bis 12 Uhr</b> für Sie da.<span class="caret"></span> In dringenden Fällen erreichen Sie den ärztlichen Bereitschaftsdienst unter 116 117.' : 'Vom 27. bis 30. Dezember sind wir vormittags von 8 bis 12 Uhr für Sie da. In dringenden Fällen erreichen Sie den ärztlichen Bereitschaftsdienst unter 116 117.'}</p>`, 3)}
-  ${block(`<span class="cta">${t('Termin online buchen', true)}</span>`, 4)}
+  ${block(`<h4>${t(title, false)}</h4>`, 1)}
+  ${block(`<div class="img"${grad ? ` style="background:${grad}"` : ''}>${img}</div>`, 2)}
+  ${block(`<p style="margin:6px 0">${body ? body : mode === 'text' ? 'Vom 27. bis 30. Dezember sind wir <b>vormittags von 8 bis 12 Uhr</b> für Sie da.<span class="caret"></span> In dringenden Fällen erreichen Sie den ärztlichen Bereitschaftsdienst unter 116 117.' : 'Vom 27. bis 30. Dezember sind wir vormittags von 8 bis 12 Uhr für Sie da. In dringenden Fällen erreichen Sie den ärztlichen Bereitschaftsdienst unter 116 117.'}</p>`, 3)}
+  ${block(`<span class="cta">${t(cta, true)}</span>`, 4)}
   ${block(`<p style="margin:6px 0;color:#41505b">${t('Wir wünschen Ihnen erholsame Feiertage!', true)}<br>Ihr Praxisteam</p>`, 5)}
   <div class="foot">Sie erhalten diese Mail, weil Sie den Newsletter der Beispielpraxis abonniert haben. <u>Abmelden</u>${mode === 'build' ? '<br><i>Fußzeile mit Abmeldelink kommt immer automatisch dazu.</i>' : ''}</div></div>`;
 };
+const scaledMail = (opts, scale, h) => `<div style="width:${Math.round(520 * scale)}px;height:${h}px;overflow:hidden;flex:none"><div style="width:520px;transform:scale(${scale});transform-origin:top left">${mail(opts).replace('max-width:100%', '')}</div></div>`;
 const toolbar = (mode, extra = '') => `<div class="row" style="justify-content:space-between;margin:10px 0 12px"><div class="seg">${['Gestalten', 'Text ändern', 'HTML'].map((m) => `<span class="${m === mode ? 'on' : ''}">${m}</span>`).join('')}</div>
   <div class="row" style="gap:8px">${extra}<span class="ib">${I.undo}</span><span class="ib">${I.redo}</span><div class="seg"><span>${I.phone} Handy</span><span class="on">${I.desk} Rechner</span></div><span class="btn">${I.max}&nbsp; Vollbild</span></div></div>`;
-const draftHead = (saved = 'Automatisch gespeichert um 10:42') => `<p class="m small" style="margin:0 0 4px">‹ Alle Entwürfe</p>
+const draftHead = (saved = 'Automatisch gespeichert um 10:42', who = '<b style="color:var(--fg)">1.234 Personen</b> mit Tag „Patienteninfo“') => `<p class="m small" style="margin:0 0 4px">‹ Alle Entwürfe</p>
   <div class="row" style="justify-content:space-between;align-items:flex-start"><div style="min-width:0"><h1 style="font-size:24px">Unsere Sprechzeiten zwischen den Jahren</h1>
-  <div class="m small">${saved} · Geht an <b style="color:var(--fg)">1.234 Personen</b> mit Tag „Patienteninfo“ · <u>Liste ansehen</u></div></div>
+  <div class="m small">${saved} · Geht an ${who}</div></div>
   <div class="row" style="gap:14px"><div class="steps"><span class="s cur"><span class="n">1</span>Test-Mail</span><span class="s"><span class="n">2</span>Code</span><span class="s"><span class="n">3</span>Freigabe</span></div>${btn('Test-Mail an mich', 'p')}</div></div>`;
-const checkPanel = `<div class="panel"><h3>Prüfen</h3>
-  <div class="small"><b>Spam-Einschätzung</b><div class="okc" style="margin:2px 0 8px">${I.check} Keine Auffälligkeiten</div>
-  <b>Absender</b><div class="m" style="margin-bottom:8px">Beispielpraxis &lt;news@beispielpraxis.example.test&gt;</div>
-  <b>Betreff</b><div class="inp" style="min-height:34px;padding:6px 10px;margin:4px 0 8px">Unsere Sprechzeiten zwischen den Jahren</div>
-  <b>Textfassung</b><div class="m">Wird automatisch aus der Mail erzeugt. <u>Ansehen oder selbst schreiben</u></div></div></div>`;
+const recipientsBlock = (mode = 'short') => mode === 'edit'
+  ? `<b>Empfänger</b><div class="seg" style="font-size:13px;margin:6px 0"><span>An alle Abonnenten</span><span class="on">Nach Tags</span></div>${tagEditor(false, false)}<div class="m small" style="margin-top:6px">Abgemeldete, Unzustellbare und Unbestätigte bekommen ihn nie. <u>Liste ansehen</u></div><div class="actions"><span class="btn">Abbrechen</span><span class="btn p">Übernehmen</span></div>`
+  : `<b>Empfänger</b> <u class="small" style="float:right">Ändern</u><div style="font-size:${mode === 'long' ? 22 : 18}px;font-weight:600;margin-top:2px">1.234 Personen</div><div class="m">Tag „Patienteninfo“ · <u>Liste ansehen</u></div>
+    ${mode === 'long' ? `<div style="margin-top:8px"><b>Nicht dabei: 47</b> mit diesem Tag</div><div class="m">31 abgemeldet<br>9 unzustellbar<br>5 Tag nur von Hand gesetzt<br>2 unbestätigt<br><u>Diese 47 ansehen</u></div><div class="m" style="margin-top:6px">Dieselbe Regel wie bei der Freigabe: wer hier steht, bekommt die Mail.</div>` : '<div class="m">Nicht dabei: 47 <u>warum?</u></div>'}`;
+const sidePanel = (mode = 'short') => `<div class="panel"><h3>Versand</h3><div class="small">${recipientsBlock(mode)}
+  ${mode === 'edit' ? '' : `<div style="border-top:1px solid var(--line);margin:10px 0;padding-top:10px"><b>Absender</b><div class="m">Beispielpraxis &lt;news@beispielpraxis.example.test&gt;</div></div>
+  <b>Spam-Einschätzung</b><div class="okc" style="margin:2px 0 8px">${I.check} Keine Auffälligkeiten</div>
+  <b>Textfassung</b><div class="m">Wird automatisch aus der Mail erzeugt. <u>Ansehen oder selbst schreiben</u></div>`}</div></div>`;
+const checkPanel = sidePanel();
 
 // ------------------------------------------------------------------ 6: draft as one tool
-const studioBuild = (phone) => phone
-  ? `${draftHead()}<div class="seg" style="margin:12px 0;display:flex"><span class="on">Gestalten</span><span>Text</span><span>HTML</span><span>Vorschau</span></div>
-    <p class="m small">Bausteine der Mail. Ziehen zum Verschieben, Tippen zum Bearbeiten.</p>
+const studioBuild = (phone, side = 'short', head = draftHead()) => phone
+  ? `${head}<div class="seg" style="margin:12px 0;display:flex"><span class="on">Gestalten</span><span>Text</span><span>HTML</span><span>Vorschau</span></div>
+    ${side === 'short' ? '' : sidePanel(side)}<p class="m small">Bausteine der Mail. Ziehen zum Verschieben, Tippen zum Bearbeiten.</p>
     ${['Überschrift · Unsere Sprechzeiten …', 'Bild · unser Wartezimmer', 'Text · Vom 27. bis 30. Dezember …', 'Knopf · Termin online buchen', 'Text · Wir wünschen Ihnen …'].map((b, i) => `<div class="brick" style="${i === 3 ? 'border-color:#2f80ed' : ''}">${I.grip}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${b}</span>${I.down}</div>`).join('')}
     <div class="brick" style="border-style:dashed;color:var(--mut);justify-content:center">${I.plus} Baustein hinzufügen</div>`
-  : `${draftHead()}${toolbar('Gestalten')}
-  <div style="display:grid;grid-template-columns:230px 1fr 250px;gap:14px;align-items:start">
+  : `${head}${toolbar('Gestalten')}
+  <div style="display:grid;grid-template-columns:${side === 'edit' ? '230px 1fr 330px' : '230px 1fr 250px'};gap:14px;align-items:start">
     <div class="panel"><h3>Bausteine</h3>${['Überschrift', 'Text', 'Bild', 'Knopf', 'Zwei Spalten', 'Hinweis-Kasten', 'Trennlinie'].map((b) => `<div class="brick">${I.grip}${b}</div>`).join('')}
       <h3 style="margin-top:14px">Knopf</h3><div class="lbl" style="margin-top:0">Beschriftung</div><div class="inp" style="min-height:34px;padding:6px 10px">Termin online buchen</div>
       <div class="lbl">Link</div><div class="inp" style="min-height:34px;padding:6px 10px;overflow:hidden;white-space:nowrap">https://beispielpraxis.example.test/termin</div>
       <div class="lbl">Ausrichtung</div><div class="seg" style="font-size:13px"><span class="on">links</span><span>Mitte</span><span>volle Breite</span></div></div>
     <div class="canvas">${mail({ mode: 'build' })}</div>
-    ${checkPanel}
+    ${sidePanel(side)}
   </div>`;
 
 const studioText = (phone) => phone
@@ -144,26 +149,43 @@ const studioHtml = () => `${draftHead()}${toolbar('HTML')}
   <div class="canvas" style="padding:14px">${mail()}</div></div>
   <p class="m small" style="margin-top:10px">Für Fachleute: Änderungen im Code erscheinen sofort rechts. Wer hier ändert, macht aus einer Baukasten-Mail eingefügtes HTML (mit Rückfrage).</p>`;
 
-const studioFull = (phone) => `<div style="padding:${phone ? '12px' : '16px 24px'}">
-  <div class="row" style="justify-content:space-between;margin-bottom:12px"><div style="min-width:0"><b>Unsere Sprechzeiten zwischen den Jahren</b><div class="m small">Vollbild · Vorschau</div></div>
-  <span class="btn">${I.min}&nbsp; Vollbild beenden${phone ? '' : ' (Esc)'}</span></div>
-  ${phone ? '' : `<div class="row" style="justify-content:center;margin-bottom:14px"><div class="seg"><span>Gestalten</span><span>Text ändern</span><span>HTML</span><span class="on">${I.eye} Vorschau</span></div><div class="seg"><span class="on">${I.phone} Handy</span><span>${I.desk} Rechner</span></div></div>`}
-  <div class="canvas" style="min-height:${phone ? 600 : 640}px"><div style="width:${phone ? 340 : 390}px;border:10px solid #1f2328;border-radius:34px;overflow:hidden;background:#fff;height:fit-content">${mail().replace('width:520px', 'width:100%')}</div></div></div>`;
+const studioFull = (phone) => phone
+  ? `${draftHead()}<div class="seg" style="margin:12px 0;display:flex"><span>Gestalten</span><span>Text</span><span>HTML</span><span class="on">Vorschau</span></div>
+    <div class="row small" style="justify-content:space-between;margin-bottom:8px"><span class="m">So sieht die Mail auf dem Handy aus.</span><div class="seg"><span class="on">${I.phone}</span><span>${I.desk}</span></div></div>
+    <div class="canvas" style="padding:10px">${mail()}</div>`
+  : `<div style="padding:16px 24px">
+  <div class="row" style="justify-content:space-between;margin-bottom:12px"><div style="min-width:0"><b>Unsere Sprechzeiten zwischen den Jahren</b><div class="m small">Vollbild · Automatisch gespeichert um 10:42</div></div>
+  <div class="row" style="gap:8px"><div class="seg">${['Gestalten', 'Text ändern', 'HTML'].map((m, i) => `<span class="${i === 0 ? 'on' : ''}">${m}</span>`).join('')}</div><span class="ib">${I.undo}</span><span class="ib">${I.redo}</span><div class="seg"><span>${I.phone} Handy</span><span class="on">${I.desk} Rechner</span></div><span class="btn">${I.min}&nbsp; Vollbild beenden (Esc)</span></div></div>
+  <div style="display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start">
+    <div class="panel"><h3>Bausteine</h3>${['Überschrift', 'Text', 'Bild', 'Knopf', 'Zwei Spalten', 'Hinweis-Kasten', 'Trennlinie'].map((b) => `<div class="brick">${I.grip}${b}</div>`).join('')}
+      <h3 style="margin-top:14px">Knopf</h3><div class="lbl" style="margin-top:0">Beschriftung</div><div class="inp" style="min-height:34px;padding:6px 10px">Termin online buchen</div></div>
+    <div class="canvas">${mail({ mode: 'build' })}</div></div></div>`;
 
 const studioConvert = (phone) => {
   const behind = studioText(phone);
-  return `${behind}<div class="scrim"><div class="dlg" style="width:${phone ? 'auto' : '620px'}"><h2>In Bausteine umwandeln?</h2>
-  <p>Der Baukasten hat in dieser Mail <b>5 Bausteine</b> erkannt: Überschrift, Bild, zwei Texte und einen Knopf.
-  <b>1 Bereich</b> (die Kopfzeile „PRAXIS-NEWS“) bleibt als eingefügtes HTML-Stück erhalten und lässt sich weiter direkt im Text ändern.</p>
-  <div class="hint small" style="margin-bottom:12px">Vorher und nachher sehen Sie nebeneinander, bevor etwas gespeichert wird. Rückgängig geht jederzeit über ${I.undo} oder „Frühere Fassung“.</div>
-  <div class="actions"><span class="btn">Abbrechen</span><span class="btn">Vorher/nachher ansehen</span><span class="btn p">Umwandeln</span></div></div></div>`;
+  const before = scaledMail({ foreign: true }, phone ? 0.6 : 0.62, phone ? 300 : 330);
+  const after = scaledMail({ mode: 'build', foreign: true }, phone ? 0.6 : 0.62, phone ? 300 : 330);
+  const col = (title, note, m) => `<div style="min-width:0"><b>${title}</b><div class="m small" style="margin-bottom:6px">${note}</div><div class="canvas" style="padding:8px;min-height:0;justify-content:flex-start">${m}</div></div>`;
+  return `${behind}<div class="scrim"><div class="dlg" style="width:${phone ? 'auto' : '760px'}"><h2>In Bausteine umwandeln?</h2>
+  <p class="small">Erkannt: <b>5 Bausteine</b> (Überschrift, Bild, zwei Texte, Knopf). Die Kopfzeile „PRAXIS-NEWS“ bleibt als eingefügtes HTML-Stück und lässt sich weiter direkt ändern.</p>
+  ${phone ? `<div class="seg" style="display:flex;margin-bottom:8px"><span>Vorher</span><span class="on">Nachher</span></div>${col('Nachher', 'als Bausteine', after)}` : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${col('Vorher', 'eingefügtes HTML, wie jetzt', before)}${col('Nachher', 'als Bausteine, sieht gleich aus', after)}</div>`}
+  <p class="m small" style="margin-top:10px">Erst mit „Übernehmen“ wird gespeichert. Rückgängig geht danach mit ${I.undo} oder über „Frühere Fassung“.</p>
+  <div class="actions"><span class="btn">Abbrechen</span><span class="btn p">Übernehmen</span></div></div></div>`;
 };
 
 // ------------------------------------------------------------------ 8: filters in every list
 const filterBar = (chips, count) => `<div class="row" style="gap:8px;margin-bottom:10px"><div class="search" style="flex:1;min-width:200px"><span class="inp" style="display:block;color:var(--mut)">${buttonIcon('Search').replace('class="bs"', 'style="width:16px;height:16px;fill:none;stroke:var(--mut);stroke-width:2;vertical-align:-3px;margin-right:6px"')}Adresse suchen</span></div>${chips.map((c) => `<span class="fchip">${c} ${I.x}</span>`).join('')}<span class="fchip add">${I.filter} Filter</span></div>
   <div class="row small" style="justify-content:space-between;margin-bottom:10px"><span><b>${count}</b> passen zu diesen Filtern · <u>Filter zurücksetzen</u></span><span class="m">Treffer auswählen · Tag setzen · Herunterladen</span></div>`;
-const recipients = (phone, chips, count, pop = '', top = '') => {
-  const rows = [
+const tagChips = (...n) => n.map((x) => chip(x, 'class="chip tag"')).join(' ');
+const ON = chip('angemeldet', 'style="color:#15803d;border-color:#15803d66"');
+const RULE_ROWS = [
+  ['anna.beispiel@example.test', ON, tagChips('Patienteninfo', 'Konzerte'), '03.11.2026'],
+  ['ben.muster@example.test', ON, tagChips('Patienteninfo', 'Vorstand'), '28.10.2026'],
+  ['carla.test@example.test', ON, tagChips('Patienteninfo', 'Konzerte', 'Vorstand'), '14.09.2026'],
+  ['dirk.probe@example.test', ON, tagChips('Patienteninfo', 'Konzerte'), '02.09.2026'],
+];
+const recipients = (phone, chips, count, pop = '', top = '', given = null) => {
+  const rows = given ?? [
     ['anna.beispiel@example.test', chip('angemeldet', 'style="color:#15803d;border-color:#15803d66"'), `${chip('Patienteninfo', 'class="chip tag"')} ${chip('Konzerte', 'class="chip tag"')}`, '03.11.2026'],
     ['ben.muster@example.test', chip('angemeldet', 'style="color:#15803d;border-color:#15803d66"'), chip('Patienteninfo', 'class="chip tag"'), '28.10.2026'],
     ['carla.test@example.test', chip('angemeldet', 'style="color:#15803d;border-color:#15803d66"'), `${chip('Konzerte', 'class="chip tag"')}`, '14.09.2026'],
@@ -192,7 +214,7 @@ const filterCss = `<style>
 .phone .sugg{left:auto!important;right:8px}
 .rowb{display:flex;gap:8px;align-items:center;margin:6px 0}.rowb .inp{min-height:34px;padding:6px 10px;display:inline-flex;align-items:center;gap:6px}
 </style>`;
-const tagEditor = (typing = false) => `<b>Tags</b>
+const tagEditor = (typing = false, label = true) => `${label ? '<b>Tags</b>' : ''}
   ${bucket('Muss alle haben', 'und', ['Patienteninfo'], '')}
   <div style="position:relative">${bucket('Muss mindestens einen haben', 'oder', ['Konzerte', 'Vorstand'], '', typing ? 'Ko' : '')}${typing ? `<div class="sugg" style="left:250px;top:84px;width:190px"><div class="on"><span><b>Ko</b>chkurs</span><span class="m">21</span></div><div><span><b>Ko</b>nzerte 2027</span><span class="m">58</span></div></div>` : ''}</div>
   ${bucket('Darf keinen haben', 'ohne', ['Ehemalige'], 'none')}
@@ -201,16 +223,16 @@ const tagPop = (phone, typing = false) => phone
   ? `<div style="position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0003;padding:16px;z-index:5">${tagEditor(typing)}<div class="actions"><span class="btn">Leeren</span><span class="btn p">312 anzeigen</span></div></div>`
   : `<div class="pop" style="left:250px;top:96px;width:470px">${tagEditor(typing)}<div class="actions"><span class="btn">Leeren</span><span class="btn p">312 anzeigen</span></div></div>`;
 const viewBar = (name, changed) => `<div class="row" style="gap:10px;margin-bottom:10px"><span class="viewsel">Ansicht: ${name} ${I.down}</span>${changed ? '<span class="small"><u>Als Ansicht speichern</u></span>' : ''}</div>`;
-const filters1 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', '<b>Tags:</b> Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige', '<b>Eingetragen:</b> 2026'], '312', '', viewBar('Alle Empfänger', true));
-const filters2 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet'], '1.234', tagPop(phone, true), viewBar('Alle Empfänger', false));
-const viewsMenu = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', '<b>Tags:</b> Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige'], '298', `<div class="pop" style="${phone ? 'left:0;right:0;width:auto' : 'left:0;width:380px'};top:46px"><b>Ansichten</b>
-  ${[['Alle Empfänger', 'Standard', false], ['Patienteninfo, angemeldet', 'für alle', false], ['Konzert-Freunde ohne Vorstand', 'nur für mich', false]].map(([n, w]) => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)"><span>${n}</span><span class="m small">${w}</span></div>`).join('')}
+const RULE = '<b>Tags:</b> Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige';
+const filters1 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', RULE], '312', '', viewBar('Alle Empfänger', true), RULE_ROWS);
+const filters2 = (phone) => recipients(phone, ['<b>Status:</b> angemeldet'], '2.310', tagPop(phone, true), viewBar('Alle Empfänger', false));
+const viewsMenu = (phone) => recipients(phone, ['<b>Status:</b> angemeldet', RULE], '312', `<div class="pop" style="${phone ? 'left:0;right:0;width:auto' : 'left:0;width:380px'};top:46px"><b>Ansichten</b>
+  ${[['Alle Empfänger', 'Standard', false], ['Patienteninfo, angemeldet', 'für alle', true], ['Konzert-Freunde ohne Vorstand', 'nur für mich', false]].map(([n, w, open]) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);position:relative"><span style="flex:1">${n}</span><span class="m small">${w}</span>${w === 'Standard' ? '<span style="width:22px"></span>' : `<span class="ib" style="padding:0 6px;${open ? 'background:var(--soft)' : ''}" aria-label="Mehr">⋯</span>`}${open ? '<div class="sugg" style="right:0;left:auto;top:34px;width:200px"><div class="on">Umbenennen</div><div>Nur für mich sichtbar</div><div>Mit aktuellen Filtern überschreiben</div><div style="color:var(--bad)">Löschen …</div></div>' : ''}</div>`).join('')}
   <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px"><b class="small">Aktuelle Filter speichern</b><div class="inp" style="min-height:34px;padding:6px 10px;margin:6px 0">Konzert-Freunde Patienteninfo</div>
   <div class="small" style="display:flex;gap:8px;align-items:center"><span style="width:16px;height:16px;border:1.5px solid #0054a3;border-radius:4px;background:#0054a3;color:#fff;display:inline-flex;align-items:center;justify-content:center">${I.check.replace('width="14" height="14"', 'width="12" height="12"')}</span>Für alle Personen dieses Kunden sichtbar</div>
-  <div class="actions"><span class="btn p">Speichern</span></div></div></div>`, viewBar('Alle Empfänger', true));
+  <div class="actions"><span class="btn p">Speichern</span></div></div></div>`, viewBar('Alle Empfänger', true), RULE_ROWS);
 // The same tag rule at the draft (03B32A13 extended): who gets this newsletter.
-const draftAudience = (phone) => shell('Entwürfe', `${draftHead().replace(' mit Tag „Patienteninfo“', '')}<div style="display:grid;grid-template-columns:${phone ? '1fr' : '1fr 460px'};gap:16px;margin-top:14px;align-items:start">${phone ? '' : '<div class="canvas" style="height:440px;padding:12px 12px 0">' + mail() + '</div>'}
-  <div class="panel"><h3>An wen geht dieser Newsletter?</h3><div class="seg" style="font-size:13px;margin-bottom:6px"><span>An alle Abonnenten</span><span class="on">Nach Tags</span></div>${tagEditor(false).replace('<b>Tags</b>', '').replace('312 Personen', '1.234 Personen')}<div class="m small" style="margin-top:8px">Abgemeldete, Unzustellbare und Unbestätigte bekommen ihn nie. <u>Liste ansehen</u></div></div></div>`, phone);
+const draftAudience = (phone) => shell('Entwürfe', studioBuild(phone, 'edit', draftHead(undefined, '<b style="color:var(--fg)">312 Personen</b> nach Tag-Regel')), phone);
 const rowBuilder = (phone) => {
   const sel = (v) => `<span class="inp">${v} ${I.down}</span>`;
   const cond = (a, b, c) => `<div class="rowb">${sel(a)}${sel(b)}${sel(c)}<span>${I.x}</span></div>`;
@@ -233,21 +255,20 @@ const audit = (phone) => withLog(
     ${logRow('10:31', 'Mia Muster', 'Test-Mail verschickt', 'Unsere Sprechzeiten zwischen den Jahren', 'über den Assistenten')}
     ${logRow('09:58', 'Mia Muster', 'Entwurf angelegt', 'Unsere Sprechzeiten zwischen den Jahren')}</div>
     <div class="day">Gestern</div><div class="tab">
-    ${logRow('16:20', 'Mia Muster', 'Versand angehalten nach 412 von 1.234 Mails', 'Impftermine im Januar')}
-    ${logRow('16:05', 'Mia Muster', 'Versand freigegeben an 1.234 Personen', 'Impftermine im Januar')}</div></div>
+    ${logRow('16:20', 'Mia Muster', 'Versand fortgesetzt', 'Neujahrsgruß 2027')}
+    ${logRow('16:05', 'Mia Muster', 'Versand angehalten nach 412 von 2.310 Mails', 'Neujahrsgruß 2027')}</div></div>
     <p class="m small" style="margin-top:10px">Ältere Einträge: <u>Mehr laden</u></p>`, phone), true);
-const auditObject = (phone) => shell('Entwürfe', `<p class="m small" style="margin:0 0 4px">‹ Alle Entwürfe</p><h1 style="font-size:24px">Unsere Sprechzeiten zwischen den Jahren</h1>
-  <div class="m small">Automatisch gespeichert um 10:42 · Zuletzt geändert von <b style="color:var(--fg)">Mia Muster</b> · <u>Verlauf ansehen</u></div>
-  <div class="hint small" style="margin-top:16px">„Verlauf ansehen“ öffnet das <b>Protokoll</b> mit dem Filter auf diesen Entwurf. Dieselbe Zeile steht auf der Seite eines Empfängers, einer Person, eines Tags, eines Formulars und eines Mailservers. Es gibt keine zweite Liste.</div>`, phone);
+const auditObject = (phone) => withLog(shell('Protokoll', `<p class="m small" style="margin:0 0 4px">‹ Zurück zum Entwurf</p>${pageHead('Protokoll', 'Wer wann was getan hat, bei diesem Kunden. Ohne Adressen von Empfängern.', '')}
+  <div class="row" style="gap:8px;margin-bottom:12px"><span class="fchip"><b>Entwurf:</b> Unsere Sprechzeiten zwischen den Jahren ${I.x}</span><span class="fchip add">${I.filter} Filter</span></div>
+  <div class="m small" style="margin-bottom:6px">4 Einträge · aufgerufen über „Verlauf ansehen“ am Entwurf</div>
+  <div class="log"><div class="day">Heute</div><div class="tab">
+  ${logRow('10:42', 'Mia Muster', 'Entwurf geändert (Text, Bild)', '')}
+  ${logRow('10:31', 'Mia Muster', 'Test-Mail verschickt an 1 Adresse', '', 'über den Assistenten')}
+  ${logRow('10:05', 'Clara Chef', 'Empfänger geändert: Tag „Patienteninfo“', '')}
+  ${logRow('09:58', 'Mia Muster', 'Entwurf angelegt', '')}</div></div>`, phone), true);
 
 // ------------------------------------------------------------------ 7: who gets the draft
-const audienceBox = (phone) => shell('Entwürfe', `${draftHead()}
-  <div class="${phone ? '' : 'row'}" style="gap:14px;align-items:flex-start;margin-top:14px">
-  <div class="panel" style="flex:1;min-width:0"><h3>Empfänger</h3>
-    <div class="small" style="margin-bottom:8px">Tags: ${chip('Patienteninfo', 'class="chip tag"')} <span class="m">· ohne Haken: alle Abonnenten</span></div>
-    <div style="font-size:22px;font-weight:600">1.234 Personen</div><div class="small" style="margin-bottom:8px">bekommen diesen Entwurf, Stand jetzt. <u>Liste ansehen</u></div>
-    <div class="small m"><b style="color:var(--fg)">Nicht dabei: 47</b> mit diesem Tag<br>31 abgemeldet · 9 unzustellbar · 5 Tag nur von Hand gesetzt · 2 unbestätigt <u>Ansehen</u></div></div>
-  ${phone ? '' : `<div class="panel" style="flex:1"><h3>So entsteht die Zahl</h3><div class="small">Es zählt, wer den Tag selbst eingetragen hat, angemeldet und zustellbar ist. Genau diese Liste bekommt die Mail bei der Freigabe. Ändert sich bis dahin etwas (Abmeldung, neue Anmeldung), stimmt die Liste beim Freigeben wieder.</div></div>`}</div>`, phone);
+const audienceBox = (phone) => shell('Entwürfe', studioBuild(phone, 'long'), phone);
 const audienceList = (phone) => shell('Empfänger', pageHead('Empfänger', 'Wer den Newsletter bekommt und wer nicht.', '') +
   `<div class="hint small" style="margin-bottom:12px">Sie sehen, wer den Entwurf <b>„Unsere Sprechzeiten zwischen den Jahren“</b> bekäme. <u>Zurück zum Entwurf</u></div>` +
   `<div style="position:relative">${filterBar(['<b>Bekommt Entwurf:</b> Unsere Sprechzeiten …'], '1.234').replace('Treffer auswählen · Tag setzen · Herunterladen', '<span class="seg"><span class="on">bekommt ihn (1.234)</span><span>nicht dabei (47)</span></span>')}</div>` +
@@ -259,21 +280,23 @@ const audienceList = (phone) => shell('Empfänger', pageHead('Empfänger', 'Wer 
 
 // ------------------------------------------------------------------ 5: drafts as list or tiles
 const DRAFTS = [
-  ['Unsere Sprechzeiten zwischen den Jahren', 'Patienteninfo · 1.234', 'Test-Mail verschickt', 'Mia Muster, heute 10:42', true],
-  ['Impftermine im Januar', 'alle Abonnenten · 2.310', 'noch nicht getestet', 'Clara Chef, gestern', false],
-  ['Neue Kollegin in der Praxis', 'alle Abonnenten · 2.310', 'noch nicht getestet', 'Mia Muster, 12.12.2026', false],
+  ['Unsere Sprechzeiten zwischen den Jahren', 'Patienteninfo · 1.234', 'Test-Mail verschickt', 'Mia Muster, heute 10:42', true, {}],
+  ['Impftermine im Januar', 'alle Abonnenten · 2.310', 'noch nicht getestet', 'Clara Chef, gestern', false, { body: 'Ab dem 7. Januar impfen wir wieder gegen Grippe. Termine gibt es online oder am Telefon.', img: 'Foto: Impfpass und Spritze', grad: 'linear-gradient(135deg,#d9f2e6,#8fd1b0)', cta: 'Impftermin buchen' }],
+  ['Neue Kollegin in der Praxis: Dr. Erika Beispiel übernimmt die Donnerstags-Sprechstunde', 'alle Abonnenten · 2.310', 'noch nicht getestet', 'Mia Muster, 12.12.2026', false, { body: 'Seit Dezember verstärkt Dr. Erika Beispiel unser Team. Sie ist donnerstags für Sie da.', img: 'Foto: Dr. Erika Beispiel', grad: 'linear-gradient(135deg,#fde6d2,#f4b183)', cta: 'Unser Team kennenlernen' }],
 ];
 const draftsHead = (mode, phone) => pageHead('Entwürfe', 'Newsletter schreiben, in der Vorschau ansehen, Test-Mail schicken und freigeben.', `<div class="seg"><span class="${mode === 'list' ? 'on' : ''}">${I.list}${phone ? '' : ' Liste'}</span><span class="${mode === 'tiles' ? 'on' : ''}">${I.grid}${phone ? '' : ' Kacheln'}</span></div>${btn(`${buttonIcon('Plus')}Neuer Entwurf`, 'p')}`);
-const thumbMail = (i, scale = 0.42) => `<div style="width:${520 * scale}px;height:100%;flex:none"><div style="width:520px;transform:scale(${scale});transform-origin:top left">${mail().replace('Unsere Sprechzeiten zwischen den Jahren', DRAFTS[i][0]).replace('max-width:100%', '')}</div></div>`;
-const draftTiles = (phone) => shell('Entwürfe', draftsHead('tiles', phone) + `<div class="tiles">${DRAFTS.map((d, i) => `<div class="dtile"><div class="thumb">${thumbMail(i)}</div><div class="meta"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${d[0]}</b><div class="m small">${d[1]}</div><div class="small ${d[4] ? 'okc' : 'm'}">${d[4] ? I.check : ''} ${d[2]}</div><div class="m small">Geändert: ${d[3]}</div></div></div>`).join('')}</div>`, phone);
-const draftList = (phone) => shell('Entwürfe', draftsHead('list', phone) + table('64px 2fr 1.3fr 1.2fr 1.3fr', ['', 'Betreff', 'Empfänger', 'Stand', 'Geändert'], DRAFTS.map((d, i) => [`<div style="width:56px;height:56px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--soft)">${thumbMail(i, 0.105)}</div>`, `<b>${d[0]}</b>`, d[1], `<span class="${d[4] ? 'okc' : 'm'}">${d[2]}</span>`, d[3]])), phone);
+const thumbMail = (i, scale = 0.42) => `<div style="width:${520 * scale}px;height:100%;flex:none"><div style="width:520px;transform:scale(${scale});transform-origin:top left">${mail({ title: DRAFTS[i][0], ...DRAFTS[i][5] }).replace('max-width:100%', '')}</div></div>`;
+const clamp2 = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+const draftsBar = `<div class="row" style="gap:8px;margin-bottom:12px"><div class="search" style="flex:1;min-width:180px"><span class="inp" style="display:block;color:var(--mut)">${buttonIcon('Search').replace('class="bs"', 'style="width:16px;height:16px;fill:none;stroke:var(--mut);stroke-width:2;vertical-align:-3px;margin-right:6px"')}Betreff suchen</span></div><span class="fchip"><b>Stand:</b> alle</span><span class="fchip add">${I.filter} Filter</span></div>`;
+const draftTiles = (phone) => shell('Entwürfe', draftsHead('tiles', phone) + draftsBar + `<div class="tiles">${DRAFTS.map((d, i) => `<div class="dtile"><div class="thumb">${thumbMail(i)}</div><div class="meta"><b style="${clamp2}" title="${d[0]}">${d[0]}</b><div class="m small">${d[1]}</div><div class="small ${d[4] ? 'okc' : 'm'}">${d[4] ? I.check : ''} ${d[2]}</div><div class="m small">Geändert: ${d[3]}</div></div></div>`).join('')}</div>`, phone);
+const draftList = (phone) => shell('Entwürfe', draftsHead('list', phone) + draftsBar + table('64px 2fr 1.3fr 1.2fr 1.3fr', ['', 'Betreff', 'Empfänger', 'Stand', 'Geändert'], DRAFTS.map((d, i) => [`<div style="width:56px;height:56px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--soft)">${thumbMail(i, 0.105)}</div>`, `<b style="${clamp2}">${d[0]}</b>`, d[1], `<span class="${d[4] ? 'okc' : 'm'}">${d[2]}</span>`, d[3]])), phone);
 
 // ------------------------------------------------------------------ 9 + 10: charts and widgets on the overview
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const SUBS = [1712, 1748, 1790, 1851, 1880, 1902, 1935, 1990, 2068, 2140, 2251, 2310];
 const IN = [52, 48, 61, 77, 45, 39, 50, 71, 96, 88, 130, 81];
 const OUT = [14, 12, 19, 16, 16, 17, 17, 16, 18, 16, 19, 22];
-const lineChart = (w, h, labelEvery = 1) => {
+const lineChart = (w, h, labelEvery = 1, hl = -1) => {
   const pad = { l: 40, r: 44, t: 10, b: 22 };
   const min = 1600, max = 2400;
   const x = (i) => pad.l + (i * (w - pad.l - pad.r)) / (SUBS.length - 1);
@@ -281,11 +304,22 @@ const lineChart = (w, h, labelEvery = 1) => {
   const ticks = [1600, 2000, 2400];
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Angemeldete Empfänger je Monat, von 1.712 auf 2.310">
     ${ticks.map((t) => `<line class="gridl" x1="${pad.l}" x2="${w - pad.r}" y1="${y(t)}" y2="${y(t)}"/><text class="axis" x="${pad.l - 6}" y="${y(t) + 4}" text-anchor="end">${t.toLocaleString('de-DE')}</text>`).join('')}
-    <path d="M${SUBS.map((v, i) => `${x(i)},${y(v)}`).join('L')}L${x(11)},${h - pad.b}L${x(0)},${h - pad.b}Z" fill="var(--s1)" opacity=".12"/>
     <polyline points="${SUBS.map((v, i) => `${x(i)},${y(v)}`).join(' ')}" fill="none" stroke="var(--s1)" stroke-width="2"/>
     <circle cx="${x(11)}" cy="${y(SUBS[11])}" r="4" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/>
     <text x="${x(11) + 7}" y="${y(SUBS[11]) + 4}" style="font-size:12px;font-weight:700;fill:var(--fg)">2.310</text>
-    ${MONTHS.map((m, i) => (i % labelEvery === 0 ? `<text class="axis" x="${x(i)}" y="${h - 6}" text-anchor="middle">${m}</text>` : '')).join('')}</svg>`;
+    ${MONTHS.map((m, i) => (i % labelEvery === 0 || i === hl ? `<text class="axis" x="${x(i)}" y="${h - 6}" text-anchor="middle" ${i === hl ? 'style="font-weight:700;fill:var(--fg)"' : ''}>${m}</text>` : '')).join('')}
+    ${hl < 0 ? '' : (() => {
+      const bw = 172, bh = 62, px = x(hl), py = y(SUBS[hl]);
+      const right = px + 12 + bw < w - 4;
+      const bx = right ? px + 12 : px - 12 - bw;
+      const by = right ? Math.min(py + 14, h - pad.b - bh - 2) : Math.max(pad.t, py - bh - 12);
+      return `<line x1="${px}" x2="${px}" y1="${pad.t}" y2="${h - pad.b}" stroke="var(--mut)" stroke-dasharray="3 3"/>
+      <circle cx="${px}" cy="${py}" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/>
+      <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" fill="var(--bg)" stroke="var(--line)"/>
+      <text x="${bx + 10}" y="${by + 19}" style="font-size:13px;font-weight:700;fill:var(--fg)">${MONTHS[hl] === 'Sep' ? 'September' : MONTHS[hl]} 2026</text>
+      <text x="${bx + 10}" y="${by + 36}" style="font-size:12px;fill:var(--fg)">${SUBS[hl].toLocaleString('de-DE')} angemeldet</text>
+      <text x="${bx + 10}" y="${by + 52}" style="font-size:12px;fill:var(--mut)">+${IN[hl]} neu · −${OUT[hl]} abgemeldet</text>`;
+    })()}</svg>`;
 };
 const barChart = (w, h, labelEvery = 1) => {
   const pad = { l: 30, r: 8, t: 10, b: 22 };
@@ -299,36 +333,54 @@ const barChart = (w, h, labelEvery = 1) => {
     ${IN.map((v, i) => bar(cx(i) - bw - 1, v, 'var(--s1)') + bar(cx(i) + 1, OUT[i], 'var(--s2)')).join('')}
     ${MONTHS.map((m, i) => (i % labelEvery === 0 ? `<text class="axis" x="${cx(i)}" y="${h - 6}" text-anchor="middle">${m}</text>` : '')).join('')}</svg>`;
 };
-const CAMPAIGNS = [['Impftermine im Januar', 2240, 31], ['Neue Kollegin', 2198, 24], ['Grippeschutz', 2105, 40], ['Urlaub im Sommer', 1960, 18], ['Neue Website', 1875, 22]];
+const CAMPAIGNS = [['Adventsgruß', 2240, 31], ['Neue Kollegin', 2198, 24], ['Grippeschutz', 2105, 40], ['Urlaub im Sommer', 1960, 18], ['Neue Website', 1875, 22]];
 const campaignBars = () => `<div class="small">${CAMPAIGNS.map(([n, ok, bad]) => `<div style="display:grid;grid-template-columns:130px 1fr 110px;gap:8px;align-items:center;margin:6px 0"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</span><span style="display:flex;gap:2px;height:12px"><span style="width:${(ok / 2400) * 100}%;background:var(--s1);border-radius:3px 0 0 3px"></span><span style="width:${(bad / 2400) * 100}%;background:var(--s2);border-radius:0 3px 3px 0"></span></span><span class="m" style="text-align:right">${bad} gescheitert</span></div>`).join('')}</div>`;
 const legend = (a, b) => `<div class="row small" style="gap:14px;margin:4px 0 2px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--s1);margin-right:5px"></span>${a}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--s2);margin-right:5px"></span>${b}</span></div>`;
 const chartCss = '<style>:root{--s1:#257de0;--s2:#f47230}.dark{--s1:#338ced;--s2:#e76624}</style>';
 const stat = (t, v, s, extra = '') => `<div class="w"${extra}><div class="t">${t}</div><div class="v">${v}</div><div class="m small">${s}</div></div>`;
+const warnLine = `<div class="hint small" style="border-left-color:#b45309;margin-bottom:12px;display:flex;gap:10px;justify-content:space-between;align-items:center"><span class="warnc" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${I.warn} 2 Hinweise: 1 DNS-Eintrag fehlt · 9 Adressen unzustellbar</span><u style="white-space:nowrap">Ansehen</u></div>`;
 const overview = (phone, edit = false) => {
-  const bar = (size) => (edit ? `<div class="wbar"><span>${I.grip}</span><span>${size}</span><span>${I.x}</span></div>` : '');
+  const bar = (size) => (edit ? `<div class="wbar">${phone ? `<span>${I.up}</span><span>${I.down}</span>` : `<span>${I.grip}</span>`}<span>${size}</span><span>${I.x}</span></div>` : '');
   const ranges = `<div class="seg"><span>30 Tage</span><span class="on">12 Monate</span></div>`;
   const head = pageHead('Übersicht', 'Wie es um den Newsletter steht.', edit ? `${btn('Kachel hinzufügen')}${btn('Fertig', 'p')}` : `${phone ? '' : ranges}${btn('Anpassen')}`);
-  return chartCss + shell('Übersicht', head +
-    (edit ? '<div class="hint small" style="margin-bottom:12px">Kacheln ziehen zum Verschieben, Größe mit S/M/L, entfernen mit ×. Warnungen bleiben immer oben und lassen sich nicht ausblenden. <u>Auf Standard zurücksetzen</u></div>' : '') +
+  const st = (a, b, c) => edit ? `<div class="w">${bar('S')}<div class="t">${a}</div><div class="v">${b}</div><div class="m small">${c}</div></div>` : stat(a, b, c);
+  return chartCss + shell('Übersicht', head + warnLine +
+    (edit ? `<div class="hint small" style="margin-bottom:12px">${phone ? 'Mit ↑ ↓ verschieben' : 'Ziehen zum Verschieben'}, Größe mit S/M/L, entfernen mit ×. Die Hinweis-Zeile oben bleibt immer. <u>Auf Standard zurücksetzen</u></div>` : '') +
     `<div class="wgrid ${edit ? 'edit' : ''}">
-      ${stat('Angemeldet', '2.310', '+59 in 30 Tagen', '')}${stat('Unbestätigt', '41', 'warten auf Bestätigung')}${stat('Abgemeldet', '214', '22 in 30 Tagen')}${stat('Unzustellbar', '9', 'letzte Sendung gescheitert')}
+      ${st('Angemeldet', '2.310', '+59 in 30 Tagen')}${st('Unbestätigt', '41', 'warten auf Bestätigung')}${st('Abgemeldet', '214', '22 in 30 Tagen')}${st('Unzustellbar', '9', 'letzte Sendung gescheitert')}
       <div class="w wide2" style="grid-column:span 2">${bar('M')}<div class="t">Angemeldete Empfänger</div>${lineChart(460, 150, phone ? 3 : 1)}</div>
       <div class="w wide2" style="grid-column:span 2">${bar('M')}<div class="t">Neue Anmeldungen und Abmeldungen je Monat</div>${legend('Anmeldungen', 'Abmeldungen')}${barChart(460, 128, phone ? 3 : 1)}</div>
       <div class="w wide2" style="grid-column:span 2">${bar('M')}<div class="t">Letzte Versände: zugestellt und gescheitert</div>${legend('zugestellt', 'gescheitert')}${campaignBars()}</div>
-      <div class="w" >${bar('S')}<div class="t">Laufender Versand</div><div style="font-weight:600;margin:4px 0">Impftermine im Januar</div><div style="height:8px;border-radius:99px;background:var(--soft);overflow:hidden"><div style="width:62%;height:100%;background:var(--s1)"></div></div><div class="m small" style="margin-top:4px">1.432 von 2.310 · <u>Anhalten</u></div></div>
+      <div class="w" >${bar('S')}<div class="t">Laufender Versand</div><div style="font-weight:600;margin:4px 0">Neujahrsgruß 2027</div><div style="height:8px;border-radius:99px;background:var(--soft);overflow:hidden"><div style="width:62%;height:100%;background:var(--s1)"></div></div><div class="m small" style="margin-top:4px">1.432 von 2.310 · <u>Anhalten</u></div></div>
       <div class="w">${bar('S')}<div class="t">Entwürfe in Arbeit</div><div class="v">3</div><div class="m small">1 bereit zur Freigabe</div></div>
     </div>`, phone);
 };
-const chartDetail = (phone) => chartCss + shell('Übersicht', `<p class="m small" style="margin:0 0 4px">‹ Übersicht</p>${pageHead('Angemeldete Empfänger', 'Entwicklung der Abonnenten. Zeigen Sie mit der Maus auf einen Monat für die genauen Zahlen.', `<div class="seg"><span>30 Tage</span><span class="on">12 Monate</span><span>Alles</span></div>`)}
-  <div class="w" style="position:relative">${lineChart(phone ? 360 : 900, phone ? 200 : 260, phone ? 3 : 1)}
-    ${phone ? '' : '<div style="position:absolute;left:640px;top:40px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 4px 14px #0002" class="small"><b>September 2026</b><br>2.068 angemeldet<br>+96 neu · −18 abgemeldet</div>'}</div>
+// 10: catalog of tiles
+const CATALOG = [
+  ['Angemeldet, Unbestätigt, Abgemeldet, Unzustellbar', 'Zahlen', true],
+  ['Angemeldete Empfänger', 'Linie über 12 Monate', true],
+  ['Neue Anmeldungen und Abmeldungen', 'Balken je Monat', true],
+  ['Letzte Versände', 'zugestellt und gescheitert', true],
+  ['Laufender Versand', 'Fortschritt, Anhalten', true],
+  ['Entwürfe in Arbeit', 'Zahl und Stand', true],
+  ['Letzter Versand', 'Zustell- und Abmeldequote', false],
+  ['Neueste Einträge im Protokoll', 'wer zuletzt was geändert hat', false],
+  ['Stand der Domains', 'sind alle DNS-Einträge da?', false],
+  ['Heute versendet', 'und Grenzen des Mailservers', false],
+];
+const catalog = (phone) => overview(phone, true) + `<div class="scrim"><div class="dlg" style="width:${phone ? 'auto' : '560px'}"><h2>Kachel hinzufügen</h2>
+  ${CATALOG.map(([n, d, on]) => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>${n}</b><div class="m small">${d}</div></div>${on ? `<span class="m small" style="white-space:nowrap">${I.check} schon da</span>` : btn('Hinzufügen')}</div>`).join('')}
+  <div class="actions"><span class="btn">Schließen</span></div></div></div>`;
+const chartDetail = (phone) => chartCss + shell('Übersicht', `<p class="m small" style="margin:0 0 4px">‹ Übersicht</p>${pageHead('Angemeldete Empfänger', 'Entwicklung der Abonnenten. Zeigen Sie auf einen Monat (oder tippen Sie ihn an) für die genauen Zahlen.', `<div class="seg"><span>30 Tage</span><span class="on">12 Monate</span><span>Alles</span></div>`)}
+  <div class="w">${lineChart(phone ? 360 : 900, phone ? 220 : 260, phone ? 3 : 1, 8)}</div>
   <div class="row small" style="justify-content:space-between;margin-top:10px"><span class="m">Darunter dieselben Zahlen als Tabelle (für Bildschirmleser und zum Abschreiben).</span><u>Tabelle zeigen</u></div>`, phone);
 
 // ------------------------------------------------------------------ 12: domains and website
 const state = (ok, text) => `<span class="${ok ? 'okc' : 'warnc'}" style="white-space:nowrap">${ok ? I.check : I.warn} ${text}</span>`;
-const dnsTable = (rows) => table('70px 1.2fr 2fr 170px', ['Art', 'Name', 'Wert', 'Stand'], rows.map(([t, n, v, ok, s]) => [`<b class="dns">${t}</b>`, `<span class="dns">${n}</span>`, `<span class="dns" style="word-break:break-all">${v}</span>`, state(ok, s)]));
+const copy = `<span class="m" title="Kopieren" style="margin-left:6px">${I.copy}</span>`;
+const dnsTable = (rows) => table('70px 1.2fr 2fr 170px', ['Art', 'Name', 'Wert', 'Stand'], rows.map(([t, n, v, ok, s]) => [`<b class="dns">${t}</b>`, `<span class="dns">${n}</span>${copy}`, `<span class="dns" style="word-break:break-all">${v}</span>${copy}`, state(ok, s)]));
 const domains = (phone) => withDomains(shell('Domains &amp; Website', pageHead('Domains &amp; Website', 'Ihre Domains, die nötigen DNS-Einträge und die Anbindung Ihrer Website. Alles an einer Stelle.', btn(`${buttonIcon('Plus')}Domain hinzufügen`)) +
-  `<div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:17px">beispielpraxis.example.test</b><div class="small" style="margin-top:4px">${chip('Absender: news@…')} ${chip('Senden im Namen dieser Domain')}</div></div><span class="row" style="gap:8px">${state(false, '1 Eintrag fehlt')}${btn('Jetzt prüfen')}</span></div>
+  `<div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:17px">beispielpraxis.example.test</b><div class="small" style="margin-top:4px">${chip('Absender: news@…')} ${chip('Senden im Namen dieser Domain')}</div></div><span class="row" style="gap:8px">${state(false, '1 Eintrag fehlt')}${btn('Jetzt prüfen')}<span class="m small"><u>Entfernen</u></span></span></div>
    <p class="m small" style="margin:10px 0">Diese Einträge legen Sie beim Anbieter Ihrer Domain an. Danach prüft das System sie selbst, jeden Tag und auf Knopfdruck.</p>
    ${dnsTable([
     ['TXT', '@', 'v=spf1 include:mail.example.test ~all', true, 'gefunden'],
@@ -336,10 +388,19 @@ const domains = (phone) => withDomains(shell('Domains &amp; Website', pageHead('
     ['TXT', '_dmarc', 'v=DMARC1; p=none; rua=mailto:…', true, 'gefunden'],
   ])}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:17px">news.beispielpraxis.example.test</b><div class="small" style="margin-top:4px">${chip('Adresse in E-Mails (Standard)')} ${chip('Formular „Website“')}</div></div><span class="row" style="gap:8px">${state(true, 'eingerichtet')}${btn('Jetzt prüfen')}</span></div>
-   ${dnsTable([['CNAME', 'news', 'newsletter.example.test', true, 'gefunden, HTTPS gültig']])}</div>
+   ${dnsTable([['CNAME', 'news', 'newsletter.example.test', true, 'gefunden, HTTPS gültig']])}
+   <p class="m small" style="margin:8px 0 0">Entfernen geht erst, wenn kein Formular und keine Adresse in E-Mails diese Domain mehr nutzt.</p></div>
+  <div class="card"><b style="font-size:17px">Adresse in E-Mails</b><div class="m small" style="margin:2px 0 8px">Über diese Adresse laufen Abmelde- und Bestätigungslinks sowie Bilder in Ihren Mails.</div>
+   ${[['Systemadresse', 'newsletter.example.test', false], ['Eigene Subdomain', 'news.beispielpraxis.example.test', true], ['Seite auf Ihrer Website', 'beispielpraxis.example.test/newsletter (PHP-Baustein)', false]].map(([a, b, on]) => `<div class="small" style="display:flex;gap:8px;align-items:center;margin:5px 0"><span style="width:16px;height:16px;border-radius:99px;border:2px solid ${on ? '#0054a3' : 'var(--line)'};box-shadow:inset 0 0 0 3px var(--card);background:${on ? '#0054a3' : 'transparent'};flex:none"></span><span><b>${a}</b> <span class="m">${b}</span></span></div>`).join('')}</div>
   <div class="card"><div class="row" style="justify-content:space-between"><div><b style="font-size:17px">Website-Anbindung</b><div class="m small">Anmeldeformulare und Bestätigungsseiten auf Ihrer eigenen Website (PHP-Baustein)</div></div>${state(true, 'zuletzt Kontakt heute 09:14')}</div>
    <div class="small" style="margin-top:8px">Schlüssel: eingerichtet · <u>Neuen Schlüssel erzeugen</u> · <u>Anleitung und Download</u> · Sicherheitsprüfung (Turnstile): an</div></div>`, phone), true);
 
+const domainAdd = (phone) => domains(phone) + `<div class="scrim"><div class="dlg" style="width:${phone ? 'auto' : '560px'}"><h2>Domain hinzufügen</h2>
+  <div class="lbl" style="margin-top:0">Domain</div><div class="inp" style="min-height:36px;padding:7px 10px">praxis-news.example.test</div>
+  <div class="lbl">Wofür?</div>
+  ${[['Absender', 'Mails kommen von einer Adresse dieser Domain', true], ['Adresse in E-Mails', 'Links und Bilder laufen über diese Domain', false], ['Website', 'Anmeldeformulare auf dieser Website', false]].map(([a, b, on]) => `<div class="small" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><span style="width:16px;height:16px;border:1.5px solid ${on ? '#0054a3' : 'var(--line)'};border-radius:4px;background:${on ? '#0054a3' : 'transparent'};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none">${on ? I.check.replace('width="14" height="14"', 'width="12" height="12"') : ''}</span><span><b>${a}</b><br><span class="m">${b}</span></span></div>`).join('')}
+  <p class="m small">Danach zeigt die Seite die DNS-Einträge, die Sie beim Anbieter Ihrer Domain anlegen. Das System prüft sie dann selbst.</p>
+  <div class="actions"><span class="btn">Abbrechen</span><span class="btn p">Weiter: DNS-Einträge zeigen</span></div></div></div>`;
 
 // ------------------------------------------------------------------ alternatives and states
 const bad = (t) => `<div class="hint small" style="border-left-color:var(--bad);margin-bottom:12px">${t}</div>`;
@@ -468,24 +529,26 @@ const wide = { desktop: [1280, 800] };
 const views = [
   ['6-1-gestalten', 'Bild 6.1 · Entwurf: Gestalten im Baukasten', (p) => shell('Entwürfe', studioBuild(p), p), wide],
   ['6-2-text-aendern', 'Bild 6.2 · Entwurf: Text direkt in der Mail ändern (auch fremdes HTML)', (p) => shell('Entwürfe', studioText(p), p), wide],
-  ['6-3-vollbild', 'Bild 6.3 · Entwurf: Vollbild mit Handy-Vorschau', (p) => extraCss + studioFull(p), wide],
+  ['6-3-vollbild', 'Bild 6.3 · Entwurf: Vollbild zum Gestalten (Handy: Reiter „Vorschau“)', (p) => (p ? shell('Entwürfe', studioFull(p), p) : extraCss + studioFull(p)), wide],
   ['6-4-html', 'Bild 6.4 · Entwurf: HTML für Fachleute', (p) => shell('Entwürfe', studioHtml(p), p), { ...wide, phone: false }],
   ['6-5-umwandeln', 'Bild 6.5 · Entwurf: fremde Mail in Bausteine umwandeln', (p) => shell('Entwürfe', studioConvert(p), p), wide],
   ['8-1-filter', 'Bild 8.1 · Empfänger: Filter als Chips, Tag-Regel als Satz', (p) => shell('Empfänger', filters1(p), p)],
   ['8-2-tags', 'Bild 8.2 · Filter „Tags“: drei Fächer statt und/oder-Auswahl', (p) => shell('Empfänger', filters2(p), p)],
   ['8-4-ansichten', 'Bild 8.4 · Gespeicherte Ansichten', (p) => shell('Empfänger', viewsMenu(p), p)],
-  ['8-5-entwurf', 'Bild 8.5 · Dieselbe Tag-Regel am Entwurf: an wen?', (p) => draftAudience(p), wide],
+  ['8-5-entwurf', 'Bild 8.5 · Dieselbe Tag-Regel am Entwurf, im Versand-Bereich', (p) => draftAudience(p), wide],
   ['8-6-zeilen', 'Bild 8.6 · Verworfen: Zeilen mit Auswahlfeldern für UND/ODER', (p) => shell('Empfänger', rowBuilder(p), p)],
   ['11-1-protokoll', 'Bild 11.1 · Protokoll mit Filtern nach Person, Bereich und Zeit', (p) => audit(p)],
-  ['11-2-verlauf', 'Bild 11.2 · Verlauf am Objekt führt ins Protokoll', (p) => auditObject(p)],
-  ['7-1-zahl', 'Bild 7.1 · Entwurf: wer ihn bekommt, und wer nicht', (p) => audienceBox(p), wide],
+  ['11-2-verlauf', 'Bild 11.2 · Protokoll, gefiltert auf einen Entwurf', (p) => auditObject(p)],
+  ['7-1-zahl', 'Bild 7.1 · Entwurf: Empfänger im Versand-Bereich aufgeklappt', (p) => audienceBox(p), wide],
   ['7-2-liste', 'Bild 7.2 · Empfänger mit dem Filter „bekommt Entwurf“', (p) => audienceList(p)],
   ['5-1-kacheln', 'Bild 5.1 · Entwürfe als Kacheln mit Mini-Vorschau', (p) => draftTiles(p)],
   ['5-2-liste', 'Bild 5.2 · Entwürfe als Liste', (p) => draftList(p)],
   ['9-1-uebersicht', 'Bild 9.1 · Übersicht mit Diagrammen', (p) => overview(p), wide],
   ['9-2-detail', 'Bild 9.2 · Ein Diagramm groß, mit genauen Zahlen', (p) => chartDetail(p)],
+  ['10-2-katalog', 'Bild 10.2 · Kachel hinzufügen', (p) => catalog(p), wide],
   ['10-1-anpassen', 'Bild 10.1 · Übersicht anpassen: Kacheln verschieben, Größe, entfernen', (p) => overview(p, true), wide],
   ['12-1-domains', 'Bild 12.1 · Neuer Menüpunkt „Domains & Website“', (p) => domains(p)],
+  ['12-3-hinzufuegen', 'Bild 12.3 · Domain hinzufügen', (p) => domainAdd(p)],
   ['6-0-variante-b', 'Bild 6.0 · Verworfene Variante B: Baukasten als eigene Vollbild-Ansicht', (p) => variantB(p), wide],
   ['6-6-nicht-gespeichert', 'Bild 6.6 · Zustand: Änderung nicht gespeichert (Verbindung weg)', (p) => notSaved(p), wide],
   ['6-7-nur-ansehen', 'Bild 6.7 · Zustand: ohne Recht „Versand bearbeiten“', (p) => readOnly(p), wide],

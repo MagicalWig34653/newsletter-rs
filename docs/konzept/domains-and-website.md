@@ -30,16 +30,37 @@ Beispieldaten.
 | „Absender-Domain vorbereiten“ (SPF, DKIM, DMARC als Erklärung) | Mailserver | Domain-Karte mit echten Einträgen und Prüfung |
 | Domain-Prüfung je Mailserver (SPF, DKIM, DMARC, Sperrlisten; Konzept „Zustellbarkeit“, angenommen 19.12.) | geplant „Zustellung“ | Prüfergebnis der DNS-Einträge erscheint auf der Domain-Karte; Sperrlisten und Rückläufer bleiben bei „Zustellung“ |
 | Senden im Namen einer anderen Domain (D0973A91) | noch nicht gebaut | Domain-Karte mit Verwendung „Senden im Namen“; Schlüssel und Regeln legt das eigene Konzept fest |
-| MCP `customer_link_check`, `optin_way_link_address` | Assistent | bleiben; neu `domains` und `domain_check` |
+| MCP `customer_link_check`, `optin_way_link_address` | Assistent | bleiben; neu `domains`, `domain_check`, `domain_add`, `domain_remove`, `link_address_set` |
 
 ## So sieht es aus
 
 ![Bild 12.1](../../target/concept-images/12-1-domains-desktop-hell.png)
 
-*Bild 12.1 · Domains & Website mit zwei Domains und der Website-Anbindung. Hier prüfen: Ist sofort klar, welcher Eintrag
-fehlt und wo man ihn anlegt?*
+*Bild 12.1 · Domains & Website mit zwei Domains, der Wahl „Adresse in E-Mails“ und der Website-Anbindung. Hier prüfen:
+Ist sofort klar, welcher Eintrag fehlt, wo man ihn kopiert und wo man die Adresse in E-Mails wählt?*
 
-Auf dem Handy werden die Tabellen zu Karten je Eintrag (Bild 12.1 „Handy“ im Anhang).
+| 12.1 Rechner dunkel | 12.1 Handy hell | 12.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/12-1-domains-desktop-dunkel.png) | ![](../../target/concept-images/12-1-domains-phone-hell.png) | ![](../../target/concept-images/12-1-domains-phone-dunkel.png) |
+
+- **Kopieren:** Neben Name und Wert jedes DNS-Eintrags steht ein Kopier-Zeichen; ein Klick kopiert genau diesen Text
+  (Rückmeldung „Kopiert“).
+- **Adresse in E-Mails:** Die Wahl aus den Einstellungen zieht hierher: Systemadresse, eigene Subdomain oder Seite auf der
+  eigenen Website. Wählbar ist nur, was eingerichtet und geprüft ist; sonst steht dort, was fehlt.
+- **Entfernen:** an jeder Domain. Wird sie noch genutzt (Absender, Adresse in E-Mails, Formular), ist „Entfernen“
+  gesperrt und der Satz darunter nennt, was sie nutzt. Sonst fragt die Seite nach und entfernt nur den Eintrag in der
+  Verwaltung, nie etwas beim Anbieter der Domain.
+
+Auf dem Handy werden die Tabellen zu Karten je Eintrag (Bild 12.1 Handy, unten neben dem Rechner-Bild).
+
+![Bild 12.3](../../target/concept-images/12-3-hinzufuegen-desktop-hell.png)
+
+*Bild 12.3 · „Domain hinzufügen“: Name und Zweck wählen, danach zeigt die Karte die nötigen Einträge. Hier prüfen: Reichen
+die drei Zwecke, und ist klar, dass erst danach DNS-Einträge kommen?*
+
+| 12.3 Rechner dunkel | 12.3 Handy hell | 12.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/12-3-hinzufuegen-desktop-dunkel.png) | ![](../../target/concept-images/12-3-hinzufuegen-phone-hell.png) | ![](../../target/concept-images/12-3-hinzufuegen-phone-dunkel.png) |
 
 ## Verworfene Variante und Zustände
 
@@ -55,7 +76,11 @@ mit je einem Teil der DNS-Hinweise, und „Senden im Namen“ bräuchte einen vi
 
 ![Bild 12.2](../../target/concept-images/12-2-nicht-geprueft-desktop-hell.png)
 
-*Bild 12.2 · Prüfung hat nicht geklappt.*
+*Bild 12.2 · Prüfung hat nicht geklappt. Hier prüfen: Ist klar, dass „nicht geprüft“ nicht „fehlt“ heißt?*
+
+| 12.2 Rechner dunkel | 12.2 Handy hell | 12.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/12-2-nicht-geprueft-desktop-dunkel.png) | ![](../../target/concept-images/12-2-nicht-geprueft-phone-hell.png) | ![](../../target/concept-images/12-2-nicht-geprueft-phone-dunkel.png) |
 
 ## Technik
 
@@ -65,7 +90,9 @@ mit je einem Teil der DNS-Hinweise, und „Senden im Namen“ bräuchte einen vi
 - **Eine DNS-Prüfung** für alles (die geplante aus „Zustellbarkeit“, Paket A), mit Gegenprobe; Fehler heißen „nicht
   geprüft“, nie „fehlt“.
 - Täglicher Lauf im vorhandenen Versandlauf; Warnung in der Übersicht, wenn ein genutzter Eintrag fehlt.
-- MCP: `domains` (lesen mit Einträgen und Stand), `domain_check` (jetzt prüfen). Rechte wie in Frage 3.
+- MCP: `domains` (lesen mit Einträgen und Stand), `domain_check` (jetzt prüfen), `domain_add` (Name und Zweck, Antwort
+  mit den nötigen Einträgen), `domain_remove` (abgelehnt mit Grund, solange genutzt) und `link_address_set` (Systemadresse,
+  Subdomain oder Website-Seite; abgelehnt, solange nicht eingerichtet). Rechte wie in Frage 3.
 - E2E mit eigenem Test-DNS (Container `newsletter-rs-e2e-dns`): Eintrag fehlt → „fehlt“, angelegt → „gefunden“.
 
 ## Baureihenfolge

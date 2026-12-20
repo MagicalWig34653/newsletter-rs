@@ -33,15 +33,31 @@ Rückläufer.
 
 ![Bild 9.1](../../target/concept-images/9-1-uebersicht-desktop-hell.png)
 
-*Bild 9.1 · Übersicht mit den drei Diagrammen als Kacheln (Rechner 1280 × 800). Hier prüfen: Sind die Diagramme ohne
-Erklärung lesbar?*
+*Bild 9.1 · Übersicht mit den drei Diagrammen als Kacheln (Rechner 1280 × 800). Hinweise wie „DNS-Eintrag fehlt“ stehen
+in einer Zeile ganz oben. Hier prüfen: Sind die Diagramme ohne Erklärung lesbar?*
+
+| 9.1 Rechner dunkel | 9.1 Handy hell | 9.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/9-1-uebersicht-desktop-dunkel.png) | ![](../../target/concept-images/9-1-uebersicht-phone-hell.png) | ![](../../target/concept-images/9-1-uebersicht-phone-dunkel.png) |
 
 ![Bild 9.2](../../target/concept-images/9-2-detail-desktop-hell.png)
 
-*Bild 9.2 · Großansicht „Angemeldete Empfänger“ mit genauer Zahl beim Zeigen auf einen Monat.*
+*Bild 9.2 · Großansicht „Angemeldete Empfänger“: Zeigen auf September markiert den Monat mit Linie und Punkt, die
+Zahlen stehen daneben, ohne die Linie zu verdecken. Hier prüfen: Sind die genauen Zahlen so gut zu lesen?*
 
-Dunkel und auf dem Handy siehe Anhang (Bilder 9.1 „dunkel“ und „Handy“): die Farben sind für dunkel eigens gewählt und auf
-Farbsehschwäche geprüft, jede Reihe hat zusätzlich eine Beschriftung.
+| 9.2 Rechner dunkel | 9.2 Handy hell | 9.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/9-2-detail-desktop-dunkel.png) | ![](../../target/concept-images/9-2-detail-phone-hell.png) | ![](../../target/concept-images/9-2-detail-phone-dunkel.png) |
+
+Dunkel und auf dem Handy stehen unter den Bildern 9.1 und 9.2: die Farben sind für dunkel eigens gewählt und auf
+Farbsehschwäche geprüft, jede Reihe hat zusätzlich eine Beschriftung. Die Linie hat keine Fläche darunter, weil die
+Achse nicht bei 0 beginnt; eine Fläche würde Wachstum größer zeigen, als es ist.
+
+## Verworfene Variante
+
+Verworfen: ein großes Diagramm mit allen Reihen und zwei Achsen (Abonnenten links, Anmeldungen je Monat rechts). Zwei
+Achsen verleiten zu falschen Vergleichen und sind auf dem Handy unlesbar. Ebenfalls verworfen: eine fertige
+Diagramm-Bibliothek. Für drei schlichte Diagramme reicht SVG; eine Bibliothek brächte viel Code und eigene Farben mit.
 
 ## Zustände
 
@@ -55,11 +71,19 @@ Farbsehschwäche geprüft, jede Reihe hat zusätzlich eine Beschriftung.
 
 ![Bild 9.3](../../target/concept-images/9-3-neu-desktop-hell.png)
 
-*Bild 9.3 · Neuer Kunde ohne Daten.*
+*Bild 9.3 · Neuer Kunde ohne Daten. Hier prüfen: Sind die Sätze statt leerer Achsen hilfreich?*
+
+| 9.3 Rechner dunkel | 9.3 Handy hell | 9.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/9-3-neu-desktop-dunkel.png) | ![](../../target/concept-images/9-3-neu-phone-hell.png) | ![](../../target/concept-images/9-3-neu-phone-dunkel.png) |
 
 ![Bild 9.4](../../target/concept-images/9-4-laden-desktop-dunkel.png)
 
-*Bild 9.4 · Laden mit Platzhaltern, dunkel.*
+*Bild 9.4 · Laden mit Platzhaltern, dunkel. Hier prüfen: Springt nichts, wenn die Zahlen kommen?*
+
+| 9.4 Rechner hell | 9.4 Handy hell | 9.4 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/9-4-laden-desktop-hell.png) | ![](../../target/concept-images/9-4-laden-phone-hell.png) | ![](../../target/concept-images/9-4-laden-phone-dunkel.png) |
 
 ## Technik
 

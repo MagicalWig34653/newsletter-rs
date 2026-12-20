@@ -26,14 +26,33 @@ Eine schlichte Liste: Betreff, „Angelegt am“, Etikett „Entwurf“. Keine V
 
 ![Bild 5.1](../../target/concept-images/5-1-kacheln-desktop-hell.png)
 
-*Bild 5.1 · Kacheln mit Mini-Vorschau. Hier prüfen: Erkennt man die Mails an der Vorschau wieder, und reichen die vier
+*Bild 5.1 · Kacheln mit Mini-Vorschau; jede Kachel zeigt ihre eigene Mail (Bild, Text, Knopf), ein langer Betreff
+bricht nach zwei Zeilen mit „…“ ab. Hier prüfen: Erkennt man die Mails an der Vorschau wieder, und reichen die vier
 Angaben?*
+
+| 5.1 Rechner dunkel | 5.1 Handy hell | 5.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/5-1-kacheln-desktop-dunkel.png) | ![](../../target/concept-images/5-1-kacheln-phone-hell.png) | ![](../../target/concept-images/5-1-kacheln-phone-dunkel.png) |
+
+Über den Kacheln steht dieselbe Filterleiste wie in allen Listen (Konzept 8): Suche im Betreff, „Stand“ (getestet, noch
+nicht getestet), „Geändert von“.
 
 ![Bild 5.2](../../target/concept-images/5-2-liste-desktop-hell.png)
 
-*Bild 5.2 · Liste mit kleinem Vorschaubild.*
+*Bild 5.2 · Liste mit kleinem Vorschaubild. Hier prüfen: Reicht das kleine Bild, oder soll die Liste ohne Bild sein?*
 
-Auf dem Handy stehen die Kacheln untereinander (Bild 5.1 „Handy“ im Anhang).
+| 5.2 Rechner dunkel | 5.2 Handy hell | 5.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/5-2-liste-desktop-dunkel.png) | ![](../../target/concept-images/5-2-liste-phone-hell.png) | ![](../../target/concept-images/5-2-liste-phone-dunkel.png) |
+
+Auf dem Handy stehen die Kacheln untereinander (Bild 5.1 Handy, unten neben dem Rechner-Bild). Die Wahl Liste/Kacheln
+merkt sich die Verwaltung je Person.
+
+## Verworfene Variante
+
+Verworfen: nur Kacheln, ohne Liste. Bei vielen Entwürfen findet man in einer Liste schneller den richtigen, und sie
+lässt sich nach Spalten sortieren. Ebenfalls verworfen: echte Bilder der Mail beim Speichern erzeugen. Das bräuchte einen
+Browser auf dem Server und Speicher je Fassung; die verkleinerte Vorschau unten kommt ohne beides aus.
 
 ## Zustände
 
@@ -47,7 +66,11 @@ Auf dem Handy stehen die Kacheln untereinander (Bild 5.1 „Handy“ im Anhang).
 
 ![Bild 5.3](../../target/concept-images/5-3-leer-desktop-hell.png)
 
-*Bild 5.3 · Noch keine Entwürfe.*
+*Bild 5.3 · Noch keine Entwürfe. Hier prüfen: Ist der nächste Schritt klar?*
+
+| 5.3 Rechner dunkel | 5.3 Handy hell | 5.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/5-3-leer-desktop-dunkel.png) | ![](../../target/concept-images/5-3-leer-phone-hell.png) | ![](../../target/concept-images/5-3-leer-phone-dunkel.png) |
 
 ## Technik
 

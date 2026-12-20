@@ -5,7 +5,8 @@ Skizzen mit erfundenen Beispieldaten.
 
 ## Kurz
 
-- Am Entwurf steht groß **„1.234 Personen“** mit „Liste ansehen“, darunter **„Nicht dabei: 47“** mit Gründen
+- Am Entwurf steht in der rechten Spalte **„Versand“** (dieselbe Spalte wie in Konzept 6, kein eigener Kasten) groß
+  **„1.234 Personen“** mit „Liste ansehen“, darunter **„Nicht dabei: 47“**. Ein Klick klappt die Gründe auf
   (abgemeldet, unzustellbar, Tag nur von Hand gesetzt, unbestätigt).
 - „Liste ansehen“ öffnet die **Empfängerliste mit dem Filter „bekommt Entwurf …“** (Konzept 8). Dort umschaltbar
   „bekommt ihn“ / „nicht dabei“. Keine zweite Liste, Suche und Herunterladen gibt es schon.
@@ -28,19 +29,35 @@ Skizzen mit erfundenen Beispieldaten.
 
 ![Bild 7.1](../../target/concept-images/7-1-zahl-desktop-hell.png)
 
-*Bild 7.1 · Entwurf mit Empfängerkasten. Hier prüfen: Sind Zahl, „Liste ansehen“ und die Gründe für „nicht dabei“
-verständlich?*
+*Bild 7.1 · Dieselbe Entwurfsseite wie in Konzept 6; in der Spalte „Versand“ sind die Empfänger aufgeklappt. Hier
+prüfen: Sind Zahl, „Liste ansehen“ und die Gründe für „nicht dabei“ verständlich?*
+
+| 7.1 Rechner dunkel | 7.1 Handy hell | 7.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/7-1-zahl-desktop-dunkel.png) | ![](../../target/concept-images/7-1-zahl-phone-hell.png) | ![](../../target/concept-images/7-1-zahl-phone-dunkel.png) |
+
+Zugeklappt (Bild 6.1) zeigt die Spalte nur Zahl, Regel und „Nicht dabei: 47 warum?“. „Ändern“ öffnet in derselben Spalte
+die Tag-Regel (Konzept 8, Bild 8.5). Auf dem Handy steht „Versand“ über den Bausteinen.
 
 ![Bild 7.2](../../target/concept-images/7-2-liste-desktop-hell.png)
 
-*Bild 7.2 · Empfängerliste mit dem Filter „bekommt Entwurf“ und Umschalter „bekommt ihn / nicht dabei“.*
+*Bild 7.2 · Empfängerliste mit dem Filter „bekommt Entwurf“ und Umschalter „bekommt ihn / nicht dabei“. Hier prüfen:
+Findet man über „Zurück zum Entwurf“ wieder an die Stelle, von der man kam?*
+
+| 7.2 Rechner dunkel | 7.2 Handy hell | 7.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/7-2-liste-desktop-dunkel.png) | ![](../../target/concept-images/7-2-liste-phone-hell.png) | ![](../../target/concept-images/7-2-liste-phone-dunkel.png) |
 
 ## Verworfene Variante und Zustände
 
 ![Bild 7.3](../../target/concept-images/7-3-fenster-desktop-hell.png)
 
 *Bild 7.3 · Verworfen: eigenes Fenster mit Liste im Entwurf. Das wäre eine zweite Empfängerliste ohne Suche, Filter und
-Herunterladen, die man später doppelt pflegt.*
+Herunterladen, die man später doppelt pflegt. Hier prüfen: Einverstanden, dass es dieses Fenster nicht gibt?*
+
+| 7.3 Rechner dunkel | 7.3 Handy hell | 7.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/7-3-fenster-desktop-dunkel.png) | ![](../../target/concept-images/7-3-fenster-phone-hell.png) | ![](../../target/concept-images/7-3-fenster-phone-dunkel.png) |
 
 | Zustand | Verhalten |
 |---|---|

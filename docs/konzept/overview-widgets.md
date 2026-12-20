@@ -8,8 +8,12 @@ mit Konzept 9 (Diagramme, Karte 94A74FE8). Bilder sind Skizzen mit erfundenen Be
 - Die Übersicht besteht aus **Kacheln** in einem Raster mit vier Spalten (Handy: zwei bzw. eine).
 - Knopf **„Anpassen“**: Kacheln ziehen (mit Tastatur: „nach vorn/nach hinten“), Größe **S / M / L** (1, 2 oder 4 Spalten),
   entfernen mit ×, **„Kachel hinzufügen“** aus einem Katalog, „Auf Standard zurücksetzen“.
-- **Warnungen und „Noch offen“ bleiben immer oben** und lassen sich nicht ausblenden (sonst übersieht man z. B. einen
-  fehlenden Mailserver).
+- **Warnungen bleiben immer oben**, zusammengefasst in **einer Zeile** („2 Hinweise: 1 DNS-Eintrag fehlt · 9 Adressen
+  unzustellbar · Ansehen“), und lassen sich nicht ausblenden (sonst übersieht man z. B. einen fehlenden Mailserver).
+  „Ansehen“ klappt die Liste auf.
+- **Überblick ohne Scrollen:** Der Standard passt am Rechner (1280 × 800) ganz auf den Bildschirm (Bild 9.1). Weil die
+  Warnungen nur eine Zeile brauchen, bleibt das auch so, wenn welche da sind. Wer mehr Kacheln hinzufügt, als passen,
+  sieht beim Anpassen den Satz „Passt nicht mehr ohne Scrollen auf den Bildschirm“ und kann Kacheln verkleinern.
 - Gespeichert **je Person und Kunde** auf dem Server, also auf allen Geräten gleich.
 
 ## Fragen an dich
@@ -37,10 +41,24 @@ Jede Kachel erscheint nur, wenn die Person das Recht dazu hat; ohne Recht bleibt
 
 ![Bild 10.1](../../target/concept-images/10-1-anpassen-desktop-hell.png)
 
-*Bild 10.1 · „Anpassen“: gestrichelte Kacheln mit Griff, Größe und ×. Hier prüfen: Ist klar, wie man verschiebt, die
-Größe ändert und zurücksetzt?*
+*Bild 10.1 · „Anpassen“: jede Kachel, auch jede Zahl, hat oben eine eigene Leiste mit Griff, Größe und ×, über dem Titel
+statt darauf. Auf dem Handy ersetzen ↑ ↓ den Griff (Ziehen ist dort fummelig). Hier prüfen: Ist klar, wie man verschiebt,
+die Größe ändert und zurücksetzt?*
+
+| 10.1 Rechner dunkel | 10.1 Handy hell | 10.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/10-1-anpassen-desktop-dunkel.png) | ![](../../target/concept-images/10-1-anpassen-phone-hell.png) | ![](../../target/concept-images/10-1-anpassen-phone-dunkel.png) |
 
 Die normale Ansicht ist Bild 9.1 (Konzept 9).
+
+![Bild 10.2](../../target/concept-images/10-2-katalog-desktop-hell.png)
+
+*Bild 10.2 · „Kachel hinzufügen“: der Katalog von oben, vorhandene Kacheln sind markiert. Hier prüfen: Sind die Namen ohne
+Erklärung verständlich?*
+
+| 10.2 Rechner dunkel | 10.2 Handy hell | 10.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/10-2-katalog-desktop-dunkel.png) | ![](../../target/concept-images/10-2-katalog-phone-hell.png) | ![](../../target/concept-images/10-2-katalog-phone-dunkel.png) |
 
 ## Verworfene Variante und Zustände
 
@@ -52,7 +70,7 @@ auf dem Handy nicht bedienbar. S/M/L in einem festen Raster reicht.
 | Alle Kacheln entfernt | Satz „Ihre Übersicht ist leer“ mit „Kachel hinzufügen“ und „Auf Standard zurücksetzen“; Warnungen stehen trotzdem oben |
 | Speichern der Anordnung scheitert | Hinweis „Anordnung nicht gespeichert“, „Erneut versuchen“; die Ansicht bleibt wie gezogen |
 | Kachel ohne Recht (nach Rechteänderung) | fällt still weg, kommt mit dem Recht an derselben Stelle zurück |
-| Handy | eine bzw. zwei Spalten, Reihenfolge wie am Rechner; „Anpassen“ mit Knöpfen „nach oben/unten“ statt Ziehen |
+| Handy | eine bzw. zwei Spalten, Reihenfolge wie am Rechner; „Anpassen“ mit Knöpfen ↑ ↓ statt Ziehen (Bild 10.1 Handy) |
 
 ## Technik
 

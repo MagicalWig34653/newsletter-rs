@@ -11,7 +11,10 @@ Vorschau, Baukasten und Editor – wäre geil, wenn das ein Tool wird.“
 
 - **Eine Seite, ein Werkzeug, drei Arten zu arbeiten:** *Gestalten* (Baukasten mit Bausteinen), *Text ändern* (direkt in
   der Mail tippen, für jede Mail, auch fremdes HTML) und *HTML* (für Fachleute). Die Mail steht immer groß in der Mitte,
-  so wie sie ankommt.
+  so wie sie ankommt; **am Rechner ist diese Mitte zugleich die Vorschau** (Handy/Rechner umschaltbar). Auf dem Handy ist
+  kein Platz für beides, dort ist „Vorschau“ ein vierter Reiter.
+- **Rechts eine Spalte „Versand“** mit allem, was zum Verschicken gehört: Empfänger (Konzepte 7 und 8), Absender,
+  Spam-Einschätzung, Textfassung. Dieselbe Spalte auf jedem Bild dieser Seite; es gibt keinen zweiten Ort dafür.
 - **Bildschirm voll nutzen:** Spalten füllen die Fensterhöhe, jede Spalte scrollt für sich (kein Hin- und Herscrollen
   mehr, deckt sich mit Karte CF59EC27). **Vollbild** per Knopf, Esc beendet es.
 - **Automatisch speichern** mit „Gespeichert um 10:42“, Rückgängig und Wiederholen.
@@ -21,7 +24,8 @@ Vorschau, Baukasten und Editor – wäre geil, wenn das ein Tool wird.“
 
 ## Fragen an dich (je eine Empfehlung)
 
-1. **Drei Arten (Gestalten, Text ändern, HTML) in einem Werkzeug, mit Vollbild** – so? Empfehlung: ja (Bilder 6.1–6.4).
+1. **Drei Arten (Gestalten, Text ändern, HTML) in einem Werkzeug, mit Vollbild für jede Art** – so? Empfehlung: ja
+   (Bilder 6.1–6.4).
 2. **Automatisch speichern** statt Knopf „Speichern“? Empfehlung: ja. Jede Änderung braucht wie heute eine neue
    Test-Mail vor der Freigabe; daran ändert sich nichts.
 3. **Textfassung automatisch** aus der Mail erzeugen, mit „selbst schreiben“ als Schalter? Empfehlung: ja. Heute muss
@@ -49,15 +53,23 @@ Vorschau, Baukasten und Editor – wäre geil, wenn das ein Tool wird.“
 *Bild 6.1 · Entwurf, Rechner 1280 × 800, Art „Gestalten“. Hier prüfen: Ist klar, wo man Bausteine holt, wo man sie
 einstellt und wo Test und Freigabe stehen?*
 
-- **Kopf:** Betreff als Titel, darunter Speicherstand und Empfänger („Geht an 1.234 Personen … Liste ansehen“, Konzept 7).
-  Rechts die drei Schritte Test-Mail → Code → Freigabe mit dem jeweils nächsten Knopf. Der heutige Kasten „Test und
-  Freigabe“ wird so zur Leiste und ist immer sichtbar.
+| 6.1 Rechner dunkel | 6.1 Handy hell | 6.1 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-1-gestalten-desktop-dunkel.png) | ![](../../target/concept-images/6-1-gestalten-phone-hell.png) | ![](../../target/concept-images/6-1-gestalten-phone-dunkel.png) |
+
+- **Kopf:** Betreff als Titel (zum Ändern anklicken; es gibt kein zweites Betreff-Feld), darunter Speicherstand und
+  Empfänger in einem Satz („Geht an 1.234 Personen mit Tag …“). Rechts im Kopf, neben dem Titel, die drei Schritte
+  Test-Mail → Code → Freigabe mit dem jeweils nächsten Knopf. Der heutige Kasten „Test und Freigabe“ wird so zur Leiste
+  im Kopf und ist immer sichtbar.
 - **Werkzeugleiste:** Gestalten | Text ändern | HTML, Rückgängig/Wiederholen, Handy/Rechner, Vollbild.
 - **Links (nur Gestalten):** Bausteine zum Hineinziehen oder Antippen; darunter die Einstellungen des gewählten
   Bausteins (Text, Link, Bild, Ausrichtung). Farben kommen aus der Akzentfarbe des Kunden.
 - **Mitte:** die Mail in echter Breite. Gewählter Baustein mit Leiste ↑ ↓ Kopieren Löschen; zwischen zwei Bausteinen
   „+ Baustein“. Die Fußzeile mit Abmeldelink ist fest und kommt immer automatisch dazu.
-- **Rechts „Prüfen“:** Spam-Einschätzung (vorhanden), Absender (Mailserver-Wahl wie heute), Betreff, Textfassung.
+- **Rechts „Versand“:** zuerst die Empfänger (Zahl, Regel, „Nicht dabei: 47“, „Ändern“, „Liste ansehen“; aufgeklappt in
+  Konzept 7, Bild 7.1, Regel ändern in Konzept 8, Bild 8.5), darunter Absender (Mailserver-Wahl wie heute),
+  Spam-Einschätzung (vorhanden) und Textfassung. „Ändern“ klappt die Tag-Regel in derselben Spalte auf; kein Fenster,
+  keine zweite Seite.
 
 **Bausteine zum Start:** Überschrift, Text (fett, kursiv, Link, Liste), Bild (hochladen oder aus der Foto-Ablage, mit
 Beschreibung für Bildschirmleser), Knopf, Zwei Spalten (Bild und Text), Hinweis-Kasten, Trennlinie, Abstand. Mehr nur bei
@@ -71,6 +83,10 @@ aussieht.
 *Bild 6.2 · Art „Text ändern“ an einer eingefügten Mail, dunkel. Hier prüfen: Reicht der Hinweis oben, damit klar ist,
 dass nur Texte und Links geändert werden?*
 
+| 6.2 Rechner hell | 6.2 Handy hell | 6.2 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-2-text-aendern-desktop-hell.png) | ![](../../target/concept-images/6-2-text-aendern-phone-hell.png) | ![](../../target/concept-images/6-2-text-aendern-phone-dunkel.png) |
+
 - Ein Klick in einen Text setzt den Cursor dorthin; man tippt einfach. Kleine Leiste: fett, kursiv, Link.
 - **Nur Texte und Links ändern sich**, Aufbau und Gestaltung bleiben Zeichen für Zeichen gleich. Darum geht das mit jeder
   Mail, auch mit HTML aus Mailchimp oder einem anderen Programm.
@@ -82,15 +98,28 @@ dass nur Texte und Links geändert werden?*
 
 ![Bild 6.3](../../target/concept-images/6-3-vollbild-desktop-hell.png)
 
-*Bild 6.3 · Vollbild mit Handy-Vorschau. Hier prüfen: Leiste und „Vollbild beenden“ genügen?*
+*Bild 6.3 · Vollbild beim Gestalten; auf dem Handy der Reiter „Vorschau“. Hier prüfen: Reicht die Leiste oben, um im
+Vollbild die Art zu wechseln und es mit Esc zu beenden?*
 
-Vollbild blendet Seitenleiste und Kopf aus und gilt für alle vier Arten (Gestalten, Text ändern, HTML, Vorschau). Esc oder
-„Vollbild beenden“ führt zurück an dieselbe Stelle. Auf dem Handy ist die Seite ohnehin bildschirmfüllend; dort wechselt
-eine Leiste oben zwischen Gestalten, Text, HTML und Vorschau (Bilder 6.1 und 6.2 jeweils „Handy“ im Anhang).
+| 6.3 Rechner dunkel | 6.3 Handy hell | 6.3 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-3-vollbild-desktop-dunkel.png) | ![](../../target/concept-images/6-3-vollbild-phone-hell.png) | ![](../../target/concept-images/6-3-vollbild-phone-dunkel.png) |
+
+Vollbild blendet Seitenleiste, Seitenkopf und die Spalte „Versand“ aus und gilt für jede der drei Arten: Gestalten (Bild
+6.3), Text ändern und HTML sehen im Vollbild genauso aus, nur breiter. Die Leiste oben behält Art, Rückgängig,
+Handy/Rechner. Eine eigene „Vorschau“-Art braucht es am Rechner nicht, weil die Mitte immer die Mail zeigt, wie sie
+ankommt; Handy/Rechner schaltet die Breite um. Esc oder „Vollbild beenden“ führt zurück an dieselbe Stelle. Auf dem Handy
+ist die Seite ohnehin bildschirmfüllend; dort wechselt eine Leiste oben zwischen Gestalten, Text, HTML und Vorschau (Bild
+6.3 Handy, Bild 6.1 Handy).
 
 ![Bild 6.4](../../target/concept-images/6-4-html-desktop-hell.png)
 
-*Bild 6.4 · HTML für Fachleute, links Code, rechts sofort die Mail.*
+*Bild 6.4 · HTML für Fachleute, links Code, rechts sofort die Mail. Hier prüfen: Ist die Art nur für Fachleute klar genug
+abgesetzt? (Nur am Rechner; auf dem Handy zeigt der Reiter „HTML“ dasselbe untereinander.)*
+
+| 6.4 Rechner dunkel |
+|---|
+| ![](../../target/concept-images/6-4-html-desktop-dunkel.png) |
 
 Wer eine Baukasten-Mail im HTML ändert, macht daraus eingefügtes HTML; vorher fragt die Seite nach. Zurück geht es über
 Rückgängig oder eine frühere Fassung.
@@ -99,7 +128,15 @@ Rückgängig oder eine frühere Fassung.
 
 ![Bild 6.5](../../target/concept-images/6-5-umwandeln-desktop-hell.png)
 
-*Bild 6.5 · Umwandeln mit Vorher/Nachher. Hier prüfen: Ist klar, dass nichts ohne Vorschau gespeichert wird?*
+*Bild 6.5 · Umwandeln: Vorher und Nachher nebeneinander, gespeichert wird erst mit „Übernehmen“. Hier prüfen: Ist klar,
+dass nichts ohne diesen Vergleich gespeichert wird?*
+
+| 6.5 Rechner dunkel | 6.5 Handy hell | 6.5 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-5-umwandeln-desktop-dunkel.png) | ![](../../target/concept-images/6-5-umwandeln-phone-hell.png) | ![](../../target/concept-images/6-5-umwandeln-phone-dunkel.png) |
+
+Es gibt nur diesen einen Weg: Der Hinweis „In Bausteine umwandeln …“ in der Art „Text ändern“ öffnet den Vergleich,
+„Übernehmen“ speichert. Auf dem Handy wechselt ein Schalter zwischen Vorher und Nachher.
 
 Der Server erkennt übliche Bereiche (Überschrift, Text, Bild, Knopf). Was er nicht sicher erkennt, bleibt ein
 „HTML-Stück“ (Baustein mit festem Inhalt, Text darin weiter direkt änderbar). Nichts geht verloren.
@@ -108,7 +145,12 @@ Der Server erkennt übliche Bereiche (Überschrift, Text, Bild, Knopf). Was er n
 
 ![Bild 6.0](../../target/concept-images/6-0-variante-b-desktop-hell.png)
 
-*Bild 6.0 · Variante B: Die Entwurfsseite bleibt schlank, „Mail gestalten“ öffnet den Baukasten als eigene Ansicht.*
+*Bild 6.0 · Variante B: Die Entwurfsseite bleibt schlank, „Mail gestalten“ öffnet den Baukasten als eigene Ansicht.
+Hier prüfen: Teilst du, dass zwei Ansichten für dieselbe Mail mehr verwirren als helfen?*
+
+| 6.0 Rechner dunkel | 6.0 Handy hell | 6.0 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-0-variante-b-desktop-dunkel.png) | ![](../../target/concept-images/6-0-variante-b-phone-hell.png) | ![](../../target/concept-images/6-0-variante-b-phone-dunkel.png) |
 
 Nicht empfohlen: Man wechselt zwischen zwei Ansichten für dieselbe Mail, Test und Freigabe stehen nicht neben dem Gestalten,
 und es wären zwei Wege zum Ändern. Variante A (Bilder 6.1–6.4) hat alles auf einer Seite; Vollbild ist nur ein Knopf.
@@ -123,11 +165,23 @@ und es wären zwei Wege zum Ändern. Variante A (Bilder 6.1–6.4) hat alles auf
 | Gleichzeitig geändert | jemand anderes hat gespeichert: Hinweis mit Name und Zeit, „Neu laden“ oder „Meine Fassung behalten“ (alte Fassung bleibt unter „Frühere Fassung“) |
 | Bild zu groß oder falsches Format | Meldung am Baustein wie heute bei `foto_uebernehmen` (z. B. HEIC: „bitte als JPEG speichern“) |
 | Ohne Recht „Versand bearbeiten“ | nur Vorschau mit Handy/Rechner und Vollbild, Hinweis wer ändern darf (Bild 6.7) |
-| Handy | eine Spalte, Leiste Gestalten · Text · HTML · Vorschau; Bausteine als Liste zum Verschieben (Bild 6.1 „Handy“ im Anhang) |
+| Handy | eine Spalte, Leiste Gestalten · Text · HTML · Vorschau; „Versand“ steht über den Bausteinen; Bausteine als Liste zum Verschieben (Bild 6.1 Handy) |
 
 ![Bild 6.6](../../target/concept-images/6-6-nicht-gespeichert-desktop-hell.png)
 
 *Bild 6.6 · Änderung nicht gespeichert. Hier prüfen: Ist klar, dass nichts verloren ist und warum Test-Mail gerade nicht geht?*
+
+| 6.6 Rechner dunkel | 6.6 Handy hell | 6.6 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-6-nicht-gespeichert-desktop-dunkel.png) | ![](../../target/concept-images/6-6-nicht-gespeichert-phone-hell.png) | ![](../../target/concept-images/6-6-nicht-gespeichert-phone-dunkel.png) |
+
+![Bild 6.7](../../target/concept-images/6-7-nur-ansehen-desktop-hell.png)
+
+*Bild 6.7 · Ohne Recht „Versand bearbeiten“: nur ansehen. Hier prüfen: Ist der Hinweis, wer ändern darf, verständlich?*
+
+| 6.7 Rechner dunkel | 6.7 Handy hell | 6.7 Handy dunkel |
+|---|---|---|
+| ![](../../target/concept-images/6-7-nur-ansehen-desktop-dunkel.png) | ![](../../target/concept-images/6-7-nur-ansehen-phone-hell.png) | ![](../../target/concept-images/6-7-nur-ansehen-phone-dunkel.png) |
 
 ## Assistent und MCP
 
