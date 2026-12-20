@@ -445,18 +445,7 @@ impl Store {
                 .await?;
                 person_spiegeln(&mut tx, id).await?;
             }
-            None => {
-                // nl-frei: Öffentlicher Weg: Abmeldung, keine Sicht der Verwaltung
-                sqlx::query(
-                    "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-                     status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, \
-                     request_email = NULL WHERE id = ?",
-                )
-                .bind(millis(now))
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            }
+            None => unsubscribe_contact(&mut tx, id, now).await?,
         }
         let mut contact = contact_by_id(&mut *tx, id).await?;
         contact.unsubscribe_token = Some(token.to_string());
@@ -523,17 +512,7 @@ impl Store {
             unsubscribe_abos(&mut tx, contact, Some(*abo), now).await?;
         }
         if alle {
-            // nl-frei: Aufrufer hat `kontakt_gate` bestanden
-            sqlx::query(
-                "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
-                 status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-                 request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
-                 WHERE id = ?",
-            )
-            .bind(millis(now))
-            .bind(contact)
-            .execute(&mut *tx)
-            .await?;
+            unsubscribe_contact(&mut tx, contact, now).await?;
         }
         person_spiegeln(&mut tx, contact).await?;
         tx.commit().await?;
@@ -627,6 +606,27 @@ async fn unsubscribe_abos(
     .bind(millis(now))
     .bind(contact)
     .bind(only)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// The only place that unsubscribes the person's own entry (no subscription, or all of them): keeps the first time of
+/// unsubscribing and drops open requests, including a pending address change.
+async fn unsubscribe_contact(
+    conn: &mut MySqlConnection,
+    contact: u64,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    // nl-frei: callers resolve the contact by its own token or check it with `kontakt_gate`
+    sqlx::query(
+        "UPDATE contacts SET unsubscribed_at = CASE WHEN status = 'unsubscribed' THEN unsubscribed_at ELSE ? END, \
+         status = 'unsubscribed', confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
+         request_email = NULL, request_ip = NULL, request_source = NULL, request_consent_version = NULL \
+         WHERE id = ?",
+    )
+    .bind(millis(now))
+    .bind(contact)
     .execute(conn)
     .await?;
     Ok(())
