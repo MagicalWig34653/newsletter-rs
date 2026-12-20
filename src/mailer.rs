@@ -596,7 +596,7 @@ mod tests {
     #[test]
     fn photos_follow_the_customer_address() {
         let k = kampagne(Some("<img src=\"https://n.example.test/fotos/a.jpg\">"));
-        let own = crate::fotos::to_customer_address(
+        let own = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
             "https://news.p.example.test",
@@ -616,7 +616,7 @@ mod tests {
         );
         assert!(!html.contains("n.example.test/"), "{html}");
         // Without an own address the system address stays (also for /k/… of further customers).
-        let same = crate::fotos::to_customer_address(
+        let same = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
             "https://n.example.test/k/verein",

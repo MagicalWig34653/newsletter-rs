@@ -23,6 +23,8 @@
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
   import AlterVersandLink from './seiten/AlterVersandLink.svelte';
+  import Media from './seiten/Media.svelte';
+  import MediumDetail from './seiten/MediumDetail.svelte';
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Person from './seiten/Person.svelte';
@@ -91,6 +93,8 @@
         {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
         {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<Entwurf id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+      {:else if bereich.id === 'media'}
+        {#if teile[1]}<MediumDetail id={teile[1]} />{:else}<Media />{/if}
       {:else if bereich.id === 'import'}
         <Import />
       {:else if bereich.id === 'personen'}

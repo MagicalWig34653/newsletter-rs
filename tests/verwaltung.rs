@@ -10,6 +10,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Request, StatusCode};
+use base64::Engine;
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer::{self, RECHTE};
@@ -509,6 +510,16 @@ async fn jede_route_genau_ein_recht() {
     let group = e.st.create_contact_group("Matrix").await.unwrap();
     let group2 = e.st.create_contact_group("Remove").await.unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k2]});
+    // A 1×1 PNG, and two media: one to change, one to delete.
+    const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let mut media = vec![];
+    for name in ["eins.png", "zwei.png"] {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(PIXEL)
+            .unwrap();
+        media.push(e.st.add_medium(name, bytes, "", e.t()).await.unwrap().id);
+    }
+    let (medium, medium2) = (media[0], media[1]);
     let server = |name: &str| {
         json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
                "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
@@ -566,6 +577,13 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("GET", "/verwaltung/api/media", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/media/{id}", medium, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/media", 0, "versand.bearbeiten", json!({"filename": "neu.png", "data": PIXEL}), OK),
+        ("POST", "/verwaltung/api/media/{id}/alt-text", medium, "versand.bearbeiten", json!({"alt_text": "Punkt"}), OK),
+        ("POST", "/verwaltung/api/media/{id}/replace", medium, "versand.bearbeiten", json!({"data": PIXEL}), OK),
+        ("POST", "/verwaltung/api/media/{id}/restore", medium, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/media/{id}/delete", medium2, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": false, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
         ("GET", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "gruppen": ["Ziel"]}), OK),
