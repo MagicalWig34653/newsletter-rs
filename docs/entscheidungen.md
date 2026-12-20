@@ -1668,6 +1668,13 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Empfänger:** Die Auswahlkästchen erscheinen erst nach „Empfänger auswählen“. **Grund:** eine feste zusätzliche
   Spalte bricht bei mittlerer Breite die Zeilen um, und die Liste springt beim Laden.
 
+Nachtrag nach der Abnahme (20.12.2026):
+
+- Gruppen einer Person ändert die Verwaltung aller Kunden nur auf der Seite der Person („Kunden und Gruppen“).
+  „Gruppen ändern“ in der Liste bleibt für alle anderen.
+- Der Sperrgrund kommt aus dem letzten Protokoll-Eintrag der Sperre; ohne Grund: „In der Benutzerliste gesperrt“.
+- Protokoll zum Zuweisen: „Art „Name“; neuer bzw. bisheriger Kunde; Nr.“. Bei Adresse und Website-Anbindung
+  ohne Nummer (sie gehören zum Kunden selbst). Ältere Einträge bleiben, wie sie sind.
 
 ## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
 

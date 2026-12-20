@@ -245,7 +245,7 @@
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>
-          <h2 id="zuweisen" class="text-base">Zu einem anderen Kunden übergeben</h2>
+          <h2 id="zuweisen" class="text-base">Anderem Kunden zuweisen</h2>
           <p class="m-0 text-sm text-muted-foreground">Nur für die Verwaltung aller Kunden. Sie sehen zuerst, was mitgeht.</p>
         </div>
         <div class="flex flex-wrap items-start gap-2">

@@ -31,7 +31,17 @@ pub struct Person {
     /// Has set up a sign-in (otherwise the invitation is still open).
     pub set_up: bool,
     pub manages_all: bool,
+    /// Why the access is blocked; only in [`overview`].
+    pub block: Option<Block>,
     pub customers: Vec<CustomerAccess>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Block {
+    /// For people (German).
+    pub reason: String,
+    pub by: Option<String>,
+    pub at: DateTime<Utc>,
 }
 
 fn person_of(p: Benutzer, customers: Vec<CustomerAccess>) -> Person {
@@ -42,6 +52,7 @@ fn person_of(p: Benutzer, customers: Vec<CustomerAccess>) -> Person {
         blocked: p.gesperrt,
         set_up: p.eingerichtet,
         manages_all: p.superadmin,
+        block: None,
         customers,
     }
 }
@@ -65,7 +76,33 @@ pub async fn overview(st: &Store, id: u64) -> Result<Person, StoreError> {
             name: m.name,
         });
     }
-    Ok(person_of(person, customers))
+    let mut person = person_of(person, customers);
+    if person.blocked {
+        person.block = block_of(st, id).await?;
+    }
+    Ok(person)
+}
+
+/// The latest block in the audit log, whichever customer it was written at.
+async fn block_of(st: &Store, id: u64) -> Result<Option<Block>, StoreError> {
+    // nl-frei: the account is blocked as a whole; only for `superadmin_gate`
+    let row: Option<(String, Option<String>, chrono::NaiveDateTime)> = sqlx::query_as(
+        "SELECT a.details, u.name, a.at FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
+         WHERE a.action = 'benutzer.sperren' AND a.object_type = 'user' AND a.object_id = ? \
+         ORDER BY a.id DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(st.pool())
+    .await?;
+    Ok(row.map(|(reason, by, at)| Block {
+        reason: if reason.is_empty() {
+            "In der Benutzerliste gesperrt".into()
+        } else {
+            reason
+        },
+        by,
+        at: at.and_utc(),
+    }))
 }
 
 #[derive(Debug, Clone)]
