@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, ASSIGN_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -47,8 +47,7 @@ async function images(name) {
     if (open) assert.ok(await dialog().evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(400); // colour transitions of the dialog
+      await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone' });
     }
   }

@@ -450,7 +450,7 @@ async fn e_neuer_abmeldelink_per_mail() {
         .post_json("/api/abmeldelink", json!({"email": fremd, "website": ""}))
         .await;
     assert_eq!(r.status(), 200);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_outbox().await;
     let q = url::form_urlencoded::byte_serialize(format!("to:\"{fremd}\"").as_bytes())
         .collect::<String>();
     let found: Value = app
@@ -571,6 +571,33 @@ impl App {
         panic!("Bericht erreicht den Zustand nicht: {}", self.bericht(id));
     }
 
+    /// Waits until the delivery loop has run a whole pass that started after this call: a campaign
+    /// without deliveries is marked `done` at the end of a pass. Twice, because the pass that finishes
+    /// the first one may already have been running.
+    async fn wait_for_delivery_pass(&self) {
+        for _ in 0..2 {
+            let id = self.newsletter("delivery-sentinel");
+            sqlx::query("UPDATE campaigns SET status = 'approved' WHERE id = ?")
+                .bind(id.parse::<u64>().unwrap())
+                .execute(self.store.pool())
+                .await
+                .unwrap();
+            self.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+        }
+    }
+
+    /// Waits until a mail queued now has arrived: whatever the program put into its outbox before this
+    /// call has been picked up and sent by then.
+    async fn wait_for_outbox(&self) {
+        let admin = self.verwalter(&["Verwaltung"]).await;
+        let to = unique("outbox-sentinel");
+        let (s, j) = self
+            .v_post(&admin, "empfaenger", json!({"email": to}))
+            .await;
+        assert_eq!(s, 200, "{j}");
+        self.mail_id(&to, "Bitte bestätigen").await;
+    }
+
     /// Alle Mails an `to` in Mailpit.
     async fn mails_an(&self, to: &str) -> Vec<Value> {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
@@ -648,9 +675,14 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_delivery_pass().await;
+    let subject = format!("Versand abgeschlossen: {betreff}");
+    let reports = app.mails_an(&bericht_an).await;
     assert_eq!(
-        app.mails_an(&bericht_an).await.len(),
+        reports
+            .iter()
+            .filter(|m| m["Subject"] == subject.as_str())
+            .count(),
         1,
         "genau eine Rückmeldung"
     );
@@ -668,8 +700,8 @@ async fn h_drosselung_je_minute() {
     let id = app.newsletter("Gedrosselt");
     app.freigeben(&id).await;
     app.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
-    // Mehrere weitere Durchläufe (alle 100 ms) dürfen in dieser Minute nichts mehr senden.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Further passes may not send anything more within this minute.
+    app.wait_for_delivery_pass().await;
     let b = app.bericht(&id);
     assert_eq!(
         (b["sent"].as_u64(), b["pending"].as_u64()),
@@ -782,7 +814,6 @@ async fn k_test_mail_nur_an_eine_adresse() {
             .await
             .contains("hier sind unsere Neuigkeiten")
     );
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(
         app.mails_an(&abonnent).await.is_empty(),
         "Test-Mail an Abonnenten"
@@ -1625,7 +1656,6 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
     let code = code_aus(&test_text);
     assert_ne!(code, alter_code);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         app.bericht(&id.to_string())["total"],
         0,
@@ -1759,7 +1789,6 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
         "{text}"
     );
     // Der Newsletter ist nicht verbraucht: weiter Entwurf und änderbar.
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.bericht(&id.to_string())["status"], "draft");
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
@@ -1823,13 +1852,13 @@ async fn s_assistent_anhalten_und_fortsetzen() {
     );
     let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": id}));
     assert!(!err && text.contains("angehalten"), "{text}");
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_delivery_pass().await;
     let (_, text, b) = mcp.werkzeug("bericht", json!({"id": id}));
     assert_eq!(b["status"], "paused", "{b}");
     assert!(text.contains("angehalten"), "{text}");
     let gesendet = b["sent"].as_u64().unwrap();
     assert!(gesendet < 30, "Anhalten wirkt nicht: {b}");
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    app.wait_for_delivery_pass().await;
     assert_eq!(
         app.bericht(&id.to_string())["sent"].as_u64(),
         Some(gesendet),
@@ -2043,7 +2072,7 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
             .await;
         assert_eq!(r.status(), 403, "{pfad}");
     }
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_outbox().await;
     assert!(
         app.store.contact_by_email(&neu).await.is_err(),
         "Kontakt angelegt"
@@ -2285,7 +2314,7 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
         assert_eq!(r.status(), 200);
     }
     let mail = app.mail_id(&email, "Bitte bestätigen Sie").await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&email).await, 1, "genau eine Mail");
     let nachher = app.contact(&email).await;
     assert_eq!(nachher.status, "unsubscribed");
@@ -2325,7 +2354,7 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
         assert_eq!(r.status(), 200);
     }
     app.mail_id(&ziel, "Bitte bestätigen Sie").await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&ziel).await, 1);
 
     // Wechselnde Adressen aus einem /64: ab der sechsten Anfrage gedrosselt.
@@ -2343,6 +2372,9 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     }
     assert_eq!(status, [200, 200, 200, 200, 200, 429]);
 }
+
+/// Log line of `smtp_ohne_starttls` once a connection is over.
+const CONNECTION_CLOSED: &str = "<connection closed>";
 
 /// Attrappe eines Mailservers, der Anmeldung (AUTH) anbietet, aber kein STARTTLS, und jede empfangene
 /// Zeile mitschreibt.
@@ -2380,14 +2412,15 @@ async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
                         b"354 los\r\n"
                     } else if cmd.starts_with("QUIT") {
                         let _ = w.write_all(b"221 tschuess\r\n").await;
-                        return;
+                        break;
                     } else {
                         b"250 ok\r\n"
                     };
                     if w.write_all(antwort).await.is_err() {
-                        return;
+                        break;
                     }
                 }
+                log.lock().unwrap().push(CONNECTION_CLOSED.into());
             });
         }
     });
@@ -2416,8 +2449,15 @@ async fn sec_f4_smtp_verlangt_tls() {
         )
         .await;
     assert_eq!(r.status(), 200);
-    tokio::time::sleep(Duration::from_millis(2000)).await;
+    // The signup mail goes out in the background: wait until the client has given up on the connection.
+    for _ in 0..600 {
+        if log.lock().unwrap().iter().any(|z| z == CONNECTION_CLOSED) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let zeilen = log.lock().unwrap().clone();
+    assert!(zeilen.iter().any(|z| z == CONNECTION_CLOSED), "{zeilen:?}");
     assert!(
         !zeilen.iter().any(|z| {
             let z = z.to_ascii_uppercase();
@@ -2463,7 +2503,7 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
         )
         .await;
     assert_eq!(r.status(), 422);
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     // Die Suche von Mailpit faltet Zeichen; daher exakt nach Empfänger zählen.
     let alle: Value = app
         .http
@@ -5576,7 +5616,6 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
         .v_post(&w, &format!("mailserver/{uebernommen}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.mail_anzahl(&w.email).await, mail_vorher);
 
     // Mit Testschalter geht dasselbe Ziel.
@@ -5806,7 +5845,6 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.mail_anzahl(&w.email).await, vorher);
 
     // Ohne Recht „Server“ (kein Superadmin) lässt sich der Schalter nicht umlegen. (Der erste Benutzer
@@ -5858,11 +5896,16 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .v_post(&w, "installation", json!({"interne_mailserver": false}))
         .await;
     assert_eq!(s, 200, "{r}");
-    // Nach der Doppelklick-Frist, sonst gilt die letzte Test-Mail noch als dieselbe Aktion.
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
-    let (s, t) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
-        .await;
+    // Within the double-click window the last test mail still counts as the same action: ask until it is over.
+    let path = format!("versaende/{id}/test");
+    let (mut s, mut t) = app.v_post(&w, &path, json!({})).await;
+    for _ in 0..100 {
+        if t["ergebnis"] != "schon_gesendet" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        (s, t) = app.v_post(&w, &path, json!({})).await;
+    }
     assert_eq!(s, 409, "{t}");
 }
 
@@ -5934,7 +5977,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
             && wtext.contains("von selbst weiter"),
         "{warnung}"
     );
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    app.wait_for_delivery_pass().await;
     let versuche: i64 = sqlx::query_scalar(
         "SELECT CAST(COALESCE(SUM(attempts), 0) AS SIGNED) FROM deliveries WHERE campaign_id = ?",
     )
@@ -6077,7 +6120,7 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
     assert_eq!(j["mail"]["an"], an, "{pfad}: {j}");
     assert!(!j["mail"]["betreff"].as_str().unwrap().is_empty(), "{j}");
     assert!(!j["mail"]["absender"].as_str().unwrap().is_empty(), "{j}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(
         app.mail_anzahl(an).await,
         vorher,
@@ -6097,7 +6140,7 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    app.wait_for_outbox().await;
     assert_eq!(
         app.mail_anzahl(an).await,
         vorher + 1,
@@ -6204,7 +6247,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         j["fehler"].as_str().unwrap().contains("schon einen Zugang"),
         "{j}"
     );
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
 
     // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
@@ -6217,7 +6260,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     assert_eq!(s, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
     assert_eq!(j["grund"], "sperrfrist", "{j}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
 
     // 10. Abgemeldet und dauerhaft ausgeschlossen (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
@@ -6392,8 +6435,8 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert!(!err, "{text}");
     assert_eq!(d["anzahl"], 1);
 
-    // Keine Mail an die beiden, auch nach einer Weile.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // No mail to either of them, also once the outbox is through.
+    app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
     assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
