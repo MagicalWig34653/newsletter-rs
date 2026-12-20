@@ -585,42 +585,20 @@ pub fn summary(f: &Found) -> String {
     format!("Erkannt: {}. {kept}", found.join(", "))
 }
 
-/// Preview, or save when the draft is still at `revision` (the assistant passes none: the current state).
-pub enum Mode<'a> {
-    Preview,
-    Save(Option<&'a str>),
-}
-
-/// A draft's conversion: the blocks, the mail before and after, and the state it was made from.
-pub struct Converted {
-    pub conversion: Conversion,
-    pub before: String,
-    pub after: String,
-    pub revision: String,
-    pub saved: bool,
-}
-
-impl Converted {
-    /// The answer for the administration and the assistant.
-    pub fn json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "blocks": self.conversion.blocks,
-            "found": self.conversion.found,
-            "summary": summary(&self.conversion.found),
-            "before": self.before,
-            "after": self.after,
-            "revision": self.revision,
-            "saved": self.saved,
-        })
-    }
+/// The answer for the administration and the assistant: blocks, what was found, and the mail built from them.
+pub fn answer(conversion: &Conversion, ctx: &Context) -> serde_json::Value {
+    serde_json::json!({
+        "blocks": conversion.blocks,
+        "found": conversion.found,
+        "summary": summary(&conversion.found),
+        "html": render_html(&conversion.blocks, ctx),
+    })
 }
 
 pub enum ConvertError {
     Store(StoreError),
     /// Nothing to convert; the message is for people.
     Refused(String),
-    /// The draft changed since the preview.
-    Changed,
 }
 
 impl From<StoreError> for ConvertError {
@@ -630,13 +608,18 @@ impl From<StoreError> for ConvertError {
 }
 
 impl Store {
-    /// Converts the HTML of a draft. Saving keeps subject and text version and replaces the HTML with the one built
-    /// from the blocks, so the mail goes out as the preview showed it.
+    /// The context a customer's mail is converted with.
+    pub async fn convert_context(&self) -> Result<Context, StoreError> {
+        Ok(Context::new(self.kunde().await?.farbe()))
+    }
+
+    /// Converts the HTML of a draft (for the assistant). Saving keeps subject and text version and replaces the
+    /// HTML with the one built from the blocks.
     pub async fn convert_campaign(
         &self,
         id: u64,
-        mode: Mode<'_>,
-    ) -> Result<Converted, ConvertError> {
+        save: bool,
+    ) -> Result<(Conversion, Context), ConvertError> {
         let c = self.campaign(id).await?;
         if c.status != "draft" && c.status != "paused" {
             return Err(ConvertError::Refused(
@@ -648,35 +631,21 @@ impl Store {
                 "Dieser Entwurf besteht schon aus Bausteinen.".into(),
             ));
         }
-        let Some(before) = c.body_html.clone().filter(|h| !h.trim().is_empty()) else {
+        let Some(html) = c.body_html.as_deref().filter(|h| !h.trim().is_empty()) else {
             return Err(ConvertError::Refused(
                 "Dieser Entwurf hat kein HTML, nur Text; es gibt nichts umzuwandeln.".into(),
             ));
         };
-        let ctx = Context::new(self.kunde().await?.farbe());
-        let conversion = convert(&before, &ctx).map_err(ConvertError::Refused)?;
-        let after = render_html(&conversion.blocks, &ctx);
-        let revision = crate::versand::fingerprint(&c);
-        let saved = match mode {
-            Mode::Preview => false,
-            Mode::Save(wanted) => {
-                if wanted.is_some_and(|w| w != revision) {
-                    return Err(ConvertError::Changed);
-                }
-                let blocks = serde_json::to_string(&conversion.blocks).expect("blocks serialize");
-                self.update_campaign(id, &c.subject, &c.body_text, Some(&after))
-                    .await?;
-                self.set_campaign_blocks(id, Some(&blocks), true).await?;
-                true
-            }
-        };
-        Ok(Converted {
-            conversion,
-            before,
-            after,
-            revision,
-            saved,
-        })
+        let ctx = self.convert_context().await?;
+        let conversion = convert(html, &ctx).map_err(ConvertError::Refused)?;
+        if save {
+            let blocks = serde_json::to_string(&conversion.blocks).expect("blocks serialize");
+            let after = render_html(&conversion.blocks, &ctx);
+            self.update_campaign(id, &c.subject, &c.body_text, Some(&after))
+                .await?;
+            self.set_campaign_blocks(id, Some(&blocks), true).await?;
+        }
+        Ok((conversion, ctx))
     }
 }
 

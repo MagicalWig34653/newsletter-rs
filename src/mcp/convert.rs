@@ -1,7 +1,7 @@
 //! Converting a pasted mail into blocks through the assistant: a dry run first, saved only with `execute`.
 
 use super::{Ergebnis, Server, meldung, nummer};
-use crate::mail_convert::{ConvertError, Mode, summary};
+use crate::mail_convert::{ConvertError, answer, summary};
 use crate::rechte::Umfang;
 use serde_json::{Value, json};
 
@@ -13,21 +13,13 @@ impl Server {
         if execute {
             self.tag_draft_gate(id, umfang).await?;
         }
-        let mode = if execute {
-            Mode::Save(None)
-        } else {
-            Mode::Preview
-        };
-        let c = match self.store.convert_campaign(id, mode).await {
+        let (conversion, ctx) = match self.store.convert_campaign(id, execute).await {
             Ok(c) => c,
             Err(ConvertError::Refused(text)) => return Err(text),
-            Err(ConvertError::Changed) => {
-                return Err("Der Entwurf wurde inzwischen geändert.".into());
-            }
             Err(ConvertError::Store(e)) => return Err(meldung(e, id)),
         };
-        let found = summary(&c.conversion.found);
-        let text = if c.saved {
+        let found = summary(&conversion.found);
+        let text = if execute {
             format!(
                 "Entwurf {id} besteht jetzt aus Bausteinen. {found} Betreff und Textfassung sind unverändert. \
                  Als Nächstes eine Test-Mail senden."
@@ -38,12 +30,11 @@ impl Server {
                  execute: true erneut aufrufen."
             )
         };
-        let mut data = c.json();
-        // The assistant reads the blocks; both mails in full would only fill the answer.
+        let mut data = answer(&conversion, &ctx);
+        // The assistant reads the blocks; the whole mail would only fill the answer.
         if let Some(o) = data.as_object_mut() {
-            o.remove("before");
-            o.remove("after");
-            o.remove("revision");
+            o.remove("html");
+            o.insert("saved".into(), json!(execute));
         }
         Ok((text, data))
     }
