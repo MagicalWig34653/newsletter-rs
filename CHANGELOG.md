@@ -6,6 +6,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Behoben
+- Die Anleitung im Website-ZIP nennt die englischen Feldnamen und die Fehlerklassen, die die Bibliothek liefert.
 - „Einstellungen“ lässt sich nach „Schlüsseldatei erzeugen“ wieder speichern, auch ohne Turnstile. Den
   Website-Schlüssel gibt es nur noch als Schlüsseldatei; das Feld zum Eintippen ist entfallen. Vorhandene Schlüssel
   gelten weiter.
