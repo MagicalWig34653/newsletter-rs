@@ -66,11 +66,21 @@ pub(super) async fn page(State(a): St, h: HeaderMap, Path(token): Path<String>) 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Apply {
-    /// HTML and text version as they were when "Text ändern" opened; the changes count from there.
+    /// The HTML as it was when "Text ändern" opened; the changes count from there.
     html: String,
+    /// The text version as it is now (the person may have changed it meanwhile).
     text: String,
     #[serde(flatten)]
     changes: Changes,
+    /// Passages typed since the last call, for the text version: what stands there now and what replaces it.
+    text_sync: Vec<Sync>,
+}
+
+#[derive(Deserialize)]
+struct Sync {
+    index: usize,
+    old: String,
+    new: String,
 }
 
 pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -83,16 +93,16 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(h) => h,
         Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
     };
-    // The text version follows each changed passage it contains word for word; the rest the page names.
-    let places = text_edit::read(&b.html);
+    // The text version follows each passage it contains word for word; the page names the others.
     let mut text = b.text;
-    let mut unchanged = 0;
-    for c in &b.changes.texts {
-        let old = text_edit::text_of(&b.html, &places.texts[c.index]);
-        match text_edit::replace_in_text(&text, &old, &c.value) {
+    let mut unchanged = vec![];
+    for s in &b.text_sync {
+        if s.old.trim() == s.new.trim() {
+            continue;
+        }
+        match text_edit::replace_in_text(&text, &s.old, &s.new) {
             Some(t) => text = t,
-            None if old.trim() != c.value.trim() => unchanged += 1,
-            None => {}
+            None => unchanged.push(s.index),
         }
     }
     ok(json!({"html": html, "text": text, "text_unchanged": unchanged}))

@@ -116,6 +116,9 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
                 "text": "Ab Montag gelten neue Zeiten.",
                 "texts": [{"index": 1, "value": "Liebe Patientinnen & Patienten,\n    ab Dienstag gelten <b>neue</b> Zeiten."}],
                 "links": [{"index": 0, "value": "https://example.test/winter"}],
+                "text_sync": [{"index": 1,
+                               "old": "Liebe Patientinnen & Patienten,\n    ab Montag gelten neue Zeiten.",
+                               "new": "Liebe Patientinnen & Patienten,\n    ab Dienstag gelten <b>neue</b> Zeiten."}],
             }),
         )
         .await;
@@ -131,7 +134,26 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     assert_eq!(changed["html"], expected.as_str(), "{changed}");
     // The text version is not the same passage word for word here: it stays and the answer says so.
     assert_eq!(changed["text"], "Ab Montag gelten neue Zeiten.");
-    assert_eq!(changed["text_unchanged"], 1, "{changed}");
+    assert_eq!(changed["text_unchanged"], json!([1]), "{changed}");
+
+    // A passage the text version does contain follows there.
+    let follows = app
+        .ok_post(
+            &w,
+            "versaende/text-edit/apply",
+            json!({
+                "html": FOREIGN,
+                "text": "Ab Montag gelten neue Zeiten.",
+                "texts": [{"index": 1, "value": "ab Montag gelten die Winterzeiten."}],
+                "text_sync": [{"index": 1, "old": "gelten neue Zeiten", "new": "gelten die Winterzeiten"}],
+            }),
+        )
+        .await;
+    assert_eq!(
+        follows["text"], "Ab Montag gelten die Winterzeiten.",
+        "{follows}"
+    );
+    assert_eq!(follows["text_unchanged"], json!([]), "{follows}");
 
     // A script address is refused with a message for people.
     let (s, v) = app
