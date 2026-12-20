@@ -2,8 +2,9 @@
 //!
 //! Every reader link is built from [`crate::mandanten::Mandant::basis`]; this module stores which address that is
 //! and maps incoming hosts to customers. Ways: `system` (address of the newsletter system, as before),
-//! `subdomain` (own subdomain of the customer, way B). The website page (way A) is planned as `website`.
+//! `subdomain` (own subdomain of the customer, way B), `website` (PHP page on the customer's website, way A).
 
+use crate::mandanten::Mandant;
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 
@@ -223,21 +224,20 @@ pub async fn hosts(st: &Store, mandant: u64) -> Result<Vec<String>, StoreError> 
     .await?)
 }
 
-/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
-pub async fn set_subdomain(
-    st: &Store,
-    mandant: u64,
+/// Adds a host to the customer's hosts unless it is already there. Refused if it belongs to another customer.
+async fn claim_host(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    customer: u64,
     host: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let mut tx = st.pool().begin().await?;
     let owner: Option<u64> =
         sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
             .bind(host)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
     match owner {
-        Some(m) if m != mandant => {
+        Some(m) if m != customer => {
             return Err(StoreError::State(
                 "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
             ));
@@ -248,12 +248,24 @@ pub async fn set_subdomain(
                 "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
             )
             .bind(host)
-            .bind(mandant)
+            .bind(customer)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Saves a checked subdomain as the address in mails. Refused if the host belongs to another customer.
+pub async fn set_subdomain(
+    st: &Store,
+    mandant: u64,
+    host: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    claim_host(&mut tx, mandant, host, now).await?;
     sqlx::query(
         "UPDATE mandanten SET link_mode = 'subdomain', link_url = ?, link_checked_at = ? WHERE id = ?",
     )
@@ -337,6 +349,18 @@ impl Checker<'_> {
         Ok(url)
     }
 
+    /// Checks the customer's saved address the way it was set up (`link_mode`), with the same answer as when it
+    /// was saved in the administration. The system address needs no check.
+    pub async fn saved(&self, customer: &Mandant) -> Result<(), AddressError> {
+        let url = customer.link_url.as_deref().unwrap_or_default();
+        match customer.link_mode.as_str() {
+            MODE_WEBSITE => self.page(customer.id, url).await?,
+            MODE_SUBDOMAIN => self.subdomain(customer.id, url).await?,
+            _ => return Ok(()),
+        };
+        Ok(())
+    }
+
     /// Checks and saves the address of one form. `mode`: `default` (the customer's address), `subdomain` (`host`)
     /// or `website` (`url`). Returns the saved host and page.
     pub async fn form_address(
@@ -384,29 +408,7 @@ pub async fn set_form_address(
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     if let Some(host) = host {
-        let owner: Option<u64> =
-            sqlx::query_scalar("SELECT mandant_id FROM customer_hosts WHERE host = ? FOR UPDATE")
-                .bind(host)
-                .fetch_optional(&mut *tx)
-                .await?;
-        match owner {
-            Some(m) if m != mandant => {
-                return Err(StoreError::State(
-                    "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
-                ));
-            }
-            Some(_) => {}
-            None => {
-                sqlx::query(
-                    "INSERT INTO customer_hosts (host, mandant_id, created_at) VALUES (?, ?, ?)",
-                )
-                .bind(host)
-                .bind(mandant)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+        claim_host(&mut tx, mandant, host, now).await?;
     }
     let r = sqlx::query(
         "UPDATE optin_ways SET link_host = ?, link_page = ? WHERE id = ? AND mandant_id = ?",
@@ -462,19 +464,44 @@ pub async fn remove_host(st: &Store, mandant: u64, host: &str) -> Result<(), Sto
 
 /// The customer a reader token (confirm, unsubscribe, tag signup) belongs to.
 pub async fn token_customer(st: &Store, token: &str) -> Result<Option<u64>, StoreError> {
+    // A link from a mail to several tags also names the campaign.
+    let (token, _) = crate::tags::split_link(token);
     if token.is_empty() {
         return Ok(None);
     }
     // nl-frei: Öffentlicher Weg (reader link without a session; only the customer of the token is read)
     Ok(sqlx::query_scalar(
         "SELECT mandant_id FROM contacts WHERE confirm_token = ? OR unsubscribe_token = ? \
-         UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? LIMIT 1",
+         UNION ALL SELECT c.mandant_id FROM abos a JOIN contacts c ON c.id = a.contact_id \
+           WHERE a.confirm_token = ? OR a.unsubscribe_token = ? \
+         UNION ALL SELECT mandant_id FROM tag_anmeldungen WHERE token = ? \
+         UNION ALL SELECT c.mandant_id FROM former_link_tokens f JOIN contacts c ON c.id = f.contact_id \
+           WHERE f.token = ? LIMIT 1",
     )
+    .bind(token)
+    .bind(token)
+    .bind(token)
     .bind(token)
     .bind(token)
     .bind(token)
     .fetch_optional(st.pool())
     .await?)
+}
+
+/// Whether something was ever assigned between the two customers (directly or through others): then reader links of
+/// the one are valid on the addresses of the other.
+pub async fn same_link_group(st: &Store, a: u64, b: u64) -> Result<bool, StoreError> {
+    if a == b {
+        return Ok(true);
+    }
+    let groups: i64 = sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT COALESCE(link_group, id)) FROM mandanten WHERE id IN (?, ?)",
+    )
+    .bind(a)
+    .bind(b)
+    .fetch_one(st.pool())
+    .await?;
+    Ok(groups == 1)
 }
 
 /// Answer of this installation to a check challenge (HMAC with the encryption key).

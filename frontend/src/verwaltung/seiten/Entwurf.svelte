@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withTags, type AudienceTag, type TagMatch } from '../audience';
   import { onMount, type Snippet } from 'svelte';
   import { ArrowLeft, Check, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
@@ -6,10 +7,12 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import Spalten from '../Spalten.svelte';
+  import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
 
   let { id }: { id: string } = $props();
@@ -18,7 +21,7 @@
     if (neu) app.detail = 'Neuer Entwurf';
   });
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null; tag: { id: number; name: string | null } | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; getestet: boolean; mailserver: MsKurz | null; tags: AudienceTag[]; tag_match: TagMatch | null };
   type MsKurz = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Daten = { versand: V; empfaenger_bei_freigabe: number; without_proof: number };
   type TagChoice = { id: number; name: string; recipients: number; without_proof: number };
@@ -36,9 +39,12 @@
   let code = $state('');
   let geaendert = $state(false);
   let auswahl = $state<MsKurz[]>([]);
-  // Audience: 0 = all subscribers, otherwise a tag. Without rights for all newsletters the list stays empty.
+  // Audience: no tag = all subscribers. Without rights for all newsletters the list stays empty.
   // `mayChoose` stays null until the list has loaded: unknown is not the same as "not allowed".
-  let tag = $state(0);
+  let picked = $state<number[]>([]);
+  let match = $state<TagMatch>('any');
+  // Numbers for the current (possibly unsaved) selection.
+  let selection = $state<{ recipients: number; without_proof: number } | null>(null);
   let tagChoices = $state<TagChoice[]>([]);
   let mayChoose = $state<boolean | null>(null);
 
@@ -55,27 +61,63 @@
     mayChoose = r.daten.allowed;
   }
 
+  let countFailed = $state(false);
+  let recount = $state(0);
+  $effect(() => {
+    void recount;
+    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}` : '';
+    selection = null;
+    countFailed = false;
+    if (!query) return;
+    let current = true;
+    void anfrage<{ selection: { recipients: number; without_proof: number } }>('GET', `versaende/tags?${query}`).then((r) => {
+      if (!current) return;
+      if (r.status === 200) selection = r.daten.selection;
+      else countFailed = true;
+    });
+    return () => (current = false);
+  });
+
+  function toggleTag(tag: number, on: boolean) {
+    picked = on ? [...picked, tag] : picked.filter((t) => t !== tag);
+    geaendert = true;
+  }
+
   const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
-  const savedTagName = $derived(d?.versand.tag ? (d.versand.tag.name ?? 'gelöschter Tag') : null);
-  const chosen = $derived(tagChoices.find((t) => t.id === tag));
-  const tagGone = $derived(!!mayChoose && tag > 0 && !chosen);
-  const showChoice = $derived(!!mayChoose && (tagChoices.length > 0 || tag > 0));
-  const savedGone = $derived(!!d?.versand.tag && d.versand.tag.name === null);
+  const savedTags = $derived(d?.versand.tags ?? []);
+  const savedLabel = $derived(savedTags.length ? withTags(savedTags, d!.versand.tag_match) : null);
+  // Chosen tags in the order of the list, a deleted one last: the words below then match the server's.
+  const pickedTags = $derived<AudienceTag[]>([
+    ...tagChoices.filter((t) => picked.includes(t.id)),
+    ...picked.filter((id) => !tagChoices.some((t) => t.id === id)).map((id) => ({ id, name: null })),
+  ]);
+  const goneTags = $derived(mayChoose ? pickedTags.filter((t) => t.name === null) : []);
+  const showChoice = $derived(!!mayChoose && (tagChoices.length > 0 || picked.length > 0));
+  const savedGone = $derived(savedTags.some((t) => t.name === null));
   // The server refuses every change to a tag draft without rights for all newsletters, so none is offered.
-  const locked = $derived(!!d?.versand.tag && mayChoose === false);
+  const locked = $derived(savedTags.length > 0 && mayChoose === false);
   // The counts below belong to the saved audience, so they are hidden while another one is selected.
-  const audienceChanged = $derived(!!mayChoose && tag !== (d?.versand.tag?.id ?? 0));
-  const nobody = $derived(!!d?.versand.tag && d.empfaenger_bei_freigabe === 0);
+  const key = (ids: number[], word: TagMatch | null) => `${[...ids].sort((x, y) => x - y)}:${ids.length > 1 ? word : ''}`;
+  const audienceChanged = $derived(!!mayChoose && key(picked, match) !== key(savedTags.map((t) => t.id), d?.versand.tag_match ?? null));
+  const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
+
+  function byHand(n: number) {
+    if (n === 0) return '';
+    const several = picked.length > 1;
+    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.';
+    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand bekommen und erhalten die Mail nicht.`;
+  }
 
   const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
 
   function audienceHint() {
-    if (tagGone) return 'Diesen Tag gibt es nicht mehr. Bitte neu wählen.';
-    if (!chosen) return 'Alle, die den Newsletter abonniert haben.';
-    const more = chosen.without_proof;
-    const byHand = more === 0 ? '' : more === 1 ? ' 1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.' : ` ${zahl(more)} weitere Personen haben den Tag nur von Hand bekommen und erhalten die Mail nicht.`;
-    const none = chosen.recipients === 0 ? ' Freigeben geht erst, wenn sich jemand eingetragen hat.' : '';
-    return `Nur wer sich selbst für diesen Tag eingetragen hat. Jede Mail hat einen Link zum Austragen.${byHand}${none}`;
+    if (goneTags.length) return 'Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.';
+    if (!picked.length) return 'Alle, die den Newsletter abonniert haben.';
+    if (countFailed) return 'Die Empfänger konnten nicht gezählt werden.';
+    if (!selection) return 'Empfänger werden gezählt …';
+    const word = picked.length > 1 ? 'diese Tags' : 'diesen Tag';
+    const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
+    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt nur, wer sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Austragen.${byHand(selection.without_proof)}${none}`;
   }
 
   async function auswahlLaden() {
@@ -110,7 +152,8 @@
         betreff = d.versand.betreff;
         text = d.versand.text;
         html = d.versand.html ?? '';
-        tag = d.versand.tag?.id ?? 0;
+        picked = d.versand.tags.map((t) => t.id);
+        match = d.versand.tag_match ?? 'any';
       }
     } else {
       nichtDa = r.status === 404;
@@ -135,7 +178,7 @@
     feldFehler = {};
     meldung = null;
     // Without the list the saved audience stays as it is.
-    const inhalt = { betreff, text, html: html.trim() ? html : null, tag: mayChoose ? tag : undefined };
+    const inhalt = { betreff, text, html: html.trim() ? html : null, tags: mayChoose ? picked : undefined, tag_match: picked.length > 1 ? match : undefined };
     const r = neu
       ? await anfrage('POST', 'versaende', inhalt)
       : await anfrage('POST', `versaende/${id}`, inhalt);
@@ -189,13 +232,16 @@
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
-{:else if !neu && (!d || (d.versand.tag && mayChoose === null && !tagsFailed && app.darf('versand.bearbeiten')))}
+{:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && app.darf('versand.bearbeiten')))}
   <h1 class="mb-6">Entwurf</h1>
   <Laden form="formular" />
 {:else}
   <div class="mb-6">
     <h1 class="break-words">{neu ? 'Neuer Entwurf' : d?.versand.betreff}</h1>
     {#if d}<p class="m-0 text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</p>{/if}
+    {#if d && !neu && app.darf('superadmin')}
+      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
+    {/if}
   </div>
 
   <!-- Rückmeldungen zu Test und Freigabe stehen im Kasten „Test und Freigabe“ (auf dem Handy sonst außer Sicht). -->
@@ -207,15 +253,39 @@
         <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={speichern} novalidate>
           <h2 class="m-0 text-base">Inhalt</h2>
           {#if showChoice}
-            <Feld id="audience" label="Empfänger" hint={audienceHint()}>
-              <select id="audience" class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm" bind:value={tag} onchange={() => (geaendert = true)} disabled={laeuft} aria-describedby="audience-hinweis">
-                <option value={0}>Alle Abonnenten</option>
-                {#each tagChoices as t (t.id)}<option value={t.id}>Tag „{t.name}“ ({people(t.recipients)})</option>{/each}
-                {#if tagGone}<option value={tag}>Gelöschter Tag</option>{/if}
-              </select>
-            </Feld>
+            <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={laeuft} aria-describedby="audience-hinweis">
+              <legend class="mb-1 p-0 text-sm font-medium">Empfänger</legend>
+              <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags.</p>
+              {#each tagChoices as t (t.id)}
+                <label class="flex items-start gap-2 text-sm">
+                  <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked={picked.includes(t.id)} onchange={(e) => toggleTag(t.id, e.currentTarget.checked)} />
+                  <span class="min-w-0 break-words">Tag „{t.name}“ <span class="text-muted-foreground">({people(t.recipients)})</span></span>
+                </label>
+              {/each}
+              {#each goneTags as t (t.id)}
+                <label class="flex items-start gap-2 text-sm">
+                  <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked onchange={() => toggleTag(t.id, false)} />
+                  <span>Gelöschter Tag</span>
+                </label>
+              {/each}
+              {#if picked.length > 1}
+                <div class="mt-1 flex flex-col gap-2 rounded-md border p-3" role="radiogroup" aria-labelledby="match-title">
+                  <span id="match-title" class="text-sm font-medium">Wer bekommt die Mail?</span>
+                  <label class="flex items-start gap-2 text-sm">
+                    <input type="radio" name="tag-match" value="any" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:group={match} onchange={() => (geaendert = true)} />
+                    <span><strong>oder</strong>: wer mindestens einen dieser Tags hat</span>
+                  </label>
+                  <label class="flex items-start gap-2 text-sm">
+                    <input type="radio" name="tag-match" value="all" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:group={match} onchange={() => (geaendert = true)} />
+                    <span><strong>und</strong>: nur wer alle diese Tags hat</span>
+                  </label>
+                </div>
+              {/if}
+              <p id="audience-hinweis" class="m-0 text-sm" aria-live="polite">{audienceHint()}</p>
+              {#if countFailed}<Button type="button" variant="outline" size="sm" class="self-start" onclick={() => recount++}>Erneut zählen</Button>{/if}
+            </fieldset>
           {:else if tagsFailed}
-            {#if savedTagName}<p class="m-0 text-sm">Empfänger: Personen mit dem Tag „{savedTagName}“.</p>{/if}
+            {#if savedLabel}<p class="m-0 text-sm">Empfänger: Personen {savedLabel}.</p>{/if}
             <Ladefehler text={neu ? 'Die Empfängerauswahl konnte nicht geladen werden. Anlegen geht erst, wenn sie da ist.' : 'Die Empfängerauswahl konnte nicht geladen werden.'} erneut={loadTags} />
           {:else if mayChoose === null}
             <Laden karten={0}>
@@ -228,7 +298,7 @@
           <Feld id="betreff" titel="Betreff" fehler={feldFehler.betreff}>
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
           </Feld>
-          <Feld id="text" titel="Text" hinweis={tag > 0 ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
+          <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
           <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
@@ -259,6 +329,10 @@
             {:else}
               <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
             {/if}
+            <!-- A new saved state is assessed anew. -->
+            {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
+              <SpamCheck {id} unsaved={geaendert} />
+            {/key}
             {#snippet schritt(nr: number, erledigt: boolean, aktuell: boolean, inhalt: Snippet)}
               <li class="flex gap-2.5 {aktuell ? 'font-semibold' : 'text-muted-foreground'}" aria-current={aktuell ? 'step' : undefined}>
                 <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border text-xs font-semibold {erledigt ? 'border-ok/40 text-ok' : aktuell ? 'border-primary bg-primary text-primary-foreground' : ''}">
@@ -281,8 +355,8 @@
                 Danach geht der Newsletter an die oben gewählten Empfänger. Die Zahl steht hier nach dem Speichern.
               {:else if savedGone}
                 Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.
-              {:else if savedTagName}
-                Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} mit dem Tag „{savedTagName}“.
+              {:else if savedLabel}
+                Danach geht der Newsletter an {people(d!.empfaenger_bei_freigabe)} {savedLabel}.
               {:else}
                 Danach geht der Newsletter an {subscribers(d!.empfaenger_bei_freigabe)}.
               {/if}
@@ -309,14 +383,14 @@
         {/if}
       {/snippet}
       {#snippet rechts()}
-        <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tag={mayChoose ? tag : undefined} mailserverId={d?.versand.mailserver?.id ?? null} />
+        <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
       {/snippet}
     </Spalten>
   {:else if neu}
     <Meldung art="warnung">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
   {:else if d}
     {#if locked}
-      <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen mit dem Tag „{savedTagName}“. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
+      <div class="mb-4"><Meldung art="warnung">Dieser Entwurf geht nur an Personen {savedLabel}. Bearbeiten, testen und freigeben darf eine Person mit Rechten für alle Newsletter.</Meldung></div>
     {/if}
     <Vorschau id={d.versand.id} betreff={d.versand.betreff} text={d.versand.text} html={d.versand.html ?? ''} mailserverId={d.versand.mailserver?.id ?? null} />
   {/if}

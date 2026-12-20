@@ -1730,7 +1730,7 @@ async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
         .post(
             Some(&w),
             "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tag": tag}),
+            json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tags": [tag]}),
         )
         .await
         .ok()["id"]
@@ -1740,7 +1740,7 @@ async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
         .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
         .await
         .ok();
-    assert_eq!(d["versand"]["tag"], json!({"id": tag, "name": "Shop"}));
+    assert_eq!(d["versand"]["tags"], json!([{"id": tag, "name": "Shop"}]));
     assert_eq!(d["empfaenger_bei_freigabe"], 2);
     assert_eq!(d["without_proof"], 1);
 
@@ -1749,7 +1749,7 @@ async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
         .post(
             Some(&w),
             "/verwaltung/api/versaende/vorschau",
-            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tag": tag}),
+            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tags": [tag]}),
         )
         .await
         .ok();
@@ -1760,7 +1760,7 @@ async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
         .post(
             Some(&w),
             "/verwaltung/api/versaende/vorschau",
-            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tag": 0}),
+            json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tags": []}),
         )
         .await
         .ok();
@@ -1827,7 +1827,7 @@ async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
 
     // The list shows whom the mail went to.
     let l = e.get(Some(&w), "/verwaltung/api/versaende").await.ok();
-    assert_eq!(l["versaende"][0]["tag"]["name"], "Shop");
+    assert_eq!(l["versaende"][0]["tags"][0]["name"], "Shop");
     assert_eq!(l["versaende"][0]["empfaenger"], 2);
 }
 
@@ -1849,7 +1849,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     let one = format!("/verwaltung/api/versaende/{id}");
     let approve = format!("{one}/freigeben");
     let (old_code, _) = test_and_code(&e, &w, id).await;
-    let save = json!({"betreff": "Shop offen", "text": "Wir sind da.", "tag": tag});
+    let save = json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": [tag]});
     e.post(Some(&w), &one, save).await.ok();
     let r = e.post(Some(&w), &approve, json!({"code": old_code})).await;
     assert_ne!(r.status, StatusCode::OK, "{}", r.body);
@@ -1863,7 +1863,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     .await
     .ok();
     assert_eq!(
-        e.get(Some(&w), &one).await.ok()["versand"]["tag"]["id"],
+        e.get(Some(&w), &one).await.ok()["versand"]["tags"][0]["id"],
         tag
     );
 
@@ -1894,7 +1894,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
         .post(
             Some(&w),
             "/verwaltung/api/versaende",
-            json!({"betreff": "Noch eins", "text": "x", "tag": tag}),
+            json!({"betreff": "Noch eins", "text": "x", "tags": [tag]}),
         )
         .await
         .ok()["id"]
@@ -1912,7 +1912,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
         .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
         .await
         .ok();
-    assert_eq!(d["versand"]["tag"], json!({"id": tag, "name": null}));
+    assert_eq!(d["versand"]["tags"], json!([{"id": tag, "name": null}]));
     assert_eq!(d["empfaenger_bei_freigabe"], 0);
     let r = e
         .post(
@@ -1930,7 +1930,7 @@ async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_custome
     let e = env().await;
     let w = e.verwalter().await;
     let tag = e.tag(&w, "Shop").await;
-    let draft = json!({"betreff": "Shop offen", "text": "x", "tag": 4711});
+    let draft = json!({"betreff": "Shop offen", "text": "x", "tags": [4711]});
     let r = e.post(Some(&w), "/verwaltung/api/versaende", draft).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
 
@@ -1963,7 +1963,7 @@ async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_custome
         .post(
             Some(&narrow),
             "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tag": tag}),
+            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
@@ -1972,7 +1972,7 @@ async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_custome
         .post(
             Some(&w),
             "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tag": tag}),
+            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
         )
         .await
         .ok()["id"]
@@ -1997,7 +1997,7 @@ async fn send_to_a_tag_through_the_assistant() {
         .mcp(
             None,
             "entwurf_speichern",
-            json!({"betreff": "Shop offen", "text": "Wir sind da.", "tag": "Shop"}),
+            json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": ["Shop"]}),
         )
         .await;
     assert!(!err, "{text}");
@@ -2007,7 +2007,7 @@ async fn send_to_a_tag_through_the_assistant() {
         .mcp(
             None,
             "entwurf_speichern",
-            json!({"id": id, "betreff": "Shop offen", "text": "x", "tag": "Gibt es nicht"}),
+            json!({"id": id, "betreff": "Shop offen", "text": "x", "tags": ["Gibt es nicht"]}),
         )
         .await;
     assert!(err, "{text}");
@@ -2015,7 +2015,7 @@ async fn send_to_a_tag_through_the_assistant() {
     assert!(!err, "{text}");
     assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
     assert!(text.contains("1 "), "{text}");
-    assert_eq!(d["tag"], "Shop");
+    assert_eq!(d["tags"], json!(["Shop"]));
     let (err, _, text) = e.mcp(None, "newsletter_liste", json!({})).await;
     assert!(!err, "{text}");
     assert!(text.contains("Tag „Shop“"), "{text}");
@@ -2025,10 +2025,391 @@ async fn send_to_a_tag_through_the_assistant() {
         .mcp(
             None,
             "entwurf_speichern",
-            json!({"id": id, "betreff": "Shop offen", "text": "x", "tag": ""}),
+            json!({"id": id, "betreff": "Shop offen", "text": "x", "tags": []}),
         )
         .await;
     assert!(!err, "{text}");
     let (_, d, _) = e.mcp(None, "bericht", json!({"id": id})).await;
-    assert!(d["tag"].is_null(), "{d}");
+    assert_eq!(d["tags"], json!([]), "{d}");
+}
+
+/// Two tags: who has which. Returns (shop, course).
+/// a: entered both; b: entered Shop; c: entered Kurs; d: entered Shop, Kurs set by hand; e: Shop set by hand only.
+async fn two_tags(e: &Env, w: &Wer) -> (u64, u64) {
+    let shop = e.tag(w, "Shop").await;
+    let course = e.tag(w, "Kurs").await;
+    let k_shop = tag_kennung(e, shop).await;
+    let k_course = tag_kennung(e, course).await;
+    for (who, tag) in [
+        ("a", &k_shop),
+        ("a", &k_course),
+        ("b", &k_shop),
+        ("c", &k_course),
+        ("d", &k_shop),
+    ] {
+        e.eingetragen(&format!("{who}@example.test"), tag).await;
+    }
+    let token = e.anmeldung("e@example.test").await;
+    e.st.confirm(&token, e.t(), "192.0.2.9").await.unwrap();
+    for (who, tag) in [("d", course), ("e", shop)] {
+        let c =
+            e.st.contact_by_email(&format!("{who}@example.test"))
+                .await
+                .unwrap();
+        e.post(
+            Some(w),
+            &format!("/verwaltung/api/empfaenger/{}/tags", c.id),
+            json!({"tag_id": tag, "aktiv": true}),
+        )
+        .await
+        .ok();
+    }
+    (shop, course)
+}
+
+async fn tag_kennung(e: &Env, id: u64) -> String {
+    e.st.tag(id).await.unwrap().kennung
+}
+
+#[tokio::test]
+async fn several_tags_reach_people_with_any_or_with_all_of_them() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (shop, course) = two_tags(&e, &w).await;
+    let both = json!([{"id": course, "name": "Kurs"}, {"id": shop, "name": "Shop"}]);
+
+    // The draft shows the number for a not yet saved choice.
+    for (mode, recipients, without_proof) in [("any", 4, 1), ("all", 1, 1)] {
+        let r = e
+            .get(
+                Some(&w),
+                &format!("/verwaltung/api/versaende/tags?ids={shop},{course}&match={mode}"),
+            )
+            .await
+            .ok();
+        assert_eq!(
+            r["selection"],
+            json!({"recipients": recipients, "without_proof": without_proof}),
+            "{mode}"
+        );
+    }
+    // Two tags need the word "and" or "or".
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "x", "tags": [shop, course]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    let id = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": [shop, course], "tag_match": "any"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let one = format!("/verwaltung/api/versaende/{id}");
+    let d = e.get(Some(&w), &one).await.ok();
+    assert_eq!(d["versand"]["tags"], both);
+    assert_eq!(d["versand"]["tag_match"], "any");
+    assert_eq!(d["empfaenger_bei_freigabe"], 4);
+    assert_eq!(d["without_proof"], 1);
+    // An older image reads `tag_id`: 0 is no tag, so it never sends such a draft to everybody.
+    assert_eq!(
+        e.zahl("SELECT CAST(tag_id AS SIGNED) FROM campaigns").await,
+        0
+    );
+
+    let (old_code, test_mail) = test_and_code(&e, &w, id).await;
+    assert!(
+        test_mail
+            .body
+            .contains("an 4 Personen mit dem Tag „Kurs“ oder „Shop“"),
+        "{}",
+        test_mail.body
+    );
+
+    // Switching from "or" to "and" is another audience: the old code is dead.
+    e.post(
+        Some(&w),
+        &one,
+        json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": [shop, course], "tag_match": "all"}),
+    )
+    .await
+    .ok();
+    let r = e
+        .post(
+            Some(&w),
+            &format!("{one}/freigeben"),
+            json!({"code": old_code}),
+        )
+        .await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let d = e.get(Some(&w), &one).await.ok();
+    assert_eq!(d["empfaenger_bei_freigabe"], 1);
+
+    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
+    let (code, test_mail) = test_and_code(&e, &w, id).await;
+    assert!(
+        test_mail
+            .body
+            .contains("an 1 Person mit den Tags „Kurs“ und „Shop“"),
+        "{}",
+        test_mail.body
+    );
+    let n = e
+        .post(Some(&w), &format!("{one}/freigeben"), json!({"code": code}))
+        .await
+        .ok();
+    assert_eq!(n["sendungen"], 1);
+    let mails = run_delivery(&e).await;
+    assert_eq!(recipients_of(&mails), ["a@example.test"]);
+    let m = mails.iter().find(|m| m.subject == "Shop offen").unwrap();
+    assert!(
+        m.body.contains("für „Kurs“ und „Shop“ eingetragen"),
+        "{}",
+        m.body
+    );
+
+    // The link of the mail removes all of its tags, not only one.
+    let link = m
+        .body
+        .split_once("/vormerkung/abmelden?token=")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let page = e
+        .get(None, &format!("/api/interesse/abmelden?token={link}"))
+        .await
+        .ok();
+    assert_eq!(page["tag"], "Kurs und Shop");
+    e.post(None, "/api/interesse/abmelden", json!({"token": link}))
+        .await
+        .ok();
+    let left = e
+        .zahl("SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'a@example.test'")
+        .await;
+    assert_eq!(left, 0);
+}
+
+#[tokio::test]
+async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_tag_never_widens() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (shop, course) = two_tags(&e, &w).await;
+    let draft = |mode: &str| json!({"betreff": "Shop offen", "text": "x", "tags": [shop, course], "tag_match": mode});
+    let id = e
+        .post(Some(&w), "/verwaltung/api/versaende", draft("any"))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let (code, _) = test_and_code(&e, &w, id).await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/versaende/{id}/freigeben"),
+        json!({"code": code}),
+    )
+    .await
+    .ok();
+    let mails = run_delivery(&e).await;
+    assert_eq!(
+        recipients_of(&mails),
+        [
+            "a@example.test",
+            "b@example.test",
+            "c@example.test",
+            "d@example.test"
+        ]
+    );
+    // d only entered Shop; Kurs was set by hand and is not named.
+    for (who, named) in [
+        ("b", "für „Shop“"),
+        ("c", "für „Kurs“"),
+        ("d", "für „Shop“"),
+    ] {
+        let m = mails
+            .iter()
+            .find(|m| m.subject == "Shop offen" && m.to.starts_with(who))
+            .unwrap();
+        assert!(
+            m.body.contains(&format!("{named} eingetragen")),
+            "{who}: {}",
+            m.body
+        );
+    }
+
+    // The same link works through the page on the customer's website, which first asks whose link it is.
+    let both = mails
+        .iter()
+        .find(|m| m.subject == "Shop offen" && m.to.starts_with("a@"))
+        .unwrap();
+    let link = both
+        .body
+        .split_once("/vormerkung/abmelden?token=")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    for run in [false, true] {
+        let r = e
+            .signiert(
+                "/api/website/link",
+                json!({"action": "preregister-remove", "token": link, "run": run, "reader_ip": "192.0.2.9"}),
+            )
+            .await;
+        assert_eq!(r.ok()["result"], if run { "removed" } else { "valid" });
+    }
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'a@example.test'").await, 0);
+
+    // The page names exactly what the click removes: a tag set by hand is neither named nor taken away.
+    let hand = mails
+        .iter()
+        .find(|m| m.subject == "Shop offen" && m.to.starts_with("d@"))
+        .unwrap();
+    let link = hand
+        .body
+        .split_once("/vormerkung/abmelden?token=")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let page = e
+        .get(None, &format!("/api/interesse/abmelden?token={link}"))
+        .await
+        .ok();
+    assert_eq!(page["tag"], "Shop");
+    e.post(None, "/api/interesse/abmelden", json!({"token": link}))
+        .await
+        .ok();
+    let left: Vec<u64> = sqlx::query_scalar(
+        "SELECT ct.tag_id FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'd@example.test'",
+    )
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(left, [course]);
+
+    // With "and", a deleted tag leaves nobody.
+    let id = e
+        .post(Some(&w), "/verwaltung/api/versaende", draft("all"))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{course}/loeschen"),
+        json!({}),
+    )
+    .await
+    .ok();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .await
+        .ok();
+    assert_eq!(d["empfaenger_bei_freigabe"], 0);
+    assert_eq!(
+        d["versand"]["tags"],
+        json!([{"id": shop, "name": "Shop"}, {"id": course, "name": null}])
+    );
+    // The footer of a mail never prints a placeholder for the deleted tag.
+    let preview = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende/vorschau",
+            json!({"id": id, "betreff": "x", "text": "x", "html": "", "tags": [shop, course], "tag_match": "all"}),
+        )
+        .await
+        .ok();
+    let text = preview["text"].as_str().unwrap();
+    assert!(
+        text.contains("für „Shop“ eingetragen") && !text.contains("(gelöscht)"),
+        "{text}"
+    );
+}
+
+/// The withdrawal is the proof of consent ending: it is recorded even if the tag of the entry no longer exists.
+#[tokio::test]
+async fn unsubscribe_link_of_a_deleted_tag_still_records_the_withdrawal() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let shop = e.tag(&w, "Shop").await;
+    let identifier = tag_kennung(&e, shop).await;
+    e.eingetragen("a@example.test", &identifier).await;
+    let token = token_aus_austragen(&e, &identifier).await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/tags/{shop}/loeschen"),
+        json!({}),
+    )
+    .await
+    .ok();
+    e.post(None, "/api/interesse/abmelden", json!({"token": token}))
+        .await
+        .ok();
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE widerrufen_at IS NOT NULL")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn several_tags_through_the_assistant() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    two_tags(&e, &w).await;
+    let save = |extra: Value| {
+        let mut v = json!({"betreff": "Shop offen", "text": "x"});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        v
+    };
+    // Without "and"/"or", and with the former single argument, nothing is saved.
+    for wrong in [json!({"tags": ["Shop", "Kurs"]}), json!({"tag": "Shop"})] {
+        let (err, _, text) = e.mcp(None, "entwurf_speichern", save(wrong)).await;
+        assert!(err, "{text}");
+    }
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            save(json!({"tags": ["Shop", "Kurs"], "tag_match": "all"})),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("1 Person mit den Tags „Kurs“ und „Shop“"),
+        "{text}"
+    );
+    let id = d["id"].as_u64().unwrap();
+    let (_, d, text) = e.mcp(None, "bericht", json!({"id": id})).await;
+    assert_eq!(d["tags"], json!(["Kurs", "Shop"]), "{text}");
+    assert_eq!(d["tag_match"], "all");
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            save(json!({"id": id, "tags": ["Shop", "Kurs"], "tag_match": "any"})),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("4 Personen mit dem Tag „Kurs“ oder „Shop“"),
+        "{text}"
+    );
+    let (_, d, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    assert!(text.contains("Tag „Kurs“ oder „Shop“"), "{text}");
+    assert_eq!(d["newsletter"][0]["tags"], json!(["Kurs", "Shop"]));
 }

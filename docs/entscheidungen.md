@@ -1533,6 +1533,178 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   andere Einwilligungszeiten, Bilder ohne `https://` gingen durch). Umgebungsvariablen an `config.rs` vorbei bleiben
   wie in der Befundliste „später“.
 
+## 2026-12-19 – Zustellbarkeit: Domain-Prüfung auf „Zustellung“, Spam-Einschätzung am Entwurf (Karte B4361309, Konzept)
+
+- **Entscheidung (angenommen am 19.12. ohne Anmerkung, gebaut wird wie empfohlen):** Je Mailserver SPF, DKIM, DMARC, Rückwärtsauflösung,
+  Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
+  gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
+  Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
+- **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
+
+## 2026-12-19 – Spam-Einschätzung gebaut (Karte B4361309, Paket B)
+
+- **Eine Stelle:** Die Regeln stehen nur in `src/spam_check.rs`; Verwaltung (`…/spam-check`) und Assistent
+  (`check_draft`, `test_mail_senden`) zeigen dasselbe Ergebnis. Nichts wird gespeichert oder nachgeschlagen.
+- **Eigener Abruf statt Teil der Entwurfsdaten:** So kann der Kasten „wird geprüft“ und „hat nicht geklappt“ zeigen,
+  ohne Test-Mail und Freigabe zu blockieren.
+- **HTML selbst gelesen:** Ein kleiner Leser für Links, Bilder und sichtbaren Text, keine weitere Bibliothek.
+- **Schwellen:** Betreff über 90 Zeichen; Großbuchstaben ab 8 Buchstaben; „fast nur Bilder“ unter 200 Zeichen Text.
+- **Nicht dabei:** Der Hinweis auf offene Punkte der Domain-Prüfung kommt erst mit Paket A; vorher gäbe es nichts,
+  worauf er verweisen könnte.
+
+## 2026-12-19 – Versand an mehrere Tags, „und“ oder „oder“ (Karte 03B32A13, Anmerkung Lino 19.12.)
+
+Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
+
+- **Auswahl:** Entwurf, Vorschau, Assistent und MCP nennen eine Liste von Tags (`tags`, leer = alle Abonnenten) und bei
+  mehreren `tag_match` `any` (oder) bzw. `all` (und). Ohne das Wort wird nicht gespeichert, es wird nichts geraten; in
+  der Oberfläche ist „oder“ vorgewählt und sofort mit Zahl sichtbar. Das frühere MCP-Feld `tag` wird mit Hinweis
+  abgelehnt, damit ein Assistent nicht unbemerkt an alle schickt. Gemischte Ausdrücke (und + oder) gibt es nicht.
+- **Speicherung:** `campaigns.tag_id` bleibt der Schalter (leer = Abonnenten, Zahl = dieser Tag, 0 = Liste in
+  `campaign_tags`), Migration 0035 nur hinzufügend. Bestehende Entwürfe und ihre Test-Mails bleiben gültig; ein älteres
+  Abbild nach einem Rückweg liest 0 als gelöschten Tag und schickt niemandem.
+- **Empfänger:** „oder“ = mindestens ein gewählter Tag mit eigener Eintragung, „und“ = jeder. Jede Person bekommt eine
+  Mail. Ein gelöschter Tag zählt nie; bei „und“ erreicht der Entwurf dann niemanden.
+- **Abmeldelink-Regel bei mehreren Tags:** Ein Klick auf „Austragen“ (Fuß und One-Click) entfernt **die Tags dieser
+  Mail, für die sich die Person selbst eingetragen hat**, und zieht die Eintragungen dazu zurück. Von Hand gesetzte
+  Tags, das Newsletter-Abo und andere Tags bleiben. Der Link nennt dafür Eintragung und Versand (`token.Versand`); die
+  Seite nennt genau die Tags, die der Klick entfernt (eine Funktion für beides). Ist der Tag der Eintragung gelöscht,
+  wird der Widerruf trotzdem vermerkt. Randfall: Hat die Person
+  einen Tag der Mail früher selbst eingetragen und widerrufen und setzt die Verwaltung ihn von Hand neu, nennt die Seite
+  ihn mit und der Klick entfernt ihn (Seite und Klick bleiben gleich). Die Fußzeile nennt nur die Tags,
+  für die sich die Person selbst eingetragen hat. **Grund:** Sonst käme nach „Austragen“ über den zweiten Tag dieselbe
+  Art Mail wieder; ein Tag ohne eigene Eintragung löst nie eine Mail aus, ihn still zu löschen nähme nur der
+  Verwaltung Daten weg (Abnahme 19.12.); eine Auswahlseite je Tag wäre ein zweiter Abmeldeweg.
+
+## 2026-12-19 – Der Assistent prüft die Adresse wie die Verwaltung (Karte C036A452)
+
+- **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
+  das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
+  **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
+
+- **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
+  in derselben Transaktion: angemeldet, sobald ein Abo angemeldet ist, sonst bereinigt, sonst abgemeldet vor wartend.
+  Bei genau einem Newsletter ist der Spiegel eins zu eins; Import und Verwaltung schreiben dort weiter `contacts`, und
+  `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
+  zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
+- **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
+  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den
+  Newsletter; seine eigenen Texte und sein Absender gelten, leere Felder kommen vom Kunden.
+- **Ein Wort für den Abmeldeweg:** überall „abmelden“ (Mail-Fuß, Betreff, Seite, Knopf, Ergebnis), nicht daneben
+  „abbestellen“; so steht es in Konzept und Entwurf 15. Gilt auch bei nur einem Newsletter.
+- **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem
+  Newsletter, dessen Seite `/anmelden/<kennung>` man öffnet). Grenze für Bestätigungs-Mails je Person und Newsletter.
+- **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.
+- **Verwaltung „Abmelden“:** nur die Abos der erlaubten Newsletter; wer alle darf, meldet die Person ganz ab (Karte 339BEF4F).
+- **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
+  Mailserver je Newsletter. Import und „Empfänger hinzufügen“ legen für neue Personen das Abo im
+  gewählten Newsletter an (Karte BF7B5858); ändert der Import den Stand einer bekannten Person, steht das bei mehreren
+  Newslettern noch an `contacts`. Stufe D muss das vor dem Anlegen eines zweiten Newsletters in die Abos ziehen.
+- **Zusammen mit der Vormerkung (Status `ohne`):** Ein `ohne`-Abo ist kein Abo: Abmelden ändert es nicht, und beim
+  Spiegeln zählt jedes andere Abo mehr. Die Anmeldung gibt einer vorgemerkten Person ihren Abmelde-Link.
+- **Tags (Karten BD23868F, 1214D1B3):** Tags hängen an der Person und ändern kein Abo; die Zuordnung Person ↔ Newsletter
+  bleibt in `src/abos.rs` gekapselt.
+
+## 2026-12-19 – Stufe C mit dem Stand von main zusammengeführt (Karte CD5DB3F6)
+
+- **Ohne Bestätigungs-Mail** (Formular-Einstellung aus `main`) läuft über denselben Anmeldeweg je Abo (`signup_abos`),
+  nicht über einen zweiten. Grund: eine Regel an einer Stelle; wer bei einem Newsletter abgemeldet ist, kommt auch dort
+  nur per Klick zurück.
+- **Abmelden** hat eine Stelle: `unsubscribe_abos` (`src/abos.rs`), für öffentliche Wege und Verwaltung. Ersetzt die
+  Regel aus B30C77D5 an `contacts`, die nur noch der Spiegel ist.
+- **Kunden-Adressen:** `/anmelden/<kennung>` und die Links jedes Abos gelten auch dort.
+- **Noch offen für Stufe D** (vor dem Anlegen eines zweiten Newsletters): Auf der Seite auf der Website des Kunden
+  (Adresse in Mails, Weg A) fehlt nach dem Abmelden das Angebot „von allen abmelden“, und sie nennt den Newsletter
+  nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
+- **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
+  Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
+
+**Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
+Gruppen. Den letzten Kunden zu entfernen sperrt den Zugang; Zugehörigkeit und Gruppen bleiben stehen. Wer neu
+Zugang bekommt, erhält den Hinweis wie beim Verbinden eines Kontos (ADR vom 7.12.), ohne Mailserver dort oder bei
+Sperre keinen. Weitere Angaben je Person gehören auf dieselbe Seite.
+
+**Grund:** Jede Person braucht mindestens einen Kunden; ohne ihn würde sie beim nächsten Start wieder dem ersten
+zugeordnet. Mit der Sperre stellt „Entsperren“ den alten Stand her, ein eigener Zustand „ohne Kunde“ entfällt.
+
+## 2026-12-19 – Anderem Kunden zuweisen: Bau ohne Review (Karte 8466046A)
+
+Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. Bau-Konzept:
+`docs/konzept/assign.md`. Ersetzt die offenen Zuweisen-Fragen 1–7 aus dem Eintrag zum Lebenszyklus.
+
+- **Ein Weg:** „Anderem Kunden zuweisen“ am Objekt, ein Dialog mit Vorschau; per MCP `customer_assign`. **Grund:**
+  keine zweite Seite und kein zweiter Knopf für dasselbe.
+- **Recht:** nur wer alle Kunden verwaltet. **Grund:** die Aktion reicht über die Grenze zweier Kunden.
+- **Empfänger und Tags** nur mit Haken „Einwilligung gilt beim neuen Kunden“. **Grund:** das System kann es nicht prüfen.
+- **Gleiche Adresse** wird zusammengeführt, abgemeldet bleibt abgemeldet, beide Nachweise bleiben.
+- **Newsletter zuweisen** führt in den vorhandenen Newsletter des Ziels zusammen. **Grund:** heute je Kunde einer.
+- **Alte Versände:** beim alten Kunden bleiben Zahlen ohne Adresse.
+- **Formular zuweisen:** die Website wird mit dem alten Schlüssel noch 30 Tage angenommen. **Grund:** keine
+  Anmeldung geht verloren.
+
+## 2026-12-19 – Zuweisen: Nachträge nach der Abnahme f-4a9d15a3 (Karte 8466046A)
+
+- **Seite der Person** gehört zum Bau (nicht mehr offene Frage 8); nur dort steht der Knopf, je Kunde ein Block.
+- **Letzten Kunden entfernen** sperrt; die gesperrte Seite zeigt nur Grund, „Entsperren“ und die gespeicherte Zuordnung.
+- **Kein „Rückgängig“-Knopf;** was Zurückweisen nicht herstellt, steht fett im Dialog.
+- **Alte Links** über eine Link-Gruppe je Kunde (`mandanten.link_group`) und `former_link_tokens` für beim
+  Zusammenführen aufgelöste Einträge. **Grund:** Paare zweier Kunden brechen, sobald etwas über drei Kunden wandert.
+- **Wer alle Kunden verwaltet** wird beim Entfernen des letzten Kunden nicht gesperrt (braucht keine Zuordnung).
+- **Tag, den ein Entwurf wählt,** ist nicht zuweisbar; Entwurf mit beim Ziel fehlendem Tag ebenso. **Grund:** ohne
+  Auswahl ginge der Entwurf an alle.
+- **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
+
+## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
+
+- **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
+  **Grund:** die Aktion lässt sich nicht einfach zurücknehmen.
+- **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
+- **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
+  mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+- **Empfänger:** Die Auswahlkästchen erscheinen erst nach „Empfänger auswählen“. **Grund:** eine feste zusätzliche
+  Spalte bricht bei mittlerer Breite die Zeilen um, und die Liste springt beim Laden.
+
+Nachtrag nach der Abnahme (20.12.2026):
+
+- Gruppen einer Person ändert die Verwaltung aller Kunden nur auf der Seite der Person („Kunden und Gruppen“).
+  „Gruppen ändern“ in der Liste bleibt für alle anderen.
+- Der Sperrgrund kommt aus dem letzten Protokoll-Eintrag der Sperre; ohne Grund: „In der Benutzerliste gesperrt“.
+- Protokoll zum Zuweisen: „Art „Name“; neuer bzw. bisheriger Kunde; Nr.“. Bei Adresse und Website-Anbindung
+  ohne Nummer (sie gehören zum Kunden selbst). Ältere Einträge bleiben, wie sie sind.
+
+## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
+
+- **Entscheidung:** `NEWSLETTER_RELEASE_CHANNEL` (vorher `…_KANAL`) steht nicht mehr in `.env.example`. Ohne Zeile gilt
+  `stable`, solange noch kein Stand gemerkt ist, und `update.sh` trägt das dann ein; Bestand ohne Zeile bleibt
+  `rolling`. Ersetzt den Vorlagen-Eintrag vom 18.12. Ändern weiter mit `settings.sh`, nicht in der Verwaltung.
+  **Grund:** Der Wert muss vor dem Start nicht feststehen; die Verwaltung kann ihn nicht liefern, `update.sh` liest ihn
+  ohne laufendes Programm.
+- **Alter Name:** wird gelesen, die `.env` wird nicht umgeschrieben. Checkt `stable` Skripte eines älteren Releases
+  aus, die nur den alten Namen kennen, schreibt das Update ihn dazu. **Grund:** sonst fiele die Installation dort auf
+  `rolling`.
+
+
+## 2026-12-19 – Website-Schlüssel nur noch aus der Schlüsseldatei (Karte FB752439)
+
+- **Entscheidung:** In der Verwaltung entsteht der Website-Schlüssel nur über „Schlüsseldatei erzeugen“ (Karte „Adresse
+  in E-Mails“). Das Tippfeld auf „Einstellungen“ entfällt, `POST /verwaltung/api/einstellungen` nimmt keinen Schlüssel
+  mehr an (leer heißt weiter „Anbindung entfernen“). Turnstile ist kein Pflichtpartner des Schlüssels; ohne Geheimnis
+  lehnt die Sicherheitsprüfung ab, ohne Cloudflare zu fragen. Schreibstelle ist auch für den erzeugten Schlüssel
+  `angaben_setzen` (setzt `website_uebernommen`, steht im Protokoll). Vorhandene Schlüssel und die einmalige Übernahme
+  aus der Server-Konfiguration bleiben.
+- **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
+  (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.
+
+## 2026-12-20 – E2E: eine Umgebung für jeden Programmstart (Karte 8634AD31)
+
+- **Entscheidung:** Server, Unterkommandos und MCP-Prozess der E2E-Tests starten über `program()` in `tests/e2e.rs`;
+  nur Tests, die bewusst eine abweichende Umgebung prüfen, bauen ihren Start selbst.
+- **Grund:** Rest aus „Doppeltes zusammenführen“: dieselbe Umgebung stand viermal da und war schon auseinandergelaufen.
+
 ## 2026-12-19 – Nachtrag aus der Abnahme: Umgebung nur in `config.rs`, Bild-Regel liest `src`, eine Meldung (Karte B30C77D5)
 
 - **Entscheidung:** Berichtsadresse, Testadressen, Foto-Quellen und Import-Ordner liest nur `config.rs` (auch die Liste der

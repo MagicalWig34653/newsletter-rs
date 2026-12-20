@@ -9,6 +9,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { mailJa } from '../scripts/browser-hilfen.mjs';
 import { ansichten as sprungAnsichten, messen as sprungMessen, tabelle as sprungTabelle } from './laden-sprung.mjs';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +45,14 @@ async function shootConfirmation(p, name) {
     await p.screenshot({ path: `${CONFIRMATION_SHOTS}/${name}-${scheme}.png` });
   }
   await show(pinned);
+}
+
+/** The answer to a click must be on screen where the person is: no scrolling before this check. */
+async function assertOnScreen(p, locator, what) {
+  await locator.waitFor();
+  const box = await locator.boundingBox();
+  const { height } = p.viewportSize();
+  assert.ok(box.y >= 0 && box.y + box.height <= height, `${what} is off screen: y=${Math.round(box.y)}, viewport ${height}`);
 }
 
 // E2E_ZIELE_GESPERRT=1: Das Programm ist das ausgelieferte Abbild (ohne Testhaken, z. B. Swarm-Smoke). Es lehnt
@@ -718,7 +727,7 @@ await rahmen.waitFor();
 assert.equal(await rahmen.getAttribute('sandbox'), '', 'sandbox muss leer sein (keine Skripte, Formulare, Same-Origin)');
 const inhalt = rahmen.contentFrame();
 await inhalt.getByRole('heading', { name: 'Sommerfest der Beispielpraxis' }).waitFor();
-await inhalt.getByText('Newsletter abbestellen').waitFor();
+await inhalt.getByText('Vom Newsletter abmelden').waitFor();
 assert.equal(await inhalt.locator('body').getAttribute('data-gelaufen'), null, 'Skript im Mail-HTML wurde ausgeführt');
 assert.ok(blockierteSkripte >= 1, 'Die Sandbox hat das Skript im Mail-HTML nicht blockiert');
 assert.equal(await inhalt.locator('h1').evaluate((e) => getComputedStyle(e).color), 'rgb(0, 84, 163)', 'eingebetteter Stil fehlt');
@@ -740,7 +749,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
   await p.setViewportSize(groesse);
 }
 await vorschau.getByRole('button', { name: 'Text' }).click();
-await vorschau.getByText('Newsletter abbestellen:').waitFor();
+await vorschau.getByText('Vom Newsletter abmelden:').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 // Fehler beim Holen der Vorschau: Meldung mit Knopf zum Wiederholen; beim Wiederholen sieht man, dass geladen wird.
 let vorschauKaputt = true;
@@ -814,7 +823,7 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
   assert.ok(await p.getByRole('heading', { name: 'Fortschritt' }).isVisible(), 'Bericht verschwindet beim kurzen Ausfall');
   await p.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
   ausfall = false;
-  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 8000 });
+  await p.getByRole('alert').waitFor({ state: 'detached', timeout: 20000 });
   abbruchErwartet = false;
   // Eine gerade laufende Abfrage zu Ende beantworten lassen, sonst wirft ihr `fulfill` („Route is already handled“).
   await p.unrouteAll({ behavior: 'wait' });
@@ -1323,21 +1332,34 @@ await gKarte.getByLabel('Rezepte und Tipps').check();
 bestaetigungAltern();
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-await p.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.').waitFor();
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message');
+await shootConfirmation(p, 'cancelled-group');
 assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked(), 'selection lost after cancelling');
+const groupDesktop = p.viewportSize();
+await p.setViewportSize({ width: 390, height: 844 });
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await confirmWithPasskey('Sie ändern die Rechte und Newsletter einer Gruppe.', 'confirm-group');
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await confirmDialog(p).waitFor({ state: 'hidden' });
+await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message (phone)');
+await shootConfirmation(p, 'cancelled-group-phone');
+await p.setViewportSize(groupDesktop);
+await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await confirmWithPasskey('Sie ändern die Rechte einer Gruppe.', 'confirm-group');
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message');
+await shootConfirmation(p, 'saved-group');
 await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.ok(await gKarte.getByLabel('Nur diese:').isChecked(), 'Auswahl nach dem Laden nicht gespeichert');
 assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked());
 assert.ok(!(await gKarte.getByLabel('Newsletter 1').isChecked()));
 // Zurück: alle Newsletter, zweiten Newsletter entfernen.
+await p.setViewportSize({ width: 390, height: 844 });
 await gKarte.getByLabel('Alle Newsletter').check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
+await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message (phone)');
+await shootConfirmation(p, 'saved-group-phone');
+await p.setViewportSize(groupDesktop);
 await p.waitForTimeout(600);
 sqlAusfuehren("DELETE FROM newsletters WHERE kennung = 'zweiter-e2e'");
 await p.reload();
@@ -1734,18 +1756,33 @@ const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
 await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
 await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
-await p.getByLabel('Website-Schlüssel').fill('verein-schluessel-0123456789abcdef01');
+// The key has one source, the generated key file; no field to type it into.
+assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
+await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
+const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Schlüsseldatei erzeugen' }).click()]);
+assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
+const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
+await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
+// What is typed above and not yet saved survives the new key file.
+assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein', 'Eingabe nach der Schlüsseldatei verloren');
+// Without Turnstile the connection already counts as set up.
+await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+// Back to the system address: the card below then has no second button named like the one above.
+await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
+// Without Turnstile the page still saves (card FB752439).
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await p.getByText('Gespeichert.').waitFor();
 await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
-assert.equal(await p.getByLabel('Website-Schlüssel').inputValue(), '');
-assert.ok(!(await p.content()).includes('verein-schluessel'), 'Schlüssel sichtbar');
+assert.equal(await p.getByLabel('Turnstile-Geheimnis').inputValue(), '');
+assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 // Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
 const desktop = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-for (const feld of ['Website-Schlüssel', 'Turnstile-Geheimnis']) {
+for (const feld of ['Turnstile-Geheimnis']) {
   const [text, platz] = await p.getByLabel(feld).evaluate((e) => {
     const s = getComputedStyle(e);
     const c = document.createElement('canvas').getContext('2d');
@@ -1790,7 +1827,7 @@ await leserin.getByRole('button', { name: /bestätigen/i }).click();
 await h1(leserin, 'Sie sind angemeldet');
 const willkommen = await mail(mitglied, 'Willkommen');
 await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
-await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
+await leserin.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);

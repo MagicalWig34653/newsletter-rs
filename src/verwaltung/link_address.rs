@@ -198,22 +198,22 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
         let bytes: [u8; 36] = rand::random();
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     };
-    if let Err(e) = sqlx::query("UPDATE mandanten SET website_schluessel = ? WHERE id = ?")
-        .bind(a.o.schluessel.verschluesseln(&key))
-        .bind(s.mandant)
-        .execute(a.o.store.pool())
-        .await
-    {
-        return store_fehler("Schlüssel speichern", e.into());
-    }
-    log(
-        &a,
-        &s,
-        "website_schluessel_erzeugt",
-        ("mandant", Some(s.mandant)),
-        "",
+    // The one writer of customer settings: it also marks the connection as managed here and logs the change.
+    let change = crate::mandanten::Angaben {
+        website_schluessel: Some(key.clone()),
+        ..Default::default()
+    };
+    if let Err(e) = crate::mandanten::angaben_setzen(
+        &a.o.store.fuer(s.mandant),
+        &change,
+        &a.o.schluessel,
+        Some(s.benutzer.id),
+        (a.o.clock)(),
     )
-    .await;
+    .await
+    {
+        return store_fehler("Schlüssel speichern", e);
+    }
     ok(json!({"key": key, "file_name": "newsletter-key.txt"}))
 }
 

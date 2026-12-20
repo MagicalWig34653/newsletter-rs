@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum, type Benutzer } from '../api.svelte';
+  import { anfrage, app, datum, href, type Benutzer } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -144,7 +144,12 @@
           {/if}
         </div>
         <div class="mt-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          <!-- Who manages all customers changes groups on the person's page, together with the customers. -->
+          {#if app.sitzung?.superadmin}
+            <Button variant="outline" size="sm" href={href(`/personen/person/${b.id}`)} aria-label="Kunden und Gruppen von {b.name}">Kunden und Gruppen</Button>
+          {:else}
+            <Button variant="outline" size="sm" onclick={() => { bearbeiten = b; wahl = [...b.gruppen]; }} aria-label="Gruppen von {b.name} ändern">Gruppen ändern</Button>
+          {/if}
           {#if !b.gesperrt && b.id !== ich}
             <Button variant="outline" size="sm" disabled={laeuft} onclick={() => linkSchicken(b)} aria-label="{b.name} einen neuen Einrichtungslink schicken">{b.eingerichtet ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
           {/if}

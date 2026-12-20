@@ -13,6 +13,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
+#[path = "e2e_teile/assign.rs"]
+mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 
@@ -66,6 +68,28 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with the environment every end-to-end start shares; callers add only what differs.
+fn program(db: &str, base: &str, smtp: &str) -> Command {
+    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear()
+        .env("DATABASE_URL", db)
+        .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
+        .env("NEWSLETTER_PUBLIC_URL", base)
+        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
+        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
+        .env("SMTP_HOST", smtp_host)
+        .env("SMTP_PORT", smtp_port)
+        // Mailpit speaks no TLS; plaintext only on explicit request (audit F4).
+        .env("SMTP_TLS", "none")
+        .env("SMTP_FROM", "newsletter@example.test")
+        // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
+        // mail server targets (dedicated tests turn it off).
+        .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        .env("RUST_LOG", "warn");
+    c
+}
+
 async fn start_auf(
     db: Option<String>,
     smtp: Option<String>,
@@ -77,28 +101,12 @@ async fn start_auf(
         None => testdb::fresh_url().await,
     };
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
-    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
     let port = free_port();
     let base = format!("http://{host}:{port}");
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program(&db, &base, &smtp)
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-            .env("DATABASE_URL", &db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &base)
-            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", smtp_host)
-            .env("SMTP_PORT", smtp_port)
-            // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
             .env("NEWSLETTER_SEND_POLL_MS", "100")
-            // Mailpit und die Attrappen laufen auf 127.0.0.1; ohne diesen Schalter lehnt die Verwaltung
-            // interne Mailserver-Ziele ab (eigene Tests schalten ihn aus).
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .envs(extra.iter().copied())
             .stdout(Stdio::null())
             .spawn()
@@ -421,7 +429,7 @@ async fn e_neuer_abmeldelink_per_mail() {
         r.json::<Value>().await.unwrap(),
         json!({"ergebnis": "gesendet"})
     );
-    let id = app.mail_id(&email, "Newsletter abbestellen").await;
+    let id = app.mail_id(&email, "Vom Newsletter abmelden").await;
     let h = app.mail_headers(&id).await;
     assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
     let l = link(&app.mail_text(&id).await, "/abmelden");
@@ -466,20 +474,7 @@ impl App {
 
     /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
     fn befehl(&self, args: &[&str]) -> (bool, String, String) {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            // Wie der Server im E2E-Bau: Mailpit liegt auf 127.0.0.1.
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let out = program(&self.db, &self.base, &self.smtp)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1442,19 +1437,7 @@ impl Mcp {
 impl App {
     /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
     fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
-        let (h, p) = self.smtp.rsplit_once(':').unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("DATABASE_URL", &self.db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", &self.base)
-            .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-            .env("SMTP_HOST", h)
-            .env("SMTP_PORT", p)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            .env("NEWSLETTER_MAILSERVER_INTERN", "an")
+        let mut child = program(&self.db, &self.base, &self.smtp)
             .envs(extra.iter().copied())
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -1570,6 +1553,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "newsletter_liste",
         "import_mailchimp",
         "newsletter_aendern",
+        "check_draft",
     ] {
         assert!(namen.contains(&n), "{n} fehlt: {namen:?}");
     }
@@ -3783,10 +3767,18 @@ async fn php_anmelden(
     email: &str,
     remote_addr: &str,
     token: &str,
+    newsletter: &str,
 ) -> Value {
     php_treiber(
         "e2e_subscribe.php",
-        &[base, schluessel_datei, email, remote_addr, token],
+        &[
+            base,
+            schluessel_datei,
+            email,
+            remote_addr,
+            token,
+            newsletter,
+        ],
     )
     .await
 }
@@ -3837,7 +3829,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Leser 198.51.100.70 meldet sich auf der Website an; der Website-Server (127.0.0.1) reicht weiter.
     let e = unique("php");
-    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut").await;
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.70", "gut", "").await;
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(
         app.contact(&e).await.signup_ip.as_deref(),
@@ -3858,7 +3850,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 
     // Turnstile nicht bestanden: Feld `turnstile`, nichts gespeichert
     let e2 = unique("php-turnstile");
-    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht").await;
+    let r = php_anmelden(&app.base, datei, &e2, "198.51.100.71", "schlecht", "").await;
     assert_eq!(r["ok"], false, "{r}");
     assert_eq!(r["field"], "turnstile", "{r}");
     assert!(app.store.contact_by_email(&e2).await.is_err());
@@ -3875,11 +3867,139 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
         &e3,
         "198.51.100.72",
         "gut",
+        "",
     )
     .await;
     assert_eq!(r["exception"], "RejectedException", "{r}");
     assert_eq!(gesehen.lock().unwrap().len(), vorher);
     assert!(app.store.contact_by_email(&e3).await.is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Mehrfach-Newsletter Stufe C (Karte CD5DB3F6) mit dem laufenden Programm und echten Mails: Website-Weg mit
+/// `newsletter`, eigene Bestätigung je Newsletter, Versand an die Abos, Ein-Klick-Abmeldung nur dieses Newsletters.
+#[tokio::test]
+async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let datei = dir.join("website-key");
+    std::fs::write(&datei, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+        ],
+    )
+    .await;
+    // Die Verwaltung für weitere Newsletter kommt mit Stufe D; bis dahin direkt in der Datenbank.
+    sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name, beschreibung) \
+         VALUES (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps')",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(app.get("/anmelden/rezepte").await.status(), 200);
+    assert_eq!(app.get("/anmelden/gibtsnicht").await.status(), 404);
+
+    // Website: Anmeldung für „rezepte“ über die PHP-Bibliothek.
+    let e = unique("abo");
+    let datei = datei.to_str().unwrap();
+    let r = php_anmelden(&app.base, datei, &e, "198.51.100.73", "gut", "rezepte").await;
+    assert_eq!(r["ok"], true, "{r}");
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Rezepte & Tipps")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    app.mail_id(&e, "Willkommen: Rezepte & Tipps").await;
+
+    // Öffentliche Seite: dazu „Newsletter 1“, sofort und mit eigener Mail.
+    let r = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": e, "einwilligung": true, "newsletters": ["newsletter-1"]}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let id = app
+        .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Newsletter 1")
+        .await;
+    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    app.post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    app.mail_id(&e, "Willkommen: Newsletter 1").await;
+
+    // Versand an „rezepte“: Die laufende App verschickt ihn mit dem Abmelde-Link dieses Abos.
+    let rezepte: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE kennung = 'rezepte'")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    let campaign = app
+        .store
+        .create_campaign_fuer(
+            "Kuerbissuppe",
+            "Heute Suppe.",
+            None,
+            rezepte,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    app.store
+        .approve_campaign(campaign, chrono::Utc::now())
+        .await
+        .unwrap();
+    let id = app.mail_id(&e, "Kuerbissuppe").await;
+    assert!(
+        app.mail_text(&id)
+            .await
+            .contains("Von „Rezepte & Tipps“ abmelden")
+    );
+
+    // Ein Klick aus dem Mail-Programm (RFC 8058): nur dieses Abo.
+    let h = app.mail_headers(&id).await;
+    let url = h["List-Unsubscribe"][0]
+        .as_str()
+        .unwrap()
+        .trim_start_matches('<')
+        .split('>')
+        .next()
+        .unwrap()
+        .to_string();
+    let r = app
+        .http
+        .post(url)
+        .form(&[("List-Unsubscribe", "One-Click")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let abos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT n.kennung, a.status FROM abos a JOIN newsletters n ON n.id = a.newsletter_id \
+         JOIN contacts c ON c.id = a.contact_id WHERE c.email = ? ORDER BY n.kennung",
+    )
+    .bind(&e)
+    .fetch_all(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        abos,
+        [
+            ("newsletter-1".to_string(), "subscribed".to_string()),
+            ("rezepte".to_string(), "unsubscribed".to_string()),
+        ]
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -4686,6 +4806,22 @@ async fn ms_passwort_status_passt_zum_hinweis() {
 
 impl App {
     /// POST an die Verwaltung beim Kunden `kunde` (Kopfzeile wie die Oberfläche).
+    /// A key that existed before the key file was the only way (typed keys stay valid).
+    async fn store_website_key(&self, customer: u64, key: &str) {
+        newsletter::mandanten::angaben_setzen(
+            &self.store.fuer(customer),
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(key.into()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap(),
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -4816,13 +4952,14 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .await;
     assert_eq!(s, 200, "{a}");
     let pruefer = unique("vorstand");
+    app.store_website_key(verein, SCHLUESSEL_VEREIN).await;
     let (s, a) = app
         .k_post(
             &chef,
             verein,
             "einstellungen",
             json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "website_schluessel": SCHLUESSEL_VEREIN, "turnstile_secret": "turnstile-geheim"}),
+                   "turnstile_secret": "turnstile-geheim"}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
@@ -6155,7 +6292,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
 
     // Vorgabe: Mail unterwegs.
     let vorher = unique("mit-mail");
-    let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut").await;
+    let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
     assert_eq!(
         (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(false)),
@@ -6172,7 +6309,7 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert!(!err, "{text}");
 
     let neu = unique("sofort");
-    let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut").await;
+    let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut", "").await;
     assert_eq!(
         (&r["ok"], &r["immediate"]),
         (&json!(true), &json!(true)),
@@ -6401,4 +6538,151 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     assert_eq!(data["anzahl"], 1, "{data}");
     assert!(app.mails_an(&email).await.is_empty());
+}
+
+/// Card 03B32A13: a campaign to several tags, "or" and "and", from the signup on the website to the inbox, through
+/// the assistant, and the unsubscribe link of such a mail leaves every tag of the mail.
+#[tokio::test]
+async fn z_send_to_several_tags_reaches_the_right_inboxes() {
+    let (turnstile, _) = turnstile_attrappe().await;
+    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = "e2e-website-schluessel-0123456789abcdef";
+    let file = dir.join("website-key");
+    std::fs::write(&file, format!("{key}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let file = file.to_str().unwrap();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_WEBSITE_KEY", key),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
+            ("NEWSLETTER_SEND_PER_MINUTE", "0"),
+        ],
+    )
+    .await;
+    let tester = unique("tagtester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let mut ids = vec![];
+    for name in ["Shop", "Kurs"] {
+        let (err, text, d) = mcp.werkzeug("tag_speichern", json!({ "name": name }));
+        assert!(!err, "{text}");
+        ids.push(d["kennung"].as_str().unwrap().to_string());
+    }
+
+    let (both, shop, course) = (unique("both"), unique("shop"), unique("course"));
+    for (n, (email, tag)) in [(&both, 0), (&both, 1), (&shop, 0), (&course, 1)]
+        .into_iter()
+        .enumerate()
+    {
+        let ip = format!("198.51.100.{}", 120 + n);
+        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
+        let r = php_treiber("e2e_preregister.php", &args).await;
+        assert_eq!(r["ok"], true, "{r}");
+        let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
+        let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
+        let l = link(&mail, "/vormerkung/bestaetigen");
+        let r = app
+            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .await;
+        assert_eq!(r.status(), 200);
+    }
+
+    // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": shop, "tag": "Kurs", "aktiv": true}),
+    );
+    assert!(!err, "{text}");
+
+    let mut unsubscribe = None;
+    let mut by_hand = None;
+    for (word, expected, phrase) in [
+        ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
+        (
+            "any",
+            vec![&both, &shop, &course],
+            "mit dem Tag „Kurs“ oder „Shop“",
+        ),
+    ] {
+        let subject = format!("Tags {word} {}", &tester[..8]);
+        let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n",
+                           "tags": ["Shop", "Kurs"], "tag_match": word});
+        let (err, text, d) = mcp.werkzeug("entwurf_speichern", draft);
+        assert!(!err, "{text}");
+        let id = d["id"].as_u64().expect("id");
+        let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+        assert!(!err && text.contains(phrase), "{text}");
+        let mail = app
+            .mail_text(&app.mail_id(&tester, &format!("[Test] {subject}")).await)
+            .await;
+        let (err, text, _) = mcp.werkzeug(
+            "freigeben",
+            json!({"id": id, "freigabe_code": code_aus(&mail)}),
+        );
+        assert!(!err && text.contains(phrase), "{text}");
+        app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
+            .await;
+        for person in [&both, &shop, &course] {
+            if expected.contains(&person) {
+                let mid = app.mail_id(person, &subject).await;
+                if word == "any" && person != &course {
+                    let l = link(&app.mail_text(&mid).await, "/vormerkung/abmelden");
+                    if person == &both {
+                        unsubscribe = Some(l);
+                    } else {
+                        by_hand = Some(l);
+                    }
+                }
+            } else {
+                // The report is done, so a missing mail is never sent later: only the two signup mails.
+                let got = app.mails_an(person).await;
+                assert!(
+                    !format!("{got:?}").contains(&subject),
+                    "{person} must not get {word}: {got:?}"
+                );
+            }
+        }
+    }
+
+    // One click leaves every tag of the mail.
+    let l = unsubscribe.unwrap();
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let t = l.split_once("token=").unwrap().1;
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 1), ("Kurs", 2)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
+
+    // The page names exactly what the click removes; the tag set by hand stays.
+    let l = by_hand.unwrap();
+    let t = l.split_once("token=").unwrap().1;
+    let page: Value = app
+        .http
+        .get(format!("{}/api/interesse/abmelden?token={t}", app.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page["tag"], "Shop", "{page}");
+    let r = app
+        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .await;
+    assert_eq!(r.status(), 200);
+    for (tag, left) in [("Shop", 0), ("Kurs", 2)] {
+        let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
+        assert!(!err, "{text}");
+        assert_eq!(d["anzahl"], left, "{tag}: {text}");
+    }
 }

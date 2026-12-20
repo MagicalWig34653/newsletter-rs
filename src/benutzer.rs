@@ -272,8 +272,8 @@ pub async fn aktiv(st: &Store, user_id: u64) -> Result<bool, StoreError> {
     Ok(n > 0)
 }
 
-async fn verwalter_zahl(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+pub(crate) async fn verwalter_zahl(
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
 ) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar(
@@ -283,13 +283,16 @@ async fn verwalter_zahl(
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten'",
     )
     .bind(mandant)
-    .fetch_one(&mut **tx)
+    .fetch_one(&mut *tx)
     .await?)
 }
 
-const LETZTER: &str = "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
-const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
+pub(crate) const LETZTER: &str =
+    "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
+pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+/// Antwort für alle, die nicht alle Kunden verwalten.
+pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
 const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
@@ -306,7 +309,7 @@ pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
 }
 
 /// Sperrt Änderungen an Benutzern und Gruppen gegeneinander (eine Zeile reicht als Riegel).
-async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
+pub(crate) async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
     sqlx::query("SELECT id FROM user_groups ORDER BY id LIMIT 1 FOR UPDATE")
         .execute(&mut **tx)
         .await?;
@@ -314,7 +317,7 @@ async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), Store
 }
 
 /// Schließt eine Änderung ab, wenn kein Kunde aus `vorher` dadurch seinen letzten Verwalter verliert.
-async fn mit_verwalter(
+pub(crate) async fn mit_verwalter(
     mut tx: sqlx::Transaction<'_, sqlx::MySql>,
     vorher: &[(u64, i64)],
 ) -> Result<(), StoreError> {
@@ -414,7 +417,7 @@ pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, St
 }
 
 async fn gruppen_ids(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
     namen: &[&str],
 ) -> Result<Vec<u64>, StoreError> {
@@ -424,7 +427,7 @@ async fn gruppen_ids(
             sqlx::query_scalar("SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?")
                 .bind(mandant)
                 .bind(n)
-                .fetch_optional(&mut **tx)
+                .fetch_optional(&mut *tx)
                 .await?;
         ids.push(id.ok_or_else(|| StoreError::State(format!("Gruppe „{n}“ gibt es nicht.")))?);
     }
@@ -445,8 +448,8 @@ pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
 }
 
 /// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
-async fn mitgliedschaft(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+pub(crate) async fn mitgliedschaft(
+    tx: &mut sqlx::MySqlConnection,
     mandant: u64,
     user_id: u64,
     namen: &[&str],
@@ -455,7 +458,7 @@ async fn mitgliedschaft(
     sqlx::query("INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
         .bind(mandant)
         .bind(user_id)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     sqlx::query(
         "DELETE m FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
@@ -463,13 +466,13 @@ async fn mitgliedschaft(
     )
     .bind(user_id)
     .bind(mandant)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     for g in ids {
         sqlx::query("INSERT IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)")
             .bind(user_id)
             .bind(g)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(())
@@ -623,6 +626,17 @@ pub async fn sperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    sperren_als(st, id, von, ("web", ""), now).await
+}
+
+/// [`sperren`] mit Weg (`web`, `mcp`) und Grund fürs Protokoll.
+pub(crate) async fn sperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    (actor, details): (&str, &str),
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     if von == Some(id) {
         return Err(StoreError::State(SELBST.into()));
     }
@@ -680,10 +694,10 @@ pub async fn sperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.sperren",
         ("user", Some(id)),
-        "",
+        details,
         now,
     )
     .await?;
@@ -723,6 +737,16 @@ pub async fn entsperren(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    entsperren_als(st, id, von, "web", now).await
+}
+
+pub(crate) async fn entsperren_als(
+    st: &Store,
+    id: u64,
+    von: Option<u64>,
+    actor: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     konto_pruefen(st, id, von).await?;
     let mut tx = st.pool().begin().await?;
     let n =
@@ -738,7 +762,7 @@ pub async fn entsperren(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.entsperren",
         ("user", Some(id)),
         "",
@@ -756,6 +780,17 @@ pub async fn gruppen_setzen(
     id: u64,
     gruppen: &[&str],
     von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    gruppen_setzen_als(st, id, gruppen, von, "web", now).await
+}
+
+pub(crate) async fn gruppen_setzen_als(
+    st: &Store,
+    id: u64,
+    gruppen: &[&str],
+    von: Option<u64>,
+    actor: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
@@ -789,7 +824,7 @@ pub async fn gruppen_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        actor,
         "benutzer.gruppen",
         ("user", Some(id)),
         &det,

@@ -431,6 +431,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/verwaltung/api/mandanten/{id}"),
     ("GET", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/installation"),
+    ("GET", "/verwaltung/api/people/{id}"),
+    ("POST", "/verwaltung/api/people/{id}/customers"),
+    ("GET", "/verwaltung/api/assign/targets"),
+    ("POST", "/verwaltung/api/assign/preview"),
+    ("POST", "/verwaltung/api/assign"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -526,6 +531,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -2153,7 +2159,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
 }
 
 #[tokio::test]
@@ -2207,7 +2213,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
         seite.body.replace("<base target=\"_blank\">", ""),
         soll.html.clone().unwrap()
     );
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert!(!seite.body.contains("GEHEIMER-TOKEN"));
     assert!(!v.to_string().contains("GEHEIMER-TOKEN"));
 
@@ -2247,7 +2253,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     assert!(r["text"].as_str().unwrap().starts_with("Neuer Text"));
     let seite = e.get(Some(&w), r["url"].as_str().unwrap()).await;
     assert!(seite.body.contains("Neu im Entwurf"), "{}", seite.body);
-    assert!(seite.body.contains("Newsletter abbestellen"));
+    assert!(seite.body.contains("Vom Newsletter abmelden"));
     assert_eq!(e.st.campaign(id).await.unwrap().subject, "Sommerfest");
 
     // Neuer Entwurf ohne ID, nur Text: keine HTML-Fassung, kein Dokument.
@@ -3212,4 +3218,55 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
         .await
         .unwrap();
     assert_eq!(saved, ["<p><img src=\"https://example.test/a.jpg\"></p>"]);
+}
+
+#[tokio::test]
+async fn draft_spam_check_reports_hints_for_the_saved_draft() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "JETZT TERMINE SICHERN!!!", "text": "Hallo",
+                   "html": "<p><a href=\"https://shop.example.test/a\">www.example.test</a></p>"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id = r.json()["id"].as_u64().unwrap();
+    let uri = format!("/verwaltung/api/versaende/{id}/spam-check");
+    let r = e.get(Some(&w), &uri).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["verdict"], "review", "{d}");
+    assert_eq!(d["label"], "Bitte ansehen · 3 Hinweise", "{d}");
+    assert_eq!(d["hints"][0]["level"], "review", "{d}");
+    assert_eq!(
+        d["hints"][0]["title"],
+        "Ein Link zeigt woanders hin, als er sagt"
+    );
+    // The assessment follows the saved draft.
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}"),
+            json!({"betreff": "Sprechzeiten im Januar", "text": "Hallo"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = e.get(Some(&w), &uri).await.json();
+    assert_eq!(d["verdict"], "clean", "{d}");
+    assert_eq!(d["label"], "Unauffällig");
+    assert_eq!(
+        e.get(Some(&w), "/verwaltung/api/versaende/999999/spam-check")
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(e.get(None, &uri).await.status, StatusCode::UNAUTHORIZED);
+    let (_, other) = e.mit_rechten("Nurlesen", &["kontakte.lesen"]).await;
+    assert_eq!(
+        e.get(Some(&other), &uri).await.status,
+        StatusCode::FORBIDDEN
+    );
 }

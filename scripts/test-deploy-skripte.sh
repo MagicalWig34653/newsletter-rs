@@ -98,7 +98,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -1755,10 +1755,11 @@ case "$1 ${2:-}" in "image inspect") echo cafe1234567 ;; esac
 XX
 chmod +x "$KB"/*
 ziel() { # KANAL LAUFEND -> bestimmter Tag (Meldungen nach $WORK/kanal.out)
-  PATH="$KB:$PATH" NEWSLETTER_RELEASE_KANAL="$1" "$B" -c 'set -euo pipefail; source "$1"; CUR="$2" TAG="" DRY=0 IMAGE=ghcr.io/x/y; ziel_tag >&2; printf %s "$TAG"' _ "$QUELLE/deploy/swarm/lib.sh" "$2" 2>"$WORK/kanal.out"
+  PATH="$KB:$PATH" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -euo pipefail; source "$1"; CUR="$2" TAG="" DRY=0 IMAGE=ghcr.io/x/y; ziel_tag >&2; printf %s "$TAG"' _ "$QUELLE/deploy/swarm/lib.sh" "$2" 2>"$WORK/kanal.out"
 }
 pruefe "stable, Erstinstallation: neuestes Release" gleich "$(ziel stable "")" 1.2.0
 pruefe "rolling: Build hinter latest" gleich "$(ziel rolling "")" sha-cafe123
+pruefe "ohne Angabe, Erstinstallation: stable" gleich "$(ziel "" "")" 1.2.0
 pruefe "ohne Angabe (Bestand): rolling" gleich "$(ziel "" sha-aaaaaaa)" sha-cafe123
 pruefe "stable, älteres Release läuft: neues" gleich "$(ziel stable 1.1.9)" 1.2.0
 pruefe "stable, 1.10.0 läuft, 1.9.0 ist neuestes Release: bleibt" gleich "$(STUB_RELEASE=1.9.0 ziel stable 1.10.0)" 1.10.0
@@ -1766,12 +1767,33 @@ pruefe "  Meldung: nächstes Release abwarten" enthaelt "$WORK/kanal.out" "näch
 pruefe "rolling -> stable, Release enthält den laufenden Stand: Release" gleich "$(STUB_COMPARE=ahead ziel stable sha-aaaaaaa)" 1.2.0
 pruefe "rolling -> stable, Release ist älter: bleibt (kein stiller Rückschritt)" gleich "$(STUB_COMPARE=behind ziel stable sha-aaaaaaa)" sha-aaaaaaa
 pruefe "  Vergleich laufender Stand ... Release" grep -q 'compare/aaaaaaa...v1.2.0' "$STUB_LOG"
-pruefe "stable ohne GitHub: Abbruch mit Hinweis auf --tag" bash -c '! STUB_CURL_FEHLER=1 PATH="$1:$PATH" NEWSLETTER_RELEASE_KANAL=stable "$2" -c "set -euo pipefail; source \"\$1\"; CUR= TAG= DRY=0; ziel_tag" _ "$3" > "$4" 2>&1 && grep -q -- "--tag" "$4"' _ "$KB" "$B" "$QUELLE/deploy/swarm/lib.sh" "$WORK/kanal.out"
-pruefe "Vorlage: neue Installationen sind stable" grep -qx 'NEWSLETTER_RELEASE_KANAL=stable' "$QUELLE/.env.example"
+pruefe "stable ohne GitHub: Abbruch mit Hinweis auf --tag" bash -c '! STUB_CURL_FEHLER=1 PATH="$1:$PATH" NEWSLETTER_RELEASE_CHANNEL=stable "$2" -c "set -euo pipefail; source \"\$1\"; CUR= TAG= DRY=0; ziel_tag" _ "$3" > "$4" 2>&1 && grep -q -- "--tag" "$4"' _ "$KB" "$B" "$QUELLE/deploy/swarm/lib.sh" "$WORK/kanal.out"
+pruefe "Vorlage: der Kanal muss vor dem Start nicht feststehen" nicht grep -q 'RELEASE_' "$QUELLE/.env.example"
+kanal_aus() { # ENV-ZEILEN... -> wirksamer Kanal, wie update.sh ihn nach dem Einlesen sieht
+  env "$@" "$B" -c 'source "$1"; kanal' _ "$QUELLE/deploy/swarm/lib.sh"
+}
+pruefe "alter Name wird weiter gelesen" gleich "$(kanal_aus NEWSLETTER_RELEASE_KANAL=stable CUR=sha-aaaaaaa)" stable
+pruefe "  neuer Name geht vor" gleich "$(kanal_aus NEWSLETTER_RELEASE_KANAL=stable NEWSLETTER_RELEASE_CHANNEL=rolling)" rolling
+merken() { # CUR -> .env nach stand_merken
+  ENV_FILE="$E" DRY=0 CUR="$1" "$B" -c 'set -euo pipefail; source "$1"; stand_merken 1.2.0 ""' _ "$QUELLE/deploy/swarm/lib.sh"
+}
+neu; merken ""
+pruefe "Erstinstallation: stable bleibt in der .env stehen" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
+neu; NEWSLETTER_IMAGE_TAG=1.2.0 merken "" # update.sh has already exported the new tag at this point
+pruefe "  auch wenn update.sh den neuen Stand schon exportiert hat" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
+neu; merken sha-aaaaaaa
+pruefe "  Bestand ohne Angabe: nichts dazugeschrieben" nicht grep -q '^NEWSLETTER_RELEASE_' "$E"
+neu; echo NEWSLETTER_RELEASE_KANAL=rolling >> "$E"; merken ""
+pruefe "  alter Eintrag genügt: nichts dazugeschrieben" nicht grep -q '^NEWSLETTER_RELEASE_CHANNEL=' "$E"
 neu
-pruefe "settings.sh: Kanal wählbar" st --env "$E" --set NEWSLETTER_RELEASE_KANAL=rolling
-pruefe "  gespeichert" wert_ist "$E" NEWSLETTER_RELEASE_KANAL rolling
-pruefe "  anderer Wert abgelehnt" nicht st --env "$E" --set NEWSLETTER_RELEASE_KANAL=beta
+pruefe "settings.sh: Kanal wählbar" st --env "$E" --set NEWSLETTER_RELEASE_CHANNEL=rolling
+pruefe "  gespeichert" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL rolling
+pruefe "  anderer Wert abgelehnt" nicht st --env "$E" --set NEWSLETTER_RELEASE_CHANNEL=beta
+neu; echo NEWSLETTER_RELEASE_KANAL=stable >> "$E"
+pruefe "settings.sh: alter Eintrag gilt als Wert" gleich "$(st --env "$E" --get NEWSLETTER_RELEASE_CHANNEL)" stable
+pruefe "  --check nimmt ihn an" st --env "$E" --check
+pruefe "  --unset nimmt auch den alten Eintrag" st --env "$E" --unset NEWSLETTER_RELEASE_CHANNEL
+pruefe "  danach keine Kanal-Zeile mehr" nicht grep -q '^NEWSLETTER_RELEASE_' "$E"
 
 # Skripte passen zum Release: der Checkout wechselt auf das Tag deploy-<Version> und für rolling zurück.
 GO="$WORK/git-origin"; GK="$WORK/git-checkout"
@@ -1779,9 +1801,11 @@ g() { git -c user.name=t -c user.email=t@example.test "$@"; }
 ( g init -q -b deploy "$GO" && cd "$GO" && echo alt > stand && g add stand && g commit -qm r && g tag deploy-1.2.0 && echo neu > stand && g commit -qam main ) >/dev/null 2>&1
 g clone -q "$GO" "$GK" 2>/dev/null
 kanal_wechsel() { # KANAL TAG -> Rückgabe von skripte_zum_kanal
-  NEWSLETTER_RELEASE_KANAL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
+  ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
 }
+: > "$WORK/wechsel.env"
 kanal_wechsel stable 1.2.0; rc=$?
+pruefe "  Skriptstand ohne neuen Namen: bekommt den alten" wert_ist "$WORK/wechsel.env" NEWSLETTER_RELEASE_KANAL stable
 pruefe "stable: Checkout auf deploy-1.2.0, Neustart verlangt" bash -c '[ "$1" = 10 ] && [ "$(cat "$2/stand")" = alt ]' _ "$rc" "$GK"
 kanal_wechsel stable 1.2.0; rc=$?
 pruefe "  schon dort: nichts zu tun" gleich "$rc" 0
