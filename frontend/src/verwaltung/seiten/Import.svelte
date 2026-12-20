@@ -45,6 +45,7 @@
   let ohneBestaetigung = $state(false);
   let bericht = $state<Bericht | null>(null);
   let probeOk = $state(false);
+  const NO_MAIL_NOTICE = 'Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen nicht an die neuen Kontakte.';
   let fehler = $state<string | null>(null);
   let laeuft = $state(false);
   let echt = $state(false);
@@ -127,7 +128,7 @@
   );
 </script>
 
-<Kopf titel="Import" text="Adressen und Tags aus einem Mailchimp-Export übernehmen. Immer zuerst ein Probelauf, der nichts speichert." />
+<Kopf titel="Import" text={`Adressen und Tags aus einem Mailchimp-Export übernehmen. Immer zuerst ein Probelauf, der nichts speichert. ${NO_MAIL_NOTICE}`} />
 
 <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
   <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="dateien">
@@ -201,6 +202,7 @@
       <Meldung art={bericht.gespeichert ? 'ok' : 'info'}>
         {bericht.gespeichert ? 'Import ausgeführt und gespeichert.' : 'Probelauf: Es wurde nichts gespeichert.'}
       </Meldung>
+      {#if !bericht.gespeichert}<p class="mt-3 mb-0 text-sm">{NO_MAIL_NOTICE}</p>{/if}
       <p class="mt-4 mb-2 text-sm">
         <strong data-testid="import-gelesen">{zahl(gelesen)}</strong> Zeilen gelesen. Davon:
       </p>

@@ -43,6 +43,9 @@ const openImport = async (p = owner) => {
   await p.getByRole('button', { name: 'Probelauf' }).click();
   await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 };
+const NOTICE = 'Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen nicht an die neuen Kontakte.';
+// Once above the upload form, and once more in the report of a dry run.
+const notices = () => p.getByRole('main').getByText(NOTICE).filter({ visible: true }).count();
 const rows = async () => (await p.getByTestId('import-tags').locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 
 // The test mail server is shared with earlier tests: compare before and after instead of expecting none.
@@ -78,6 +81,7 @@ await shoot('import-without-tag-right', limited.getByRole('heading', { name: 'Ta
 const reportHeading = () => p.getByRole('heading', { name: '2. Bericht' });
 await p.goto(`${BASE}/verwaltung/import`);
 await p.getByText('Zuerst eine Datei wählen.').waitFor();
+assert.equal(await notices(), 1, 'notice in the import dialog');
 await shoot('import-empty', reportHeading());
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles({ name: 'falsch.csv', mimeType: 'text/csv', buffer: Buffer.from('Name\nBeispiel\n') });
@@ -105,6 +109,8 @@ assert.deepEqual(await rows(), [
 const fields = await p.getByTestId('import-angaben').innerText();
 assert.ok(fields.includes('Zeitpunkt der Anmeldung: 3 Personen') && fields.includes('IP-Adresse bei der Anmeldung: 2 Personen'), fields);
 assert.ok((await p.getByTestId('import-ignoriert').innerText()).includes('First Name, Last Name, MEMBER_RATING'));
+assert.equal(await notices(), 2, 'notice in the dialog and in the dry run');
+await shoot('import-dialog-notice', p.locator('h1'));
 await shoot('import-dry-run', p.getByRole('heading', { name: '2. Bericht' }));
 await shoot('import-dry-run-tags', p.getByRole('heading', { name: 'Tags', exact: true }));
 

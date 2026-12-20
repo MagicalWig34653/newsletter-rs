@@ -21,6 +21,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
   Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
   Auch über den Assistenten.
+- Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
+  freigegebene Newsletter gehen nicht an die neuen Kontakte.“
 - Versendete Newsletter „als neuen Entwurf übernehmen“; der versendete und sein Bericht bleiben.
 - Rechtegruppen umbenennen und beschreiben; den Namen des Newsletters unter „Einstellungen“ ändern.
 - Über den Assistenten: Kunden umbenennen, Einstellungen eines Kunden ansehen und ändern, Rechtegruppen ansehen und

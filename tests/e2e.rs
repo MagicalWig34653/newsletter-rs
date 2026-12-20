@@ -1994,6 +1994,130 @@ async fn mailchimp_import_takes_over_tags_without_mail() {
     }
 }
 
+/// The sentence the import dialog, the dry run and the assistant show (card BCFD0D25).
+const NO_MAIL_NOTICE: &str = "Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter \
+                              gehen nicht an die neuen Kontakte.";
+
+/// An approved send that is still open, and an export with addresses no other test uses.
+struct ImportWithOpenSend {
+    app: App,
+    admin: Verwalter,
+    campaign: String,
+    folder: std::path::PathBuf,
+    csv: String,
+    imported: Vec<String>,
+    recipients: Vec<(u64, u64)>,
+}
+
+impl ImportWithOpenSend {
+    async fn recipients_now(app: &App) -> Vec<(u64, u64)> {
+        sqlx::query_as("SELECT campaign_id, contact_id FROM deliveries ORDER BY 1, 2")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap()
+    }
+
+    async fn new() -> Self {
+        let app = start().await;
+        let admin = app.verwalter(&["Verwaltung"]).await;
+        app.kontakt(&unique("before-import"), "subscribed").await;
+        let campaign = app.newsletter("Approved before the import");
+        app.freigeben(&campaign).await;
+        let (s, j) = app
+            .v_post(&admin, &format!("versaende/{campaign}/anhalten"), json!({}))
+            .await;
+        assert_eq!(s, 200, "{j}");
+        let imported: Vec<String> = ["imp-anna", "imp-bert"].map(unique).into();
+        let csv = format!(
+            "Email Address,OPTIN_TIME,CONFIRM_TIME,TAGS\n\
+             {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n\
+             {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n",
+            imported[0], imported[1]
+        );
+        let folder = std::env::temp_dir().join(unique("import"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("subscribed.csv"), &csv).unwrap();
+        let recipients = Self::recipients_now(&app).await;
+        assert!(!recipients.is_empty());
+        ImportWithOpenSend {
+            app,
+            admin,
+            campaign,
+            folder,
+            csv,
+            imported,
+            recipients,
+        }
+    }
+
+    /// After the imports: same recipient rows, nothing queued, and the resumed send reaches none of the new ones.
+    async fn assert_no_mail(self) {
+        let app = &self.app;
+        let count = async |sql: &'static str| -> i64 {
+            sqlx::query_scalar(sql)
+                .fetch_one(app.store.pool())
+                .await
+                .unwrap()
+        };
+        assert_eq!(count("SELECT COUNT(*) FROM contact_tags").await, 2);
+        assert_eq!(count("SELECT COUNT(*) FROM confirmation_queue").await, 0);
+        assert_eq!(Self::recipients_now(app).await, self.recipients);
+        let (s, j) = app
+            .v_post(
+                &self.admin,
+                &format!("versaende/{}/fortsetzen", self.campaign),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, 200, "{j}");
+        app.warte_auf_bericht(&self.campaign, |b| b["status"] == "done")
+            .await;
+        app.wait_for_outbox().await;
+        for email in &self.imported {
+            assert!(app.mails_an(email).await.is_empty(), "mail to {email}");
+        }
+        assert_eq!(Self::recipients_now(app).await, self.recipients);
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[tokio::test]
+async fn ui_import_sends_no_mail_and_keeps_approved_recipients() {
+    let t = ImportWithOpenSend::new().await;
+    let body = |execute: bool| {
+        json!({"ausfuehren": execute, "zeitzone": "Europe/Berlin",
+               "dateien": [{"art": "angemeldet", "name": "subscribed.csv", "inhalt": t.csv}]})
+    };
+    // Dry run, import, second import.
+    for execute in [false, true, true] {
+        let (s, j) = t.app.v_post(&t.admin, "import", body(execute)).await;
+        assert_eq!(s, 200, "{j}");
+        assert_eq!(j["gespeichert"], execute, "{j}");
+    }
+    t.assert_no_mail().await;
+}
+
+#[tokio::test]
+async fn mcp_import_sends_no_mail_and_keeps_approved_recipients() {
+    let t = ImportWithOpenSend::new().await;
+    let folder = t.folder.to_str().unwrap().to_string();
+    {
+        let mut mcp = t.app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+        // Import and second import, each with its dry run first.
+        for _ in 0..2 {
+            let mut args = json!({"angemeldet": "subscribed.csv"});
+            let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+            assert!(!err, "{text}");
+            assert!(text.contains(NO_MAIL_NOTICE), "{text}");
+            args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+            let (err, text, _) = mcp.werkzeug("import_mailchimp", args);
+            assert!(!err, "{text}");
+            assert!(text.contains(NO_MAIL_NOTICE), "{text}");
+        }
+    }
+    t.assert_no_mail().await;
+}
+
 /// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
 #[tokio::test]
 async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {

@@ -16,6 +16,9 @@ use zip::{CompressionMethod, ZipArchive};
 pub const SOURCE: &str = "mailchimp-import";
 /// Origin of a tag assignment made by the import.
 pub const ORIGIN: &str = "import";
+/// Shown with every report (CLI and assistant) and, with the same words, in the import page.
+const NO_MAIL_NOTICE: &str = "Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen \
+                              nicht an die neuen Kontakte.";
 
 /// Welche der drei Export-Dateien.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -542,7 +545,7 @@ impl Bericht {
         } else {
             "Trockenlauf – nichts gespeichert"
         };
-        let _ = writeln!(t, "Import aus Mailchimp ({lauf})\n");
+        let _ = writeln!(t, "Import aus Mailchimp ({lauf})\n\n{NO_MAIL_NOTICE}\n");
         let _ = writeln!(t, "Gelesene Zeilen:");
         for d in &self.dateien {
             let _ = writeln!(t, "  {} ({}): {}", d.art, d.datei, d.zeilen);
