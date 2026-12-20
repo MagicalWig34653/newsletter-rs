@@ -2,7 +2,9 @@
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
+use crate::customer_lifecycle as lifecycle;
 use crate::link_address::{self, AddressError, MODE_SUBDOMAIN, MODE_SYSTEM, MODE_WEBSITE};
+use crate::mailserver::MANDANT;
 use crate::mandanten::{self, Angaben};
 use crate::rechte::Umfang;
 use crate::store::StoreError;
@@ -31,16 +33,194 @@ fn address_problem(e: AddressError) -> String {
 }
 
 impl Server {
-    pub(super) async fn customer_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
-        let old = text(a, "customer")?.trim().to_lowercase();
-        let name = text(a, "name")?;
-        let customer = mandanten::liste(&self.store)
+    /// The customer by name or address key, also a deactivated one.
+    async fn customer_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
+        let wish = wish.trim().to_lowercase();
+        mandanten::liste(&self.store)
             .await
             .map_err(message)?
             .into_iter()
-            .find(|m| m.name.to_lowercase() == old || m.kennung.as_deref() == Some(old.as_str()))
-            .ok_or("Diesen Kunden gibt es nicht (siehe kunden).")?;
+            .find(|m| m.name.to_lowercase() == wish || m.kennung.as_deref() == Some(wish.as_str()))
+            .ok_or_else(|| "Diesen Kunden gibt es nicht (siehe kunden).".into())
+    }
+
+    pub(super) async fn customer_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let name = text(a, "name")?;
+        let id = mandanten::anlegen(&self.store, name, user, chrono::Utc::now())
+            .await
+            .map_err(message)?;
+        newsletter::abgleichen(&self.store).await.map_err(message)?;
+        Ok((
+            format!(
+                "Kunde „{}“ angelegt. Als Nächstes: Mailserver und Personen.",
+                name.trim()
+            ),
+            json!({"changed": true, "id": id}),
+        ))
+    }
+
+    pub(super) async fn customer_archive(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let customer = self.customer_named(text(a, "customer")?).await?;
+        if let Some(answer) = ask(
+            format!(
+                "„{}“ stilllegen: keine neuen Anmeldungen, keine Versände (auch geplante nicht), dort kann \
+                 niemand mehr etwas ansehen oder ändern. Abmelde-Links gehen weiter. Jederzeit wieder \
+                 einschaltbar.",
+                customer.name
+            ),
+            &format!("customer_archive:{}", customer.id),
+            a,
+        ) {
+            return answer;
+        }
+        lifecycle::archive(&self.store, customer.id, "mcp", user, chrono::Utc::now())
+            .await
+            .map_err(message)?;
+        Ok((
+            format!(
+                "„{}“ ist stillgelegt. Anmeldungen und Versände sind aus, Abmelde-Links gehen weiter.",
+                customer.name
+            ),
+            json!({"changed": true}),
+        ))
+    }
+
+    pub(super) async fn customer_restore(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let customer = self.customer_named(text(a, "customer")?).await?;
+        lifecycle::restore(&self.store, customer.id, "mcp", user, chrono::Utc::now())
+            .await
+            .map_err(message)?;
+        Ok((
+            format!(
+                "„{}“ ist wieder eingeschaltet. Angehaltene Versände bitte von Hand fortsetzen.",
+                customer.name
+            ),
+            json!({"changed": true}),
+        ))
+    }
+
+    pub(super) async fn customer_consent_proofs(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let customer = self.customer_named(text(a, "customer")?).await?;
+        let csv = lifecycle::consent_proofs_csv(&self.store, customer.id)
+            .await
+            .map_err(message)?;
+        Ok((
+            format!(
+                "Einwilligungs-Nachweise von „{}“ ({} Zeilen):\n{csv}",
+                customer.name,
+                csv.lines().count().saturating_sub(1)
+            ),
+            json!({"csv": csv}),
+        ))
+    }
+
+    /// Without `code`: preview, and a code goes to the person by email. With the code: deletes.
+    pub(super) async fn customer_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let customer = self.customer_named(text(a, "customer")?).await?;
+        let preview = lifecycle::deletion(&self.store, customer.id)
+            .await
+            .map_err(message)?;
+        let now = chrono::Utc::now();
+        let Some(code) = a["code"].as_str() else {
+            let to = self
+                .send_delete_code(&preview.name, customer.id, user)
+                .await?;
+            let persons = if preview.persons.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Personen, die es nur hier gibt: {}.",
+                    preview.persons.join(", ")
+                )
+            };
+            return Ok((
+                format!(
+                    "„{}“ endgültig löschen (nicht rückgängig zu machen): {} Empfänger samt \
+                     Einwilligungs-Nachweisen, {} Versände, dazu Fotos, Formulare, Tags, Mailserver und \
+                     Website-Schlüssel.{persons} Vorher die Nachweise sichern (customer_consent_proofs). \
+                     Noch nichts gelöscht: Ein Code ging per E-Mail an {to}. Frag die Person danach und rufe \
+                     erst dann mit code erneut auf.",
+                    preview.name, preview.recipients, preview.campaigns
+                ),
+                json!({"deleted": false, "preview": preview}),
+            ));
+        };
+        lifecycle::check_delete_code(&self.store, customer.id, user, code, now)
+            .await
+            .map_err(message)?;
+        let done = lifecycle::delete(&self.store, customer.id, &preview.name, "mcp", user, now)
+            .await
+            .map_err(message)?;
+        Ok((
+            format!(
+                "„{}“ wurde gelöscht: {} Empfänger und {} Personen wurden entfernt.",
+                done.name,
+                done.recipients,
+                done.persons.len()
+            ),
+            json!({"deleted": true}),
+        ))
+    }
+
+    /// Mails a new deletion code to the signed-in person; over stdio (local tests) to the first test address of the
+    /// first customer. Returns the address.
+    async fn send_delete_code(
+        &self,
+        name: &str,
+        id: u64,
+        user: Option<u64>,
+    ) -> Result<String, String> {
+        let first = self.store.fuer(MANDANT);
+        let to: String = match user {
+            Some(user) => sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
+                .bind(user)
+                .fetch_one(self.store.pool())
+                .await
+                .map_err(|e| e.to_string())?,
+            None => first
+                .kunde()
+                .await
+                .map_err(message)?
+                .pruefadressen()
+                .into_iter()
+                .next()
+                .ok_or("Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).")?,
+        };
+        let server = first
+            .mailserver_standard(MANDANT)
+            .await
+            .map_err(message)?
+            .ok_or(crate::versand::KEIN_MAILSERVER)?;
+        let code = lifecycle::new_delete_code(&self.store, id, user, chrono::Utc::now())
+            .await
+            .map_err(message)?;
+        let mail = crate::mailer::Mail {
+            to: to.clone(),
+            subject: "Code zum endgültigen Löschen".into(),
+            body: format!(
+                "Guten Tag,\n\nder Assistent soll den Newsletter „{name}“ endgültig löschen. Das lässt sich nicht \
+                 rückgängig machen.\n\nCode: {code}\n\nNennen Sie den Code nur, wenn Sie das wirklich wollen. \
+                 Er gilt 30 Minuten.\n"
+            ),
+            headers: vec![],
+            html: None,
+        };
+        self.mailer
+            .send(&server, mail)
+            .await
+            .map_err(|_| "Die E-Mail mit dem Code ging nicht raus. Bitte den Mailserver prüfen.")?;
+        Ok(to)
+    }
+
+    pub(super) async fn customer_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let name = text(a, "name")?;
+        let customer = self.customer_named(text(a, "customer")?).await?;
         mandanten::umbenennen(
             &self.store,
             customer.id,
@@ -356,6 +536,33 @@ pub(super) fn tools() -> Vec<Value> {
                 "customer": customer, "name": string("Neuer Name")
             }, "required": ["customer", "name"]},
             "annotations": writes(false)}),
+        json!({"name": "customer_create", "title": "Kunden anlegen",
+            "description": "Nur für Personen, die alle Kunden verwalten.",
+            "inputSchema": {"type": "object", "properties": {"name": string("Name des Kunden")}, "required": ["name"]},
+            "annotations": writes(false)}),
+        json!({"name": "customer_archive", "title": "Newsletter stilllegen",
+            "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
+                            Person (confirmation_code). Nur für Personen, die alle Kunden verwalten.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer, "confirmation_code": code},
+                "required": ["customer"]},
+            "annotations": writes(true)}),
+        json!({"name": "customer_restore", "title": "Newsletter wieder einschalten",
+            "description": "Schaltet einen stillgelegten Newsletter wieder ein. Nur für Personen, die alle Kunden \
+                            verwalten.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
+            "annotations": writes(false)}),
+        json!({"name": "customer_consent_proofs", "title": "Einwilligungs-Nachweise eines Newsletters",
+            "description": "Alle Nachweise als CSV (mit IP-Adressen), zum Sichern vor dem Löschen. Nur für Personen, \
+                            die alle Kunden verwalten.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
+            "annotations": reads}),
+        json!({"name": "customer_delete", "title": "Newsletter endgültig löschen",
+            "description": "Löscht einen Newsletter mit allem, nicht rückgängig zu machen (auch ohne vorheriges Stilllegen). Erst ohne code \
+                            aufrufen: zeigt, was gelöscht wird, und schickt der Person einen Code per E-Mail. Nur \
+                            für Personen, die alle Kunden verwalten.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer,
+                "code": string("Code aus der E-Mail an die Person")}, "required": ["customer"]},
+            "annotations": writes(true)}),
         json!({"name": "customer_settings", "title": "Einstellungen eines Kunden ansehen",
             "description": "Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
             "inputSchema": {"type": "object", "properties": {"customer": customer}},

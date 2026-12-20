@@ -96,7 +96,7 @@ pub async fn overview(st: &Store, id: u64) -> Result<Person, StoreError> {
     let person = benutzer::benutzer(st, id).await?;
     let member_of = memberships(st, id).await?;
     let mut customers = Vec::new();
-    for m in crate::mandanten::liste(st).await? {
+    for m in crate::mandanten::active(st).await? {
         let member = member_of.contains(&m.id);
         customers.push(customer_access(st, id, m, member).await?);
     }
@@ -229,7 +229,7 @@ pub async fn page(
     let account_store = account_store(st, actor, id).await?;
 
     let mut customers = Vec::new();
-    for m in crate::mandanten::liste(st).await? {
+    for m in crate::mandanten::active(st).await? {
         if only.is_some_and(|c| c != m.id) {
             continue;
         }

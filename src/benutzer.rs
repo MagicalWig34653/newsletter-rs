@@ -144,6 +144,10 @@ pub struct Sitzung {
     pub mandant: u64,
     /// Alle Kunden, zu denen die Person wechseln darf: (ID, Name).
     pub mandanten: Vec<(u64, String)>,
+    /// Deactivated customers the person belongs to (they see nothing of them).
+    pub paused: Vec<String>,
+    /// Name of the first customer, who answers questions about a deactivated one.
+    pub operator: String,
 }
 
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, \
@@ -212,12 +216,12 @@ pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError
     rechte::is_superadmin(&mut conn, user_id, false).await
 }
 
-/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name).
+/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name). Nobody works in a deactivated one.
 pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)>, StoreError> {
     Ok(sqlx::query_as(
         "SELECT m.id, m.name FROM mandanten m JOIN users u ON u.id = ? AND u.disabled_at IS NULL \
-         WHERE u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
-           WHERE k.mandant_id = m.id AND k.user_id = u.id) ORDER BY m.id",
+         WHERE m.archived_at IS NULL AND (u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
+           WHERE k.mandant_id = m.id AND k.user_id = u.id)) ORDER BY m.id",
     )
     .bind(user_id)
     .fetch_all(st.pool())
@@ -1439,6 +1443,7 @@ pub async fn sitzung(
         .await?;
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
+    let (paused, operator) = paused_of(st, uid).await?;
     let st = st.fuer(mandant);
     let zugriff = crate::rechte::zugriff(&st, uid).await?;
     Ok(Some(Sitzung {
@@ -1450,7 +1455,25 @@ pub async fn sitzung(
         csrf,
         mandant,
         mandanten,
+        paused,
+        operator,
     }))
+}
+
+/// Deactivated customers of a member, and who to ask about them.
+async fn paused_of(st: &Store, user_id: u64) -> Result<(Vec<String>, String), StoreError> {
+    let paused: Vec<String> = sqlx::query_scalar(
+        "SELECT m.name FROM mandanten m JOIN mandant_mitglieder k ON k.mandant_id = m.id AND k.user_id = ? \
+         WHERE m.archived_at IS NOT NULL ORDER BY m.id",
+    )
+    .bind(user_id)
+    .fetch_all(st.pool())
+    .await?;
+    let operator = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = ?")
+        .bind(crate::mailserver::MANDANT)
+        .fetch_one(st.pool())
+        .await?;
+    Ok((paused, operator))
 }
 
 pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> {

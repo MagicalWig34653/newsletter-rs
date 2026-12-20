@@ -272,6 +272,14 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Gruppe umbenannt oder beschrieben",
     ),
     ("newsletter.aendern", Area::Settings, "Newsletter geändert"),
+    ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
+    ("customer.archive", Area::Settings, "Kunde stillgelegt"),
+    (
+        "customer.restore",
+        Area::Settings,
+        "Kunde wieder eingeschaltet",
+    ),
+    ("customer.delete", Area::Settings, "Kunde gelöscht"),
     (
         "kunde.angaben",
         Area::Settings,
