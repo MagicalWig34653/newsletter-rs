@@ -5,30 +5,42 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neu
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
+
 ### Geändert
 - Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
+
+## [0.15.0] – 2026-12-20
+
+### Geändert
+- Ein Tag ist ein Empfängerfilter: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich
+  ob er importiert, von Hand gesetzt oder selbst eingetragen wurde. Schon importierte Tags zählen ohne neuen Import.
+  Wer nur vorgemerkt ist, bekommt wie bisher nur, wofür er sich selbst eingetragen hat.
 - „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
   Überall heißt es jetzt „Person“ statt „Benutzer“.
 - Entwurf am Laptop (ab 1280 px): Das Textfeld ist wieder höher und lässt sich größer ziehen. Die Tags zur
   Auswahl der Empfänger öffnen sich über „Tags wählen“; wer die Mail bekommt, steht immer da. Wer einen Entwurf nur ansehen darf, sieht die Vorschau jetzt ganz.
 
+### Behoben
+- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
+  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
+
+## [0.14.0] – 2026-12-20
+
 ### Neu
-- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
-  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
-  Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
   Auch über den Assistenten.
 - Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
   freigegebene Newsletter gehen nicht an die neuen Kontakte.“
 
 ### Behoben
-- Mailchimp-Import: Der Bericht spricht nach dem Speichern in der Vergangenheit, die Spaltenköpfe in „Je Status“
-  haben am Handy Abstand, und beim Kontakt steht als Einwilligungstext „aus Mailchimp übernommen“.
 - „Verbindung testen“: SPF gilt nur noch als „in Ordnung“, wenn der Eintrag die Adresse des Mailservers erlaubt.
   Sperrt er jeden Versand, steht „falsch“; lässt es sich nicht feststellen, „offen“ samt Anleitung. Für DKIM wird
   ohne Selector kein Platzhalter-Name mehr zum Kopieren angeboten.

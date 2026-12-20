@@ -2018,15 +2018,23 @@ impl ImportWithOpenSend {
     }
 
     async fn new() -> Self {
-        let app = start().await;
+        // One mail per minute and two recipients: the send cannot finish before it is paused.
+        let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "1")]).await;
         let admin = app.verwalter(&["Verwaltung"]).await;
         app.kontakt(&unique("before-import"), "subscribed").await;
+        app.kontakt(&unique("before-import-too"), "subscribed")
+            .await;
         let campaign = app.newsletter("Approved before the import");
         app.freigeben(&campaign).await;
         let (s, j) = app
             .v_post(&admin, &format!("versaende/{campaign}/anhalten"), json!({}))
             .await;
         assert_eq!(s, 200, "{j}");
+        // Lift the limit at the mail server, so the resumed send finishes at once.
+        sqlx::query("UPDATE mailserver SET pro_minute = 0")
+            .execute(app.store.pool())
+            .await
+            .unwrap();
         let imported: Vec<String> = ["imp-anna", "imp-bert"].map(unique).into();
         let csv = format!(
             "Email Address,OPTIN_TIME,CONFIRM_TIME,TAGS\n\
