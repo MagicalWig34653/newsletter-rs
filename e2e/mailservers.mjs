@@ -31,7 +31,7 @@ async function open() {
 
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
 const button = (scope, name) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
-const card = (p, name) => p.locator('[data-slot="card"]').filter({ has: p.getByRole('heading', { name, exact: true }) });
+const card = (p, name) => p.getByRole('listitem').filter({ has: p.locator('strong').getByText(name, { exact: true }) });
 
 /** The current state in four versions; also checks that nothing scrolls sideways. */
 async function images(p, name) {
@@ -79,7 +79,7 @@ await post(`people/${member.id}/customers`, { action: 'add', customer: north, gr
 await mailServers(p);
 await images(p, '01-operator-empty');
 const [host, port] = SMTP_ADDR.split(':');
-await button(p, 'Mailserver hinzufügen').click();
+await button(p, 'Mailserver anlegen').click();
 const dialog = p.getByRole('dialog');
 await dialog.getByLabel('Für mehrere Kunden').check();
 await dialog.getByLabel('Bezeichnung').fill(SHARED);
@@ -104,9 +104,9 @@ await p.getByText('Noch kein Standard gewählt.', { exact: false }).waitFor();
 await images(p, '04-operator-created');
 
 // ---------------------------------------------------------------- Choose it as default and send a real test mail
-await button(card(p, SHARED), 'Zum Standard machen').click();
+await button(card(p, SHARED), `${SHARED} zum Standard machen`).click();
 await card(p, SHARED).getByText('Standard', { exact: true }).waitFor();
-await button(card(p, SHARED), 'Test-Mail an mich').click();
+await button(card(p, SHARED), `Test-Mail an mich (${SHARED})`).click();
 await card(p, SHARED).getByText('an chef@example.test unterwegs', { exact: false }).waitFor();
 assert.ok(await mail('chef@example.test', 'Test'), 'no test mail');
 await images(p, '05-operator-default-and-test-mail');
@@ -114,7 +114,7 @@ await images(p, '05-operator-default-and-test-mail');
 // ---------------------------------------------------------------- The customer it is not released to
 await chooseCustomer(p, SOUTH);
 await card(p, SHARED).getByText('Für den gerade gewählten Kunden nicht freigegeben.', { exact: false }).waitFor();
-assert.equal(await button(card(p, SHARED), 'Zum Standard machen').count(), 0, 'default offered without release');
+assert.equal(await button(card(p, SHARED), `${SHARED} zum Standard machen`).count(), 0, 'default offered without release');
 await images(p, '06-operator-not-released');
 
 // ---------------------------------------------------------------- Customer staff: sees it, no access data
@@ -132,12 +132,12 @@ await own.getByText('Vom Betreiber bereitgestellt').waitFor();
 await own.getByText('nord@example.test', { exact: false }).waitFor();
 const text = await m.locator('main').innerText();
 for (const secret of [host, 'Verschlüsselung', 'Anmeldung']) assert.ok(!text.includes(secret), `customer sees ${secret}`);
-assert.equal(await button(own, 'Bearbeiten').count(), 0);
-assert.equal(await button(own, 'Löschen').count(), 0);
+assert.equal(await own.getByRole('button', { name: /bearbeiten/i }).count(), 0);
+assert.equal(await own.getByRole('button', { name: /löschen/i }).count(), 0);
 await images(m, '07-customer-released');
-await button(own, 'Zum Standard machen').click();
+await button(own, `${SHARED} zum Standard machen`).click();
 await own.getByText('Standard', { exact: true }).waitFor();
-await button(own, 'Test-Mail an mich').click();
+await button(own, `Test-Mail an mich (${SHARED})`).click();
 await own.getByText('an mia.muster@example.test unterwegs', { exact: false }).waitFor();
 await mail('mia.muster@example.test', 'Test');
 await images(m, '08-customer-default-and-test-mail');
@@ -145,7 +145,7 @@ await images(m, '08-customer-default-and-test-mail');
 // ---------------------------------------------------------------- In use: no delete, no silent withdrawal
 await chooseCustomer(p, 'Standard');
 await card(p, SHARED).getByText('Er ist noch in Benutzung bei', { exact: false }).waitFor();
-assert.ok(await button(card(p, SHARED), 'Löschen').isDisabled(), 'delete enabled although in use');
+assert.ok(await button(card(p, SHARED), `${SHARED} löschen`).isDisabled(), 'delete enabled although in use');
 await images(p, '09-operator-in-use');
 await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
 await release(NORTH).getByLabel(NORTH).uncheck();
