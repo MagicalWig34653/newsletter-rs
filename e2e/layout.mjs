@@ -101,7 +101,7 @@ const ROUTES = [
   ['log', 'personen/protokoll'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
-  ['customers', 'kunden'],
+  ['newsletters', 'newsletter'],
   ['server', 'server'],
   ['settings', 'einstellungen'],
   ['account', 'konto'],

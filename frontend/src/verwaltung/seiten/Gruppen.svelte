@@ -262,7 +262,7 @@
             <div class="flex flex-col gap-3">
               <p class="m-0 text-sm font-medium">Rechte, die nur für die gewählten Newsletter gelten</p>
               {@render rechteListe(nachBereich(rechte.filter(nlRecht)))}
-              <p class="m-0 mt-1 text-sm font-medium">Rechte für den ganzen Kunden (nicht je Newsletter)</p>
+              <p class="m-0 mt-1 text-sm font-medium">Rechte für alles (nicht auf die Auswahl begrenzt)</p>
               {@render rechteListe(nachBereich(rechte.filter((r) => !nlRecht(r))))}
             </div>
             {#if sichtbar(g)}
@@ -276,7 +276,7 @@
             {#if g.changeable}
               <Button size="sm" class="min-h-9" disabled={laeuft || !geaendert(g) || !nlGueltig(g)} onclick={() => speichern(g)}>Rechte speichern</Button>
             {/if}
-            <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Kunden zuweisen" ondone={laden} />
+            <Assign type="group" ids={[g.id]} what={`Gruppe „${g.name}“`} ariaLabel="Gruppe {g.name} einem anderen Newsletter zuweisen" ondone={laden} />
           </div>
         </section>
       {/each}

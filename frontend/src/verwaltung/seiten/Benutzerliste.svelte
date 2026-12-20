@@ -152,7 +152,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Person {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
-        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Description>{kunde ? `Zugang für den Newsletter ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

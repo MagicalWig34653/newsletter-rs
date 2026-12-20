@@ -7,7 +7,7 @@ use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// Neutrale Vorschläge für die Bestätigungs-Mail; je Tag anpassbar. Ersetzt werden `{{tag}}` und `{{kunde}}`.
+/// Neutrale Vorschläge für die Bestätigungs-Mail; je Tag anpassbar. Replaced are `{{tag}}` and `{{newsletter}}` (`{{kunde}}` of earlier texts too).
 pub const MAIL_BETREFF: &str = "Bitte bestätigen: {{tag}}";
 pub const MAIL_TEXT: &str = "Bitte bestätigen Sie Ihren Eintrag „{{tag}}“. Wenn Sie das nicht waren, müssen Sie nichts tun.";
 

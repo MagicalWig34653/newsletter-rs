@@ -239,7 +239,7 @@ async fn claim_host(
     match owner {
         Some(m) if m != customer => {
             return Err(StoreError::State(
-                "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+                "Diese Adresse gehört schon zu einem anderen Newsletter.".into(),
             ));
         }
         Some(_) => {}
@@ -316,7 +316,7 @@ impl Checker<'_> {
             && c.mandant != customer
         {
             return Err(wrong(
-                "Diese Adresse gehört schon zu einem anderen Kunden.".into(),
+                "Diese Adresse gehört schon zu einem anderen Newsletter.".into(),
             ));
         }
         check_subdomain(&host, self.key, &self.target)

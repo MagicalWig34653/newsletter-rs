@@ -69,9 +69,9 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.goto(`${BASE}${pfad}`);
       await s.locator('main').getByText(warten).filter({ visible: true }).first().waitFor();
     };
-    await seite('/verwaltung/kunden', 'Musterwerkstatt');
-    await bild('kunden');
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await seite('/verwaltung/newsletter', 'Musterwerkstatt');
+    await bild('newsletter');
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
@@ -79,7 +79,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByRole('dialog').getByRole('alert').waitFor();
@@ -110,7 +110,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.keyboard.press('Escape');
     await seite('/verwaltung', 'Auf einen Blick');
     if (endung) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
-    await markiere(s, s.getByRole('combobox', { name: 'Kunde' }), 'Hier wechselt man den Kunden.');
+    await markiere(s, s.getByRole('combobox', { name: 'Newsletter', exact: true }), 'Hier wechselt man den Newsletter.');
     await bild('umschalter');
     await seite('/k/beispielverein/anmelden', 'Neues vom Verein');
     await bild('anmeldeseite');
@@ -126,13 +126,13 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await e.screenshot({ path: `${OUT}/empfaenger-erster-kunde-${modus}${endung}.png`, fullPage: true });
     await eins.close();
 
-    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Kunden“.
+    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.
     const vera = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: veraZustand });
     const w = await vera.newPage();
     await w.goto(`${BASE}/verwaltung`);
     await w.locator('main').getByText('Auf einen Blick').waitFor();
     if (endung) await w.getByRole('button', { name: 'Navigation öffnen' }).click();
-    await markiere(w, w.getByRole('navigation', { name: 'Hauptnavigation' }), 'Eingeladene Person: kein Umschalter, kein Menüpunkt „Kunden“.');
+    await markiere(w, w.getByRole('navigation', { name: 'Hauptnavigation' }), 'Eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.');
     await w.waitForTimeout(250);
     await w.screenshot({ path: `${OUT}/verwalter-je-kunde-${modus}${endung}.png` });
     await vera.close();
@@ -153,12 +153,12 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
       await s.locator('main').getByText('Auf einen Blick').waitFor();
     };
-    await s.goto(`${BASE}/verwaltung/kunden`);
+    await s.goto(`${BASE}/verwaltung/newsletter`);
     await wechseln('Beispielverein');
     await bild('nach-wechsel');
-    await s.goto(`${BASE}/verwaltung/kunden`);
+    await s.goto(`${BASE}/verwaltung/newsletter`);
     const neu = NEUE.shift();
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByText(`${neu} ist angelegt.`).waitFor();

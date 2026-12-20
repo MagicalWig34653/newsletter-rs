@@ -2019,7 +2019,7 @@ async fn send_to_a_tag_through_the_assistant() {
     assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
     assert!(text.contains("1 "), "{text}");
     assert_eq!(d["tags"], json!(["Shop"]));
-    let (err, _, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (err, _, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(!err, "{text}");
     assert!(text.contains("Tag „Shop“"), "{text}");
 
@@ -2408,7 +2408,7 @@ async fn several_tags_through_the_assistant() {
         text.contains("4 Personen mit dem Tag „Kurs“ oder „Shop“"),
         "{text}"
     );
-    let (_, d, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (_, d, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(text.contains("Tag „Kurs“ oder „Shop“"), "{text}");
     assert_eq!(d["newsletter"][0]["tags"], json!(["Kurs", "Shop"]));
 }

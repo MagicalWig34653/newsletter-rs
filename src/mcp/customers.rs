@@ -1,4 +1,4 @@
-//! Editing later through the assistant: customer name and settings, rights groups, a sent campaign as new draft.
+//! Editing later through the assistant: newsletter name and settings, rights groups, a sent campaign as new draft.
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
@@ -31,16 +31,16 @@ fn address_problem(e: AddressError) -> String {
 }
 
 impl Server {
-    pub(super) async fn customer_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let old = text(a, "customer")?.trim().to_lowercase();
+        let old = text(a, "newsletter")?.trim().to_lowercase();
         let name = text(a, "name")?;
         let customer = mandanten::liste(&self.store)
             .await
             .map_err(message)?
             .into_iter()
             .find(|m| m.name.to_lowercase() == old || m.kennung.as_deref() == Some(old.as_str()))
-            .ok_or("Diesen Kunden gibt es nicht (siehe kunden).")?;
+            .ok_or("Diesen Newsletter gibt es nicht (siehe newsletters).")?;
         mandanten::umbenennen(
             &self.store,
             customer.id,
@@ -57,14 +57,14 @@ impl Server {
         ))
     }
 
-    pub(super) async fn customer_settings(&self) -> Ergebnis {
+    pub(super) async fn newsletter_settings(&self) -> Ergebnis {
         let k = self.store.kunde().await.map_err(message)?;
         let texts = k.texte();
         let confirmation_mail = newsletter::bestaetigungsmail(&self.store)
             .await
             .map_err(message)?;
         let settings = json!({
-            "customer": k.name,
+            "newsletter": k.name,
             "accent_color": k.farbe(),
             "heading": texts.heading,
             "intro": texts.intro,
@@ -88,7 +88,7 @@ impl Server {
     }
 
     /// Only the named fields change; an empty text goes back to the default. Secrets are not set here.
-    pub(super) async fn customer_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let field = |name: &str| a[name].as_str().map(str::to_string);
         let input = Angaben {
             akzentfarbe: field("accent_color"),
@@ -262,7 +262,7 @@ impl Server {
             .map_err(|e: StoreError| message(e))?;
         Ok((
             format!(
-                "Inhalt und Empfänger von Newsletter {id} als neuen Entwurf {copy} übernommen. Als Nächstes prüfen, \
+                "Inhalt und Empfänger von Versand {id} als neuen Entwurf {copy} übernommen. Als Nächstes prüfen, \
                  ändern (entwurf_speichern) und eine Test-Mail senden."
             ),
             json!({"id": copy}),
@@ -271,28 +271,28 @@ impl Server {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let writes = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "openWorldHint": false});
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
     let code = json!({"type": "string", "description": "Code aus der vorigen Antwort, erst nach dem Ja der Person"});
     let string = |description: &str| json!({"type": "string", "description": description});
     vec![
-        json!({"name": "customer_rename", "title": "Kunden umbenennen",
-            "description": "Nur für Personen, die alle Kunden verwalten.",
+        json!({"name": "newsletter_rename", "title": "Newsletter umbenennen",
+            "description": "Nur für Personen, die alle Newsletter verwalten.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer, "name": string("Neuer Name")
-            }, "required": ["customer", "name"]},
+                "newsletter": newsletter, "name": string("Neuer Name")
+            }, "required": ["newsletter", "name"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_settings", "title": "Einstellungen eines Kunden ansehen",
+        json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
             "description": "Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
-        json!({"name": "customer_settings_save", "title": "Einstellungen eines Kunden ändern",
+        json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Rückmeldungen, \
                             Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
                             (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
+                "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),
                 "heading": string("Überschrift der Anmeldeseite"),
                 "intro": string("Einleitung der Anmeldeseite"),
@@ -311,13 +311,13 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": writes(false)}),
         json!({"name": "rights_groups", "title": "Gruppen und Rechte ansehen",
             "description": "Die Gruppen, die Personen Rechte geben (nicht die Adressgruppen, siehe groups).",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "rights_group_edit", "title": "Rechtegruppe ändern",
             "description": "Name, Beschreibung oder Rechte einer Gruppe. Rechte erst nach dem Ja der Person \
                             (confirmation_code); niemand vergibt mehr, als er selbst hat.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
+                "newsletter": newsletter,
                 "group": string("Name der Gruppe (siehe rights_groups)"),
                 "name": string("Neuer Name"),
                 "description": string("Neue Beschreibung"),
@@ -326,11 +326,10 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["group"]},
             "annotations": writes(true)}),
         json!({"name": "draft_copy", "title": "Versand als neuen Entwurf übernehmen",
-            "description": "Übernimmt Betreff, Text, HTML und Empfänger eines Newsletters in einen neuen Entwurf; \
+            "description": "Übernimmt Betreff, Text, HTML und Empfänger eines Versands in einen neuen Entwurf; \
                             das Original und sein Bericht bleiben. Verschickt nichts.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer, "id": {"type": "integer", "description": "Nummer des Newsletters"},
-                "newsletter": string("Kennung oder Name des Newsletters; nur nötig, wenn es mehrere gibt")
+                "newsletter": newsletter, "id": {"type": "integer", "description": "Nummer des Versands"}
             }, "required": ["id"]},
             "annotations": writes(false)}),
     ]

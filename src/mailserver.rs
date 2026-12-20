@@ -902,7 +902,7 @@ async fn share(c: &mut sqlx::MySqlConnection, server: u64, e: &Eingabe) -> Resul
                 .any(|a| !a.is_empty() && !adresse_ok(a))
             {
                 return Err(ungueltig(
-                    "Eine Absender- oder Antwortadresse eines Kunden ist keine gültige E-Mail-Adresse.",
+                    "Eine Absender- oder Antwortadresse eines Newsletters ist keine gültige E-Mail-Adresse.",
                 ));
             }
             sqlx::query(
@@ -1249,7 +1249,7 @@ impl Store {
                 }))
         {
             return Err(ungueltig(
-                "Beim Freigeben für mehrere Kunden bleiben Zugangsdaten und Absender, wie sie sind. Bitte zuerst so \
+                "Beim Freigeben für mehrere Newsletter bleiben Zugangsdaten und Absender, wie sie sind. Bitte zuerst so \
                  speichern und sie danach ändern.",
             ));
         }

@@ -115,7 +115,7 @@
 
   {#if (app.sitzung?.mandanten.length ?? 0) > 1}
     <label class="flex flex-col gap-1 px-2 pb-1 text-xs font-medium text-muted-foreground">
-      Kunde
+      Newsletter
       <select
         class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
         onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
@@ -172,7 +172,7 @@
       >
       <div class="min-w-0 leading-tight">
       <!-- Handy: der Umschalter liegt in der Schublade, der aktive Kunde muss trotzdem zu sehen sein. -->
-      {#if kunde}<strong class="block truncate text-sm lg:hidden"><span class="sr-only">Kunde: </span>{kunde}</strong>{/if}
+      {#if kunde}<strong class="block truncate text-sm lg:hidden"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
         <img class="mr-1 size-6 shrink-0 rounded-md" src="/verwaltung/icon/kachel.svg" alt="" width="24" height="24" />
         <span class="hidden sm:inline">Newsletter</span>

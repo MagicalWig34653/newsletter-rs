@@ -68,11 +68,11 @@
   /** Entries about groups and membership name their customer. */
   const OF_CUSTOMER = ['benutzer.anlegen', 'benutzer.kunde_hinzu', 'benutzer.kunde_entfernt', 'benutzer.gruppen'];
   /** The customer, if the access was blocked because „Entfernen“ hit the last one. The membership stays then. */
-  const lastRemoved = (reason: string) => /^Letzter Kunde entfernt: (.*)$/.exec(reason)?.[1];
+  const lastRemoved = (reason: string) => /^Letzter (?:Kunde|Newsletter) entfernt: (.*)$/.exec(reason)?.[1]; // old-wording: stored by the earlier version
   function entry(a: Page['activity'][number]) {
     const last = a.action === 'benutzer.sperren' ? lastRemoved(a.details) : undefined;
-    if (last) return { label: 'Beim letzten Kunden entfernt, Zugang gesperrt', details: `Kunde: ${last}` };
-    const where = OF_CUSTOMER.includes(a.action) && a.customer && !a.details.includes('Kunde:') ? `Kunde: ${a.customer}` : '';
+    if (last) return { label: 'Beim letzten Newsletter entfernt, Zugang gesperrt', details: `Newsletter: ${last}` };
+    const where = OF_CUSTOMER.includes(a.action) && a.customer && !/(Kunde|Newsletter):/.test(a.details) ? `Newsletter: ${a.customer}` : ''; // old-wording: earlier entries
     return { label: AUDIT_LABELS[a.action] ?? 'Sonstige Änderung', details: [where, a.details].filter(Boolean).join('; ') };
   }
 
@@ -143,7 +143,7 @@
       // A customer's administration only knows its own customer; whether it was the last one, the server decides.
       confirm = {
         title: `${name} bei ${k.name} entfernen?`,
-        text: `${name} gehört dann nicht mehr zu ${k.name} und kann dort nichts mehr ansehen oder ändern. Hat die Person keinen anderen Kunden, steht sie als „entfernt“ in der Liste und kann sich nicht mehr anmelden; „Entsperren“ gibt den Zugang zurück.`,
+        text: `${name} gehört dann nicht mehr zu ${k.name} und kann dort nichts mehr ansehen oder ändern. Hat die Person keinen anderen Newsletter, steht sie als „entfernt“ in der Liste und kann sich nicht mehr anmelden; „Entsperren“ gibt den Zugang zurück.`,
         label: 'Entfernen',
         danger: true,
         run: async () => {
@@ -158,7 +158,7 @@
     confirm = {
       title: blocks ? `Zugang von ${name} sperren?` : `Bei ${k.name} entfernen?`,
       text: blocks
-        ? `${k.name} ist der letzte Kunde. Ihn zu entfernen sperrt den Zugang: ${name} wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.`
+        ? `${k.name} ist der letzte Newsletter. Ihn zu entfernen sperrt den Zugang: ${name} wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Entsperren geht jederzeit.`
         : `${name} sieht ${k.name} danach nicht mehr. Die Gruppen dort entfallen.`,
       label: blocks ? 'Zugang sperren' : 'Entfernen',
       danger: true,
@@ -192,13 +192,13 @@
   function askManagesAll(on: boolean) {
     const name = person!.name;
     confirm = {
-      title: on ? `${name} alle Kunden verwalten lassen?` : `${name} das Recht für alle Kunden entziehen?`,
+      title: on ? `${name} alle Newsletter verwalten lassen?` : `${name} das Recht für alle Newsletter entziehen?`,
       text: on
-        ? 'Die Person darf dann bei jedem Kunden alles: Empfänger, Newsletter, Personen und Einstellungen.'
-        : 'Die Person behält nur ihre Kunden und Gruppen.',
+        ? 'Die Person darf dann bei jedem Newsletter alles: Empfänger, Versände, Personen und Einstellungen.'
+        : 'Die Person behält nur ihre Newsletter und Gruppen.',
       label: on ? 'Recht erteilen' : 'Recht entziehen',
       danger: !on,
-      run: () => change(people('manages-all'), { on }, () => (on ? `${name} verwaltet jetzt alle Kunden.` : `${name} verwaltet nicht mehr alle Kunden.`)),
+      run: () => change(people('manages-all'), { on }, () => (on ? `${name} verwaltet jetzt alle Newsletter.` : `${name} verwaltet nicht mehr alle Newsletter.`)),
     };
   }
 
@@ -273,7 +273,7 @@
       </section>
     {/each}
     <section class="min-w-0">
-      <h2 class="m-0 mb-2 text-base">Kunden und Gruppen</h2>
+      <h2 class="m-0 mb-2 text-base">Newsletter und Gruppen</h2>
       <div class="grid gap-2 rounded-xl border p-3 text-sm">
         <span class="laden-wert font-semibold">Beispielpraxis</span>
         {#each ['Verwaltung', 'Redaktion', 'Adresspflege'] as group (group)}<span class="laden-wert min-h-8">{group}</span>{/each}
@@ -291,7 +291,7 @@
 {/snippet}
 
 {#if !allowed}
-  <Hinweisseite titel="Nicht freigegeben" text="Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Kunden verwaltet." />
+  <Hinweisseite titel="Nicht freigegeben" text="Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Newsletters verwaltet." />
 {:else}
   <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
 
@@ -312,7 +312,7 @@
       {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
       {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>
       {:else}<span class="rounded-full border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
-      {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
+      {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
     </div>
 
     {#if message}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
@@ -328,7 +328,7 @@
           </p>
           {#if person.block}
             {@const last = lastRemoved(person.block.reason)}
-            <p class="m-0 [overflow-wrap:anywhere]">Grund: {last ? `„Entfernen“ beim letzten Kunden (${last}) sperrt den Zugang.` : person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
+            <p class="m-0 [overflow-wrap:anywhere]">Grund: {last ? `„Entfernen“ beim letzten Newsletter (${last}) sperrt den Zugang.` : person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
           {/if}
         </Meldung>
       </div>
@@ -358,7 +358,7 @@
         {#if page.may.manages_all}
           <label class="mt-3 flex items-start gap-2 text-sm">
             <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" disabled={busy} checked={person.manages_all} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = person!.manages_all; askManagesAll(on); }} />
-            <span>Verwaltet alle Kunden<span class="block text-xs text-muted-foreground">Darf bei jedem Kunden alles, auch ohne Gruppe.</span></span>
+            <span>Verwaltet alle Newsletter<span class="block text-xs text-muted-foreground">Darf bei jedem Newsletter alles, auch ohne Gruppe.</span></span>
           </label>
         {/if}
       </section>
@@ -417,13 +417,13 @@
         {/if}
       </section>
 
-      <section class="min-w-0" aria-label="Kunden und Gruppen">
-        <h2 class="m-0 mb-2 text-base">{superadmin ? 'Kunden und Gruppen' : 'Gruppen'}</h2>
+      <section class="min-w-0" aria-label="Newsletter und Gruppen">
+        <h2 class="m-0 mb-2 text-base">{superadmin ? 'Newsletter und Gruppen' : 'Gruppen'}</h2>
         {#if person.blocked && member.length}
           <p class="m-0 mb-2 text-xs font-medium text-destructive [overflow-wrap:anywhere]">Ruht: {person.name} kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.</p>
         {/if}
         {#if !member.length}
-          <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Kunden.</p>
+          <p class="text-sm text-muted-foreground">Diese Person gehört zu keinem Newsletter.</p>
         {/if}
         <ul class="m-0 grid list-none gap-2 p-0">
           {#each member as k (k.id)}
@@ -438,20 +438,20 @@
               </fieldset>
               <div class="mt-1 flex flex-wrap items-start justify-end gap-2 empty:hidden">
                 {#if superadmin && others.length && !person.manages_all && !person.blocked}
-                  <Assign type="person" ids={[person.id]} source={k.id} what={`${person.name} (bisher „${k.name}“)`} ariaLabel="Von {k.name} einem anderen Kunden zuweisen" ondone={() => Promise.all([load(), page?.own ? sitzungLaden() : null])} />
+                  <Assign type="person" ids={[person.id]} source={k.id} what={`${person.name} (bisher „${k.name}“)`} ariaLabel="Von {k.name} einem anderen Newsletter zuweisen" ondone={() => Promise.all([load(), page?.own ? sitzungLaden() : null])} />
                 {/if}
                 {#if superadmin ? (member.length > 1 || person.manages_all || (!page.own && !person.blocked)) : page.may.remove}
                   <Button variant="ghost" size="sm" class="text-destructive" disabled={busy} onclick={() => askRemove(k)} aria-label="Bei {k.name} entfernen">Entfernen</Button>
                 {/if}
               </div>
               {#if member.length === 1 && page.own && !person.manages_all}
-                <p class="m-0 text-xs text-muted-foreground">Entfernen nicht möglich: Es ist Ihr letzter Kunde.</p>
+                <p class="m-0 text-xs text-muted-foreground">Entfernen nicht möglich: Es ist Ihr letzter Newsletter.</p>
               {/if}
             </li>
           {/each}
         </ul>
         {#if superadmin && others.length}
-          <Button class="mt-2" variant="outline" size="sm" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Kunde hinzufügen</Button>
+          <Button class="mt-2" variant="outline" size="sm" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Newsletter hinzufügen</Button>
         {/if}
         <p class="m-0 mt-2 text-xs text-muted-foreground">
           {#if !person.blocked}Gruppen gelten sofort. Sie bestimmen, was die Person darf.{/if}
@@ -488,11 +488,11 @@
     {#if person}
       <form class="grid min-w-0 gap-4" onsubmit={add}>
         <Dialog.Header>
-          <Dialog.Title>Kunde hinzufügen</Dialog.Title>
-          <Dialog.Description>{person.name} bekommt zusätzlich Zugang bei diesem Kunden.</Dialog.Description>
+          <Dialog.Title>Newsletter hinzufügen</Dialog.Title>
+          <Dialog.Description>{person.name} bekommt zusätzlich Zugang bei diesem Newsletter.</Dialog.Description>
         </Dialog.Header>
         <label class="grid gap-1.5 text-sm font-medium">
-          Kunde
+          Newsletter
           <select class="feld-auswahl h-10 min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm font-normal dark:bg-input/30" value={addTo} onchange={(e) => { addTo = Number(e.currentTarget.value); addGroups = []; }}>
             <option value={0}>Bitte wählen</option>
             {#each others as k (k.id)}<option value={k.id}>{k.name}</option>{/each}

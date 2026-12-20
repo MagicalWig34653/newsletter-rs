@@ -54,7 +54,7 @@ pub(super) fn tool() -> Value {
         "name":"contacts","title":"Empfänger filtern",
         "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Gruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
         "inputSchema":{"type":"object","properties":{
-            "customer":{"type":"string","description":"Name des Kunden (siehe kunden)"},
+            "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "search":{"type":"string"},"page":{"type":"integer","minimum":1},
             "tags_all":ids,"tags_any":ids,"tags_none":ids,"groups":ids,
             "statuses":{"type":"array","items":{"type":"string","enum":["subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},

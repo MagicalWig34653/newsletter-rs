@@ -6,10 +6,10 @@ direkt im Mail-Programm.
 
 ## Funktionsumfang (Stufe 1)
 
-- **Formulare (Opt-in-Wege)** je Kunde unter „Formulare“: Name, Tag, Anbindung (PHP-SDK oder eigene Domain), eigene
+- **Formulare (Opt-in-Wege)** je Newsletter unter „Formulare“: Name, Tag, Anbindung (PHP-SDK oder eigene Domain), eigene
   Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
   Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
-  „Für alle freischalten“. Der Eintrag setzt nur den gewählten Tag. Betreff und Text der Mail sind je Kunde beim Tag
+  „Für alle freischalten“. Der Eintrag setzt nur den gewählten Tag. Betreff und Text der Mail sind je Newsletter beim Tag
   hinterlegt und direkt aus dem Formular erreichbar.
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
   direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
@@ -55,16 +55,18 @@ direkt im Mail-Programm.
   no-referrer`, `Cache-Control: no-store` auf allen API-Antworten.
 - `GET /health` meldet, dass der Prozess lebt; `GET /ready` prüft Datenbank und Schema (`/healthz` ist ein Alias).
 
-## Mehrere Kunden
+## Mehrere Newsletter
 
-Eine Instanz verwaltet beliebig viele Kunden. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
+Eine Instanz verwaltet beliebig viele Newsletter. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
 Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/k/<kennung>/anmelden` und eine eigene
-Website-Anbindung. Wer alle Kunden verwaltet (die erste Person aus der Einrichtung), legt Kunden unter „Kunden“ an,
-wechselt in der Leiste zwischen ihnen und lädt je Kunde die Verwalter ein. Der erste Kunde ist der bisherige: seine
+Website-Anbindung. Wer alle Newsletter verwaltet (die erste Person aus der Einrichtung), legt Newsletter unter „Newsletter“ an,
+wechselt in der Leiste zwischen ihnen und lädt je Newsletter die Verwalter ein. Der erste Newsletter ist der bisherige: seine
 Seiten bleiben unter `/anmelden`, und solange dort nichts eingetragen ist, gelten für ihn die Werte der Umgebung.
-Der Assistent nimmt bei jedem Werkzeug den Kunden (`kunde`) und nennt mit `kunden` die erlaubten.
+Der Assistent nimmt bei jedem Werkzeug den Newsletter (`newsletter`) und nennt mit `newsletters` die erlaubten.
+Die früheren Namen (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) gelten noch eine
+Version lang; `newsletter_liste` heißt jetzt `campaign_list`.
 
-`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET` übernimmt der erste Start einmalig für den ersten Kunden;
+`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET` übernimmt der erste Start einmalig für den ersten Newsletter;
 danach werden sie unter „Einstellungen“ geändert.
 
 ## Einwilligungsnachweis
@@ -95,7 +97,7 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET | `/anmelden`, `/anmelden/{kennung}`, `/bestaetigen`, `/abmelden` | Oberfläche |
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
-| GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
+| GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Newsletter |
 | GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
@@ -150,9 +152,9 @@ Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
 mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
 
-**Gemeinsame Mailserver:** Wer alle Kunden verwaltet, kann beim Anlegen „Für mehrere Kunden“ wählen und den Server
-für alle oder einzelne Kunden freigeben, je Kunde auf Wunsch mit eigenem Absender. Freigegebene Kunden sehen Name,
-Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Kunden
+**Gemeinsame Mailserver:** Wer alle Newsletter verwaltet, kann beim Anlegen „Für mehrere Newsletter“ wählen und den Server
+für alle oder einzelne Newsletter freigeben, je Newsletter auf Wunsch mit eigenem Absender. Freigegebene Newsletter sehen Name,
+Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Newsletter
 zusammen. Im Assistenten: `mail_servers`, `mail_server_default`, `mail_server_test`, `mail_server_save`,
 `mail_server_share`, `mail_server_delete` (Passwörter nur in der Verwaltung).
 
@@ -361,7 +363,7 @@ Werkzeuge:
 | `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
 | `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
 | `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
-| `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
+| `campaign_list` | die letzten 20 Versände mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
@@ -412,7 +414,7 @@ Zugriffs-Token (1 Stunde) und ein Refresh-Token (30 Tage, bei jeder Erneuerung e
 vorgelegter Code oder ein wiederverwendetes Refresh-Token sperrt die ganze Anmeldung; `/oauth/revoke`
 widerruft sie (RFC 7009). Tokens stehen nur als SHA-256 in der Datenbank.
 
-Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `newsletter_liste`, `check_draft`) und
+Scopes sind die Rechte der Benutzergruppen: `assistent.lesen` (`bericht`, `campaign_list`, `check_draft`) und
 `assistent.versenden` (alle übrigen Werkzeuge). Zusätzlich verlangt jedes Werkzeug dasselbe Recht wie die
 Verwaltung (zum Beispiel „Versände freigeben“ für `freigeben`), nur für die Newsletter, für die beide gelten. Ein Token trägt nur Rechte, die die Person selbst hat; jede
 Anfrage prüft Sperre und Rechte neu. `tools/list` zeigt nur erlaubte Werkzeuge, ein Aufruf ohne passenden
@@ -432,7 +434,7 @@ Link (60 Minuten, einmal) ein Passwort oder einen Passkey ein. Auf der Seite „
   abgewiesen (lokale Liste), gespeichert als Argon2id. Auf einem unbekannten Gerät kommt zusätzlich ein
   sechsstelliger Code per E-Mail (10 Minuten, fünf Versuche); das Gerät lässt sich 90 Tage merken.
 - **Zweite Stufe (freiwillig):** Authenticator-App mit 10 Wiederherstellungscodes; sie ersetzt den Code per Mail.
-  Personen mit Rechten über alle Kunden dürfen ein Passwort nur mit zweiter Stufe nutzen.
+  Personen mit Rechten über alle Newsletter dürfen ein Passwort nur mit zweiter Stufe nutzen.
 - **Passkey:** wie bisher, gleichwertig.
 - **Mailserver gestört:** Passkey und zweite Stufe gehen weiter. Sonst am Server:
   `newsletter benutzer link --email <adresse>` gibt einen Anmelde-Link aus,

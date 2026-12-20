@@ -115,8 +115,8 @@
     });
   }
 
-  // „Kunde“ in front: a customer may be called „Standard“, like the default server.
-  const names = (releases: Release[], keep: (r: Release) => boolean) => releases.filter(keep).map((r) => `Kunde „${r.name}“`).join(', ');
+  // „Newsletter“ in front: a newsletter may be called „Standard“, like the default server.
+  const names = (releases: Release[], keep: (r: Release) => boolean) => releases.filter(keep).map((r) => `Newsletter „${r.name}“`).join(', ');
 
   async function laden() {
     fehler = null;
@@ -310,7 +310,7 @@
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 
   function releasedFor(m: Mailserver): string {
-    if (m.all_customers) return 'alle Kunden';
+    if (m.all_customers) return 'alle Newsletter';
     return names(m.customers ?? [], (r) => r.released) || 'noch niemanden';
   }
 </script>
@@ -323,7 +323,7 @@
 
 {#if meldung && meldung.bei === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 {#if liste && liste.length && !liste.some((m) => m.usable)}
-  <div class="mb-4"><Meldung art="warnung">Für den gerade gewählten Kunden gehen keine Mails hinaus: Kein Mailserver ist für ihn freigegeben. Bitte bei einem Mailserver „Bearbeiten“ wählen und den Kunden freigeben, oder einen eigenen anlegen.</Meldung></div>
+  <div class="mb-4"><Meldung art="warnung">Für den gerade gewählten Newsletter gehen keine Mails hinaus: Kein Mailserver ist für ihn freigegeben. Bitte bei einem Mailserver „Bearbeiten“ wählen und den Newsletter freigeben, oder einen eigenen anlegen.</Meldung></div>
 {:else if liste && liste.length && !liste.some((m) => m.standard)}
   <div class="mb-4"><Meldung art="warnung">Noch kein Standard gewählt. Bitte bei einem Mailserver „Zum Standard machen“ wählen; bis dahin gehen keine Bestätigungs-Mails hinaus.</Meldung></div>
 {/if}
@@ -350,7 +350,7 @@
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate">{m.bezeichnung}</strong>
               {#if m.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
-              {#if m.global}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">{operator ? 'Für mehrere Kunden' : 'Vom Betreiber bereitgestellt'}</span>{/if}
+              {#if m.global}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">{operator ? 'Für mehrere Newsletter' : 'Vom Betreiber bereitgestellt'}</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
           </div>
@@ -367,13 +367,13 @@
               <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
             {/if}
             {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
-            <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag{m.global ? ', für alle Kunden zusammen' : ''}</dd>
+            <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag{m.global ? ', für alle Newsletter zusammen' : ''}</dd>
             {#if m.global && operator}
               <dt class="text-muted-foreground">Freigegeben für</dt><dd class="m-0 min-w-0 break-words">{releasedFor(m)}</dd>
               <dt class="text-muted-foreground">Standard bei</dt><dd class="m-0 min-w-0 break-words">{names(m.customers ?? [], (r) => r.is_default) || 'niemandem'}</dd>
             {/if}
           </dl>
-          {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
+          {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Newsletter nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
           <div class="mt-auto flex flex-wrap gap-2">
             {#if m.usable || (m.global && operator)}
               <Button variant="outline" size="sm" onclick={() => (checking = m)} aria-label="Verbindung testen ({m.bezeichnung})">
@@ -397,7 +397,7 @@
               <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
             {/if}
             {#if !m.global}
-              <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
+              <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Newsletter zuweisen" ondone={laden} />
             {/if}
           </div>
           <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
@@ -435,12 +435,12 @@
         <div class="text-sm">
           <label class="flex items-start gap-2.5">
             <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} aria-describedby="ms-global-hint" />
-            <span>Für mehrere Kunden</span>
+            <span>Für mehrere Newsletter</span>
           </label>
-          <p id="ms-global-hint" class="m-0 pl-[26px] text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</p>
+          <p id="ms-global-hint" class="m-0 pl-[26px] text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Newsletter nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Newsletter sehen Absender und Grenzen, aber keine Zugangsdaten.'}</p>
         </div>
       {/if}
-      <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
+      <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Newsletter, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
       </Feld>
       <fieldset class="m-0 grid gap-4 border-0 p-0">
@@ -488,17 +488,17 @@
       </fieldset>
       {#if f.global}
         <fieldset class="m-0 grid min-w-0 gap-3 border-0 p-0">
-          <legend class="mb-1 text-sm font-semibold">Freigabe für Kunden</legend>
-          <p class="m-0 text-xs text-muted-foreground">Freigegebene Kunden können ihn als Standard wählen. Ein eigener Absender muss beim Mail-Anbieter bestätigt sein.</p>
+          <legend class="mb-1 text-sm font-semibold">Freigabe für Newsletter</legend>
+          <p class="m-0 text-xs text-muted-foreground">Freigegebene Newsletter können ihn als Standard wählen. Ein eigener Absender muss beim Mail-Anbieter bestätigt sein.</p>
           <label class="flex items-center gap-2.5 text-sm">
             <input type="checkbox" class="size-4 accent-[var(--color-brand)]" bind:checked={f.all_customers} />
-            Alle Kunden, auch später angelegte
+            Alle Newsletter, auch später angelegte
           </label>
           {#each f.customers as c (c.customer_id)}
-            <div class="grid gap-2 rounded-lg border p-3" role="group" aria-label="Kunde {c.name}">
+            <div class="grid gap-2 rounded-lg border p-3" role="group" aria-label="Newsletter {c.name}">
               <label class="flex min-w-0 items-center gap-2.5 text-sm font-medium">
                 <input type="checkbox" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={f.all_customers || c.released} disabled={f.all_customers} onchange={(e) => (c.released = e.currentTarget.checked)} />
-                <span class="min-w-0 break-words">Kunde „{c.name}“</span>
+                <span class="min-w-0 break-words">Newsletter „{c.name}“</span>
               </label>
               {#if f.all_customers || c.released}
                 <label class="flex items-center gap-2.5 pl-6.5 text-sm text-muted-foreground">
@@ -527,7 +527,7 @@
       {/if}
       {/if}
       {#if bearbeitet?.global && usedBy}
-        <Meldung art="warnung">In Benutzung bei: {usedBy}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
+        <Meldung art="warnung">In Benutzung bei: {usedBy}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Newsletter sie fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->

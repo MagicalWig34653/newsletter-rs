@@ -499,7 +499,7 @@ async fn tor(
                     crate::rechte::zugriff(&st, s.benutzer.id).await?,
                 ))
             };
-            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("Kunde wechseln", e))?;
+            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("switch newsletter", e))?;
             s.rechte = s.zugriff.rechte();
             s.mandant = m;
         }
@@ -2274,7 +2274,7 @@ async fn empfaenger_anlegen(
     let st = a.o.store.fuer(s.mandant);
     let kunde = match st.kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
@@ -2528,7 +2528,7 @@ async fn empfaenger_adresse(
     // Vor der Änderung gelesen: Scheitert das, bleibt kein Wechsel ohne Mail zurück.
     let kunde = match a.o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let token = match a
         .o
@@ -2855,7 +2855,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     }
     let basis = match st.kunde().await {
         Ok(k) => k.basis(&a.o.versand.public_url),
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
         Ok(m) => m,
@@ -2884,7 +2884,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Some(m) => m.absender_name.clone(),
         None => match st.kunde().await {
             Ok(k) => k.name,
-            Err(e) => return store_fehler("Kunde lesen", e),
+            Err(e) => return store_fehler("read newsletter", e),
         },
     };
     let view = match st.footer_view(&c).await {
@@ -3461,7 +3461,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
     };
     let mehrere = match mandanten::liste(&st).await {
         Ok(l) => l.len() > 1,
-        Err(e) => return failure("Kunden lesen", e),
+        Err(e) => return failure("read newsletters", e),
     };
     // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
     let liste: Vec<Value> = liste
@@ -3470,7 +3470,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             let grund = if b.id == s.benutzer.id {
                 Some("Sich selbst kann man nicht sperren.")
             } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
-                Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
+                Some("Hat auch Zugang bei anderen Newslettern oder verwaltet alle.")
             } else if verwalter == [b.id] {
                 Some("Einzige Person, die Personen verwalten darf.")
             } else {
@@ -3554,7 +3554,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Die Adresse hat schon ein Konto bei einem anderen Kunden. Es geht nur ein Hinweis auf den \
+                    "Die Adresse hat schon ein Konto bei einem anderen Newsletter. Es geht nur ein Hinweis auf den \
                      weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
                         .into(),
                 ),
@@ -3633,7 +3633,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -3715,7 +3715,7 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Kunden.");
+    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Newsletter.");
     let st = a.o.store.fuer(s.mandant);
     match benutzer::remove_from_customer(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entfernt"})),
@@ -3966,7 +3966,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let o = &a.o;
     let k = match o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let texte = k.texte();
     let farbe = k.farbe();
@@ -4084,7 +4084,7 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
             "id": m.id, "name": m.name, "kennung": m.kennung,
             "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
         })).collect::<Vec<_>>()})),
-        Err(e) => failure("Kunden lesen", e),
+        Err(e) => failure("read newsletters", e),
     }
 }
 
@@ -4093,11 +4093,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("create newsletter", e),
     }
 }
 
@@ -4111,12 +4111,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("rename newsletter", e),
     }
 }
 

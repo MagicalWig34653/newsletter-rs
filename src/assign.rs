@@ -162,7 +162,7 @@ async fn customer_name(c: &mut MySqlConnection, id: u64) -> Result<String, Store
         .bind(id)
         .fetch_optional(c)
         .await?
-        .ok_or_else(|| state("Diesen Kunden gibt es nicht."))
+        .ok_or_else(|| state("Diesen Newsletter gibt es nicht."))
 }
 
 /// The customer that owns row `id` of `table`.
@@ -184,7 +184,7 @@ async fn one_owner(c: &mut MySqlConnection, table: &str, ids: &[u64]) -> Result<
     }
     match owners.len() {
         1 => Ok(owners.into_iter().next().unwrap_or_default()),
-        _ => Err(state("Bitte nur Einträge eines Kunden wählen.")),
+        _ => Err(state("Bitte nur Einträge eines Newsletters wählen.")),
     }
 }
 
@@ -336,7 +336,7 @@ async fn run(c: &mut MySqlConnection, q: &Request, now: DateTime<Utc>) -> Result
     let source = source_of(c, q).await?;
     let source_name = customer_name(c, source).await?;
     if source == q.target_customer {
-        return Err(state("Das gehört schon zu diesem Kunden."));
+        return Err(state("Das gehört schon zu diesem Newsletter."));
     }
     // No send of either customer may be released while this runs.
     // nl-frei: `superadmin_gate`
@@ -423,7 +423,7 @@ pub async fn assign(
         tx.rollback().await?;
         return Ok(Outcome::Changed(p));
     } else if p.needs_consent && !q.consent_confirmed {
-        Some("Bitte bestätigen Sie, dass die Einwilligung beim neuen Kunden gilt.".into())
+        Some("Bitte bestätigen Sie, dass die Einwilligung beim neuen Newsletter gilt.".into())
     } else if let Some(name) = &p.confirm_name
         && norm_key(name) != norm_key(q.confirm_name.trim())
     {
@@ -459,11 +459,16 @@ async fn audit(c: &mut MySqlConnection, r: &Run, q: &Request, by: Actor) -> Resu
     let what = audit_subject(q, r);
     let ids: Vec<String> = q.ids.iter().map(u64::to_string).collect();
     for (customer, action, label, other) in [
-        (r.source, "assigned_out", "neuer Kunde", &r.preview.target),
+        (
+            r.source,
+            "assigned_out",
+            "neuer Newsletter",
+            &r.preview.target,
+        ),
         (
             r.target,
             "assigned_in",
-            "bisheriger Kunde",
+            "bisheriger Newsletter",
             &r.preview.source,
         ),
     ] {

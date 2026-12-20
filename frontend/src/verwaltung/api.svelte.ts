@@ -29,7 +29,7 @@ export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
   return [...m.entries()];
 }
 
-export type KundeKurz = { id: number; name: string };
+export type NewsletterShort = { id: number; name: string };
 
 export type Sitzung = {
   all_contacts: boolean;
@@ -39,8 +39,8 @@ export type Sitzung = {
   csrf: string;
   superadmin: boolean;
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
-  mandant: KundeKurz;
-  mandanten: KundeKurz[];
+  mandant: NewsletterShort;
+  mandanten: NewsletterShort[];
 };
 
 export type Antwort<T = Record<string, unknown>> = {
@@ -134,7 +134,7 @@ export const mailfrage = new MailRueckfrage();
 // Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
 const KUNDE = 'nl-kunde';
 
-export function gewaehlterKunde(): string | null {
+export function chosenNewsletter(): string | null {
   try {
     return sessionStorage.getItem(KUNDE);
   } catch {
@@ -179,10 +179,10 @@ export async function anfrage<T = Record<string, unknown>>(
   bestaetigt = false,
   mailOk = false,
   /** Ask for another customer than the chosen one (account actions on the page per person). */
-  fuerKunde?: number,
+  forNewsletter?: number,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
-  const kunde = fuerKunde ? String(fuerKunde) : gewaehlterKunde();
+  const kunde = forNewsletter ? String(forNewsletter) : chosenNewsletter();
   if (kunde) kopf['X-Mandant'] = kunde;
   if (methode === 'POST') {
     kopf['Content-Type'] = 'application/json';
@@ -210,7 +210,7 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   const code = daten.error ?? daten.fehler;
   // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
-  if (status === 403 && code === 'kunde' && kunde && !fuerKunde) {
+  if (status === 403 && code === 'kunde' && kunde && !forNewsletter) {
     kundeMerken(null);
     location.reload();
   }
@@ -220,12 +220,12 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
   if (status === 403 && code === 'bestaetigung' && !bestaetigt) {
-    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, fuerKunde);
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, forNewsletter);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
   // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
   if (status === 428 && code === 'mail_bestaetigung' && !mailOk) {
-    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, fuerKunde);
+    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, forNewsletter);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };
@@ -249,7 +249,7 @@ export async function sitzungLaden() {
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
-  const gemerkt = gewaehlterKunde();
+  const gemerkt = chosenNewsletter();
   if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
   kundeMerken(s.mandant.id);
   app.sitzung = s;

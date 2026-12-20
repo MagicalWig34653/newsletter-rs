@@ -1,5 +1,5 @@
-//! "Assign to another customer" and the page per person, for the assistant: the same as in the administration, only
-//! for who manages all customers. Locally over stdio (no person) everything is allowed.
+//! "Assign to another newsletter" and the page per person, for the assistant: the same as in the administration, only
+//! for who manages all newsletters. Locally over stdio (no person) everything is allowed.
 
 use super::{Ergebnis, Server, text};
 use crate::assign::{self, Actor, ObjectType, Outcome, Preview, Request};
@@ -13,58 +13,58 @@ pub(super) fn tools() -> Vec<Value> {
     vec![
         json!({
             "name": "people",
-            "title": "List people and their customers",
-            "description": "All people with access to the administration, per person the customers and groups. Only for \
-                            people who manage all customers.",
+            "title": "List people and their newsletters",
+            "description": "All people with access to the administration, per person the newsletters and groups. Only for \
+                            people who manage all newsletters.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
-            "name": "person_customers",
-            "title": "Change a person's customers",
-            "description": "Gives a person access to a customer, changes their groups there, removes the customer or \
-                            unlocks the access. Removing the last customer blocks the access: only with block: true and \
+            "name": "person_newsletters",
+            "title": "Change a person's newsletters",
+            "description": "Gives a person access to a newsletter, changes their groups there, removes the newsletter or \
+                            unlocks the access. Removing the last newsletter blocks the access: only with block: true and \
                             only after the user explicitly confirmed that. A newly added person gets a hint mail. To \
-                            move a person to another customer use customer_assign. Only on explicit request.",
+                            move a person to another newsletter use assign_to_newsletter. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"},
                 "action": {"type": "string", "enum": ["add", "groups", "remove", "unlock"]},
-                "customer": {"type": "string", "description": "Name of the customer"},
-                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the customer"},
-                "block": {"type": "boolean", "description": "Last customer only: block the access"}
+                "newsletter": {"type": "string", "description": "Name of the newsletter"},
+                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the newsletter"},
+                "block": {"type": "boolean", "description": "Last newsletter only: block the access"}
             }, "required": ["email", "action"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
         }),
         json!({
-            "name": "customer_assign",
-            "title": "Assign to another customer",
+            "name": "assign_to_newsletter",
+            "title": "Assign to another newsletter",
             "description": "Assigns a person, group, recipients, newsletter, tag, form, campaign, mail server, address \
-                            in mails (domain) or website connection to another customer. Without confirmation_code \
+                            in mails (domain) or website connection to another newsletter. Without confirmation_code \
                             nothing changes: you get the preview and the code. Show the preview to the user and call \
                             again with the code only after they agreed. Set consent_confirmed only if the user \
-                            explicitly confirmed that the consent also holds for the new customer. Name the objects \
-                            with ids, or with names plus source_customer.",
+                            explicitly confirmed that the consent also holds for the new newsletter. Name the objects \
+                            with ids, or with names plus source_newsletter.",
             "inputSchema": {"type": "object", "properties": {
                 "object_type": {"type": "string", "enum": ["person", "group", "recipient", "newsletter", "tag", "form",
                                 "campaign", "mail_server", "domain", "website_connection"]},
                 "ids": {"type": "array", "items": {"type": "integer"}},
                 "names": {"type": "array", "items": {"type": "string"}, "description": "Instead of ids: e-mail \
                           addresses (person, recipient), names (group, newsletter, tag, form, mail server) or \
-                          subjects (campaign) at source_customer"},
-                "source_customer": {"type": "string", "description": "Name of the customer that has it now; needed for \
-                                    names, domain, website_connection and a person with several customers"},
-                "target_customer": {"type": "string", "description": "Name of the new customer"},
+                          subjects (campaign) at source_newsletter"},
+                "source_newsletter": {"type": "string", "description": "Name of the newsletter that has it now; needed for \
+                                    names, domain, website_connection and a person with several newsletters"},
+                "target_newsletter": {"type": "string", "description": "Name of the new newsletter"},
                 "groups": {"type": "array", "items": {"type": "string"}, "description": "Person only: group names at \
-                           the new customer"},
+                           the new newsletter"},
                 "include_members": {"type": "boolean", "description": "Group only: members then belong to the new \
-                                    customer too"},
-                "target_newsletter": {"type": "string", "description": "Recipients and newsletter: name of the \
-                                      newsletter at the new customer; default is its first"},
+                                    newsletter too"},
+                "target_list": {"type": "string", "description": "Recipients and list: name of the list inside the \
+                                      new newsletter; default is its first"},
                 "consent_confirmed": {"type": "boolean"},
-                "confirm_name": {"type": "string", "description": "Whole newsletter only: name of the old customer, as \
+                "confirm_name": {"type": "string", "description": "Whole list only: name of the old newsletter, as \
                                  the user typed it"},
                 "confirmation_code": {"type": "string"}
-            }, "required": ["object_type", "target_customer"]},
+            }, "required": ["object_type", "target_newsletter"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
         }),
     ]
@@ -77,7 +77,10 @@ fn find<'a>(customers: &'a [Mandant], name: &str) -> Result<&'a Mandant, String>
         .find(|m| m.name.to_lowercase() == wanted || m.kennung.as_deref() == Some(wanted.as_str()))
         .ok_or_else(|| {
             let all: Vec<&str> = customers.iter().map(|m| m.name.as_str()).collect();
-            format!("Diesen Kunden gibt es nicht. Zur Wahl: {}.", all.join(", "))
+            format!(
+                "Diesen Newsletter gibt es nicht. Zur Wahl: {}.",
+                all.join(", ")
+            )
         })
 }
 
@@ -113,7 +116,7 @@ fn summary(p: &Preview) -> String {
     }
     if p.needs_consent {
         out.push_str(
-            "\nNötig: ausdrückliche Bestätigung, dass die Einwilligung beim neuen Kunden gilt.",
+            "\nNötig: ausdrückliche Bestätigung, dass die Einwilligung beim neuen Newsletter gilt.",
         );
     }
     if let Some(name) = &p.confirm_name {
@@ -157,7 +160,7 @@ impl Server {
                 .collect();
             let note = match (p.blocked, p.manages_all) {
                 (true, _) => ", gesperrt",
-                (false, true) => ", verwaltet alle Kunden",
+                (false, true) => ", verwaltet alle Newsletter",
                 _ => "",
             };
             lines.push(format!(
@@ -168,21 +171,21 @@ impl Server {
             ));
             data.push(json!({
                 "id": p.id, "email": p.email, "name": p.name, "blocked": p.blocked, "manages_all": p.manages_all,
-                "customers": member.iter().map(|k| json!({"customer": k.name, "groups": k.selected}))
+                "newsletters": member.iter().map(|k| json!({"newsletter": k.name, "groups": k.selected}))
                     .collect::<Vec<_>>(),
             }));
         }
         Ok((lines.join("\n"), json!({"people": data})))
     }
 
-    pub(super) async fn person_customers(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn person_newsletters(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
         let id = self.user_by_email(email).await?;
         let customers = crate::mandanten::liste(&self.store)
             .await
             .map_err(message)?;
-        let customer = || find(&customers, text(a, "customer")?).map(|m| m.id);
+        let customer = || find(&customers, text(a, "newsletter")?).map(|m| m.id);
         let groups = strings(a, "groups");
         let mut new = None;
         let action = match text(a, "action")? {
@@ -265,22 +268,22 @@ impl Server {
                 .map_err(|e| e.to_string())?;
             match found[..] {
                 [id] => ids.push(id),
-                [] => return Err(format!("„{name}“ gibt es bei diesem Kunden nicht.")),
+                [] => return Err(format!("„{name}“ gibt es bei diesem Newsletter nicht.")),
                 _ => return Err(format!("„{name}“ gibt es mehrfach. Bitte ids angeben.")),
             }
         }
         Ok(ids)
     }
 
-    pub(super) async fn customer_assign(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn assign_to_newsletter(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let object_type: ObjectType = serde_json::from_value(a["object_type"].clone())
             .map_err(|_| "Diesen object_type gibt es nicht.".to_string())?;
         let customers = crate::mandanten::liste(&self.store)
             .await
             .map_err(message)?;
-        let target = find(&customers, text(a, "target_customer")?)?.id;
-        let source = match a["source_customer"].as_str() {
+        let target = find(&customers, text(a, "target_newsletter")?)?.id;
+        let source = match a["source_newsletter"].as_str() {
             Some(name) => Some(find(&customers, name)?.id),
             None => None,
         };
@@ -291,7 +294,7 @@ impl Server {
             .filter_map(Value::as_u64)
             .collect();
         if ids.is_empty() {
-            let source = source.ok_or("source_customer fehlt")?;
+            let source = source.ok_or("source_newsletter fehlt")?;
             ids = self
                 .ids_of(object_type, source, &strings(a, "names"))
                 .await?;
@@ -306,11 +309,11 @@ impl Server {
                     .await
                     .map_err(|e| e.to_string())?
                     .ok_or_else(|| {
-                        format!("Die Gruppe „{name}“ gibt es beim neuen Kunden nicht.")
+                        format!("Die Gruppe „{name}“ gibt es beim neuen Newsletter nicht.")
                     })?;
             group_ids.push(id);
         }
-        let target_newsletter = match a["target_newsletter"].as_str() {
+        let target_newsletter = match a["target_list"].as_str() {
             Some(name) => Some(
                 sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = ? AND name = ?")
                     .bind(target)
@@ -318,7 +321,7 @@ impl Server {
                     .fetch_optional(self.store.pool())
                     .await
                     .map_err(|e| e.to_string())?
-                    .ok_or("Diesen Newsletter gibt es beim neuen Kunden nicht.")?,
+                    .ok_or("Diese Liste gibt es beim neuen Newsletter nicht.")?,
             ),
             None => None,
         };
@@ -383,7 +386,7 @@ impl Server {
             _ => return "Keine Hinweis-Mail, der Zugang ist gesperrt.".into(),
         };
         let Ok(Some(ms)) = self.store.mailserver_standard(customer).await else {
-            return "Keine Hinweis-Mail, bei diesem Kunden ist kein Mailserver eingerichtet."
+            return "Keine Hinweis-Mail, bei diesem Newsletter ist kein Mailserver eingerichtet."
                 .into();
         };
         let mail = crate::verwaltung::zugang_mail(

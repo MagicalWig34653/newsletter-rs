@@ -33,7 +33,7 @@
     ids = [],
     what,
     source = undefined,
-    label = 'Anderem Kunden zuweisen',
+    label = 'Anderem Newsletter zuweisen',
     ariaLabel = undefined,
     size = 'sm',
     ondone = () => {},
@@ -185,21 +185,21 @@
       {:else}
         <form class="grid min-w-0 gap-4" onsubmit={assign} novalidate>
           <Dialog.Header>
-            <Dialog.Title>Anderem Kunden zuweisen</Dialog.Title>
+            <Dialog.Title>Anderem Newsletter zuweisen</Dialog.Title>
             <Dialog.Description class="[overflow-wrap:anywhere]">{what}. Sie sehen zuerst, was mitgeht; geändert wird erst mit „Zuweisen“.</Dialog.Description>
           </Dialog.Header>
 
           {#if loadError}
             <Ladefehler text={loadError} erneut={loadTargets} />
           {:else if !targets}
-            <Laden text="Kunden werden geladen …">
-              <div class="grid gap-1.5 text-sm font-medium">Neuer Kunde<Skeleton class="h-10 w-full" /></div>
+            <Laden text="Newsletter werden geladen …">
+              <div class="grid gap-1.5 text-sm font-medium">Ziel-Newsletter<Skeleton class="h-10 w-full" /></div>
             </Laden>
           {:else if !others.length}
-            <Meldung art="info">Es gibt noch keinen anderen Kunden. Legen Sie ihn zuerst unter „Kunden“ an.</Meldung>
+            <Meldung art="info">Es gibt noch keinen anderen Newsletter. Legen Sie ihn zuerst unter „Newsletter“ an.</Meldung>
           {:else}
             <label class="grid gap-1.5 text-sm font-medium">
-              Neuer Kunde
+              Ziel-Newsletter
               <select class="feld-auswahl h-10 min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm font-normal dark:bg-input/30" value={target} onchange={(e) => chooseTarget(Number(e.currentTarget.value))}>
                 <option value={0}>Bitte wählen</option>
                 {#each others as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
@@ -269,7 +269,7 @@
             {/if}
             {#if preview.confirm_name && !preview.blocked.length}
               <label class="grid gap-1.5 text-sm">
-                <span>Zur Sicherheit den Namen des bisherigen Kunden eintippen: <strong>{preview.confirm_name}</strong></span>
+                <span>Zur Sicherheit den Namen des bisherigen Newsletters eintippen: <strong>{preview.confirm_name}</strong></span>
                 <Input class="h-10" autocomplete="off" bind:value={typedName} />
               </label>
             {/if}

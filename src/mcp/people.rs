@@ -1,5 +1,5 @@
 //! One person for the assistant: what the page per person shows and changes in the administration. Like the other
-//! person tools only for who manages all customers. Locally over stdio (no person) everything is allowed.
+//! person tools only for who manages all newsletters. Locally over stdio (no person) everything is allowed.
 
 use super::assign::message;
 use super::{Ergebnis, Server, text};
@@ -13,9 +13,9 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person",
             "title": "Show a person",
-            "description": "Everything about one person with access to the administration: state, customers and \
+            "description": "Everything about one person with access to the administration: state, newsletters and \
                             groups, sign-in, devices and the latest changes. Only for people who manage all \
-                            customers.",
+                            newsletters.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"}
             }, "required": ["email"]},
@@ -24,16 +24,16 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_edit",
             "title": "Edit a person",
-            "description": "Changes a person's name, sign-in address or the right to manage all customers, in every \
+            "description": "Changes a person's name, sign-in address or the right to manage all newsletters, in every \
                             state. A new address or that right needs confirmation_code: without it nothing changes, \
                             you get the code; show the user what will change and call again only after they agreed. \
-                            Who already signs in hears about a new address at the old one. Customers and groups: \
-                            person_customers. Only on explicit request.",
+                            Who already signs in hears about a new address at the old one. Newsletters and groups: \
+                            person_newsletters. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person now"},
                 "name": {"type": "string"},
                 "new_email": {"type": "string"},
-                "manages_all": {"type": "boolean", "description": "May manage all customers"},
+                "manages_all": {"type": "boolean", "description": "May manage all newsletters"},
                 "confirmation_code": {"type": "string"}
             }, "required": ["email"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -42,7 +42,7 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "person_access",
             "title": "Lock, sign out or invite a person",
             "description": "Locks the access, signs the person out on all devices (sessions, remembered devices, \
-                            assistants) or mails them a new setup link. Unlock with person_customers. Only on \
+                            assistants) or mails them a new setup link. Unlock with person_newsletters. Only on \
                             explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person"},
@@ -68,11 +68,11 @@ fn summary(p: &Page) -> String {
         .map(|k| format!("{} [{}]", k.name, k.selected.join(", ")))
         .collect();
     let mut out = format!(
-        "{} ({}), {state}{}\nKunden: {}",
+        "{} ({}), {state}{}\nNewsletter: {}",
         person.name,
         person.email,
         if person.manages_all {
-            ", verwaltet alle Kunden"
+            ", verwaltet alle Newsletter"
         } else {
             ""
         },
@@ -123,7 +123,7 @@ impl Server {
         }
         if let Some(on) = manages_all {
             changes.push(format!(
-                "Alle Kunden verwalten: {}",
+                "Alle Newsletter verwalten: {}",
                 if on { "ja" } else { "nein" }
             ));
         }

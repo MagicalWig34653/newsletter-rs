@@ -11,28 +11,28 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Kunde = { id: number; name: string; anmeldeseite: string };
-  let kunden = $state<Kunde[] | null>(null);
+  type Entry = { id: number; name: string; anmeldeseite: string };
+  let newsletters = $state<Entry[] | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<string | null>(null);
   let laeuft = $state(false);
 
-  // Ein Dialog für „Neuer Kunde“ (kunde = null) und „Umbenennen“.
+  // One dialog for „Neuer Newsletter“ (current = null) and „Umbenennen“.
   let offen = $state(false);
-  let kunde = $state<Kunde | null>(null);
+  let current = $state<Entry | null>(null);
   let name = $state('');
   let namenFehler = $state<string | null>(null);
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ mandanten: Kunde[] }>('GET', 'mandanten');
-    if (r.status === 200) kunden = r.daten.mandanten;
+    const r = await anfrage<{ mandanten: Entry[] }>('GET', 'mandanten');
+    if (r.status === 200) newsletters = r.daten.mandanten;
     else fehler = r.fehler;
   }
   onMount(laden);
 
-  function oeffnen(k: Kunde | null) {
-    kunde = k;
+  function oeffnen(k: Entry | null) {
+    current = k;
     name = k?.name ?? '';
     namenFehler = null;
     offen = true;
@@ -43,24 +43,24 @@
     laeuft = true;
     namenFehler = null;
     const neu = name.trim();
-    const r = await anfrage('POST', kunde ? `mandanten/${kunde.id}` : 'mandanten', { name: neu });
+    const r = await anfrage('POST', current ? `mandanten/${current.id}` : 'mandanten', { name: neu });
     laeuft = false;
     if (r.status !== 200) {
       namenFehler = r.fehler;
       return;
     }
     offen = false;
-    meldung = kunde
+    meldung = current
       ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt. Als Nächstes zu diesem Kunden wechseln und unter „Mailserver“ den Postausgang eintragen.`;
+      : `${neu} ist angelegt. Als Nächstes zu diesem Newsletter wechseln und unter „Mailserver“ den Postausgang eintragen.`;
     // Der Umschalter in der Leiste zeigt den neuen Stand.
     await Promise.all([laden(), sitzungLaden()]);
   }
 </script>
 
-<Kopf titel="Kunden" text="Jeder Kunde hat eigene Empfänger, Newsletter, Mailserver, Personen und eine eigene Anmeldeseite.">
+<Kopf titel="Newsletter" text="Jeder Newsletter hat eigene Empfänger, Mailserver, Personen und eine eigene Anmeldeseite.">
   {#snippet aktionen()}
-    <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Kunde</Button>
+    <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Newsletter</Button>
   {/snippet}
 </Kopf>
 
@@ -68,11 +68,11 @@
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
-{:else if !kunden}
+{:else if !newsletters}
   <Laden />
 {:else}
   <ul class="m-0 flex list-none flex-col gap-3 p-0">
-    {#each kunden as k (k.id)}
+    {#each newsletters as k (k.id)}
       <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
@@ -96,19 +96,19 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={speichern} novalidate>
       <Dialog.Header>
-        <Dialog.Title>{kunde ? 'Kunde umbenennen' : 'Neuer Kunde'}</Dialog.Title>
+        <Dialog.Title>{current ? 'Newsletter umbenennen' : 'Neuer Newsletter'}</Dialog.Title>
         <Dialog.Description>
-          {kunde
+          {current
             ? 'Die Adresse der Anmeldeseite bleibt gleich, damit Links in verschickten Mails weiter gelten.'
             : 'Der Name steht auch in der Adresse der Anmeldeseite.'}
         </Dialog.Description>
       </Dialog.Header>
-      <Feld id="kunde-name" titel="Name" fehler={namenFehler}>
-        <Input id="kunde-name" autocomplete="off" bind:value={name} />
+      <Feld id="newsletter-name" titel="Name" fehler={namenFehler}>
+        <Input id="newsletter-name" autocomplete="off" bind:value={name} />
       </Feld>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !name.trim()}>{kunde ? 'Speichern' : 'Anlegen'}</Button>
+        <Button type="submit" disabled={laeuft || !name.trim()}>{current ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

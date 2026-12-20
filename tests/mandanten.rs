@@ -821,7 +821,7 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     // Wer nicht alle Kunden verwaltet, darf das Konto nicht verbinden: keine Rückfrage, die eine Mail
     // ankündigt, sondern gleich die Meldung des Servers (sie nannte das Konto auch vorher erst nach dem „Ja“).
     assert_eq!(r.status.as_u16(), 409, "{}", r.body);
-    assert!(r.body.contains("anderen Kunden"), "{}", r.body);
+    assert!(r.body.contains("anderen Newsletter"), "{}", r.body);
     assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
 }
 
@@ -1298,6 +1298,153 @@ async fn werkzeug(
 }
 
 #[tokio::test]
+async fn the_newsletter_has_one_name_whichever_way_it_is_changed() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let id = e.kunde(&chef, "Beispielverein").await;
+    let names = || async {
+        let unit: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = ?")
+            .bind(id)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+        let (list_id, list): (u64, String) =
+            sqlx::query_as("SELECT id, name FROM newsletters WHERE mandant_id = ?")
+                .bind(id)
+                .fetch_one(e.st.pool())
+                .await
+                .unwrap();
+        (unit, list_id, list)
+    };
+    // Renamed by the operator: the one list inside follows.
+    e.post(
+        Some(&chef),
+        &format!("/verwaltung/api/mandanten/{id}"),
+        json!({"name": "Verein Nord"}),
+    )
+    .await
+    .ok();
+    let (unit, list_id, list) = names().await;
+    assert_eq!(
+        (unit.as_str(), list.as_str()),
+        ("Verein Nord", "Verein Nord")
+    );
+    // Renamed in the settings of the newsletter: the newsletter follows.
+    e.post(
+        Some(&chef.bei(id)),
+        &format!("/verwaltung/api/newsletter/{list_id}/name"),
+        json!({"name": "Verein Ost"}),
+    )
+    .await
+    .ok();
+    let (unit, _, list) = names().await;
+    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+    // A name another newsletter has changes nothing.
+    let r = e
+        .post(
+            Some(&chef.bei(id)),
+            &format!("/verwaltung/api/newsletter/{list_id}/name"),
+            json!({"name": "Standard"}),
+        )
+        .await;
+    assert!(!r.status.is_success(), "{}", r.body);
+    let (unit, _, list) = names().await;
+    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+}
+
+#[tokio::test]
+async fn assistant_says_newsletter_and_takes_the_old_names_for_one_version() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    let user = Some(chef.id);
+
+    // Nothing the assistant is offered speaks of customers: no tool, parameter or description.
+    let r = s
+        .handle_fuer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, user)
+        .await
+        .unwrap();
+    for tool in r["result"]["tools"].as_array().unwrap() {
+        let text = tool.to_string().to_lowercase();
+        assert!(
+            !text.contains("kunde") && !text.contains("customer"),
+            "{text}"
+        );
+    }
+
+    let (f, t) = werkzeug(&s, user, "newsletters", json!({})).await;
+    assert!(
+        !f && t.contains("Standard") && t.contains("Beispielverein"),
+        "{t}"
+    );
+
+    // `newsletter` names the whole newsletter.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "entwurf_speichern",
+        json!({"newsletter": "Beispielverein", "betreff": "Vom Verein", "text": "Hallo"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let owner: u64 =
+        sqlx::query_scalar("SELECT mandant_id FROM campaigns WHERE subject = 'Vom Verein'")
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(owner, second);
+    for (tool, args, listed) in [
+        (
+            "campaign_list",
+            json!({"newsletter": "Beispielverein"}),
+            true,
+        ),
+        ("campaign_list", json!({"newsletter": "Standard"}), false),
+        // The previous names.
+        ("newsletter_liste", json!({"kunde": "Beispielverein"}), true),
+    ] {
+        let (f, t) = werkzeug(&s, user, tool, args.clone()).await;
+        assert!(
+            !f && t.contains("Vom Verein") == listed,
+            "{tool} {args}: {t}"
+        );
+    }
+    for (tool, args) in [
+        (
+            "newsletter_settings",
+            json!({"newsletter": "Beispielverein"}),
+        ),
+        ("customer_settings", json!({"customer": "Beispielverein"})),
+        ("kunden", json!({})),
+        (
+            "person_customers",
+            json!({"email": "chef@example.test", "action": "nichts"}),
+        ),
+    ] {
+        let (_, t) = werkzeug(&s, user, tool, args.clone()).await;
+        assert!(!t.contains("unbekanntes Werkzeug"), "{tool} {args}: {t}");
+    }
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "campaign_list",
+        json!({"newsletter": "Gibtsnicht"}),
+    )
+    .await;
+    assert!(f && t.contains("Beispielverein"), "{t}");
+}
+
+#[tokio::test]
 async fn assistent_arbeitet_je_kunde() {
     let e = env().await;
     let chef = e.chef().await;
@@ -1321,9 +1468,9 @@ async fn assistent_arbeitet_je_kunde() {
         .unwrap();
     let chef_id = Some(chef.id);
     // Mehrere Kunden: ohne Angabe fragt der Assistent nach.
-    let (f, t) = werkzeug(&s, chef_id, "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(&s, chef_id, "campaign_list", json!({})).await;
     assert!(f && t.contains("Beispielverein"), "{t}");
-    let (f, t) = werkzeug(&s, chef_id, "kunden", json!({})).await;
+    let (f, t) = werkzeug(&s, chef_id, "newsletters", json!({})).await;
     assert!(
         !f && t.contains("Standard") && t.contains("Beispielverein"),
         "{t}"
@@ -1336,18 +1483,12 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await;
     assert!(!f, "{t}");
-    let (_, t) = werkzeug(
-        &s,
-        chef_id,
-        "newsletter_liste",
-        json!({"kunde": "Standard"}),
-    )
-    .await;
+    let (_, t) = werkzeug(&s, chef_id, "campaign_list", json!({"kunde": "Standard"})).await;
     assert!(!t.contains("Vom Verein"), "{t}");
     let (_, t) = werkzeug(
         &s,
         chef_id,
-        "newsletter_liste",
+        "campaign_list",
         json!({"kunde": "beispielverein"}),
     )
     .await;
@@ -1400,12 +1541,12 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await
     .unwrap();
-    let (f, t) = werkzeug(&s, Some(uid), "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(&s, Some(uid), "campaign_list", json!({})).await;
     assert!(!f && !t.contains("Vom Verein"), "{t}");
     let (f, t) = werkzeug(
         &s,
         Some(uid),
-        "newsletter_liste",
+        "campaign_list",
         json!({"kunde": "Beispielverein"}),
     )
     .await;
@@ -2426,7 +2567,7 @@ async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed(
     };
     for (tool, args) in [
         ("bericht", json!({"id": v, "kunde": "Beispielverein"})),
-        ("newsletter_liste", json!({"kunde": "Beispielverein"})),
+        ("campaign_list", json!({"kunde": "Beispielverein"})),
     ] {
         let (failed, text) = werkzeug(&s, Some(chef.id), tool, args).await;
         assert!(!failed, "{tool}: {text}");

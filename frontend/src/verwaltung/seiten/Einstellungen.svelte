@@ -122,7 +122,7 @@
     <section class="rounded-xl border p-5" aria-labelledby="absender">
       <h2 id="absender" class="text-base">Absender und Anmeldeseite</h2>
       <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
-        <dt class="text-muted-foreground">Kunde</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
+        <dt class="text-muted-foreground">Newsletter</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.anmeldeseite}><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
@@ -240,7 +240,7 @@
           {#if d.kunde.website || d.kunde.turnstile}
             <div class="flex flex-wrap items-start gap-2">
               <Button type="button" variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
-              {#if d.kunde.website}<Assign type="website_connection" what={`Website-Anbindung von „${d.kunde.name}“`} ariaLabel="Website-Anbindung einem anderen Kunden zuweisen" ondone={() => laden(true)} />{/if}
+              {#if d.kunde.website}<Assign type="website_connection" what={`Website-Anbindung von „${d.kunde.name}“`} ariaLabel="Website-Anbindung einem anderen Newsletter zuweisen" ondone={() => laden(true)} />{/if}
             </div>
           {/if}
         </section>
@@ -253,8 +253,8 @@
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>
-          <h2 id="zuweisen" class="text-base">Anderem Kunden zuweisen</h2>
-          <p class="m-0 text-sm text-muted-foreground">Nur für die Verwaltung aller Kunden. Sie sehen zuerst, was mitgeht.</p>
+          <h2 id="zuweisen" class="text-base">Anderem Newsletter zuweisen</h2>
+          <p class="m-0 text-sm text-muted-foreground">Nur für die Verwaltung aller Newsletter. Sie sehen zuerst, was mitgeht.</p>
         </div>
         <div class="flex flex-wrap items-start gap-2">
           <Assign type="newsletter" label="Newsletter zuweisen" what={`Der Newsletter von „${d.kunde.name}“`} ondone={laden} />

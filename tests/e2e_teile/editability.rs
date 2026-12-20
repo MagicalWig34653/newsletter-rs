@@ -200,24 +200,24 @@ async fn editability_customer_name_and_settings_through_the_assistant() {
     let id = v["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
     let mut mcp = app.mcp(&[]);
     let (err, text, _) = mcp.werkzeug(
-        "customer_rename",
+        "newsletter_rename",
         json!({"customer": "Praxis Nord", "name": "Praxis Süd"}),
     );
     assert!(!err, "{text}");
     let (err, text, d) = mcp.werkzeug(
-        "customer_settings_save",
+        "newsletter_settings_save",
         json!({"customer": "Praxis Süd", "heading": "Neues aus dem Süden", "accent_color": "#0054a3"}),
     );
     assert!(!err && d["changed"] == true, "{text}");
     // Where reports and test mails go changes only after the person's yes.
     let mut args = json!({"customer": "Praxis Süd", "feedback_to": "bericht@example.test"});
-    let (err, text, d) = mcp.werkzeug("customer_settings_save", args.clone());
+    let (err, text, d) = mcp.werkzeug("newsletter_settings_save", args.clone());
     assert!(!err && d["changed"] == false, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, text, d) = mcp.werkzeug("customer_settings_save", args);
+    let (err, text, d) = mcp.werkzeug("newsletter_settings_save", args);
     assert!(!err && d["changed"] == true, "{text}");
 
-    let (err, text, d) = mcp.werkzeug("customer_settings", json!({"customer": "Praxis Süd"}));
+    let (err, text, d) = mcp.werkzeug("newsletter_settings", json!({"customer": "Praxis Süd"}));
     assert!(!err, "{text}");
     assert_eq!(d["heading"], "Neues aus dem Süden", "{d}");
     assert_eq!(d["accent_color"], "#0054a3", "{d}");

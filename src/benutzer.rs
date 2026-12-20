@@ -287,14 +287,14 @@ pub(crate) async fn verwalter_zahl(
 pub(crate) const LETZTER: &str =
     "Das geht nicht: Danach gäbe es niemanden mehr, der Personen verwalten darf.";
 pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
-const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Newslettern oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
 pub const PERSON_EXCEEDS: &str = "Diese Person darf mehr als Sie. Ändern, sperren oder entfernen kann sie nur, wer mindestens so viel darf.";
 const GROUP_EXCEEDS: &str = "Diese Gruppe darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
 const NEEDS_GROUP: &str =
     "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
 /// Antwort für alle, die nicht alle Kunden verwalten.
-pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
+pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Newsletter verwaltet.";
 pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
@@ -534,7 +534,7 @@ pub async fn remove_from_customer(
         return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;
     }
     check_person_of(st, actor, id).await?;
-    let reason = format!("Letzter Kunde entfernt: {name}");
+    let reason = format!("Letzter Newsletter entfernt: {name}");
     match sperren_als(st, id, actor, ("web", &reason), now).await {
         // Already locked.
         Ok(()) | Err(StoreError::NotFound) => {}
@@ -778,7 +778,7 @@ pub async fn anlegen(
         }
         Some(_) if !darf_verbinden => {
             return Err(StoreError::State(
-                "Diese Adresse hat schon einen Zugang bei einem anderen Kunden. Den zusätzlichen Zugang richtet ein, wer alle Kunden verwaltet.".into(),
+                "Diese Adresse hat schon einen Zugang bei einem anderen Newsletter. Den zusätzlichen Zugang richtet ein, wer alle Newsletter verwaltet.".into(),
             ));
         }
         Some((id, ..)) => {
@@ -1324,7 +1324,7 @@ async fn newsletter_schreiben(
                 .await?;
         if gehoert == 0 {
             return Err(StoreError::State(
-                "Diesen Newsletter gibt es bei diesem Kunden nicht.".into(),
+                "Diese Liste gibt es bei diesem Newsletter nicht.".into(),
             ));
         }
     }

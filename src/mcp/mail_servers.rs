@@ -9,17 +9,18 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name of the customer (see kunden)"});
+    let newsletter =
+        json!({"type": "string", "description": "Name of the newsletter (see newsletters)"});
     let id = json!({"type": "integer", "description": "Id of the server (see mail_servers); or give name"});
     let name = json!({"type": "string", "description": "Label of the server"});
     vec![
         json!({
             "name": "mail_servers",
             "title": "List mail servers",
-            "description": "The mail servers a customer can send with: own ones and shared ones of the operator, and \
-                            which is the default. Who manages all customers also sees the settings and releases of \
+            "description": "The mail servers a newsletter can send with: own ones and shared ones of the operator, and \
+                            which is the default. Who manages all newsletters also sees the settings and releases of \
                             every shared server.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
@@ -28,29 +29,29 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Connects to the server step by step (address, port, encryption, login, sender) without \
                             sending a message, and looks up SPF, DKIM, DMARC and MX of the sender domain. Says what \
                             is missing and what to enter.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name,
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name,
                 "dkim_selector": {"type": "string", "description": "DKIM selector named by the mail provider"}}},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "mail_server_default",
             "title": "Choose the default mail server",
-            "description": "Makes an own or shared server the customer's default for new campaigns and automatic \
+            "description": "Makes an own or shared server the newsletter's default for new campaigns and automatic \
                             mails. Only on explicit request.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "mail_server_test",
             "title": "Send a test mail over a mail server",
             "description": "Sends one test mail over this server to your own address.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         }),
         json!({
             "name": "mail_server_save",
             "title": "Create or change a shared mail server",
-            "description": "Only for people who manage all customers. Creates a shared server, or changes the one \
+            "description": "Only for people who manage all newsletters. Creates a shared server, or changes the one \
                             named by id or name. The password is entered in the administration, never here. Where a \
                             server in use connects to is changed in the administration only.",
             "inputSchema": {"type": "object", "properties": {
@@ -67,27 +68,27 @@ pub(super) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "mail_server_share",
-            "title": "Release a shared mail server for customers",
-            "description": "Only for people who manage all customers. Releases a shared server for all customers or \
-                            for single ones, optionally with their own sender. A customer named here replaces its \
-                            former entry; customers not named keep theirs. If id or name is an own server of \
-                            `customer`, it becomes a shared one first: that customer keeps using it, and it cannot \
+            "title": "Release a shared mail server for newsletters",
+            "description": "Only for people who manage all newsletters. Releases a shared server for all newsletters or \
+                            for single ones, optionally with their own sender. A newsletter named here replaces its \
+                            former entry; newsletters not named keep theirs. If id or name is an own server of \
+                            `newsletter`, it becomes a shared one first: that newsletter keeps using it, and it cannot \
                             be turned back.",
             "inputSchema": {"type": "object", "properties": {
-                "id": id, "name": name, "customer": customer,
-                "all_customers": {"type": "boolean"},
-                "customers": {"type": "array", "items": {"type": "object", "properties": {
-                    "customer": {"type": "string"}, "released": {"type": "boolean"},
+                "id": id, "name": name, "newsletter": newsletter,
+                "all_newsletters": {"type": "boolean"},
+                "newsletters": {"type": "array", "items": {"type": "object", "properties": {
+                    "newsletter": {"type": "string"}, "released": {"type": "boolean"},
                     "sender_name": {"type": "string"}, "sender_address": {"type": "string"},
                     "reply_to": {"type": "string"}
-                }, "required": ["customer", "released"]}}
+                }, "required": ["newsletter", "released"]}}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "mail_server_delete",
             "title": "Delete a shared mail server",
-            "description": "Only for people who manage all customers. Works only while no customer needs it. Only on \
+            "description": "Only for people who manage all newsletters. Works only while no newsletter needs it. Only on \
                             explicit request.",
             "inputSchema": {"type": "object", "properties": {"id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
@@ -132,7 +133,7 @@ fn line(m: &Mailserver) -> String {
     )
 }
 
-/// What a customer may know about a server; the target only of own servers.
+/// What a newsletter may know about a server; the target only of own servers.
 fn brief(m: &Mailserver) -> Value {
     let mut v = json!({"id": m.id, "label": m.bezeichnung, "shared": m.global, "default": m.standard,
         "sender_name": m.absender_name, "sender_address": m.absender_adresse, "reply_to": m.antwort_an});
@@ -182,7 +183,7 @@ impl Server {
                         .join(", ")
                 };
                 let released = if all {
-                    "alle Kunden".to_string()
+                    "alle Newsletter".to_string()
                 } else {
                     named(|r| r.released)
                 };
@@ -199,7 +200,7 @@ impl Server {
                 shared.push(json!({"id": m.id, "label": m.bezeichnung, "host": m.host, "port": m.port,
                     "tls": tls_text(m.tls), "user": m.benutzer, "password_missing": m.passwort_fehlt(),
                     "sender_name": m.absender_name, "sender_address": m.absender_adresse,
-                    "all_customers": all, "customers": releases}));
+                    "all_newsletters": all, "newsletters": releases}));
             }
             data["shared_servers"] = json!(shared);
         }
@@ -447,17 +448,17 @@ impl Server {
                 })
                 .collect()
         };
-        for wish in a["customers"].as_array().into_iter().flatten() {
-            let wanted = wish["customer"].as_str().unwrap_or_default().trim();
+        for wish in a["newsletters"].as_array().into_iter().flatten() {
+            let wanted = wish["newsletter"].as_str().unwrap_or_default().trim();
             let customer = customers
                 .iter()
                 .find(|k| k.name.to_lowercase() == wanted.to_lowercase())
-                .ok_or_else(|| format!("Den Kunden „{wanted}“ gibt es nicht."))?;
+                .ok_or_else(|| format!("Den Newsletter „{wanted}“ gibt es nicht."))?;
             let released = wish["released"].as_bool().ok_or("released fehlt")?;
             let entry = list
                 .iter_mut()
                 .find(|r| r.customer_id == customer.id)
-                .ok_or("Diesen Kunden gibt es nicht.")?;
+                .ok_or("Diesen Newsletter gibt es nicht.")?;
             entry.released = released;
             for (field, target) in [
                 ("sender_name", &mut entry.sender_name),
@@ -469,7 +470,7 @@ impl Server {
                 }
             }
         }
-        let all_customers = a["all_customers"].as_bool();
+        let all_customers = a["all_newsletters"].as_bool();
         if own {
             // Settings stay as they are, so there is nothing new to test.
             let input = Eingabe {

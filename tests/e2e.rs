@@ -1587,7 +1587,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "anhalten",
         "fortsetzen",
         "bericht",
-        "newsletter_liste",
+        "campaign_list",
         "import_mailchimp",
         "newsletter_aendern",
         "check_draft",
@@ -1735,7 +1735,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
 
     // Ein neues Gespräch findet den Newsletter ohne Nummer über die Liste.
     let mut neu = app.mcp(&[]);
-    let (err, text, d) = neu.werkzeug("newsletter_liste", json!({}));
+    let (err, text, d) = neu.werkzeug("campaign_list", json!({}));
     assert!(!err, "{text}");
     assert_eq!(d["newsletter"][0]["id"], id, "{d}");
     assert_eq!(d["newsletter"][0]["betreff"], betreff.as_str(), "{d}");
@@ -1745,7 +1745,7 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
     let (err, text, _) = neu.werkzeug("bericht", json!({"id": 999_999}));
     assert!(
-        err && text.contains("gibt es nicht") && text.contains("newsletter_liste"),
+        err && text.contains("gibt es nicht") && text.contains("campaign_list"),
         "{text}"
     );
 }
@@ -3470,9 +3470,9 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         .await
         .unwrap();
     assert_eq!(ziel, n2);
-    let (err, text, _) = werkzeug(&t_eins, "newsletter_liste", json!({})).await;
+    let (err, text, _) = werkzeug(&t_eins, "campaign_list", json!({})).await;
     assert!(!err && !text.contains(&betreff), "{text}");
-    let (err, text, _) = werkzeug(&t_alle, "newsletter_liste", json!({})).await;
+    let (err, text, _) = werkzeug(&t_alle, "campaign_list", json!({})).await;
     assert!(!err && text.contains(&betreff), "{text}");
 
     // Die Person nur für Newsletter 1 darf an Newsletter 2 nichts: weder lesen noch ändern noch freigeben.
@@ -3490,7 +3490,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "entwurf_speichern",
             json!({"newsletter": "zweiter", "betreff": "Neu", "text": "x"}),
         ),
-        ("newsletter_liste", json!({"newsletter": "zweiter"})),
+        ("campaign_list", json!({"newsletter": "zweiter"})),
     ] {
         let (err, text, _) = werkzeug(&t_eins, name, args).await;
         assert!(err && text.contains("gibt es"), "{name}: {text}");
@@ -3633,7 +3633,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     )
     .await;
     assert!(!err, "{text}");
-    let (err, text, _) = werkzeug(&t_alle, "kunden", json!({})).await;
+    let (err, text, _) = werkzeug(&t_alle, "newsletters", json!({})).await;
     assert!(
         !err && text.contains("Praxisbrief (newsletter-1)") && text.contains("(rezepte)"),
         "{text}"
@@ -5316,7 +5316,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
 
     // Der Assistent arbeitet für den genannten Kunden; versendet wird nur an dessen Empfänger.
     let mut m = app.mcp(&[]);
-    let (f, t, _) = m.werkzeug("kunden", json!({}));
+    let (f, t, _) = m.werkzeug("newsletters", json!({}));
     assert!(!f && t.contains("Beispielverein"), "{t}");
     let betreff = format!("Vereinsfest {}", &unique("v")[4..14]);
     let (f, t, d) = m.werkzeug(

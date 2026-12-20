@@ -141,7 +141,7 @@
                 {#if darf}
                   <td class="px-4 py-2">
                     <div class="flex flex-wrap justify-end gap-2">
-                      <Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Kunden zuweisen`} ondone={laden} />
+                      <Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} />
                       <Button variant="outline" size="sm" class="min-h-9" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
                     </div>
                   </td>
@@ -161,7 +161,7 @@
             </div>
             {#if darf}
               <Button variant="outline" class="min-h-11 shrink-0" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
-              <div class="basis-full"><Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Kunden zuweisen`} ondone={laden} /></div>
+              <div class="basis-full"><Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} /></div>
             {/if}
           </li>
         {/each}
@@ -188,7 +188,7 @@
       <form onsubmit={speichern} novalidate class="grid gap-4">
         <Dialog.Header>
           <Dialog.Title>{mailMode ? 'Bestätigungs-Mail bearbeiten' : schritt === 'neu' ? 'Neuer Tag' : 'Tag bearbeiten'}</Dialog.Title>
-          {#if mailMode}<Dialog.Description>Dieser Text gilt für die Formulare dieses Kunden, die den Tag „{gewaehlt?.name}“ setzen und eine Bestätigungs-Mail senden.</Dialog.Description>{/if}
+          {#if mailMode}<Dialog.Description>Dieser Text gilt für die Formulare dieses Newsletters, die den Tag „{gewaehlt?.name}“ setzen und eine Bestätigungs-Mail senden.</Dialog.Description>{/if}
         </Dialog.Header>
         {#if !mailMode}
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>

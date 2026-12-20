@@ -164,7 +164,7 @@ async fn token_of_this_customer(
     match owner_for_address(a, c, &token).await {
         Ok(true) => Ok(Request::from_parts(parts, Body::from(bytes))),
         Ok(false) => {
-            tracing::warn!("Link eines anderen Kunden auf {} abgelehnt", c.host);
+            tracing::warn!("link of another newsletter rejected on {}", c.host);
             Err((
                 StatusCode::NOT_FOUND,
                 axum::Json(json!({"fehler": "link-ungueltig"})),

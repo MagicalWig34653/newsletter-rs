@@ -97,6 +97,8 @@ pub fn vormerk_mail(
 ) -> Mail {
     let fuellen = |s: &str| {
         s.replace("{{tag}}", &tag.name)
+            .replace("{{newsletter}}", sender_name)
+            // The placeholder of the earlier version stays valid in saved texts.
             .replace("{{kunde}}", sender_name)
     };
     let text = fuellen(tag.mail_text.as_deref().unwrap_or(crate::tags::MAIL_TEXT));

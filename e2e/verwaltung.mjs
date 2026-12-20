@@ -883,7 +883,7 @@ await ohneKontaktLinks(p);
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
     ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/kunden', 'mandanten', 'Kunden', 'liste'],
+    ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
     ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
     ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
@@ -1094,7 +1094,7 @@ await ohneKontaktLinks(p);
   await erneut('/personen/protokoll', 'protokoll');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
-  await erneut('/kunden', 'mandanten');
+  await erneut('/newsletter', 'mandanten');
   await erneut('/server', 'installation');
   await erneut('/konto', 'konto/passkeys');
   await erneut('/konto', 'konto/sitzungen');
@@ -1323,12 +1323,12 @@ assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 
 sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
 await p.reload();
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
+await gKarte.getByText('Rechte für alles (nicht auf die Auswahl begrenzt)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
-const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
 assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
 assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
@@ -1661,25 +1661,25 @@ assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht übe
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
-const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
+const umschalter = (s) => s.getByRole('combobox', { name: 'Newsletter', exact: true });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
-await nav(p, 'Kunden');
-await h1(p, 'Kunden');
+await nav(p, 'Newsletter');
+await h1(p, 'Newsletter');
 // Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
 for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
   await p.getByRole('button', { name: `${alt} umbenennen` }).click();
   await p.getByRole('dialog').getByLabel('Name').fill(neu);
   bestaetigungAltern();
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
-  await confirmWithPasskey('Sie benennen einen Kunden um.');
+  await confirmWithPasskey('Sie benennen einen Newsletter um.');
   await p.getByText(`Umbenannt in ${neu}.`).waitFor();
   await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
 }
-await p.getByRole('button', { name: 'Neuer Kunde' }).click();
+await p.getByRole('button', { name: 'Neuer Newsletter' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-await confirmWithPasskey('Sie legen einen Kunden an.', 'confirm-customer');
+await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
 await p.getByText('Beispielverein ist angelegt.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
@@ -1882,11 +1882,11 @@ await geraet(vp);
 await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'));
 await h1(vp, 'Übersicht');
 assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
-assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Kunden' }).count(), 0);
+assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Newsletter', exact: true }).count(), 0);
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
-await vp.goto(`${BASE}/verwaltung/kunden`);
+await vp.goto(`${BASE}/verwaltung/newsletter`);
 await h1(vp, 'Nicht freigegeben');
 await vp.context().close();
 
@@ -2075,7 +2075,7 @@ const mcp = await (
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${tokenAntwort.access_token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: { kunde: 'Standard' } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'campaign_list', arguments: { kunde: 'Standard' } } }),
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));
