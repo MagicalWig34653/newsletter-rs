@@ -9,7 +9,8 @@ use chrono_tz::Tz;
 pub const DEFAULT_TIMEZONE: Tz = chrono_tz::Europe::Berlin;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Cursor, Read};
+use zip::{CompressionMethod, ZipArchive};
 
 /// Herkunft importierter Kontakte.
 pub const SOURCE: &str = "mailchimp-import";
@@ -98,14 +99,28 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
         dateien: vec![],
         ausgelassen: vec![],
     };
-    for eintrag in zip_eintraege(daten).map_err(|f| format!("{name}: {f}"))? {
-        let pfad = eintrag.pfad.to_lowercase();
+    const NO_ZIP: &str =
+        "kein ZIP oder unvollständig (notfalls entpacken und die CSV-Dateien einzeln angeben)";
+    let broken = |_| format!("{name}: {NO_ZIP}");
+    let mut archive = ZipArchive::new(Cursor::new(daten)).map_err(broken)?;
+    // A password anywhere rejects the whole archive before anything is read.
+    let mut paths = vec![];
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i).map_err(broken)?;
+        if entry.encrypted() {
+            return Err(format!("{name}: mit Kennwort geschützt"));
+        }
+        // Not `name()`: it reads names without the UTF-8 flag (macOS) as CP437.
+        paths.push(String::from_utf8_lossy(entry.name_raw()).into_owned());
+    }
+    for (i, path) in paths.iter().enumerate() {
+        let pfad = path.to_lowercase();
         let datei = pfad.rsplit('/').next().unwrap_or("");
         // Ordner, macOS-Beiwerk und alles, was kein CSV ist.
         if !datei.ends_with(".csv") || datei.starts_with("._") || pfad.starts_with("__macosx/") {
             continue;
         }
-        let anzeige: String = eintrag.pfad.chars().filter(|c| !c.is_control()).collect();
+        let anzeige: String = path.chars().filter(|c| !c.is_control()).collect();
         let art = if pfad.starts_with("sms") {
             e.ausgelassen.push(format!("{anzeige}: SMS-Daten"));
             continue;
@@ -126,9 +141,7 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
                  oder cleaned….csv). ZIP entpacken und die Dateien einzeln angeben."
             ));
         };
-        let inhalt = eintrag
-            .entpacken()
-            .map_err(|f| format!("{name}: {anzeige}: {f}"))?;
+        let inhalt = unpack(&mut archive, i).map_err(|f| format!("{name}: {anzeige}: {f}"))?;
         e.dateien.push(lesen(art, &anzeige, &inhalt, tz)?);
     }
     if e.dateien.is_empty() {
@@ -139,87 +152,35 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
     Ok(e)
 }
 
-struct ZipEintrag<'a> {
-    pfad: String,
-    methode: u16,
-    crc: u32,
-    gepackt: &'a [u8],
-}
-
-impl ZipEintrag<'_> {
-    fn entpacken(&self) -> Result<Vec<u8>, String> {
-        let mut raus = vec![];
-        let gelesen = match self.methode {
-            0 => self.gepackt.take(MAX_ENTPACKT + 1).read_to_end(&mut raus),
-            8 => flate2::read::DeflateDecoder::new(self.gepackt)
-                .take(MAX_ENTPACKT + 1)
-                .read_to_end(&mut raus),
-            m => return Err(format!("Packverfahren {m} nicht unterstützt")),
-        };
-        gelesen.map_err(|e| format!("beschädigt ({e})"))?;
-        if raus.len() as u64 > MAX_ENTPACKT {
-            return Err("größer als 50 MB".into());
-        }
-        let mut crc = flate2::Crc::new();
-        crc.update(&raus);
-        if crc.sum() != self.crc {
-            return Err("beschädigt (Prüfsumme falsch)".into());
-        }
-        Ok(raus)
+fn unpack(archive: &mut ZipArchive<Cursor<&[u8]>>, index: usize) -> Result<Vec<u8>, String> {
+    let damaged = |e: &dyn std::fmt::Display| format!("beschädigt ({e})");
+    let method = archive
+        .by_index_raw(index)
+        .map_err(|e| damaged(&e))?
+        .compression();
+    if !matches!(
+        method,
+        CompressionMethod::Stored | CompressionMethod::Deflated
+    ) {
+        #[allow(deprecated)] // the only way to the number the message has always named
+        let number = method.to_u16();
+        return Err(format!("Packverfahren {number} nicht unterstützt"));
     }
-}
-
-/// Liest das Inhaltsverzeichnis eines ZIPs (ohne ZIP64 und ohne Kennwort).
-// shortcut: Archive unter 4 GB mit höchstens 65534 Dateien, für Kontaktexporte weit genug.
-fn zip_eintraege(d: &[u8]) -> Result<Vec<ZipEintrag<'_>>, String> {
-    const KEIN_ZIP: &str =
-        "kein ZIP oder unvollständig (notfalls entpacken und die CSV-Dateien einzeln angeben)";
-    let stueck = |ab: usize, n: usize| d.get(ab..ab.checked_add(n)?);
-    let u16_bei = |ab| stueck(ab, 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let u32_bei = |ab| stueck(ab, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    // Das Schlussverzeichnis steht am Ende, dahinter höchstens ein Kommentar.
-    let ende = (0..d.len().saturating_sub(21))
-        .rev()
-        .take(1 << 16)
-        .find(|&i| {
-            stueck(i, 4) == Some(b"PK\x05\x06")
-                && u16_bei(i + 20).is_some_and(|k| i + 22 + usize::from(k) == d.len())
-        })
-        .ok_or(KEIN_ZIP)?;
-    let lies = || -> Option<Result<Vec<ZipEintrag<'_>>, String>> {
-        let anzahl = u16_bei(ende + 10)?;
-        let mut p = u32_bei(ende + 16)? as usize;
-        let mut v = vec![];
-        for _ in 0..anzahl {
-            if stueck(p, 4)? != b"PK\x01\x02" {
-                return None;
-            }
-            let flags = u16_bei(p + 8)?;
-            let (methode, crc) = (u16_bei(p + 10)?, u32_bei(p + 16)?);
-            let gross = u32_bei(p + 20)? as usize;
-            let n = usize::from(u16_bei(p + 28)?);
-            let rest = usize::from(u16_bei(p + 30)?) + usize::from(u16_bei(p + 32)?);
-            let lokal = u32_bei(p + 42)? as usize;
-            let pfad = String::from_utf8_lossy(stueck(p + 46, n)?).into_owned();
-            if flags & 1 != 0 {
-                return Some(Err("mit Kennwort geschützt".into()));
-            }
-            if stueck(lokal, 4)? != b"PK\x03\x04" {
-                return None;
-            }
-            let ab =
-                lokal + 30 + usize::from(u16_bei(lokal + 26)?) + usize::from(u16_bei(lokal + 28)?);
-            v.push(ZipEintrag {
-                pfad,
-                methode,
-                crc,
-                gepackt: stueck(ab, gross)?,
-            });
-            p += 46 + n + rest;
-        }
-        Some(Ok(v))
-    };
-    lies().unwrap_or_else(|| Err(KEIN_ZIP.into()))
+    let mut content = vec![];
+    archive
+        .by_index(index)
+        .map_err(|e| damaged(&e))?
+        .take(MAX_ENTPACKT + 1)
+        .read_to_end(&mut content)
+        .map_err(|e| match e.to_string().as_str() {
+            // The `zip` crate checks the CRC at the end of the entry; pinned by a test.
+            "Invalid checksum" => "beschädigt (Prüfsumme falsch)".to_string(),
+            _ => damaged(&e),
+        })?;
+    if content.len() as u64 > MAX_ENTPACKT {
+        return Err("größer als 50 MB".into());
+    }
+    Ok(content)
 }
 
 /// Liest eine Export-Datei. Spalten werden über ihren Namen gefunden (Groß-/Kleinschreibung egal);
