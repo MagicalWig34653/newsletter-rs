@@ -106,6 +106,8 @@ pub struct Benutzer {
     pub email: String,
     pub name: String,
     pub gesperrt: bool,
+    /// Locked because the person was removed from their only customer.
+    pub removed: bool,
     pub letzte_anmeldung: Option<NaiveDateTime>,
     pub angelegt: NaiveDateTime,
     /// Hat mindestens einen Passkey (sonst wartet die Einladung).
@@ -161,7 +163,8 @@ pub struct Protokollzeile {
     pub details: String,
 }
 
-const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, u.last_login_at, \
+const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, \
+    u.disabled_at IS NOT NULL AND u.removed_at IS NOT NULL AS removed, u.last_login_at, \
      u.created_at, (u.passwort_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS gesetzt, \
      COALESCE((SELECT GROUP_CONCAT(g.name ORDER BY g.name SEPARATOR '\\n') FROM user_group_members m \
        JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.mandant_id = ?), '') AS gruppen, \
@@ -175,6 +178,7 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
         email: r.get("email"),
         name: r.get("name"),
         gesperrt: r.get::<i64, _>("gesperrt") != 0,
+        removed: r.get::<i64, _>("removed") != 0,
         letzte_anmeldung: r.get("last_login_at"),
         angelegt: r.get("created_at"),
         eingerichtet: r.get::<i64, _>("gesetzt") != 0,
@@ -436,11 +440,43 @@ pub async fn check_grant(st: &Store, actor: u64, names: &[&str]) -> Result<(), S
     require_groups(&mut conn, st.mandant(), &mine, &ids).await
 }
 
+/// Why a group cannot be handed out or changed, in the words of the permission boxes; `None`: it can.
+fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
+    let beyond = mine.beyond(group);
+    if beyond.is_empty() {
+        return None;
+    }
+    // Rights not held at all come first; if all are held, the group reaches more newsletters.
+    let missing: Vec<&str> = beyond.iter().filter(|r| !mine.hat(r)).copied().collect();
+    let (lead, rights) = if missing.is_empty() {
+        ("gilt für mehr Newsletter als bei Ihnen", beyond)
+    } else {
+        ("das dürfen Sie selbst nicht", missing)
+    };
+    let labels: Vec<&str> = RECHTE
+        .iter()
+        .filter(|(right, _)| rights.contains(right))
+        .map(|(_, label)| *label)
+        .collect();
+    let shown = labels
+        .iter()
+        .take(2)
+        .map(|l| format!("„{l}“"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = match labels.len() {
+        0..=2 => String::new(),
+        n => format!(" und {} weitere", n - 2),
+    };
+    Some(format!("Gesperrt: {lead}: {shown}{more}."))
+}
+
 /// Which people and groups of the customer the actor may touch, for the lists of the administration.
 pub struct Reach {
     pub own: Zugriff,
     pub people: std::collections::BTreeSet<u64>,
-    pub groups: std::collections::BTreeSet<u64>,
+    /// Groups the actor cannot hand out or change, each with the reason.
+    pub locked: std::collections::BTreeMap<u64, String>,
 }
 
 pub async fn reach(
@@ -453,7 +489,7 @@ pub async fn reach(
     let mut r = Reach {
         own: actor_access(&mut conn, st.mandant(), Some(actor)).await?,
         people: Default::default(),
-        groups: Default::default(),
+        locked: Default::default(),
     };
     for id in people {
         if person_within(&mut conn, st.mandant(), Some(actor), *id).await? {
@@ -461,10 +497,9 @@ pub async fn reach(
         }
     }
     for id in groups {
-        if r.own
-            .covers(&rechte::group_access(&mut conn, st.mandant(), *id).await?)
-        {
-            r.groups.insert(*id);
+        let group = rechte::group_access(&mut conn, st.mandant(), *id).await?;
+        if let Some(reason) = locked_reason(&r.own, &group) {
+            r.locked.insert(*id, reason);
         }
     }
     Ok(r)
@@ -501,9 +536,15 @@ pub async fn remove_from_customer(
     let reason = format!("Letzter Kunde entfernt: {name}");
     match sperren_als(st, id, actor, ("web", &reason), now).await {
         // Already locked.
-        Ok(()) | Err(StoreError::NotFound) => Ok(()),
-        Err(e) => Err(e),
+        Ok(()) | Err(StoreError::NotFound) => {}
+        Err(e) => return Err(e),
     }
+    sqlx::query("UPDATE users SET removed_at = ? WHERE id = ? AND disabled_at IS NOT NULL")
+        .bind(millis(now))
+        .bind(id)
+        .execute(st.pool())
+        .await?;
+    Ok(())
 }
 
 /// Schreibt eine Zeile ins Protokoll. `details` darf keine Adressen enthalten.
@@ -810,12 +851,14 @@ pub(crate) async fn sperren_als(
     for m in kunden {
         vorher.push((m, verwalter_zahl(&mut tx, m).await?));
     }
-    let n = sqlx::query("UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL")
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE users SET disabled_at = ?, removed_at = NULL WHERE id = ? AND disabled_at IS NULL",
+    )
+    .bind(millis(now))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(StoreError::NotFound);
     }
@@ -884,7 +927,7 @@ pub(crate) async fn entsperren_als(
     riegel(&mut tx).await?;
     require_person(&mut tx, st.mandant(), von, id).await?;
     let n =
-        sqlx::query("UPDATE users SET disabled_at = NULL WHERE id = ? AND disabled_at IS NOT NULL")
+        sqlx::query("UPDATE users SET disabled_at = NULL, removed_at = NULL WHERE id = ? AND disabled_at IS NOT NULL")
             .bind(id)
             .execute(&mut *tx)
             .await?

@@ -1,4 +1,5 @@
-// Screenshots of the rights limits as seen by someone who manages people but may not do everything.
+// Browser test and screenshots of the rights limits, as seen by someone who manages people but may not do everything.
+import assert from 'node:assert/strict';
 import { chromium } from './node_modules/playwright/index.mjs';
 import { darstellung, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from './browser-hilfen.mjs';
 
@@ -33,26 +34,54 @@ for (const modus of ['hell', 'dunkel']) {
     const p = await darstellung(browser, modus, geraet, handy ? { width: 390, height: 844 } : { width: 1280, height: 860 }, state);
     const shot = (name, caption, voll = true) => foto(p, `${OUT}/${name}-${modus}-${geraet}.png`, { voll, handy, caption });
 
+    const dialog = p.getByRole('dialog');
+    const lockedReason = 'Gesperrt: das dürfen Sie selbst nicht';
+    // Locked and free boxes must differ by shape, not only by the colour of the text.
+    const boxStyle = (name) => dialog.getByRole('checkbox', { name }).evaluate((el) => getComputedStyle(el).borderStyle);
+    const checkLocked = async () => {
+      await dialog.getByText(lockedReason).first().waitFor();
+      assert.equal(await dialog.getByRole('checkbox', { name: /^Verwaltung/ }).isDisabled(), true);
+      assert.equal(await boxStyle(/^Verwaltung/), 'dashed');
+      assert.notEqual(await boxStyle(/^Büroleitung/), 'dashed');
+    };
+
     await p.goto(`${BASE}/verwaltung/personen`);
     await p.getByRole('button', { name: 'Paul Pflege entfernen' }).waitFor();
-    await shot('people', 'Hier prüfen: Bei „Vera Verwaltung“, die mehr darf, sind die Knöpfe grau; bei „Paul Pflege“ gibt es „Entfernen“.');
+    await p.getByText('Sperren ist eine Pause').waitFor();
+    await shot('people', 'Hier prüfen: Oben steht der Unterschied zwischen „Sperren“ und „Entfernen“; wer mehr darf („Vera“), ist gesperrt.');
 
     await p.getByRole('button', { name: 'Benutzer einladen' }).click();
-    await p.getByRole('dialog').getByText('Ausgegraute Gruppen').waitFor();
-    await shot('invite', 'Hier prüfen: Die Gruppe „Verwaltung“ ist grau und lässt sich nicht vergeben.', false);
-    await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+    await checkLocked();
+    await shot('invite', 'Hier prüfen: Jede gesperrte Gruppe nennt ihren Grund und hat ein gestricheltes Kästchen.', false);
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+
+    await p.getByRole('button', { name: 'Gruppen von Paul Pflege ändern' }).click();
+    await checkLocked();
+    await shot('change-groups', 'Hier prüfen: „Gruppen ändern“ nennt je gesperrter Gruppe den Grund.', false);
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+
+    await p.getByRole('button', { name: 'Paul Pflege sperren' }).click();
+    await shot('lock-question', 'Hier prüfen: „Sperren“ ist eine Pause, die Person bleibt im Team.', false);
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
     await p.getByRole('button', { name: 'Paul Pflege entfernen' }).click();
-    await p.getByRole('dialog').waitFor();
+    await dialog.waitFor();
     await shot('remove-question', 'Hier prüfen: Entfernen fragt nach und sagt, was passiert.', false);
-    await p.getByRole('dialog').getByRole('button', { name: 'Entfernen' }).click();
+    await dialog.getByRole('button', { name: 'Entfernen' }).click();
     await p.getByText('Paul Pflege hat keinen Zugang mehr').waitFor();
-    await p.getByRole('button', { name: 'Paul Pflege entsperren' }).waitFor();
-    await shot('removed', 'Hier prüfen: Die Meldung bestätigt das Entfernen; „Paul Pflege“ ist gesperrt.');
+    await p.getByText('Paul Pflege ist entfernt').waitFor();
+    assert.equal(await p.getByRole('button', { name: 'Paul Pflege entfernen' }).isDisabled(), true);
+    const card = p.getByRole('listitem').filter({ hasText: 'paul@example.test' });
+    await card.getByText('entfernt', { exact: true }).waitFor();
+    assert.equal(await card.getByText('Einladung offen').count(), 0, 'no open invitation for a removed person');
+    await shot('removed', 'Hier prüfen: „Paul Pflege“ steht als „entfernt“ da, und die Karte sagt, warum „Entfernen“ grau ist.');
 
     await p.goto(`${BASE}/verwaltung/personen/gruppen`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
-    await shot('groups', 'Hier prüfen: Die Gruppe „Verwaltung“ lässt sich nur ansehen; der Grund steht dabei.');
+    const admins = p.getByRole('region', { name: 'Verwaltung' });
+    await admins.getByText('Gesperrt: das dürfen Sie selbst nicht').waitFor();
+    assert.equal(await admins.getByRole('button', { name: 'Rechte speichern' }).count(), 0, 'nothing to save here');
+    await shot('groups', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
 
     const api = await verwaltungsApi(p.context(), BASE);
     await api.post(`benutzer/${paul}/entsperren`);

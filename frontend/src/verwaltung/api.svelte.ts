@@ -5,6 +5,8 @@ export type Benutzer = {
   email: string;
   name: string;
   gesperrt: boolean;
+  /** Locked because the person was removed from their only customer. */
+  removed?: boolean;
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
