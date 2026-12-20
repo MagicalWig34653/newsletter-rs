@@ -22,6 +22,7 @@
     textEdit,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
+    emptyNote = null,
   }: {
     blocks: Block[] | null;
     html: string;
@@ -34,6 +35,8 @@
     textEdit?: Snippet;
     footerNote?: string;
     htmlError?: string | null;
+    /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    emptyNote?: string | null;
   } = $props();
 
   type Mode = 'design' | 'text' | 'html' | 'preview';
@@ -292,6 +295,7 @@
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
           {#if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
+              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.</p>
               <div class="flex flex-wrap justify-center gap-2">
                 <Button type="button" onclick={startWith}>Überschrift und Text</Button>

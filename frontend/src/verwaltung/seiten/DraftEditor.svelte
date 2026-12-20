@@ -5,7 +5,6 @@
   import { onMount, untrack } from 'svelte';
   import { ArrowLeft, ChevronDown, Maximize2, Minimize2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
   import { withTags, type AudienceTag, type TagChoice, type TagMatch } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
@@ -18,6 +17,9 @@
   import Meldung from '../Meldung.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
+  import MailEditor from '../mail-editor/MailEditor.svelte';
+  import TextVersion from '../mail-editor/TextVersion.svelte';
+  import type { Block } from '../mail-editor/blocks';
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
   const neu = $derived(id === 'neu');
@@ -27,10 +29,10 @@
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
-  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; tag_match: TagMatch | null; revision: string; saved: Saved };
+  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; tag_match: TagMatch | null; revision: string; saved: Saved; blocks: Block[] | null; text_manual: boolean };
   type Daten = { versand: V; empfaenger_bei_freigabe: number; bericht: { sent: number; pending: number; release_pending: boolean } };
   type State = { revision: string; saved: Saved; getestet: boolean };
-  type Content = { betreff: string; text: string; html: string | null; tags: number[]; match: TagMatch };
+  type Content = { betreff: string; text: string; html: string | null; blocks: string | null; textManual: boolean; tags: number[]; match: TagMatch };
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -38,13 +40,15 @@
   let betreff = $state('');
   let text = $state('');
   let html = $state('');
+  // Blocks of the mail builder; null for pasted HTML or text only. The server builds HTML and text from them.
+  let blocks = $state<Block[] | null>(null);
+  let textManual = $state(true);
   let picked = $state<number[]>([]);
   let match = $state<TagMatch>('any');
   let mayChoose = $state<boolean | null>(null);
   let tagsFailed = $state(false);
   let choices = $state<TagChoice[]>([]);
   let feldFehler = $state<Record<string, string>>({});
-  let htmlOpen = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
   let code = $state('');
@@ -52,14 +56,13 @@
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   // What the server holds, as far as this page knows; `revision` is the version the fields were loaded from.
-  let base = $state<Content>({ betreff: '', text: '', html: null, tags: [], match: 'any' });
+  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: null, textManual: true, tags: [], match: 'any' });
   let revision = '';
   let saved = $state<Saved>(null);
   let failure = $state('');
   let conflict = $state<Saved>(null);
   let fullscreen = $state(false);
   let detailsOpen = $state(false);
-  let view = $state<'content' | 'preview'>('content');
   let now = $state(Date.now());
   let destroyed = false;
 
@@ -74,13 +77,15 @@
   const audienceChanged = $derived(!resume && !!mayChoose && key(picked, match) !== key(base.tags, base.match));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
   const htmlContent = () => (html.trim() ? html : null);
-  const dirty = () => betreff !== base.betreff || text !== base.text || htmlContent() !== base.html || audienceChanged;
+  const blocksJson = () => (blocks ? JSON.stringify(blocks) : null);
+  const dirty = () =>
+    betreff !== base.betreff || text !== base.text || blocksJson() !== base.blocks || textManual !== base.textManual || (!blocks && htmlContent() !== base.html) || audienceChanged;
 
   const autosave = new Autosave(dirty, save);
   // A draft saves by itself; a paused send only on the button, each of its versions stops it until a new test mail.
   const automatic = $derived(!neu && !resume && editable);
   $effect(() => {
-    void [betreff, text, html, key(picked, match), mayChoose];
+    void [betreff, text, html, blocksJson(), textManual, key(picked, match), mayChoose];
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
@@ -101,7 +106,7 @@
     return `Gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
   });
 
-  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, tags: v.tags.map((t) => t.id), match: v.tag_match ?? 'any' });
+  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: v.blocks ? JSON.stringify(v.blocks) : null, textManual: v.text_manual, tags: v.tags.map((t) => t.id), match: v.tag_match ?? 'any' });
 
   /** Loads the draft. `fresh` puts the server's content into the fields; otherwise only what surrounds it changes. */
   async function laden(fresh = false) {
@@ -124,6 +129,8 @@
       betreff = base.betreff;
       text = base.text;
       html = base.html ?? '';
+      blocks = v.blocks;
+      textManual = v.text_manual;
       picked = [...base.tags];
       match = base.match;
       revision = v.revision;
@@ -144,11 +151,12 @@
     mayChoose = r.daten.allowed;
   }
 
-  const payload = () => ({ betreff, text, html: htmlContent() });
+  // With blocks the server builds the HTML; what the canvas showed is only its copy.
+  const payload = () => ({ betreff, text, html: blocks ? null : htmlContent(), blocks, text_manual: textManual });
   const audience = () => ({ tags: picked, tag_match: picked.length > 1 ? match : undefined });
 
   async function save(): Promise<SaveResult> {
-    const sent: Content = { betreff, text, html: htmlContent(), tags: [...picked], match };
+    const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: [...picked], match };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
     const tags = audienceChanged ? audience() : {};
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision });
@@ -170,8 +178,6 @@
     }
     if (r.status === 422 && typeof r.daten.feld === 'string') {
       feldFehler = { [r.daten.feld]: r.fehler ?? '' };
-      // A closed section would hide the message.
-      if (r.daten.feld === 'html') htmlOpen = true;
       return 'invalid';
     }
     failure = r.fehler ?? 'Keine Verbindung zum Server.';
@@ -208,7 +214,6 @@
       if (r.status === 200) return geheZu(`/drafts/${r.daten.id}`, true);
       if (r.status === 422 && typeof r.daten.feld === 'string') {
         feldFehler = { [r.daten.feld]: r.fehler ?? '' };
-        if (r.daten.feld === 'html') htmlOpen = true;
       } else message = { art: 'fehler', text: r.fehler ?? '' };
       return;
     }
@@ -313,12 +318,6 @@
     };
   });
 
-  // The column „Versand“ stands above these two on a narrow screen: the chosen one comes to the top.
-  function show(next: typeof view, e: MouseEvent) {
-    view = next;
-    (e.currentTarget as HTMLElement).parentElement?.scrollIntoView({ block: 'start' });
-  }
-
   const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
   const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
   const after = $derived.by(() => {
@@ -332,7 +331,6 @@
     resume ? `Fortsetzen an ${zahl(d?.bericht.pending ?? 0)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d?.empfaenger_bei_freigabe ?? 0)} Empfänger freigeben und versenden`,
   );
   const msText = (m: MailServer) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
-  const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm';
 </script>
 
 {#snippet back()}
@@ -425,41 +423,25 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]' : editable ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : ''}">
-      {#if editable}
-        <div class="order-2 flex scroll-mt-16 gap-1 rounded-lg bg-muted p-1 xl:hidden" role="group" aria-label="Ansicht">
-          <button type="button" class={tab} aria-pressed={view === 'content'} onclick={(e) => show('content', e)}>Inhalt</button>
-          <button type="button" class={tab} aria-pressed={view === 'preview'} onclick={(e) => show('preview', e)}>Vorschau</button>
-        </div>
-        <div class="order-3 flex min-w-0 flex-col xl:order-1 {view === 'preview' ? 'max-xl:hidden' : ''}">
-          <form class="draft-form flex flex-col gap-4 rounded-xl border p-5" onsubmit={submit} novalidate>
-            <h2 class="m-0 text-base">Inhalt</h2>
-            <div class="draft-text">
-              <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
-                <Textarea id="text" rows={14} bind:value={text} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
-              </Feld>
-            </div>
-            <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
-              <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
-              <div class="mt-3">
-                <Feld id="html" titel="HTML" hinweis="Leer lassen, dann geht nur der Text hinaus." fehler={feldFehler.html}>
-                  <Textarea id="html" rows={8} class="font-mono text-xs" bind:value={html} aria-invalid={feldFehler.html ? 'true' : undefined} aria-describedby="html-hinweis{feldFehler.html ? ' html-fehler' : ''}" />
-                </Feld>
-              </div>
-            </details>
-            {#if neu || resume}
-              <div class="draft-save flex flex-wrap gap-2">
-                <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={busy || (!neu && !dirty()) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
-              </div>
-            {/if}
-          </form>
-        </div>
-      {/if}
-      <div class="min-w-0 {editable ? `order-4 xl:order-2 ${view === 'content' ? 'max-xl:hidden' : ''}` : ''}">
+    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+      {#snippet preview()}
         {#if neu || d}
           <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
         {/if}
-      </div>
+      {/snippet}
+      {#if editable}
+        <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
+          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} htmlError={feldFehler.html ?? null} footerNote={picked.length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
+          {#if neu || resume}
+            <form class="draft-save flex flex-wrap gap-2" onsubmit={submit} novalidate>
+              <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={busy || (!neu && !dirty()) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
+            </form>
+          {/if}
+        </div>
+      {:else}
+        <div class="min-w-0">{@render preview()}</div>
+      {/if}
       {#if editable}
         <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3 {fullscreen ? 'hidden' : ''}" aria-labelledby="send-title">
           <div class="draft-send-settings flex flex-col gap-4 p-4">
@@ -493,6 +475,7 @@
                 </div>
               {/if}
             </div>
+            <TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />
             {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
           {#if d}
