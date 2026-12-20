@@ -3018,6 +3018,9 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.versenden",
             "newsletter.bearbeiten",
             "newsletter.verwalten",
+            "versand.lesen",
+            "versand.bearbeiten",
+            "versand.freigeben",
         ],
         None,
         chrono::Utc::now(),
@@ -3032,8 +3035,27 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "assistent.lesen",
             "assistent.versenden",
             "newsletter.bearbeiten",
+            "versand.lesen",
+            "versand.bearbeiten",
+            "versand.freigeben",
         ],
         Some((false, &[n1])),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    // May write in the chat, but lacks the right to release in the administration.
+    newsletter::benutzer::gruppe_anlegen(
+        &app.store,
+        "DraftsOnly",
+        "",
+        &[
+            "assistent.lesen",
+            "assistent.versenden",
+            "versand.lesen",
+            "versand.bearbeiten",
+        ],
         None,
         chrono::Utc::now(),
     )
@@ -3060,6 +3082,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         &unique("rechteeins"),
         "Eins",
         &["NurEins"],
+        chrono::Utc::now(),
+    )
+    .await;
+
+    let (_, mut drafts_device) = newsletter::passkey::testgeraet::person(
+        &app.store,
+        &rp,
+        &unique("draftsonly"),
+        "Drafts",
+        &["DraftsOnly"],
         chrono::Utc::now(),
     )
     .await;
@@ -3145,6 +3177,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     };
     let t_alle = zugang(&mut g_alle).await;
     let t_eins = zugang(&mut g_eins).await;
+    let drafts_token = zugang(&mut drafts_device).await;
     let mut nr = 0;
     let mut werkzeug = async |token: &str, name: &str, args: Value| -> (bool, String, Value) {
         nr += 1;
@@ -3291,6 +3324,16 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         .unwrap();
     assert_eq!(status, "draft", "fremder Versand wurde freigegeben");
     assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
+
+    // Without the right to release, the chat refuses even with a valid code; nothing is sent.
+    let (err, text, _) = werkzeug(
+        &drafts_token,
+        "freigeben",
+        json!({"id": id1, "freigabe_code": code1}),
+    )
+    .await;
+    assert!(err && text.contains("fehlt dir das Recht"), "{text}");
+    assert!(app.mails_an(&nur_eins).await.is_empty());
 
     // Freigabe im erlaubten Newsletter: nur die Abos von Newsletter 1 bekommen die Mail.
     let (err, text, d) = werkzeug(
@@ -6685,4 +6728,92 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
     }
+}
+
+/// Nobody grants or removes more than they may: invite, change and remove through the running administration.
+#[tokio::test]
+async fn z_rights_limits_for_granting_and_removing() {
+    let app = start().await;
+    for (name, rights) in [
+        ("Lead", &["benutzer.verwalten", "versand.lesen"][..]),
+        ("Publisher", &["versand.lesen", "versand.freigeben"][..]),
+        ("Reader", &["versand.lesen"][..]),
+    ] {
+        newsletter::benutzer::gruppe_anlegen(
+            &app.store,
+            name,
+            "",
+            rights,
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
+    // The first account that manages people becomes the superadmin.
+    let _owner = app.verwalter(&["Verwaltung"]).await;
+    let lead = app.verwalter(&["Lead"]).await;
+    let publisher = app.verwalter(&["Publisher"]).await;
+    let reader = app.verwalter(&["Reader"]).await;
+    let id = async |email: &str| -> u64 {
+        sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+            .bind(email)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap()
+    };
+    let publisher_id = id(&publisher.email).await;
+    let reader_id = id(&reader.email).await;
+
+    let guest = unique("guest");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": guest, "name": "Guest", "gruppen": ["Publisher"]}),
+        )
+        .await;
+    assert_eq!(status, 403, "{v}");
+    assert!(app.mails_an(&guest).await.is_empty(), "no invitation");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            &format!("benutzer/{reader_id}/gruppen"),
+            json!({"gruppen": ["Publisher"]}),
+        )
+        .await;
+    assert_eq!(status, 403, "{v}");
+    for action in ["remove", "sperren"] {
+        let (status, v) = app
+            .v_post(
+                &lead,
+                &format!("benutzer/{publisher_id}/{action}"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(status, 403, "{action}: {v}");
+    }
+    assert_eq!(
+        app.v_get(&publisher, "sitzung").await.0,
+        200,
+        "still signed in"
+    );
+
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": guest, "name": "Guest", "gruppen": ["Reader"]}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    app.mail_id(&guest, "").await;
+
+    // Removing is its own action; for a person without another customer it ends the access.
+    let (status, v) = app
+        .v_post(&lead, &format!("benutzer/{reader_id}/remove"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["ergebnis"], "entfernt");
+    assert_eq!(app.v_get(&reader, "sitzung").await.0, 401);
 }

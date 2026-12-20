@@ -31,6 +31,7 @@
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
 - `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
   browser test
+- `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter

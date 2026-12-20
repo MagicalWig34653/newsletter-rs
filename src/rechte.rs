@@ -146,41 +146,118 @@ impl Zugriff {
 
 /// Rechte einer Person bei dem Kunden des `Store` (gesperrt oder ohne Gruppe: nichts; Superadmin: alles).
 pub async fn zugriff(st: &Store, user_id: u64) -> Result<Zugriff, StoreError> {
-    if crate::benutzer::ist_superadmin(st, user_id).await? {
+    let mut conn = st.pool().acquire().await?;
+    load_access(&mut conn, st.mandant(), user_id, false).await
+}
+
+/// The rights of a person at a customer, read on `conn` (so that a check can run inside the transaction of the
+/// change). `include_disabled`: what a locked person would get back when unlocked.
+pub(crate) async fn load_access(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    user_id: u64,
+    include_disabled: bool,
+) -> Result<Zugriff, StoreError> {
+    if is_superadmin(conn, user_id, include_disabled).await? {
         return Ok(Zugriff::alles());
     }
-    let zeilen: Vec<(String, i64, Option<u64>)> = sqlx::query_as(
+    let rows: Vec<AccessRow> = sqlx::query_as(
         "SELECT r.`right`, g.alle_newsletter, gn.newsletter_id \
          FROM users u JOIN user_group_members m ON m.user_id = u.id \
          JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
          JOIN user_group_rights r ON r.group_id = g.id \
          LEFT JOIN gruppe_newsletter gn ON gn.group_id = g.id \
            AND gn.newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?) \
-         WHERE u.id = ? AND u.disabled_at IS NULL",
+         WHERE u.id = ? AND (? OR u.disabled_at IS NULL)",
     )
-    .bind(st.mandant())
-    .bind(st.mandant())
+    .bind(customer)
+    .bind(customer)
     .bind(user_id)
-    .fetch_all(st.pool())
+    .bind(include_disabled)
+    .fetch_all(conn)
     .await?;
-    let mut z = Zugriff::default();
-    for (recht, alle, newsletter) in zeilen {
-        let u = if !ist_newsletter_recht(&recht) || alle != 0 {
-            Umfang::Alle
-        } else {
-            Umfang::Auswahl(newsletter.into_iter().collect())
-        };
-        match z.rechte.get_mut(&recht) {
-            Some(bisher) => bisher.vereinen(u),
-            None => {
-                z.rechte.insert(recht, u);
+    Ok(Zugriff::from_rows(rows))
+}
+
+pub(crate) async fn is_superadmin(
+    conn: &mut sqlx::MySqlConnection,
+    user_id: u64,
+    include_disabled: bool,
+) -> Result<bool, StoreError> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE id = ? AND superadmin <> 0 AND (? OR disabled_at IS NULL)",
+    )
+        .bind(user_id)
+        .bind(include_disabled)
+        .fetch_one(conn)
+        .await?;
+    Ok(n > 0)
+}
+
+/// What a group of the customer hands out to its members.
+pub(crate) async fn group_access(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    group_id: u64,
+) -> Result<Zugriff, StoreError> {
+    let rows: Vec<AccessRow> = sqlx::query_as(
+        "SELECT r.`right`, g.alle_newsletter, gn.newsletter_id \
+         FROM user_groups g JOIN user_group_rights r ON r.group_id = g.id \
+         LEFT JOIN gruppe_newsletter gn ON gn.group_id = g.id \
+           AND gn.newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?) \
+         WHERE g.id = ? AND g.mandant_id = ?",
+    )
+    .bind(customer)
+    .bind(group_id)
+    .bind(customer)
+    .fetch_all(conn)
+    .await?;
+    Ok(Zugriff::from_rows(rows))
+}
+
+/// (right, group applies to all newsletters, one selected newsletter)
+type AccessRow = (String, i64, Option<u64>);
+
+impl Zugriff {
+    fn from_rows(rows: Vec<AccessRow>) -> Zugriff {
+        let mut z = Zugriff::default();
+        for (recht, alle, newsletter) in rows {
+            let u = if !ist_newsletter_recht(&recht) || alle != 0 {
+                Umfang::Alle
+            } else {
+                Umfang::Auswahl(newsletter.into_iter().collect())
+            };
+            match z.rechte.get_mut(&recht) {
+                Some(bisher) => bisher.vereinen(u),
+                None => {
+                    z.rechte.insert(recht, u);
+                }
             }
         }
+        // Eine Gruppe mit „Auswahl“ ohne Newsletter gibt das Recht nirgends.
+        z.rechte
+            .retain(|_, u| !matches!(u, Umfang::Auswahl(s) if s.is_empty()));
+        z
     }
-    // Eine Gruppe mit „Auswahl“ ohne Newsletter gibt das Recht nirgends.
-    z.rechte
-        .retain(|_, u| !matches!(u, Umfang::Auswahl(s) if s.is_empty()));
-    Ok(z)
+
+    /// The one limit for granting, changing and removing: everything in `other` is also in `self`, each right
+    /// for at least the same newsletters ("all" includes later ones and is only covered by "all").
+    pub fn covers(&self, other: &Zugriff) -> bool {
+        other.rechte.iter().all(|(right, theirs)| {
+            self.rechte
+                .get(right)
+                .is_some_and(|mine| match (mine, theirs) {
+                    (Umfang::Alle, _) => true,
+                    (Umfang::Auswahl(_), Umfang::Alle) => false,
+                    (Umfang::Auswahl(a), Umfang::Auswahl(b)) => b.is_subset(a),
+                })
+        })
+    }
+
+    /// Each right with its newsletters, for the administration to show what can be handed out.
+    pub fn entries(&self) -> impl Iterator<Item = (&String, &Umfang)> {
+        self.rechte.iter()
+    }
 }
 
 /// Gehört die Person (`contacts.id`) dieses Kunden in den Umfang?

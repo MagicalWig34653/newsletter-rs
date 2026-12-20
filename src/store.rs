@@ -42,6 +42,8 @@ pub enum StoreError {
     Expired,
     /// Aktion im aktuellen Zustand nicht möglich (z. B. Newsletter schon freigegeben).
     State(String),
+    /// The acting person may not do this (limits of `crate::rechte`).
+    Forbidden(String),
     Db(sqlx::Error),
 }
 
@@ -50,7 +52,7 @@ impl std::fmt::Display for StoreError {
         match self {
             StoreError::NotFound => f.write_str("nicht gefunden"),
             StoreError::Expired => f.write_str("abgelaufen"),
-            StoreError::State(e) => f.write_str(e),
+            StoreError::State(e) | StoreError::Forbidden(e) => f.write_str(e),
             StoreError::Db(e) => write!(f, "Datenbank: {e}"),
         }
     }

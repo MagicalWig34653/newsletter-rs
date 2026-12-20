@@ -548,6 +548,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/entsperren", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),

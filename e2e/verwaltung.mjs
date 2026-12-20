@@ -1373,7 +1373,7 @@ assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mi
 await p.getByRole('link', { name: 'Chef', exact: true }).click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
-await p.getByText('Personen einladen, sperren und Gruppen zuweisen').waitFor();
+await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();
 
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');

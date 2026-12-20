@@ -909,7 +909,10 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     // Wer Gruppen verwaltet, braucht kein Newsletter-Recht: Kundenrecht.
-    w.e.gruppe("Chefs", &["gruppen.verwalten"], None).await;
+    // Handing out newsletter rights needs those rights as well.
+    let mut chief = NEWSLETTER_RECHTE.to_vec();
+    chief.push("gruppen.verwalten");
+    w.e.gruppe("Chefs", &chief, None).await;
     let chef = w.e.person("chef@example.test", &["Chefs"]).await;
     let l = w.e.get(&chef, "/verwaltung/api/gruppen").await.json();
     let namen: Vec<&str> = l["newsletter"]
@@ -1257,12 +1260,18 @@ async fn matrix_assistent_je_newsletter_und_person() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    // Die Liste folgt `assistent.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
+    const DENIED: &str = "Dafür fehlt dir das Recht.";
+    // Jedes Werkzeug braucht das Chat-Recht und das Recht derselben Aktion in der Verwaltung.
+    let may = |p: &Person, chat: &str, ui: &str, n: u64| p.darf(chat, n) && p.darf(ui, n);
+    // Die Liste folgt `assistent.lesen` und `versand.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
     for p in &w.personen {
         let (f, t) = werkzeug(e, &p.wer, "newsletter_liste", json!({})).await;
-        assert!(!f, "{}: {t}", p.name);
+        let any = [n1, n2]
+            .iter()
+            .any(|n| may(p, "assistent.lesen", "versand.lesen", *n));
+        assert_eq!(f, !any, "{}: {t}", p.name);
         for (betreff, n) in [("„Eins“", n1), ("„Zwei“", n2)] {
-            let darf = p.darf("assistent.lesen", n);
+            let darf = may(p, "assistent.lesen", "versand.lesen", n);
             assert_eq!(
                 t.contains(betreff),
                 darf,
@@ -1278,18 +1287,30 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 e.st.create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
                     .await
                     .unwrap();
-            // Antwort: erlaubt beginnt sie mit `gut`, sonst ist sie genau `nicht_da`.
-            let pruefe = |recht: &str, weg: &str, (f, t): (bool, String), gut: String| {
-                if p.darf(recht, n) {
+            // Antwort: erlaubt beginnt sie mit `gut`; sonst gibt es den Versand nicht, und wer die Aktion bei
+            // keinem Newsletter hat, bekommt „kein Recht“.
+            let pruefe = |ui: &str, weg: &str, (f, t): (bool, String), gut: String| {
+                let chat = if ui == "versand.lesen" {
+                    "assistent.lesen"
+                } else {
+                    "assistent.versenden"
+                };
+                if may(p, chat, ui, n) {
                     assert!(!f && t.starts_with(&gut), "{weg} in {n}: {}: {t}", p.name);
                 } else {
-                    assert_eq!((f, t), (true, nicht_da(v)), "{weg} in {n}: {}", p.name);
+                    let soll = if may(p, chat, ui, andere) {
+                        nicht_da(v)
+                    } else {
+                        DENIED.into()
+                    };
+                    assert_eq!((f, t), (true, soll), "{weg} in {n}: {}", p.name);
                 }
             };
             let status = || async { e.st.campaign(v).await.unwrap().status };
             let r = werkzeug(e, &p.wer, "bericht", json!({"id": v})).await;
-            pruefe("assistent.lesen", "bericht", r, format!("Newsletter {v}: "));
+            pruefe("versand.lesen", "bericht", r, format!("Newsletter {v}: "));
             let senden = "assistent.versenden";
+            let (write, release) = ("versand.bearbeiten", "versand.freigeben");
             let r = werkzeug(
                 e,
                 &p.wer,
@@ -1297,9 +1318,9 @@ async fn matrix_assistent_je_newsletter_und_person() {
                 json!({"id": v, "betreff": "Neu", "text": "T"}),
             )
             .await;
-            pruefe(senden, "entwurf", r, format!("Entwurf {v} gespeichert."));
+            pruefe(write, "entwurf", r, format!("Entwurf {v} gespeichert."));
             let r = werkzeug(e, &p.wer, "test_mail_senden", json!({"id": v})).await;
-            pruefe(senden, "test", r, "Test-Mail „[Test] ".into());
+            pruefe(write, "test", r, "Test-Mail „[Test] ".into());
 
             let code =
                 e.st.mark_tested(&e.st.campaign(v).await.unwrap())
@@ -1308,12 +1329,12 @@ async fn matrix_assistent_je_newsletter_und_person() {
             let args = json!({"id": v, "freigabe_code": code});
             let r = werkzeug(e, &p.wer, "freigeben", args).await;
             pruefe(
-                senden,
+                release,
                 "freigeben",
                 r,
                 format!("Newsletter {v} freigegeben für "),
             );
-            if !p.darf(senden, n) {
+            if !may(p, senden, release, n) {
                 assert_eq!(status().await, "draft");
                 e.st.approve_tested_campaign(v, &code, Utc::now())
                     .await
@@ -1321,18 +1342,18 @@ async fn matrix_assistent_je_newsletter_und_person() {
             }
             let r = werkzeug(e, &p.wer, "anhalten", json!({"id": v})).await;
             pruefe(
-                senden,
+                release,
                 "anhalten",
                 r,
                 format!("Versand von Newsletter {v} angehalten."),
             );
-            if !p.darf(senden, n) {
+            if !may(p, senden, release, n) {
                 assert_eq!(status().await, "approved");
                 e.st.pause_campaign(v).await.unwrap();
             }
             let r = werkzeug(e, &p.wer, "fortsetzen", json!({"id": v})).await;
             pruefe(
-                senden,
+                release,
                 "fortsetzen",
                 r,
                 format!("Versand von Newsletter {v} läuft weiter."),
@@ -1341,17 +1362,21 @@ async fn matrix_assistent_je_newsletter_und_person() {
             // Neuer Entwurf und Import nennen den Ziel-Newsletter.
             let args = json!({"newsletter": n, "betreff": "Neu", "text": "T"});
             let (f, t) = werkzeug(e, &p.wer, "entwurf_speichern", args).await;
-            if p.darf(senden, n) {
+            if may(p, senden, write, n) {
                 assert!(!f && t.starts_with("Entwurf "), "{}: {t}", p.name);
-            } else if p.sieht(senden, &[n1, n2]) {
+            } else if may(p, senden, write, andere) {
                 assert_eq!((f, t), (true, e.zur_wahl(andere).await), "{}", p.name);
+            } else {
+                assert_eq!((f, t), (true, DENIED.into()), "{}", p.name);
             }
             let args = json!({"newsletter": n, "angemeldet": "x.csv"});
             let (f, t) = werkzeug(e, &p.wer, "import_mailchimp", args).await;
-            let soll = if p.darf(senden, n) {
+            let soll = if may(p, senden, "import.ausfuehren", n) {
                 "Import über den Assistenten ist nicht eingerichtet (der Import-Ordner ist auf dem Server nicht eingehängt).".into()
-            } else {
+            } else if may(p, senden, "import.ausfuehren", andere) {
                 e.zur_wahl(andere).await
+            } else {
+                DENIED.into()
             };
             assert_eq!((f, t), (true, soll), "Import in {n}: {}", p.name);
         }
@@ -1990,4 +2015,470 @@ fn newsletter_rechte_nennen_den_chat() {
             "{recht}: {text}"
         );
     }
+}
+
+// ------------------------------------------------------------------------- Limits for granting and removing
+
+/// Rights per group of the limit matrix: (name, rights, newsletters; `None` = all, also later ones).
+type LimitGroup = (&'static str, Vec<&'static str>, Option<Vec<u64>>);
+
+fn limit_groups(n1: u64, n2: u64) -> Vec<LimitGroup> {
+    let manage = vec![
+        "benutzer.verwalten",
+        "gruppen.verwalten",
+        "kontakte.lesen",
+        "versand.lesen",
+    ];
+    vec![
+        ("Full", RECHTE.iter().map(|(r, _)| *r).collect(), None),
+        ("Lead", manage.clone(), None),
+        ("LeadOne", manage, Some(vec![n1])),
+        ("ReadAll", vec!["kontakte.lesen"], None),
+        ("ReadOne", vec!["kontakte.lesen"], Some(vec![n1])),
+        ("ReadTwo", vec!["kontakte.lesen"], Some(vec![n2])),
+        ("Settings", vec!["einstellungen.lesen"], None),
+    ]
+}
+
+/// Which groups an actor of a group may hand out, change and take away (written out, not computed).
+const LIMITS: &[(&str, &[&str])] = &[
+    (
+        "Full",
+        &[
+            "Full", "Lead", "LeadOne", "ReadAll", "ReadOne", "ReadTwo", "Settings",
+        ],
+    ),
+    (
+        "Lead",
+        &["Lead", "LeadOne", "ReadAll", "ReadOne", "ReadTwo"],
+    ),
+    ("LeadOne", &["LeadOne", "ReadOne"]),
+];
+
+type LimitRow = (u64, Vec<&'static str>, Option<Vec<u64>>);
+
+struct Limits {
+    e: Env,
+    /// name → (id, rights, newsletters)
+    groups: BTreeMap<&'static str, LimitRow>,
+    actors: Vec<(&'static str, Wer, &'static [&'static str])>,
+}
+
+async fn limits() -> Limits {
+    let e = Env::neu().await;
+    let mut groups = BTreeMap::new();
+    for (name, rights, scope) in limit_groups(e.n1, e.n2) {
+        e.gruppe(name, &rights, scope.as_deref()).await;
+        let id: u64 = sqlx::query_scalar("SELECT id FROM user_groups WHERE name = ?")
+            .bind(name)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+        groups.insert(name, (id, rights, scope));
+    }
+    let mut actors = vec![];
+    for (group, may) in LIMITS {
+        let w = e
+            .person(
+                &format!("actor-{}@example.test", group.to_lowercase()),
+                &[group],
+            )
+            .await;
+        actors.push((*group, w, *may));
+    }
+    Limits { e, groups, actors }
+}
+
+impl Env {
+    async fn groups_of(&self, id: u64) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT g.name FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
+             WHERE m.user_id = ? ORDER BY g.name",
+        )
+        .bind(id)
+        .fetch_all(self.st.pool())
+        .await
+        .unwrap()
+    }
+
+    async fn is_disabled(&self, id: u64) -> bool {
+        sqlx::query_scalar::<_, i64>("SELECT disabled_at IS NOT NULL FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_one(self.st.pool())
+            .await
+            .unwrap()
+            != 0
+    }
+}
+
+fn expected(allowed: bool) -> StatusCode {
+    soll(allowed, StatusCode::FORBIDDEN)
+}
+
+#[tokio::test]
+async fn matrix_nobody_grants_or_changes_more_than_they_may() {
+    let l = limits().await;
+    let e = &l.e;
+    let mut n = 0;
+    for (actor, who, may) in &l.actors {
+        for (name, (gid, rights, scope)) in &l.groups {
+            let allowed = may.contains(name);
+            let label = format!("{actor} -> {name}");
+            n += 1;
+            // Invite with this group.
+            let r = e
+                .post(
+                    who,
+                    "/verwaltung/api/benutzer",
+                    json!({"email": format!("new{n}@example.test"), "name": "New", "gruppen": [name]}),
+                )
+                .await;
+            assert_eq!(r.status, expected(allowed), "invite {label}: {}", r.body);
+            // Give the group to a person with less, then to the actor themself.
+            let target = e
+                .person(&format!("target{n}@example.test"), &["ReadOne"])
+                .await;
+            let url = format!("/verwaltung/api/benutzer/{}/gruppen", target.id);
+            let r = e.post(who, &url, json!({"gruppen": [name]})).await;
+            assert_eq!(r.status, expected(allowed), "give {label}: {}", r.body);
+            if !allowed {
+                assert_eq!(e.groups_of(target.id).await, ["ReadOne"], "{label}");
+                let url = format!("/verwaltung/api/benutzer/{}/gruppen", who.id);
+                let r = e.post(who, &url, json!({"gruppen": [actor, name]})).await;
+                assert_eq!(r.status, StatusCode::FORBIDDEN, "self {label}: {}", r.body);
+                assert_eq!(e.groups_of(who.id).await, [*actor], "{label}");
+            }
+            // Touch a person who holds this group: change, lock, unlock, new link, remove.
+            let holder = e.person(&format!("holder{n}@example.test"), &[name]).await;
+            let base = format!("/verwaltung/api/benutzer/{}", holder.id);
+            let r = e
+                .post(
+                    who,
+                    &format!("{base}/gruppen"),
+                    json!({"gruppen": ["ReadOne"]}),
+                )
+                .await;
+            assert_eq!(r.status, expected(allowed), "take {label}: {}", r.body);
+            let holder = e.person(&format!("other{n}@example.test"), &[name]).await;
+            let base = format!("/verwaltung/api/benutzer/{}", holder.id);
+            let r = e.post(who, &format!("{base}/link"), json!({})).await;
+            assert_eq!(r.status, expected(allowed), "link {label}: {}", r.body);
+            let r = e.post(who, &format!("{base}/sperren"), json!({})).await;
+            assert_eq!(r.status, expected(allowed), "lock {label}: {}", r.body);
+            assert_eq!(e.is_disabled(holder.id).await, allowed, "{label}");
+            // A locked person keeps their rights: unlocking them needs the same.
+            if !allowed {
+                benutzer::sperren(&e.st, holder.id, None, Utc::now())
+                    .await
+                    .unwrap();
+            }
+            let r = e.post(who, &format!("{base}/entsperren"), json!({})).await;
+            assert_eq!(r.status, expected(allowed), "unlock {label}: {}", r.body);
+            if !allowed {
+                benutzer::entsperren(&e.st, holder.id, None, Utc::now())
+                    .await
+                    .unwrap();
+            }
+            let r = e.post(who, &format!("{base}/remove"), json!({})).await;
+            assert_eq!(r.status, expected(allowed), "remove {label}: {}", r.body);
+            // The only customer: removing locks the access, the assignment stays for unlocking.
+            assert_eq!(e.is_disabled(holder.id).await, allowed, "remove {label}");
+
+            // A new group with these rights, and editing the existing one.
+            let choice = match scope {
+                None => json!({"alle": true}),
+                Some(ids) => json!({"alle": false, "ids": ids}),
+            };
+            let r = e
+                .post(
+                    who,
+                    "/verwaltung/api/gruppen",
+                    json!({"name": format!("Copy{n}"), "rechte": rights, "newsletter": choice}),
+                )
+                .await;
+            assert_eq!(r.status, expected(allowed), "create {label}: {}", r.body);
+            let r = e
+                .post(
+                    who,
+                    &format!("/verwaltung/api/gruppen/{gid}/rechte"),
+                    json!({"rechte": rights, "newsletter": choice}),
+                )
+                .await;
+            assert_eq!(r.status, expected(allowed), "edit {label}: {}", r.body);
+        }
+    }
+}
+
+#[tokio::test]
+async fn editing_a_group_cannot_widen_it_beyond_the_actor() {
+    let l = limits().await;
+    let e = &l.e;
+    let (_, lead_one, _) = &l.actors[2];
+    let url = format!("/verwaltung/api/gruppen/{}/rechte", l.groups["ReadOne"].0);
+    for body in [
+        // Another right, then more newsletters.
+        json!({"rechte": ["kontakte.lesen", "kontakte.export"], "newsletter": {"alle": false, "ids": [e.n1]}}),
+        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": true}}),
+        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [e.n1, e.n2]}}),
+    ] {
+        let r = e.post(lead_one, &url, body.clone()).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{body}: {}", r.body);
+    }
+    let g = benutzer::gruppen(&e.st)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|g| g.name == "ReadOne")
+        .unwrap();
+    assert_eq!(g.rechte, ["kontakte.lesen"]);
+    assert_eq!((g.alle_newsletter, g.newsletter), (false, vec![e.n1]));
+}
+
+#[tokio::test]
+async fn removing_is_its_own_action_and_keeps_other_customers() {
+    let l = limits().await;
+    let e = &l.e;
+    let (_, lead, _) = &l.actors[1];
+    let target = e.person("away@example.test", &["ReadOne"]).await;
+    let base = format!("/verwaltung/api/benutzer/{}", target.id);
+    // Saving no group is no hidden way of removing.
+    let r = e
+        .post(lead, &format!("{base}/gruppen"), json!({"gruppen": []}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = e
+        .post(
+            lead,
+            "/verwaltung/api/benutzer",
+            json!({"email": "none@example.test", "name": "N", "gruppen": []}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // Nobody removes themself.
+    let r = e
+        .post(
+            lead,
+            &format!("/verwaltung/api/benutzer/{}/remove", lead.id),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // Without the right to manage people: nothing.
+    let r = e.post(&target, &format!("{base}/remove"), json!({})).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    // Member of a second customer: only the membership here ends, and the answer does not tell.
+    let other =
+        sqlx::query("INSERT INTO mandanten (name, kennung) VALUES ('Zweitkunde', 'zweitkunde')")
+            .execute(e.st.pool())
+            .await
+            .unwrap()
+            .last_insert_id();
+    sqlx::query("INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
+        .bind(other)
+        .bind(target.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let r = e.post(lead, &format!("{base}/remove"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({"ergebnis": "entfernt"}));
+    assert!(!e.is_disabled(target.id).await);
+    assert!(e.groups_of(target.id).await.is_empty());
+    let left: Vec<u64> =
+        sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ?")
+            .bind(target.id)
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, [other]);
+    // Gone here, so there is nothing left to remove.
+    let r = e.post(lead, &format!("{base}/remove"), json!({})).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // Only customer: the access is locked with the same answer.
+    let alone = e.person("alone@example.test", &["ReadOne"]).await;
+    let r = e
+        .post(
+            lead,
+            &format!("/verwaltung/api/benutzer/{}/remove", alone.id),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.json(), json!({"ergebnis": "entfernt"}), "{}", r.body);
+    assert!(e.is_disabled(alone.id).await);
+}
+
+#[tokio::test]
+async fn lists_say_what_the_person_may_change() {
+    let l = limits().await;
+    let e = &l.e;
+    let (_, lead_one, _) = &l.actors[2];
+    let v = e.get(lead_one, "/verwaltung/api/benutzer").await.json();
+    assert_eq!(v["assignable_groups"], json!(["LeadOne", "ReadOne"]), "{v}");
+    for b in v["benutzer"].as_array().unwrap() {
+        let own = b["email"] == "actor-leadone@example.test";
+        assert_eq!(b["changeable"], own, "{b}");
+        assert_eq!(b["removable"], false, "{b}");
+    }
+    let v = e.get(lead_one, "/verwaltung/api/gruppen").await.json();
+    for g in v["gruppen"].as_array().unwrap() {
+        let may = g["name"] == "LeadOne" || g["name"] == "ReadOne";
+        assert_eq!(g["changeable"], may, "{g}");
+    }
+    assert_eq!(
+        v["own_rights"]["kontakte.lesen"],
+        json!({"alle": false, "ids": [e.n1]}),
+        "{v}"
+    );
+    assert_eq!(
+        v["own_rights"]["gruppen.verwalten"],
+        json!({"alle": true, "ids": []}),
+        "{v}"
+    );
+    assert!(v["own_rights"].get("kontakte.export").is_none(), "{v}");
+}
+
+// ---------------------------------------------------------------- Chat never more than the administration
+
+/// Every tool and the right the same action needs in the administration (`None`: only lists the choices).
+const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
+    ("bericht", "assistent.lesen", Some("versand.lesen")),
+    ("newsletter_liste", "assistent.lesen", Some("versand.lesen")),
+    ("kunden", "assistent.lesen", None),
+    ("check_draft", "assistent.lesen", Some("versand.lesen")),
+    // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
+    ("people", "assistent.lesen", None),
+    ("person_customers", "assistent.versenden", None),
+    ("customer_assign", "assistent.versenden", None),
+    ("tags", "assistent.lesen", Some("kontakte.lesen")),
+    ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
+    ("optin_ways", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "customer_link_check",
+        "assistent.lesen",
+        Some("einstellungen.lesen"),
+    ),
+    (
+        "entwurf_speichern",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "test_mail_senden",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "freigeben",
+        "assistent.versenden",
+        Some("versand.freigeben"),
+    ),
+    ("anhalten", "assistent.versenden", Some("versand.freigeben")),
+    (
+        "fortsetzen",
+        "assistent.versenden",
+        Some("versand.freigeben"),
+    ),
+    (
+        "import_mailchimp",
+        "assistent.versenden",
+        Some("import.ausfuehren"),
+    ),
+    (
+        "foto_uebernehmen",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    // Name; identifier and confirmation mail need `newsletter.verwalten` (`matrix_newsletter_aendern_…`).
+    ("newsletter_aendern", "assistent.versenden", None),
+    (
+        "tag_setzen",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
+    (
+        "tag_speichern",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "tag_loeschen",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "optin_way_save",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "optin_way_delete",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "optin_way_test",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "optin_way_publish",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "optin_way_link_address",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+];
+
+#[tokio::test]
+async fn matrix_every_tool_needs_the_right_of_the_administration() {
+    const DENIED: &str = "Dafür fehlt dir das Recht.";
+    let e = Env::neu().await;
+    // The list of the test must cover every tool the assistant offers.
+    let r = e
+        .mcp
+        .handle_fuer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, None)
+        .await
+        .unwrap();
+    let offered: BTreeSet<&str> = r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    let listed: BTreeSet<&str> = CHAT_RIGHTS.iter().map(|(t, _, _)| *t).collect();
+    assert_eq!(offered, listed);
+    let all: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
+    // The first account set up at the server manages all customers: not one of the people under test.
+    e.gruppe("Operator", &all, None).await;
+    e.person("operator@example.test", &["Operator"]).await;
+    for (i, (tool, chat, ui)) in CHAT_RIGHTS.iter().enumerate() {
+        let Some(ui) = ui else { continue };
+        // Everything except the right of the administration: refused. Only chat and that right: through.
+        for (label, rights, may) in [
+            (
+                "without",
+                all.iter().filter(|r| *r != ui).copied().collect(),
+                false,
+            ),
+            ("with", vec![*chat, *ui], true),
+        ] {
+            let (name, rights): (String, Vec<&str>) = (format!("{label}{i}"), rights);
+            e.gruppe(&name, &rights, None).await;
+            let w = e.person(&format!("{name}@example.test"), &[&name]).await;
+            let args = json!({"id": 999, "newsletter": e.n1});
+            let (failed, text) = werkzeug(&e, &w, tool, args).await;
+            assert_eq!(text == DENIED, !may, "{tool} {label} {ui}: {failed} {text}");
+        }
+    }
+}
+
+#[test]
+fn chat_right_to_write_promises_no_more_than_the_other_boxes() {
+    assert_eq!(
+        benutzer::recht_name("assistent.versenden"),
+        "Im Chat arbeiten, soweit die anderen Häkchen es erlauben"
+    );
 }
