@@ -2470,7 +2470,9 @@ async fn mixed(e: &Env) -> Vec<u64> {
     let _ = fresh;
     let never = e.id("never@example.test").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.unsubscribe_contact(left, e.t()).await.unwrap();
+    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+        .await
+        .unwrap();
     let dead = e.subscriber("dead@example.test").await;
     sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE id = ?")
         .bind(dead)
@@ -2619,7 +2621,9 @@ async fn newsletter_tag_is_the_subscription_itself() {
     e.eingetragen("interested@example.test", "shop").await;
     let interested = e.id("interested@example.test").await;
     let left = e.subscriber("left@example.test").await;
-    e.st.unsubscribe_contact(left, e.t()).await.unwrap();
+    e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
+        .await
+        .unwrap();
     let _ = shop;
     let targets = e.get(Some(&w), &format!("{ASSIGN}/targets")).await.ok();
     assert_eq!(targets[0]["newsletter"], true, "{targets}");

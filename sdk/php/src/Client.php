@@ -63,6 +63,7 @@ final class Client
      * @param string $source origin, e.g. `website-footer` (default `website`)
      * @param string $honeypot content of a hidden field; filled means a bot, nothing happens
      * @param string|null $readerIp IP of the reader; null = from `$_SERVER` via {@see ReaderIp}
+     * @param string $newsletter key of the newsletter; empty = the default newsletter
      * @throws ConfigurationException|RejectedException|TransportException
      */
     public function subscribe(
@@ -72,13 +73,14 @@ final class Client
         string $source = '',
         string $honeypot = '',
         ?string $readerIp = null,
+        string $newsletter = '',
     ): Result {
         return $this->send('subscribe', [
             'email' => $email,
             'consent' => $consent,
             'website' => $honeypot,
             'source' => $source,
-        ], $turnstile, $readerIp);
+        ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter]), $turnstile, $readerIp);
     }
 
     /**

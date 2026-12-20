@@ -88,9 +88,15 @@ pub(crate) async fn pass(
     let mut sent = 0;
     for row in due {
         let customer = store.fuer(row.mandant_id);
-        let Some(server) = customer.mailserver_fuer(None).await? else {
+        let Some(mut server) = customer.mailserver_fuer(None).await? else {
             continue;
         };
+        // A signup confirmation goes out with the sender of the one newsletter, as on the public form.
+        if row.tag_id == 0
+            && let Some((id, _)) = customer.newsletter_target().await?
+        {
+            server = customer.newsletter(id).await?.absender(&server);
+        }
         let counts = store.send_counts_je_mailserver(now).await?;
         if !server
             .grenzen
@@ -251,6 +257,7 @@ async fn build(
             .await?;
         return Ok(Some(crate::mailer::confirm_mail(
             sender,
+            None,
             &email,
             &crate::links::confirm_link(&base, &row.token),
         )));

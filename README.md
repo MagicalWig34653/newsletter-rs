@@ -14,6 +14,11 @@ direkt im Mail-Programm.
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
   direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
+- **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/anmelden` eine Auswahl mit Haken je Newsletter;
+  `/anmelden/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
+  einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abmelden; die Abmeldeseite
+  bietet danach „Auch von allen anderen Newslettern abmelden“. Mit nur einem Newsletter sieht alles aus wie unten
+  beschrieben. Ein zweiter Newsletter lässt sich noch nicht in der Verwaltung anlegen (Stufe D).
 - **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
@@ -32,7 +37,7 @@ direkt im Mail-Programm.
   Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
   künftige Mail.
 - **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/abmelden` ohne Link aufgerufen, kann man
-  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Newsletter abbestellen“, mit
+  seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Vom Newsletter abmelden“, mit
   `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
   niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
   IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.
@@ -87,11 +92,11 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/anmelden`, `/bestaetigen`, `/abmelden` | Oberfläche |
+| GET | `/anmelden`, `/anmelden/{kennung}`, `/bestaetigen`, `/abmelden` | Oberfläche |
 | POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
-| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, Links zu Datenschutz und Impressum |
+| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
 | POST | `/api/anmelden` | Anmeldung (JSON) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |

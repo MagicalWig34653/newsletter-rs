@@ -726,7 +726,7 @@ await rahmen.waitFor();
 assert.equal(await rahmen.getAttribute('sandbox'), '', 'sandbox muss leer sein (keine Skripte, Formulare, Same-Origin)');
 const inhalt = rahmen.contentFrame();
 await inhalt.getByRole('heading', { name: 'Sommerfest der Beispielpraxis' }).waitFor();
-await inhalt.getByText('Newsletter abbestellen').waitFor();
+await inhalt.getByText('Vom Newsletter abmelden').waitFor();
 assert.equal(await inhalt.locator('body').getAttribute('data-gelaufen'), null, 'Skript im Mail-HTML wurde ausgeführt');
 assert.ok(blockierteSkripte >= 1, 'Die Sandbox hat das Skript im Mail-HTML nicht blockiert');
 assert.equal(await inhalt.locator('h1').evaluate((e) => getComputedStyle(e).color), 'rgb(0, 84, 163)', 'eingebetteter Stil fehlt');
@@ -748,7 +748,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
   await p.setViewportSize(groesse);
 }
 await vorschau.getByRole('button', { name: 'Text' }).click();
-await vorschau.getByText('Newsletter abbestellen:').waitFor();
+await vorschau.getByText('Vom Newsletter abmelden:').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 // Fehler beim Holen der Vorschau: Meldung mit Knopf zum Wiederholen; beim Wiederholen sieht man, dass geladen wird.
 let vorschauKaputt = true;
@@ -1811,7 +1811,7 @@ await leserin.getByRole('button', { name: /bestätigen/i }).click();
 await h1(leserin, 'Sie sind angemeldet');
 const willkommen = await mail(mitglied, 'Willkommen');
 await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
-await leserin.getByRole('button', { name: /abbestellen|abmelden/i }).click();
+await leserin.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);

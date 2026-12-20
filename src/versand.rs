@@ -1008,8 +1008,14 @@ pub async fn send_test(
         .await
         .map_err(|e| e.to_string())?
         .ok_or(KEIN_MAILSERVER)?;
+    let newsletter = store
+        .newsletter_von_versand(id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let ms = newsletter.absender(&ms);
     let mut m = crate::mailer::campaign_mail(
         &ms.absender_name,
+        newsletter.liste(),
         &crate::fotos::to_customer_address(&c, &s.public_url, &basis),
         &probe,
         &basis,
@@ -1043,7 +1049,8 @@ pub async fn send_test(
         }
     );
     // Statt eines Links, der ins Leere führt, ein Hinweis; keine List-Unsubscribe-Kopfzeilen.
-    let footer = crate::mailer::reader_footer(&ms.absender_name, &c, &basis, "test");
+    let footer =
+        crate::mailer::reader_footer(&ms.absender_name, newsletter.liste(), &c, &basis, "test");
     let (link, label) = (footer.link, footer.label);
     let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
     m.body = format!(
@@ -1053,8 +1060,11 @@ pub async fn send_test(
     );
     m.html = m.html.map(|h| {
         let h = h.replace(
-            &format!("<a href=\"{link}\">{label}</a>"),
-            &format!("{label} {ersatz}"),
+            &format!(
+                "<a href=\"{link}\">{}</a>",
+                crate::hilfe::html_escape(&label)
+            ),
+            &format!("{} {ersatz}", crate::hilfe::html_escape(&label)),
         );
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -1083,7 +1093,12 @@ pub async fn send_test(
 
 /// Die Mail für die Vorschau der Verwaltung: derselbe Aufbau wie beim Versand (`campaign_mail`), nur mit einem
 /// Platzhalter-Token im Abmelde-Link statt des Tokens eines Lesers.
-pub fn vorschau_mail(absender_name: &str, c: &Campaign, basis: &str) -> crate::mailer::Mail {
+pub fn vorschau_mail(
+    absender_name: &str,
+    liste: Option<&str>,
+    c: &Campaign,
+    basis: &str,
+) -> crate::mailer::Mail {
     let platzhalter = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1099,7 +1114,7 @@ pub fn vorschau_mail(absender_name: &str, c: &Campaign, basis: &str) -> crate::m
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    crate::mailer::campaign_mail(absender_name, c, &platzhalter, basis)
+    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis)
 }
 
 /// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
@@ -1385,10 +1400,29 @@ async fn pass(
             }
         };
         // Still wanted? Checked right before sending, the person may have left since the release.
+        // With several newsletters the subscription of this campaign's newsletter counts, and its link goes along.
+        let newsletter = store.newsletter_von_versand(cid).await?;
         // The campaign as this person sees it: a tag mail names only the tags they entered themselves.
         let mut view = campaign.clone();
         let skip = if campaign.tag_id.is_none() {
-            (contact.status != crate::store::STATUS_SUBSCRIBED).then_some("abgemeldet")
+            let mut subscribed = contact.status == crate::store::STATUS_SUBSCRIBED;
+            if subscribed && newsletter.liste().is_some() {
+                // nl-frei: Systemlauf: Versandschleife, Abo genau dieses Versands
+                let entry: Option<(String, Option<String>)> = sqlx::query_as(
+                    "SELECT status, unsubscribe_token FROM abos WHERE contact_id = ? AND newsletter_id = ?",
+                )
+                .bind(kid)
+                .bind(newsletter.id)
+                .fetch_optional(&mut *tx)
+                .await?;
+                match entry {
+                    Some((status, token)) if status == crate::store::STATUS_SUBSCRIBED => {
+                        contact.unsubscribe_token = token
+                    }
+                    _ => subscribed = false,
+                }
+            }
+            (!subscribed).then_some("abgemeldet")
         } else {
             let mut mine = vec![];
             let mut token: Option<String> = None;
@@ -1450,12 +1484,13 @@ async fn pass(
             .await?;
         tx.commit().await?;
 
-        let ms = &server[&ms_id];
+        let ms = &newsletter.absender(&server[&ms_id]);
         let basis = kunden
             .get(&campaign.mandant_id)
             .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
         let mail = crate::mailer::campaign_mail(
             &ms.absender_name,
+            newsletter.liste(),
             &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,

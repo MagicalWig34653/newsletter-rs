@@ -1583,6 +1583,44 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
   das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
   **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
+
+- **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
+  in derselben Transaktion: angemeldet, sobald ein Abo angemeldet ist, sonst bereinigt, sonst abgemeldet vor wartend.
+  Bei genau einem Newsletter ist der Spiegel eins zu eins; Import und Verwaltung schreiben dort weiter `contacts`, und
+  `newsletter migrate` gleicht nur diese Kunden ab. Grund: keine zweite Fassung der Anmeldung, der Rückweg bleibt bis zum
+  zweiten Newsletter möglich, und eine Abmeldung bei einem von mehreren Newslettern übersteht jedes Update.
+- **Namen und Texte:** Bei nur einem Newsletter bleiben Mails, Seiten und Texte wie bisher (Texte des Kunden; „Newsletter 1“
+  taucht nirgends auf), bis auf das Wort für den Abmeldeweg (nächster Punkt). Ab zwei nennen Mails und Seiten den
+  Newsletter; seine eigenen Texte und sein Absender gelten, leere Felder kommen vom Kunden.
+- **Ein Wort für den Abmeldeweg:** überall „abmelden“ (Mail-Fuß, Betreff, Seite, Knopf, Ergebnis), nicht daneben
+  „abbestellen“; so steht es in Konzept und Entwurf 15. Gilt auch bei nur einem Newsletter.
+- **Einwilligung:** In der Auswahl ist der Haken je Newsletter die Einwilligung, nichts ist vorab angekreuzt (außer dem
+  Newsletter, dessen Seite `/anmelden/<kennung>` man öffnet). Grenze für Bestätigungs-Mails je Person und Newsletter.
+- **Ohne Angabe** (ältere Aufrufer, Website ohne `newsletter`): der einzige öffentliche, sonst der Standard.
+- **Verwaltung „Abmelden“:** nur die Abos der erlaubten Newsletter; wer alle darf, meldet die Person ganz ab (Karte 339BEF4F).
+- **Noch nicht (Stufe D):** Farbe und Logo je Newsletter, Website-Schlüssel und Turnstile je Newsletter, eigener
+  Mailserver je Newsletter. Import und „Empfänger hinzufügen“ legen für neue Personen das Abo im
+  gewählten Newsletter an (Karte BF7B5858); ändert der Import den Stand einer bekannten Person, steht das bei mehreren
+  Newslettern noch an `contacts`. Stufe D muss das vor dem Anlegen eines zweiten Newsletters in die Abos ziehen.
+- **Zusammen mit der Vormerkung (Status `ohne`):** Ein `ohne`-Abo ist kein Abo: Abmelden ändert es nicht, und beim
+  Spiegeln zählt jedes andere Abo mehr. Die Anmeldung gibt einer vorgemerkten Person ihren Abmelde-Link.
+- **Tags (Karten BD23868F, 1214D1B3):** Tags hängen an der Person und ändern kein Abo; die Zuordnung Person ↔ Newsletter
+  bleibt in `src/abos.rs` gekapselt.
+
+## 2026-12-19 – Stufe C mit dem Stand von main zusammengeführt (Karte CD5DB3F6)
+
+- **Ohne Bestätigungs-Mail** (Formular-Einstellung aus `main`) läuft über denselben Anmeldeweg je Abo (`signup_abos`),
+  nicht über einen zweiten. Grund: eine Regel an einer Stelle; wer bei einem Newsletter abgemeldet ist, kommt auch dort
+  nur per Klick zurück.
+- **Abmelden** hat eine Stelle: `unsubscribe_abos` (`src/abos.rs`), für öffentliche Wege und Verwaltung. Ersetzt die
+  Regel aus B30C77D5 an `contacts`, die nur noch der Spiegel ist.
+- **Kunden-Adressen:** `/anmelden/<kennung>` und die Links jedes Abos gelten auch dort.
+- **Noch offen für Stufe D** (vor dem Anlegen eines zweiten Newsletters): Auf der Seite auf der Website des Kunden
+  (Adresse in Mails, Weg A) fehlt nach dem Abmelden das Angebot „von allen abmelden“, und sie nennt den Newsletter
+  nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
+- **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
+  Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
 
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 

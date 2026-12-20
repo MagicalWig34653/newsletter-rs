@@ -340,12 +340,18 @@ impl Store {
         }
         match confirmation {
             Confirmation::None if !confirmed(tx, p).await? => Ok(Some(Skip::Unconfirmed)),
-            Confirmation::Email
-                if tag.is_none() && self.bestaetigung_gesperrt(p.id, now).await? =>
-            {
+            Confirmation::Email if tag.is_none() && self.confirm_blocked(p.id, now).await? => {
                 Ok(Some(Skip::RecentlyMailed))
             }
             _ => Ok(None),
+        }
+    }
+
+    /// Whether the signup confirmation for the one newsletter went out recently.
+    async fn confirm_blocked(&self, contact: u64, now: DateTime<Utc>) -> Result<bool, StoreError> {
+        match self.newsletter_target().await? {
+            Some((id, _)) => self.bestaetigung_gesperrt(contact, id, now).await,
+            None => Ok(false),
         }
     }
 
@@ -479,7 +485,8 @@ impl Store {
                     }
                     Some(_) => {}
                 }
-                self.unsubscribe_contact(contact_id, now).await?;
+                self.abmelden_im_umfang(contact_id, &crate::rechte::Umfang::Alle, now)
+                    .await?;
                 if all {
                     self.withdraw_all_tags(contact_id, now).await?;
                 }
