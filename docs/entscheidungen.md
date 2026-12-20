@@ -2010,3 +2010,9 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   nicht rausging (502 bzw. `mail_sent: false`); die Person ist dann trotzdem angelegt.
 - **Die Bestätigung der Mail-Rückfrage bleibt:** Nur das Anlegen ohne Mail braucht keine, es geht ja keine Mail raus.
 
+
+## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
+- **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
+  grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
+- **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
+  führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
