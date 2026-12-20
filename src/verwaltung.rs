@@ -2948,7 +2948,11 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(e) => return store_fehler("Kunde lesen", e),
         },
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &c, &basis);
+    let view = match st.footer_view(&c).await {
+        Ok(v) => v,
+        Err(e) => return store_fehler("Empfänger lesen", e),
+    };
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
@@ -3071,12 +3075,14 @@ async fn tag_draft_gate(
     }
 }
 
-/// Not yet saved choice whose recipients the draft wants to know: `?ids=1,2&match=all`.
+/// Not yet saved choice whose recipients the draft wants to know: `?ids=1,2&match=all&versand=7`. The draft says which
+/// newsletter's subscribers count.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct TagSelection {
     ids: String,
     r#match: Option<String>,
+    versand: Option<u64>,
 }
 
 /// The tags a draft can go to, each with the number of recipients, plus the number for a selection.
@@ -3092,7 +3098,7 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
     };
     let mut rows = vec![];
     for t in &tags {
-        match st.tag_counts(&[t.id], false).await {
+        match st.tag_counts(&[t.id], false, q.versand).await {
             Ok(n) => rows.push(
                 json!({"id": t.id, "name": t.name, "recipients": n.recipients,
                                       "without_proof": n.without_proof}),
@@ -3108,7 +3114,7 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         .filter(|id| tags.iter().any(|t| t.id == *id))
         .collect();
     let selection = match st
-        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"))
+        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
         .await
     {
         Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),

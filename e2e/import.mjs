@@ -137,11 +137,11 @@ await shoot('import-done', p.getByRole('heading', { name: '2. Bericht' }));
 
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await p.locator('table').getByRole('link', { name: 'tags-anna@example.test' }).click();
-await p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
-await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
+await p.getByText('„Kurse“ wurde aus Mailchimp übernommen.').waitFor();
+await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen.').waitFor();
 // No system name on the contact page.
 assert.ok(!(await p.getByRole('main').innerText()).includes('mailchimp-import'), 'system name on the contact page');
-await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.'));
+await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen.'));
 
 // ---------------------------------------------------------------- second run changes nothing
 await openImport();
@@ -149,6 +149,41 @@ assert.deepEqual(await rows(), ['Kurse 3 0', 'Rundbrief Herbst 1 0', 'Vortrag, a
 assert.equal(await p.getByTestId('import-ergaenzt').count(), 0);
 
 assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
+
+// ---------------------------------------------------------------- send to the imported tag (card 5D74036B)
+// The tag is a recipient filter: all three imported subscribers carry „Kurse“ and get the mail.
+const SUBJECT = 'Neue Kurse im Januar';
+await p.goto(`${BASE}/verwaltung/drafts`);
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByLabel('Betreff').fill(SUBJECT);
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
+const audience = p.getByRole('group', { name: 'Empfänger' });
+await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
+await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
+// The preview has loaded: the footer is the newsletter's.
+await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
+await shoot('send-choose-tag', audience);
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Kurse“.').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+const { mail } = postfach(MAILPIT_API);
+const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
+assert.match(testMail, /an 3 Personen mit dem Tag „Kurse“/);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+const releaseButton = p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' });
+await shoot('send-release', releaseButton);
+await releaseButton.click();
+await p.getByText('Empfänger: Tag „Kurse“').waitFor();
+for (const who of ['anna', 'bert', 'clara']) {
+  const text = await mail(`tags-${who}@example.test`, SUBJECT);
+  // A subscriber reached through the filter gets the newsletter's footer, not one about an entry they never made.
+  assert.match(text, /abonniert haben/);
+  link(text, '/abmelden');
+  assert.doesNotMatch(text, /eingetragen|vormerkung/);
+}
+await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await shoot('send-done', p.getByRole('heading', { level: 1 }));
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (Mailchimp import with tags) green.');

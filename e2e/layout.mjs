@@ -175,14 +175,47 @@ if (!LAYOUT_REPORT_ONLY) {
     const mailHeight = (await preview.locator('iframe').boundingBox()).height;
     assert.ok(mailHeight >= 250, `mail view only ${mailHeight} px high ${at}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    const textHeight = (await p.getByLabel('Text', { exact: true }).boundingBox()).height;
-    assert.ok(textHeight >= 120, `text field only ${textHeight} px high ${at}`);
+    // The field the newsletter is written in: about as many lines as before the columns (14).
+    const text = p.getByLabel('Text', { exact: true });
+    const textHeight = (await text.boundingBox()).height;
+    const wanted = size.height >= 900 ? 298 : 260;
+    assert.ok(textHeight >= wanted, `text field only ${textHeight} px high ${at}, wanted ${wanted}`);
     await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // reachable below the text field
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+    // Who gets it is said in the column; the tags to choose from open on request, without the page scrolling.
+    const send = p.getByRole('region', { name: 'Versand', exact: true });
+    await onScreen(send.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
+    const tag = send.getByRole('checkbox', { name: /Sommerfest/ });
+    assert.equal(await tag.isVisible(), false, `tag choice open before it was asked for ${at}`);
+    await send.getByRole('button', { name: 'Ändern', exact: true }).click();
+    await onScreen(send.getByRole('button', { name: 'Fertig', exact: true }), `close the tag choice ${at}`);
+    await tag.scrollIntoViewIfNeeded();
+    await onScreen(tag, `tag to choose ${at}`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls with the tag choice open ${at}`);
+    await send.getByRole('button', { name: 'Fertig', exact: true }).click();
+    await tag.waitFor({ state: 'hidden' });
+    // Test mail, code and release stay in view with the tag choice closed again.
+    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
   }
+  // Who may only look gets the preview, and all of it: down to the note below the mail.
+  await post('gruppen', { name: 'Nur lesen', beschreibung: 'Darf nur ansehen', rechte: ['versand.lesen'] });
+  await post('benutzer', { name: 'Nora Nur', email: 'nora.nur@example.test', gruppen: ['Nur lesen'] });
+  const viewer = await (await browser.newContext({ locale: 'de-DE', viewport: SIZES[1] })).newPage();
+  await passkeyEinrichten(viewer, (await mail('nora.nur@example.test', '')).match(/https?:\/\/\S+/)[0]);
+  await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+  for (const size of SIZES) {
+    await viewer.setViewportSize(size);
+    await viewer.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    const preview = viewer.getByRole('region', { name: 'Vorschau' });
+    const at = `for a viewer at ${size.width}x${size.height}`;
+    await onScreen(preview.locator('iframe'), `mail view ${at}`);
+    await onScreen(preview.getByText('Mailprogramme stellen manches anders dar.'), `note below the mail ${at}`);
+    assert.ok(await viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls ${at}`);
+  }
+  await viewer.context().close();
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
   await p.goto(`${BASE}/verwaltung/empfaenger`);

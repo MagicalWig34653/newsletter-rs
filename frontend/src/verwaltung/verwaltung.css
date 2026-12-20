@@ -241,6 +241,14 @@
   }
 }
 
+.audience-toggle {
+  display: none;
+}
+/* Stacked, the sentence on who gets the mail follows the choice; side by side it and the button stay above it. */
+.audience-said {
+  order: 1;
+}
+
 /* Side by side (draft, campaign): every column is as high as the rest of the window and scrolls on its own, so the
    preview and the actions stay where they are. */
 @media (min-width: 1280px) and (min-height: 640px) {
@@ -325,7 +333,7 @@
   /* Draft form: the text field takes the height that is left, the button of a new or paused draft stays in view. */
   .page-columns .draft-form {
     flex: 1 0 auto;
-    gap: 0.75rem;
+    gap: 0.625rem;
     padding: 1rem;
   }
   .page-columns .draft-text,
@@ -334,12 +342,13 @@
     flex: 1 1 0;
     flex-direction: column;
   }
+  /* The text field takes the height that is left, but stays about as high as 14 lines; below that the column scrolls. */
   .page-columns .draft-text > div {
-    min-height: 10.75rem;
+    min-height: 19rem;
   }
   .page-columns .draft-text textarea {
     flex: 1 1 0;
-    min-height: 7.5rem;
+    min-height: 16.25rem;
     field-sizing: fixed;
     resize: none;
   }

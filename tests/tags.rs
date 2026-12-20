@@ -16,6 +16,7 @@ use axum::http::{Request, StatusCode};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use http_body_util::BodyExt;
 use newsletter::benutzer;
+use newsletter::import;
 use newsletter::installation::Installation;
 use newsletter::mailer::Mail;
 use newsletter::mailserver::MANDANT;
@@ -1700,8 +1701,11 @@ async fn audience(e: &Env, w: &Wer) -> u64 {
         let t = e.anmeldung(email).await;
         e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
     }
-    let hand = e.st.contact_by_email("hand@example.test").await.unwrap().id;
-    e.legacy_hand_tag(hand, tag).await;
+    let hand = e.st.contact_by_email("hand@example.test").await.unwrap();
+    e.st.unsubscribe(hand.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    e.legacy_hand_tag(hand.id, tag).await;
     tag
 }
 
@@ -1716,7 +1720,7 @@ fn recipients_of(mails: &[Mail]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn send_to_a_tag_reaches_only_people_with_their_own_entry() {
+async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     let e = env().await;
     let w = e.verwalter().await;
     let tag = audience(&e, &w).await;
@@ -2055,6 +2059,9 @@ async fn two_tags(e: &Env, w: &Wer) -> (u64, u64) {
             e.st.contact_by_email(&format!("{who}@example.test"))
                 .await
                 .unwrap();
+        if let Some(token) = c.unsubscribe_token.as_deref() {
+            e.st.unsubscribe(token, e.t()).await.unwrap();
+        }
         e.legacy_hand_tag(c.id, tag).await;
     }
     (shop, course)
@@ -2976,4 +2983,289 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
         .mcp(None, "group_delete", json!({"group": "Presse"}))
         .await;
     assert!(!err, "{text}");
+}
+
+// ---------------------------------------------------------------- A tag is a recipient filter (card 5D74036B)
+
+/// Imports subscribers with the tag through the real Mailchimp import.
+async fn import_tagged(e: &Env, addresses: &[&str], tag: &str) {
+    let mut csv = String::from("Email Address,OPTIN_TIME,CONFIRM_TIME,TAGS\n");
+    for a in addresses {
+        csv.push_str(&format!(
+            "{a},2024-07-01 12:00:00,2024-07-01 12:05:00,{tag}\n"
+        ));
+    }
+    let file = import::lesen(
+        import::Art::Angemeldet,
+        "a.csv",
+        csv.as_bytes(),
+        chrono_tz::UTC,
+    )
+    .unwrap();
+    let options = import::Optionen {
+        einwilligung_version: "mailchimp-import".into(),
+        ohne_bestaetigung_ueberspringen: false,
+        ausfuehren: true,
+        umfang: newsletter::rechte::Umfang::Alle,
+        ziel: None,
+        tags: import::TagRights::ALL,
+    };
+    import::importieren(&e.st, vec![file], &options, e.t())
+        .await
+        .unwrap();
+}
+
+/// The link of a subscriber's mail, without the token's length being fixed.
+fn newsletter_token(body: &str) -> String {
+    let marker = format!("{PUBLIC}/abmelden?token=");
+    let rest = body
+        .split_once(&marker)
+        .unwrap_or_else(|| panic!("no unsubscribe link: {body}"))
+        .1;
+    rest.split_whitespace().next().unwrap().to_string()
+}
+
+async fn one_click(e: &Env, path: String) -> Resp {
+    e.send(
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("List-Unsubscribe=One-Click"))
+            .unwrap(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kurse").await;
+    let other = e.tag(&w, "Sonstiges").await;
+    import_tagged(&e, &["imported@example.test", "gone@example.test"], "Kurse").await;
+    let gone = e.st.contact_by_email("gone@example.test").await.unwrap();
+    e.st.unsubscribe(gone.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    let hand = e.subscriber("hand@example.test").await;
+    e.legacy_hand_tag(hand, tag).await;
+    e.subscriber("self@example.test").await;
+    e.eingetragen("self@example.test", "kurse").await;
+    e.eingetragen("interested@example.test", "kurse").await;
+    e.subscriber("untagged@example.test").await;
+    // Only preregistered (for another tag): the hand-set tag gives no consent.
+    e.eingetragen("other-only@example.test", "sonstiges").await;
+    let only = e.id("other-only@example.test").await;
+    e.legacy_hand_tag(only, tag).await;
+    // Not yet confirmed.
+    e.anmeldung("pending@example.test").await;
+    let pending = e.id("pending@example.test").await;
+    e.legacy_hand_tag(pending, tag).await;
+    assert_ne!(tag, other);
+
+    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    assert_eq!(
+        choices["tags"][0],
+        json!({"id": tag, "name": "Kurse", "recipients": 4, "without_proof": 3})
+    );
+
+    let draft = json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tags": [tag]});
+    let id = e
+        .post(Some(&w), "/verwaltung/api/versaende", draft.clone())
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let d = e
+        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .await
+        .ok();
+    assert_eq!(
+        (&d["empfaenger_bei_freigabe"], &d["without_proof"]),
+        (&json!(4), &json!(3))
+    );
+
+    // Preview and test mail show the footer a subscriber gets: the tag is only a filter.
+    let p = e
+        .post(Some(&w), "/verwaltung/api/versaende/vorschau", draft)
+        .await
+        .ok();
+    let text = p["text"].as_str().unwrap();
+    assert!(text.contains("abonniert haben"), "{text}");
+    assert!(!text.contains("eingetragen"), "{text}");
+    let (code, test_mail) = test_and_code(&e, &w, id).await;
+    assert!(
+        test_mail.body.contains("an 4 Personen mit dem Tag „Kurse“"),
+        "{}",
+        test_mail.body
+    );
+    assert!(
+        test_mail.body.contains("abonniert haben"),
+        "{}",
+        test_mail.body
+    );
+    assert!(!test_mail.body.contains("token="), "{}", test_mail.body);
+
+    // The assistant says the same number.
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "entwurf_speichern",
+            json!({"betreff": "Über MCP", "text": "x", "tags": ["Kurse"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(text.contains("4 Personen mit dem Tag „Kurse“"), "{text}");
+    assert!(text.contains("3 weitere Personen"), "{text}");
+
+    let released = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            json!({"code": code}),
+        )
+        .await
+        .ok();
+    assert_eq!(released["sendungen"], 4);
+    let mails = run_delivery(&e).await;
+    assert_eq!(
+        recipients_of(&mails),
+        [
+            "hand@example.test",
+            "imported@example.test",
+            "interested@example.test",
+            "self@example.test"
+        ]
+    );
+    let mail_to = |who: &str| mails.iter().find(|m| m.to == who).unwrap();
+    for who in ["imported@example.test", "hand@example.test"] {
+        let m = mail_to(who);
+        assert!(m.body.contains("abonniert haben"), "{}", m.body);
+        assert!(!m.body.contains("/vormerkung/"), "{}", m.body);
+        assert!(!m.body.contains("Kurse"), "{}", m.body);
+        newsletter_token(&m.body);
+    }
+    for who in ["self@example.test", "interested@example.test"] {
+        let m = mail_to(who);
+        assert!(m.body.contains("für „Kurse“ eingetragen"), "{}", m.body);
+        assert!(m.body.contains("/vormerkung/abmelden?token="), "{}", m.body);
+    }
+
+    // Unsubscribing from the newsletter in a tag mail ends the sends to the tag, too.
+    let t = newsletter_token(&mail_to("imported@example.test").body);
+    let r = one_click(&e, format!("/abmelden?token={t}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        e.send_to_tag(&w, tag, "Zweiter").await,
+        [
+            "hand@example.test",
+            "interested@example.test",
+            "self@example.test"
+        ]
+    );
+}
+
+/// The rows as the import of v0.14.0 wrote them: nothing has to be imported again.
+#[tokio::test]
+async fn tags_imported_by_the_previous_version_count_after_the_update() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kurse").await;
+    for sql in [
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (1, 'old-import@example.test', 'subscribed', 'mailchimp-import', 'old-token')",
+        "INSERT INTO abos (contact_id, newsletter_id, status, source, unsubscribe_token) \
+         SELECT c.id, n.id, 'subscribed', 'mailchimp-import', c.unsubscribe_token FROM contacts c \
+         JOIN newsletters n ON n.mandant_id = c.mandant_id",
+        "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) \
+         SELECT c.id, t.id, '2026-12-20 17:00:00', 'import' FROM contacts c JOIN tags t ON t.mandant_id = c.mandant_id",
+    ] {
+        sqlx::query(sql).execute(e.st.pool()).await.unwrap();
+    }
+    assert_eq!(
+        e.send_to_tag(&w, tag, "Nach dem Update").await,
+        ["old-import@example.test"]
+    );
+}
+
+#[tokio::test]
+async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let shop = e.tag(&w, "Shop").await;
+    let courses = e.tag(&w, "Kurse").await;
+    // A subscriber and a preregistered person, both entered themselves for the shop and carry a hand-set tag.
+    e.subscriber("self@example.test").await;
+    e.eingetragen("self@example.test", "shop").await;
+    e.eingetragen("interested@example.test", "shop").await;
+    for who in ["self@example.test", "interested@example.test"] {
+        let id = e.id(who).await;
+        e.legacy_hand_tag(id, courses).await;
+    }
+    let id =
+        e.st.create_campaign("Shop offen", "Text", None, e.t())
+            .await
+            .unwrap();
+    e.st.set_campaign_tags(id, &[shop, courses], false)
+        .await
+        .unwrap();
+    e.st.approve_campaign(id, e.t()).await.unwrap();
+    let mails = e.delivered().await;
+    for who in ["self@example.test", "interested@example.test"] {
+        let m = mails
+            .iter()
+            .find(|m| m.to == who && m.subject == "Shop offen")
+            .unwrap();
+        let link = format!("{}.{id}", token(&m.body, "abmelden"));
+        if who == "self@example.test" {
+            let page = e
+                .get(None, &format!("/api/interesse/abmelden?token={link}"))
+                .await
+                .ok();
+            assert_eq!(page["tag"], "Kurse und Shop");
+        }
+        let r = one_click(&e, format!("/vormerkung/abmelden?token={link}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    assert!(
+        e.send_to_tag(&w, courses, "Kurse danach").await.is_empty(),
+        "nobody may get mail again"
+    );
+    let status = |who: &'static str| {
+        let e = &e;
+        async move { e.st.contact_by_email(who).await.unwrap().status }
+    };
+    assert_eq!(status("self@example.test").await, "subscribed");
+    // Without a subscription the hand-set tag never causes a mail, so it stays with the person.
+    assert_eq!(
+        e.zahl(
+            "SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
+             WHERE c.email = 'interested@example.test'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_tag_send_reaches_only_subscribers_of_its_newsletter() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kurse").await;
+    import_tagged(&e, &["first@example.test", "second@example.test"], "Kurse").await;
+    for sql in [
+        "INSERT INTO newsletters (mandant_id, kennung, name, standard, akzentfarbe, ueberschrift, einleitung, knopf, thema, \
+         rueckmeldung_an, pruefadressen) SELECT mandant_id, 'zweiter', 'Zweiter', NULL, akzentfarbe, ueberschrift, einleitung, \
+         knopf, thema, rueckmeldung_an, pruefadressen FROM newsletters WHERE standard = 1",
+        // second@ moves to the second newsletter.
+        "UPDATE abos a JOIN contacts c ON c.id = a.contact_id JOIN newsletters n ON n.kennung = 'zweiter' \
+         SET a.newsletter_id = n.id WHERE c.email = 'second@example.test'",
+    ] {
+        sqlx::query(sql).execute(e.st.pool()).await.unwrap();
+    }
+    assert_eq!(
+        e.send_to_tag(&w, tag, "Nur der erste").await,
+        ["first@example.test"]
+    );
 }

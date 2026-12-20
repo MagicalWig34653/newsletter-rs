@@ -135,7 +135,7 @@
   // Without rights for all newsletters the list stays empty.
   async function loadTags() {
     tagsFailed = false;
-    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
+    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', `versaende/tags${neu ? '' : `?versand=${id}`}`);
     if (r.status !== 200) {
       tagsFailed = true;
       return;
@@ -435,7 +435,7 @@
           <form class="draft-form flex flex-col gap-4 rounded-xl border p-5" onsubmit={submit} novalidate>
             <h2 class="m-0 text-base">Inhalt</h2>
             <div class="draft-text">
-              <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
+              <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
                 <Textarea id="text" rows={14} bind:value={text} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
               </Feld>
             </div>
@@ -470,7 +470,7 @@
               </button>
             {/if}
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
-              <DraftRecipients bind:picked bind:match {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} changed={audienceChanged} editable={!resume} isNew={neu} {busy} />
+              <DraftRecipients bind:picked bind:match {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
                 {#if auswahl.length > 1}
                   <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
