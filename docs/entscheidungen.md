@@ -1878,6 +1878,13 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
   gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
 
+## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
+
+Entscheidung: Tests schlafen keine feste Zeit, um etwas abzuwarten. „Es passiert nichts“ wird geprüft, nachdem
+eine danach angestoßene Kontrollaktion durch denselben Weg angekommen ist (`wait_for_outbox`,
+`wait_for_delivery_pass` in `tests/e2e.rs`); sonst wird der Zustand abgefragt (mit Obergrenze).
+Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen verschenkt.
+
 ## 2026-12-20 – Alles später bearbeitbar (Karte D3F4F627)
 
 - **Entscheidung (Auftrag Lino 20.12.):** Ein angehaltener Versand lässt sich in Betreff, Text und HTML ändern, nicht
