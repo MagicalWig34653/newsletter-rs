@@ -525,7 +525,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
         width = await picture.evaluate((img) => (img.complete ? img.naturalWidth : 0));
         if (!width) await p.waitForTimeout(100);
       }
-      assert.equal(width, 600, `${device}/${scheme}: the image of the accepted draft is not shown`);
+      // The same URL stands at 1x and 2x, so Chromium may report either density; 0 means not shown.
+      assert.ok(width === 600 || width === 300, `${device}/${scheme}: the image of the accepted draft is not shown (${width})`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
       if (!dir) continue;
       // The preview sits below the header on the phone: bring its picture into view.

@@ -173,6 +173,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
     const textHeight = (await p.getByLabel('Text', { exact: true }).boundingBox()).height;
     assert.ok(textHeight >= 120, `text field only ${textHeight} px high ${at}`);
+    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // not behind the save bar
     await onScreen(p.getByRole('button', { name: 'Speichern', exact: true }), `save ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);

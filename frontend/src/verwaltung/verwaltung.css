@@ -307,7 +307,7 @@
   }
   /* Framed and cut in the middle of a line, so that it reads as a list that goes on. */
   .page-columns .draft-tags {
-    max-height: 7.25rem;
+    max-height: 6.125rem;
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -320,7 +320,7 @@
     flex-direction: column;
   }
   .page-columns .draft-text > div {
-    min-height: 12rem;
+    min-height: 10.75rem;
   }
   .page-columns .draft-text textarea {
     flex: 1 1 0;
