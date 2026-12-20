@@ -230,7 +230,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
-        .route("/verwaltung/page-preview/{token}", get(page_preview_document))
+        .route(
+            "/verwaltung/page-preview/{token}",
+            get(page_preview_document),
+        )
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
         .route(
@@ -3069,7 +3072,10 @@ async fn stored_preview(
     let mut r = Html(html).into_response();
     let k = r.headers_mut();
     if let Some(csp) = csp {
-        k.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(csp));
+        k.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(csp),
+        );
     }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r

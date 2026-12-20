@@ -969,26 +969,39 @@ mod tests {
         let html = render_page(&blocks, &Context::new("#0054a3"));
         assert!(!html.contains("style="), "{html}");
         assert!(!html.contains("<table"), "{html}");
-        assert!(html.contains("<h2 class=\"page-heading\">Willkommen &lt;b&gt;</h2>"), "{html}");
+        assert!(
+            html.contains("<h2 class=\"page-heading\">Willkommen &lt;b&gt;</h2>"),
+            "{html}"
+        );
         assert!(
             html.contains("<p class=\"page-text page-center\">Hallo <strong>Sie</strong>, <a class=\"page-link\" href=\"{{signup_link}}\">neu anmelden</a>.</p>"),
             "{html}"
         );
-        assert!(html.contains("<ul class=\"page-list page-center\">"), "{html}");
+        assert!(
+            html.contains("<ul class=\"page-list page-center\">"),
+            "{html}"
+        );
         assert!(
             html.contains("<p class=\"page-actions\"><a class=\"page-button\" href=\"{{signup_link}}\">Zur Anmeldung</a></p>"),
             "{html}"
         );
-        assert!(html.contains("<div class=\"page-note\"><p class=\"page-text\">Spam-Ordner?</p></div>"), "{html}");
+        assert!(
+            html.contains("<div class=\"page-note\"><p class=\"page-text\">Spam-Ordner?</p></div>"),
+            "{html}"
+        );
         assert!(html.contains("<hr class=\"page-divider\">"), "{html}");
-        assert!(html.contains("<div class=\"page-spacer-small\" aria-hidden=\"true\"></div>"), "{html}");
+        assert!(
+            html.contains("<div class=\"page-spacer-small\" aria-hidden=\"true\"></div>"),
+            "{html}"
+        );
     }
 
     #[test]
     fn page_images_load_over_their_link_even_when_embedded_in_mails() {
         let ctx = with_images();
         let html = render_page(
-            &parse(r#"[{"type":"image","media":2,"embed":true,"link":"https://example.test/x"}]"#).unwrap(),
+            &parse(r#"[{"type":"image","media":2,"embed":true,"link":"https://example.test/x"}]"#)
+                .unwrap(),
             &ctx,
         );
         assert!(

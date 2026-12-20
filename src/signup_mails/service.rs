@@ -170,7 +170,11 @@ impl Target {
             &self.topic,
             public_url,
         );
-        render_page(t, &values, &crate::mail_blocks::Context::new(self.customer.farbe()))
+        render_page(
+            t,
+            &values,
+            &crate::mail_blocks::Context::new(self.customer.farbe()),
+        )
     }
 
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
@@ -227,10 +231,8 @@ impl Target {
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
         if self.kind.is_page() {
-            let page = self.sample_page(
-                &self.draft().unwrap_or_else(|| self.current()),
-                public_url,
-            );
+            let page =
+                self.sample_page(&self.draft().unwrap_or_else(|| self.current()), public_url);
             v["preview"] = json!({"subject": page.title, "text": preview.body, "html": null});
         }
         v
@@ -373,7 +375,9 @@ pub async fn test(
         if t.draft().is_some() {
             ctx.store.signup_mail_tested(newsletter, kind, now).await?;
         }
-        let title = t.sample_page(&t.draft().unwrap_or_else(|| t.current()), ctx.public_url).title;
+        let title = t
+            .sample_page(&t.draft().unwrap_or_else(|| t.current()), ctx.public_url)
+            .title;
         return Ok((read(ctx, newsletter, kind).await?, title));
     }
     let Some(ms) = ctx.store.mailserver_standard(ctx.store.mandant()).await? else {

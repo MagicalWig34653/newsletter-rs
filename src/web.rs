@@ -1962,7 +1962,13 @@ async fn confirmed_page(
         ),
         None => None,
     };
-    Ok(reader_page(a, &kunde, n.as_ref(), crate::signup_mails::Kind::PageConfirmed).await)
+    Ok(reader_page(
+        a,
+        &kunde,
+        n.as_ref(),
+        crate::signup_mails::Kind::PageConfirmed,
+    )
+    .await)
 }
 
 /// Welcome mail after a confirmation (only a greeting: the subscription counts even if it fails).

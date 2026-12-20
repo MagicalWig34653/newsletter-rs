@@ -81,7 +81,10 @@ impl Kind {
     pub fn is_page(self) -> bool {
         matches!(
             self,
-            Kind::PagePending | Kind::PageConfirmed | Kind::PageUnsubscribed | Kind::PageLinkExpired
+            Kind::PagePending
+                | Kind::PageConfirmed
+                | Kind::PageUnsubscribed
+                | Kind::PageLinkExpired
         )
     }
 
@@ -172,7 +175,9 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
     match kind {
         Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß",
         Kind::Welcome => "Abmeldelink, Impressum und Datenschutz im Fuß",
-        Kind::UnsubscribeLink => "Abmeldelink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß",
+        Kind::UnsubscribeLink => {
+            "Abmeldelink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß"
+        }
         Kind::PageUnsubscribed => {
             "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
              abmelden“, Links zu Impressum und Datenschutz"
@@ -254,7 +259,9 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             if !known.iter().any(|p| p.code == code) {
                 return Err((
                     field,
-                    format!("Unbekannter Platzhalter {code}. In dieser {where_} gibt es: {allowed}."),
+                    format!(
+                        "Unbekannter Platzhalter {code}. In dieser {where_} gibt es: {allowed}."
+                    ),
                 ));
             }
         }
@@ -423,9 +430,12 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
             page(
                 "Sie sind angemeldet",
                 vec![
-                    text_block(&format!("Vielen Dank! Ab jetzt erhalten Sie {what}{topic}.")),
+                    text_block(&format!(
+                        "Vielen Dank! Ab jetzt erhalten Sie {what}{topic}."
+                    )),
                     Block::Note {
-                        text: "Abmelden können Sie sich jederzeit über den Link in jeder E-Mail.".into(),
+                        text: "Abmelden können Sie sich jederzeit über den Link in jeder E-Mail."
+                            .into(),
                     },
                 ],
             )
@@ -1146,10 +1156,7 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
         }
     };
     let several = n.is_some_and(|n| n.liste().is_some());
-    let topic = n.map_or_else(
-        || p.customer.texte().topic,
-        |n| n.texte(p.customer).topic,
-    );
+    let topic = n.map_or_else(|| p.customer.texte().topic, |n| n.texte(p.customer).topic);
     let default = || default_template(kind, several, !topic.trim().is_empty());
     let t = match n {
         Some(n) => store
@@ -1165,7 +1172,11 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
         signup_link: format!("{}/anmelden", p.base.trim_end_matches('/')),
         ..Values::default()
     };
-    render_page(&t, &values, &crate::mail_blocks::Context::new(p.customer.farbe()))
+    render_page(
+        &t,
+        &values,
+        &crate::mail_blocks::Context::new(p.customer.farbe()),
+    )
 }
 
 /// The page after signing up for several newsletters at once (fixed text).
@@ -1406,7 +1417,11 @@ mod tests {
             ..values()
         };
         let p = render_page(&t, &v, &crate::mail_blocks::Context::new("#0054a3"));
-        assert!(p.html.contains("href=\"https://n.example.test/anmelden\""), "{}", p.html);
+        assert!(
+            p.html.contains("href=\"https://n.example.test/anmelden\""),
+            "{}",
+            p.html
+        );
         assert!(p.html.contains("7 Tage"), "{}", p.html);
     }
 
@@ -1424,7 +1439,11 @@ mod tests {
             "a@example.test",
         );
         assert_eq!(m.subject, "Vom Newsletter abmelden");
-        assert!(m.body.contains("https://n.example.test/abmelden?token=x"), "{}", m.body);
+        assert!(
+            m.body.contains("https://n.example.test/abmelden?token=x"),
+            "{}",
+            m.body
+        );
         let broken = Template {
             text: "Hallo".into(),
             ..t
