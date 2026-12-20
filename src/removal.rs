@@ -99,6 +99,65 @@ pub async fn delete_newsletter(
     Ok(name)
 }
 
+/// Removes everything of a customer in the order of the foreign keys, then the people who only belonged to it and
+/// the customer itself. The caller holds the transaction and has checked who may do this.
+pub(crate) async fn wipe_customer(
+    tx: &mut MySqlConnection,
+    id: u64,
+    persons: &[u64],
+) -> Result<(), StoreError> {
+    // nl-frei: only who manages all customers (`superadmin_gate`); deletes exactly this customer
+    each(
+        &mut *tx,
+        &[
+            // Reports of other customers keep their lines when a recipient moved here and goes now.
+            "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id JOIN campaigns s ON s.id = d.campaign_id \
+             SET d.contact_id = NULL WHERE c.mandant_id = ? AND s.mandant_id <> ?",
+            // A photo that a send of another customer shows stays with that customer.
+            "UPDATE fotos f SET f.mandant_id = COALESCE((SELECT MIN(s.mandant_id) FROM campaigns s \
+               WHERE s.mandant_id <> ? AND LOCATE(f.token, COALESCE(s.body_html, '')) > 0), f.mandant_id) \
+             WHERE f.mandant_id = ?",
+            "DELETE FROM campaigns WHERE mandant_id = ?",
+            "DELETE FROM confirmation_queue WHERE mandant_id = ?",
+            "DELETE FROM tag_anmeldungen WHERE mandant_id = ?",
+            "DELETE FROM former_form_customers WHERE customer_id = ? \
+             OR public_id IN (SELECT public_id FROM optin_ways WHERE mandant_id = ?)",
+            "DELETE FROM optin_ways WHERE mandant_id = ?",
+            "DELETE FROM contact_groups WHERE mandant_id = ?",
+            "DELETE FROM contacts WHERE mandant_id = ?",
+            "DELETE FROM moved_tags WHERE new_tag_id IN (SELECT id FROM tags WHERE mandant_id = ?)",
+            "DELETE FROM tags WHERE mandant_id = ?",
+            "DELETE FROM abos WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
+            "UPDATE campaigns SET newsletter_id = NULL \
+             WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
+            "DELETE FROM newsletters WHERE mandant_id = ?",
+            "DELETE FROM mailserver WHERE mandant_id = ?",
+            "DELETE FROM fotos WHERE mandant_id = ?",
+            "DELETE FROM user_groups WHERE mandant_id = ?",
+            "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
+            "DELETE FROM audit_log WHERE mandant_id = ?",
+            "DELETE FROM customer_delete_codes WHERE customer_id = ?",
+        ],
+        id,
+    )
+    .await?;
+    for person in persons {
+        each(
+            &mut *tx,
+            &[
+                "UPDATE users SET created_by = NULL WHERE created_by = ?",
+                "DELETE FROM passkey_challenges WHERE user_id = ?",
+                "DELETE FROM users WHERE id = ?",
+            ],
+            *person,
+        )
+        .await?;
+    }
+    // Takes its own addresses and shared-server releases with it (cascade).
+    each(&mut *tx, &["DELETE FROM mandanten WHERE id = ?"], id).await?;
+    Ok(())
+}
+
 /// Deletes a customer with everything that belongs to it, including the people who only belong to it. The first
 /// customer cannot be deleted: sign-in and invitation mails go through it.
 pub async fn delete_customer(
@@ -149,54 +208,7 @@ pub async fn delete_customer(
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
-    // nl-frei: deletion without a caller yet; whoever calls it has to pass `superadmin_gate`.
-    each(
-        &mut tx,
-        &[
-            // Reports of other customers keep their lines when a recipient moved here and goes now.
-            "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id JOIN campaigns s ON s.id = d.campaign_id \
-             SET d.contact_id = NULL WHERE c.mandant_id = ? AND s.mandant_id <> ?",
-            // A photo that a send of another customer shows stays with that customer.
-            "UPDATE fotos f SET f.mandant_id = COALESCE((SELECT MIN(s.mandant_id) FROM campaigns s \
-               WHERE s.mandant_id <> ? AND LOCATE(f.token, COALESCE(s.body_html, '')) > 0), f.mandant_id) \
-             WHERE f.mandant_id = ?",
-            "DELETE FROM campaigns WHERE mandant_id = ?",
-            "DELETE FROM confirmation_queue WHERE mandant_id = ?",
-            "DELETE FROM tag_anmeldungen WHERE mandant_id = ?",
-            "DELETE FROM former_form_customers WHERE customer_id = ? \
-             OR public_id IN (SELECT public_id FROM optin_ways WHERE mandant_id = ?)",
-            "DELETE FROM optin_ways WHERE mandant_id = ?",
-            "DELETE FROM contact_groups WHERE mandant_id = ?",
-            "DELETE FROM contacts WHERE mandant_id = ?",
-            "DELETE FROM moved_tags WHERE new_tag_id IN (SELECT id FROM tags WHERE mandant_id = ?)",
-            "DELETE FROM tags WHERE mandant_id = ?",
-            "DELETE FROM abos WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
-            "UPDATE campaigns SET newsletter_id = NULL \
-             WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
-            "DELETE FROM newsletters WHERE mandant_id = ?",
-            "DELETE FROM mailserver WHERE mandant_id = ?",
-            "DELETE FROM fotos WHERE mandant_id = ?",
-            "DELETE FROM user_groups WHERE mandant_id = ?",
-            "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
-            "DELETE FROM audit_log WHERE mandant_id = ?",
-        ],
-        id,
-    )
-    .await?;
-    for person in &persons {
-        each(
-            &mut tx,
-            &[
-                "UPDATE users SET created_by = NULL WHERE created_by = ?",
-                "DELETE FROM passkey_challenges WHERE user_id = ?",
-                "DELETE FROM users WHERE id = ?",
-            ],
-            *person,
-        )
-        .await?;
-    }
-    // Takes its own addresses and shared-server releases with it (cascade).
-    each(&mut tx, &["DELETE FROM mandanten WHERE id = ?"], id).await?;
+    wipe_customer(&mut tx, id, &persons).await?;
     protokollieren(
         &mut *tx,
         MANDANT,

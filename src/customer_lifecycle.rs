@@ -44,7 +44,7 @@ async fn lock(c: &mut MySqlConnection, id: u64) -> Result<Row, StoreError> {
     .ok_or(StoreError::NotFound)?;
     if id == MANDANT {
         return Err(StoreError::State(
-            "Der erste Kunde lässt sich nicht stilllegen oder löschen: Über ihn laufen die Anmelde- und \
+            "Der erste Newsletter lässt sich nicht stilllegen oder löschen: Über ihn laufen die Anmelde- und \
              Einladungsmails."
                 .into(),
         ));
@@ -54,6 +54,19 @@ async fn lock(c: &mut MySqlConnection, id: u64) -> Result<Row, StoreError> {
         key,
         archived,
     })
+}
+
+/// Stops the released and running sends of the newsletter; nothing new goes out until someone resumes them.
+async fn pause_sends(c: &mut MySqlConnection, id: u64) -> Result<(), StoreError> {
+    // nl-frei: only who manages all newsletters (`superadmin_gate`); pauses every send of exactly this one
+    sqlx::query(
+        "UPDATE campaigns SET status = 'paused', pause_reason = NULL \
+         WHERE mandant_id = ? AND status IN ('approved', 'sending')",
+    )
+    .bind(id)
+    .execute(c)
+    .await?;
+    Ok(())
 }
 
 pub async fn is_archived(st: &Store, id: u64) -> Result<bool, StoreError> {
@@ -90,14 +103,7 @@ pub async fn archive(
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    // nl-frei: nur wer alle Kunden verwaltet; hält alle Versände des Kunden an
-    sqlx::query(
-        "UPDATE campaigns SET status = 'paused', pause_reason = NULL \
-         WHERE mandant_id = ? AND status IN ('approved', 'sending')",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    pause_sends(&mut tx, id).await?;
     protokollieren(
         &mut *tx,
         id,
@@ -207,12 +213,6 @@ async fn summary(c: &mut MySqlConnection, id: u64, name: String) -> Result<Delet
 pub async fn deletion(st: &Store, id: u64) -> Result<Deletion, StoreError> {
     let mut tx = st.pool().begin().await?;
     let row = lock(&mut tx, id).await?;
-    if !row.archived {
-        return Err(StoreError::State(format!(
-            "Legen Sie „{}“ zuerst still. Erst dann lässt sich der Kunde löschen.",
-            row.name
-        )));
-    }
     summary(&mut tx, id, row.name).await
 }
 
@@ -227,18 +227,14 @@ pub async fn delete(
 ) -> Result<Deletion, StoreError> {
     let mut tx = st.pool().begin().await?;
     let row = lock(&mut tx, id).await?;
-    if !row.archived {
-        return Err(StoreError::State(format!(
-            "Legen Sie „{}“ zuerst still. Erst dann lässt sich der Kunde löschen.",
-            row.name
-        )));
-    }
     if confirm_name.trim() != row.name {
         return Err(StoreError::State(format!(
             "Der Name stimmt noch nicht überein: {}",
             row.name
         )));
     }
+    // Running and released sends stop first, so nothing new goes out while the data is deleted.
+    pause_sends(&mut tx, id).await?;
     let done = summary(&mut tx, id, row.name.clone()).await?;
     if done.mails_in_flight > 0 {
         return Err(StoreError::State(
@@ -268,56 +264,7 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     }
-    // Order follows the foreign keys. Each statement takes the customer ID once per `?`.
-    // nl-frei: nur wer alle Kunden verwaltet; löscht genau diesen Kunden
-    for sql in [
-        // Reports of other customers keep their numbers when a recipient moved here and goes now.
-        "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id JOIN campaigns s ON s.id = d.campaign_id \
-         SET d.contact_id = NULL WHERE c.mandant_id = ? AND s.mandant_id <> ?",
-        // A photo that a send of another customer shows stays with that customer.
-        "UPDATE fotos f SET f.mandant_id = COALESCE((SELECT MIN(s.mandant_id) FROM campaigns s \
-           WHERE s.mandant_id <> ? AND LOCATE(f.token, COALESCE(s.body_html, '')) > 0), f.mandant_id) \
-         WHERE f.mandant_id = ?",
-        "DELETE FROM campaigns WHERE mandant_id = ?",
-        "DELETE FROM confirmation_queue WHERE mandant_id = ?",
-        "DELETE FROM tag_anmeldungen WHERE mandant_id = ?",
-        "DELETE FROM former_form_customers WHERE customer_id = ? \
-         OR public_id IN (SELECT public_id FROM optin_ways WHERE mandant_id = ?)",
-        "DELETE FROM optin_ways WHERE mandant_id = ?",
-        "DELETE FROM contact_groups WHERE mandant_id = ?",
-        "DELETE FROM contacts WHERE mandant_id = ?",
-        "DELETE FROM moved_tags WHERE new_tag_id IN (SELECT id FROM tags WHERE mandant_id = ?)",
-        "DELETE FROM tags WHERE mandant_id = ?",
-        "DELETE FROM abos WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
-        "UPDATE campaigns SET newsletter_id = NULL \
-         WHERE newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?)",
-        "DELETE FROM newsletters WHERE mandant_id = ?",
-        "DELETE FROM mailserver WHERE mandant_id = ?",
-        "DELETE FROM fotos WHERE mandant_id = ?",
-        "DELETE FROM user_groups WHERE mandant_id = ?",
-        "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
-        "DELETE FROM audit_log WHERE mandant_id = ?",
-        "DELETE FROM customer_delete_codes WHERE customer_id = ?",
-    ] {
-        let mut query = sqlx::query(sql);
-        for _ in 0..sql.matches('?').count() {
-            query = query.bind(id);
-        }
-        query.execute(&mut *tx).await?;
-    }
-    for person in &persons {
-        for sql in [
-            "UPDATE users SET created_by = NULL WHERE created_by = ?",
-            "DELETE FROM passkey_challenges WHERE user_id = ?",
-            "DELETE FROM users WHERE id = ?",
-        ] {
-            sqlx::query(sql).bind(person).execute(&mut *tx).await?;
-        }
-    }
-    sqlx::query("DELETE FROM mandanten WHERE id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    crate::removal::wipe_customer(&mut tx, id, &persons).await?;
     protokollieren(
         &mut *tx,
         MANDANT,

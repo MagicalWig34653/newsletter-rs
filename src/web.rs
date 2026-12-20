@@ -618,7 +618,7 @@ pub(crate) async fn deleted_link(a: &App, key: &str, uri: &axum::http::Uri) -> O
 pub(crate) fn gone_page() -> Response {
     plain_page(
         StatusCode::OK,
-        "Diese Adresse bekommt keine Mails mehr.",
+        "Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.",
         "Den Newsletter, aus dem dieser Link stammt, gibt es nicht mehr. Sie müssen nichts tun.",
         "",
     )

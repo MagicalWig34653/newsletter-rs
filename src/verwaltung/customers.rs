@@ -1,4 +1,4 @@
-//! Page "Kunden": deactivate, switch on again and delete a customer. Only who manages all customers.
+//! Page "Kunden": deactivate ("Stilllegen"), switch on again and delete a newsletter (customer). Only who manages all customers.
 
 use super::{BESTAETIGUNG_EXPORT, bestaetigt, koerper, ok, store_fehler, superadmin};
 use crate::customer_lifecycle as lifecycle;
@@ -21,7 +21,7 @@ pub(super) async fn archive(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden still.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter still.");
     let now = (a.o.clock)();
     match lifecycle::archive(&a.o.store, id, "web", Some(s.benutzer.id), now).await {
         Ok(name) => ok(json!({"name": name})),
@@ -34,7 +34,7 @@ pub(super) async fn restore(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> 
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie schalten einen Kunden wieder ein.");
+    bestaetigt!(a, s, "Sie schalten einen Newsletter wieder ein.");
     let now = (a.o.clock)();
     match lifecycle::restore(&a.o.store, id, "web", Some(s.benutzer.id), now).await {
         Ok(name) => ok(json!({"name": name})),
@@ -62,7 +62,7 @@ pub(super) async fn delete(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie löschen einen Kunden endgültig.");
+    bestaetigt!(a, s, "Sie löschen einen Newsletter endgültig.");
     let b: Confirm = koerper!(body);
     // The page shows this case in its own dialog, so it needs a code.
     match lifecycle::deletion(&a.o.store, id).await {

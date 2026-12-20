@@ -10,12 +10,14 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import NewsletterRemove from '../NewsletterRemove.svelte';
 
-  type Kunde = { id: number; name: string; anmeldeseite: string };
+  type Kunde = { id: number; name: string; anmeldeseite: string; first: boolean; archived_at: string | null };
   let kunden = $state<Kunde[] | null>(null);
   let fehler = $state<string | null>(null);
   let meldung = $state<string | null>(null);
   let laeuft = $state(false);
+  let aktionFehler = $state<string | null>(null);
 
   // Ein Dialog für „Neuer Kunde“ (kunde = null) und „Umbenennen“.
   let offen = $state(false);
@@ -30,6 +32,49 @@
     else fehler = r.fehler;
   }
   onMount(laden);
+
+  // Stilllegen, wieder einschalten und endgültig löschen (docs/konzept/newsletter-list.md, „Newsletter löschen“).
+  let removing = $state<Kunde | null>(null);
+  let pausing = $state<number | null>(null);
+
+  async function pause(k: Kunde) {
+    pausing = k.id;
+    meldung = null;
+    fehler = null;
+    const r = await anfrage('POST', `customers/${k.id}/archive`);
+    pausing = null;
+    if (r.status !== 200) {
+      aktionFehler = r.fehler;
+      return;
+    }
+    aktionFehler = null;
+    meldung = `„${k.name}“ ist stillgelegt: keine Anmeldung und kein Versand mehr, die Daten bleiben. Sie können den Newsletter jederzeit wieder einschalten.`;
+    await Promise.all([laden(), sitzungLaden()]);
+  }
+
+  async function resume(k: Kunde) {
+    pausing = k.id;
+    meldung = null;
+    const r = await anfrage('POST', `customers/${k.id}/restore`);
+    pausing = null;
+    if (r.status !== 200) {
+      aktionFehler = r.fehler;
+      return;
+    }
+    aktionFehler = null;
+    meldung = `„${k.name}“ ist wieder eingeschaltet. Angehaltene Versände bleiben angehalten, bis Sie sie fortsetzen.`;
+    await Promise.all([laden(), sitzungLaden()]);
+  }
+
+  async function removed(kind: 'deleted' | 'archived', name: string) {
+    removing = null;
+    aktionFehler = null;
+    meldung =
+      kind === 'deleted'
+        ? `„${name}“ ist gelöscht. Alle Adressen, Nachweise, Entwürfe und Versände sind weg.`
+        : `„${name}“ ist stillgelegt: keine Anmeldung und kein Versand mehr, die Daten bleiben. Sie können den Newsletter jederzeit wieder einschalten.`;
+    await Promise.all([laden(), sitzungLaden()]);
+  }
 
   function oeffnen(k: Kunde | null) {
     kunde = k;
@@ -65,6 +110,7 @@
 </Kopf>
 
 {#if meldung}<div class="mb-4"><Meldung art="ok">{meldung}</Meldung></div>{/if}
+{#if aktionFehler}<div class="mb-4"><Meldung>{aktionFehler}</Meldung></div>{/if}
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
@@ -78,19 +124,31 @@
           <div class="flex flex-wrap items-center gap-2">
             <strong>{k.name}</strong>
             {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
+            {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
           </div>
           <div class="text-sm break-all text-muted-foreground">Anmeldeseite: <a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a></div>
         </div>
         <div class="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} umbenennen">Umbenennen</Button>
-          {#if k.id !== app.sitzung?.mandant.id}
+          {#if k.id !== app.sitzung?.mandant.id && !k.archived_at}
             <Button variant="outline" size="sm" onclick={() => kundeWechseln(k.id)} aria-label="Zu {k.name} wechseln">Wechseln</Button>
+          {/if}
+          {#if k.first}
+            <span class="self-center text-sm text-muted-foreground">Der erste Newsletter bleibt: Über ihn laufen Anmelde- und Einladungsmails.</span>
+          {:else if k.archived_at}
+            <Button variant="outline" size="sm" disabled={pausing === k.id} onclick={() => resume(k)} aria-label="{k.name} wieder einschalten">Wieder einschalten</Button>
+            <Button variant="destructive" size="sm" onclick={() => (removing = k)} aria-label="{k.name} endgültig löschen">Endgültig löschen</Button>
+          {:else}
+            <Button variant="outline" size="sm" disabled={pausing === k.id} onclick={() => pause(k)} aria-label="{k.name} stilllegen">Stilllegen</Button>
+            <Button variant="destructive" size="sm" onclick={() => (removing = k)} aria-label="{k.name} endgültig löschen">Endgültig löschen</Button>
           {/if}
         </div>
       </li>
     {/each}
   </ul>
 {/if}
+
+<NewsletterRemove target={removing} onclose={() => (removing = null)} ondone={removed} />
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="sm:max-w-md">

@@ -203,7 +203,7 @@ impl Server {
             to: to.clone(),
             subject: "Code zum endgültigen Löschen".into(),
             body: format!(
-                "Guten Tag,\n\nder Assistent soll den Kunden „{name}“ endgültig löschen. Das lässt sich nicht \
+                "Guten Tag,\n\nder Assistent soll den Newsletter „{name}“ endgültig löschen. Das lässt sich nicht \
                  rückgängig machen.\n\nCode: {code}\n\nNennen Sie den Code nur, wenn Sie das wirklich wollen. \
                  Er gilt 30 Minuten.\n"
             ),
@@ -467,24 +467,24 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Nur für Personen, die alle Kunden verwalten.",
             "inputSchema": {"type": "object", "properties": {"name": string("Name des Kunden")}, "required": ["name"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_archive", "title": "Kunden stilllegen",
-            "description": "Keine Anmeldungen und Versände mehr, umkehrbar. Erst nach dem Ja der Person \
-                            (confirmation_code). Nur für Personen, die alle Kunden verwalten.",
+        json!({"name": "customer_archive", "title": "Newsletter stilllegen",
+            "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
+                            Person (confirmation_code). Nur für Personen, die alle Kunden verwalten.",
             "inputSchema": {"type": "object", "properties": {"customer": customer, "confirmation_code": code},
                 "required": ["customer"]},
             "annotations": writes(true)}),
-        json!({"name": "customer_restore", "title": "Kunden wieder einschalten",
-            "description": "Schaltet einen stillgelegten Kunden wieder ein. Nur für Personen, die alle Kunden \
+        json!({"name": "customer_restore", "title": "Newsletter wieder einschalten",
+            "description": "Schaltet einen stillgelegten Newsletter wieder ein. Nur für Personen, die alle Kunden \
                             verwalten.",
             "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_consent_proofs", "title": "Einwilligungs-Nachweise eines Kunden",
+        json!({"name": "customer_consent_proofs", "title": "Einwilligungs-Nachweise eines Newsletters",
             "description": "Alle Nachweise als CSV (mit IP-Adressen), zum Sichern vor dem Löschen. Nur für Personen, \
                             die alle Kunden verwalten.",
             "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
             "annotations": reads}),
-        json!({"name": "customer_delete", "title": "Kunden endgültig löschen",
-            "description": "Löscht einen stillgelegten Kunden mit allem, nicht rückgängig zu machen. Erst ohne code \
+        json!({"name": "customer_delete", "title": "Newsletter endgültig löschen",
+            "description": "Löscht einen Newsletter mit allem, nicht rückgängig zu machen (auch ohne vorheriges Stilllegen). Erst ohne code \
                             aufrufen: zeigt, was gelöscht wird, und schickt der Person einen Code per E-Mail. Nur \
                             für Personen, die alle Kunden verwalten.",
             "inputSchema": {"type": "object", "properties": {"customer": customer,
