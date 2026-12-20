@@ -57,7 +57,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
     (
         "benutzer.verwalten",
-        "Personen einladen, sperren und Gruppen zuweisen",
+        "Personen einladen, sperren, entfernen und Gruppen zuweisen",
     ),
     (
         "gruppen.verwalten",

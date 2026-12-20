@@ -56,6 +56,10 @@ assign-images: frontend
 bilder-tags: frontend
 	E2E_NUR_TAGS=1 TAGS_BILDER=$(CURDIR)/docs/bilder/tags scripts/e2e.sh
 
+# Rights limits (who may change and remove whom): states light/dark, desktop/phone, to docs/bilder/rights/.
+rights-images: frontend
+	scripts/rights-images.sh
+
 # Spam assessment on the draft page: every state, light/dark, desktop/phone, to docs/bilder/spam-check/ (also a browser test).
 spam-check-images: frontend
 	mkdir -p docs/bilder/spam-check
