@@ -85,6 +85,7 @@ fn mailserver(host: &str, port: u16) -> Mailserver {
         },
         standard: true,
         updated_at: NaiveDateTime::default(),
+        global: false,
     }
 }
 

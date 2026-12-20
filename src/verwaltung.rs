@@ -1700,9 +1700,11 @@ async fn uebersicht_daten(
     .await?;
     if server.is_empty() {
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
+    } else if default_mail_server.is_none() {
+        warnungen.push(json!({"art": "mailserver", "text": "Noch kein Standard-Mailserver gewählt. Bitte unter „Mailserver“ einen auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
     }
     for m in &server {
-        if m.absender_mit_adresse() {
+        if m.absender_mit_adresse() && !m.global {
             warnungen.push(json!({"art": "absendername", "text": format!("Beim Mailserver „{}“ enthält der Absendername eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Mailserver“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.bezeichnung)}));
         }
         let c = zaehler.get(&m.id).copied().unwrap_or_default();
@@ -4090,7 +4092,51 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
         let n = st.mailserver_in_benutzung(m).await.unwrap_or(0);
         aus.push(m.json(&a.o.schluessel, n));
     }
-    ok(json!({"mailserver": aus}))
+    let mut answer = json!({"mailserver": aus});
+    if s.benutzer.superadmin {
+        match global_servers_json(&a).await {
+            Ok((servers, customers)) => {
+                answer["global_servers"] = servers;
+                answer["customers"] = customers;
+            }
+            Err(e) => return failure("Mailserver lesen", e),
+        }
+    }
+    ok(answer)
+}
+
+/// The shared servers with their releases, and the customers to choose from (operator only).
+async fn global_servers_json(a: &App) -> Result<(Value, Value), StoreError> {
+    let st = &a.o.store;
+    let mut servers = Vec::new();
+    for m in st.global_servers().await? {
+        let (all, releases) = st.global_releases(m.id).await?;
+        let in_use = releases.iter().filter(|r| r.is_default).count() as u64;
+        let mut v = m.full_json(&a.o.schluessel, in_use);
+        v["all_customers"] = json!(all);
+        v["customers"] = json!(releases);
+        servers.push(v);
+    }
+    let customers: Vec<Value> = mandanten::liste(st)
+        .await?
+        .iter()
+        .map(|k| json!({"id": k.id, "name": k.name}))
+        .collect();
+    Ok((json!(servers), json!(customers)))
+}
+
+/// The shared server with this id, if there is one; changing it is for the operator only.
+async fn shared_server(
+    a: &App,
+    s: &Sitzung,
+    id: u64,
+) -> Result<Option<crate::mailserver::Mailserver>, Response> {
+    match a.o.store.global_server(id).await {
+        Ok(m) if s.benutzer.superadmin => Ok(Some(m)),
+        Ok(_) => Err(api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}))),
+        Err(StoreError::NotFound) => Ok(None),
+        Err(e) => Err(store_fehler("Mailserver lesen", e)),
+    }
 }
 
 /// Auswahl für Newsletter: nur Bezeichnung und Absender, für alle, die Newsletter schreiben.
@@ -4100,7 +4146,7 @@ async fn mailserver_auswahl(State(a): St, h: HeaderMap) -> Response {
     match a.o.store.mailserver_liste(s.mandant).await {
         Ok(l) => ok(json!({"mailserver": l.iter().map(|m| json!({
             "id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
-            "absender_adresse": m.absender_adresse, "standard": m.standard,
+            "absender_adresse": m.absender_adresse, "standard": m.standard, "global": m.global,
         })).collect::<Vec<_>>()})),
         Err(e) => failure("Mailserver lesen", e),
     }
@@ -4117,15 +4163,22 @@ async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie legen einen Mailserver an.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    if b.global && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
     if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver anlegen", e);
     }
-    match a
-        .o
-        .store
-        .mailserver_anlegen(s.mandant, &b, &a.o.schluessel, (a.o.clock)())
-        .await
-    {
+    let created = if b.global {
+        a.o.store
+            .global_create(&b, &a.o.schluessel, (a.o.clock)())
+            .await
+    } else {
+        a.o.store
+            .mailserver_anlegen(s.mandant, &b, &a.o.schluessel, (a.o.clock)())
+            .await
+    };
+    match created {
         Ok(id) => {
             log(&a, &s, "mailserver.anlegen", ("mailserver", Some(id)), "").await;
             ok(json!({"ergebnis": "angelegt", "id": id}))
@@ -4145,29 +4198,50 @@ async fn mailserver_aendern(
     let b: crate::mailserver::Eingabe = koerper!(body);
     // Ein schon gespeichertes Ziel bleibt bearbeitbar (Bezeichnung, Absender, Grenzen), solange Server und Port
     // bleiben; ein anderes Ziel wird geprüft.
-    let unveraendert = match a.o.store.fuer(s.mandant).mailserver(id).await {
-        Ok(alt) => alt.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(alt.port) == b.port,
-        Err(e) => return mailserver_fehler("Mailserver ändern", e),
+    let shared = match shared_server(&a, &s, id).await {
+        Ok(m) => m,
+        Err(r) => return r,
     };
+    let is_shared = shared.is_some();
+    let old = match shared {
+        Some(m) => m,
+        None => match a.o.store.fuer(s.mandant).mailserver(id).await {
+            Ok(m) => m,
+            Err(e) => return mailserver_fehler("Mailserver ändern", e),
+        },
+    };
+    let unveraendert =
+        old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
     if !unveraendert && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
     }
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
-        .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
-        .await
-    {
+    let changed = if is_shared {
+        a.o.store
+            .global_update(id, &b, &a.o.schluessel, (a.o.clock)())
+            .await
+    } else {
+        a.o.store
+            .fuer(s.mandant)
+            .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
+            .await
+    };
+    match changed {
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
             // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
-            if let Err(e) =
+            let woken = if is_shared {
+                a.o.store
+                    .wartende_aller_wecken((a.o.clock)())
+                    .await
+                    .map(|_| ())
+            } else {
                 a.o.store
                     .fuer(s.mandant)
                     .wartende_wecken((a.o.clock)())
                     .await
-            {
+                    .map(|_| ())
+            };
+            if let Err(e) = woken {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
             ok(json!({"ergebnis": "gespeichert"}))
@@ -4179,7 +4253,12 @@ async fn mailserver_aendern(
 async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     bestaetigt!(a, s, "Sie löschen einen Mailserver.");
-    match a.o.store.fuer(s.mandant).mailserver_loeschen(id).await {
+    let deleted = match shared_server(&a, &s, id).await {
+        Ok(Some(_)) => a.o.store.global_delete(id).await,
+        Ok(None) => a.o.store.fuer(s.mandant).mailserver_loeschen(id).await,
+        Err(r) => return r,
+    };
+    match deleted {
         Ok(m) => {
             log(
                 &a,
@@ -4219,6 +4298,13 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
+        // The operator checks a shared server before releasing it.
+        Err(StoreError::NotFound) if s.benutzer.superadmin => {
+            match a.o.store.global_server(id).await {
+                Ok(m) => m,
+                Err(e) => return store_fehler("Mailserver lesen", e),
+            }
+        }
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
     let an = s.benutzer.email.clone();

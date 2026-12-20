@@ -1845,7 +1845,7 @@ async fn migrate_zieht_mitgliedschaft_fuer_benutzer_aus_dem_rueckweg_nach() {
 const SERVERS: &str = "/verwaltung/api/mailserver";
 
 fn global_server(extra: Value) -> Value {
-    let mut v = json!({"bezeichnung": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "none",
+    let mut v = json!({"bezeichnung": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
         "benutzer": "relay-konto", "passwort": "geheim-4711", "absender_name": "Beispiel Versand",
         "absender_adresse": "versand@example.test", "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0,
         "global": true, "all_customers": true});
@@ -1904,8 +1904,10 @@ async fn global_mail_server_is_created_once_and_selected_by_every_customer() {
         .post(
             Some(&chef),
             SERVERS,
-            global_server(json!({"customers": [{"customer_id": three, "released": true,
-                "sender_name": "Beispielladen", "sender_address": "laden@example.test"}]})),
+            global_server(
+                json!({"customers": [{"customer_id": three, "released": true,
+                "sender_name": "Beispielladen", "sender_address": "laden@example.test"}]}),
+            ),
         )
         .await
         .ok()["id"]
@@ -1961,9 +1963,13 @@ async fn global_mail_server_is_created_once_and_selected_by_every_customer() {
         "Praxis",
     )["id"]
         .clone();
-    e.post(Some(&chef.bei(1)), &format!("{SERVERS}/{own}/standard"), json!({}))
-        .await
-        .ok();
+    e.post(
+        Some(&chef.bei(1)),
+        &format!("{SERVERS}/{own}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
     let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
     assert_eq!(entry(&list, "mailserver", "Praxis")["standard"], true);
     assert_eq!(entry(&list, "mailserver", "Sammelpost")["standard"], false);
@@ -1975,7 +1981,9 @@ async fn only_the_operator_manages_global_servers_and_customers_never_see_access
     let chef = e.chef().await;
     let two = e.kunde(&chef, "Beispielverein").await;
     let admin = customer_admin(&e, two).await;
-    let r = e.post(Some(&admin), SERVERS, global_server(json!({}))).await;
+    let r = e
+        .post(Some(&admin), SERVERS, global_server(json!({})))
+        .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     let id = e
         .post(
@@ -2008,10 +2016,19 @@ async fn only_the_operator_manages_global_servers_and_customers_never_see_access
     let list = r.ok();
     assert_eq!(entry(&list, "mailserver", "Sammelpost")["global"], true);
     assert!(list.get("global_servers").is_none(), "{list}");
-    for secret in ["relay-konto", "geheim-4711", "127.0.0.1", "2525", "Beispielpraxis"] {
+    for secret in [
+        "relay-konto",
+        "geheim-4711",
+        "127.0.0.1",
+        "2525",
+        "Beispielpraxis",
+    ] {
         assert!(!r.body.contains(secret), "{secret} visible: {}", r.body);
     }
-    for path in [format!("{SERVERS}/{id}"), format!("{SERVERS}/{id}/loeschen")] {
+    for path in [
+        format!("{SERVERS}/{id}"),
+        format!("{SERVERS}/{id}/loeschen"),
+    ] {
         let r = e.post(Some(&admin), &path, global_server(json!({}))).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
     }
@@ -2037,9 +2054,13 @@ async fn a_global_server_in_use_cannot_be_withdrawn_or_deleted() {
         .ok()["id"]
         .as_u64()
         .unwrap();
-    e.post(Some(&chef.bei(two)), &format!("{SERVERS}/{id}/standard"), json!({}))
-        .await
-        .ok();
+    e.post(
+        Some(&chef.bei(two)),
+        &format!("{SERVERS}/{id}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
     let usage = e.get(Some(&chef), SERVERS).await.ok();
     let m = entry(&usage, "global_servers", "Sammelpost");
     assert!(
@@ -2059,9 +2080,13 @@ async fn a_global_server_in_use_cannot_be_withdrawn_or_deleted() {
         assert!(r.status.is_client_error(), "{path}: {}", r.body);
         assert!(r.body.contains("Beispielverein"), "{}", r.body);
     }
-    e.post(Some(&chef.bei(two)), &format!("{SERVERS}/{own}/standard"), json!({}))
-        .await
-        .ok();
+    e.post(
+        Some(&chef.bei(two)),
+        &format!("{SERVERS}/{own}/standard"),
+        json!({}),
+    )
+    .await
+    .ok();
     e.post(Some(&chef), &format!("{SERVERS}/{id}"), withdraw)
         .await
         .ok();
@@ -2111,9 +2136,13 @@ async fn sending_over_a_global_default_uses_the_customers_sender() {
         .await
         .ok()["id"]
         .clone();
-    e.post(Some(&who), &format!("/verwaltung/api/versaende/{v}/test"), json!({}))
-        .await
-        .ok();
+    e.post(
+        Some(&who),
+        &format!("/verwaltung/api/versaende/{v}/test"),
+        json!({}),
+    )
+    .await
+    .ok();
     let (_, test) = e.mail_an("chef@example.test").await;
     let code: String = test
         .body
@@ -2160,7 +2189,7 @@ async fn the_assistant_manages_global_servers_with_the_same_rights() {
         key: test_schluessel(),
     };
     let boss = Some(chef.id);
-    let fields = json!({"label": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "none",
+    let fields = json!({"label": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
         "sender_name": "Beispiel Versand", "sender_address": "versand@example.test"});
     let (failed, text) = werkzeug(&s, Some(admin.id), "mail_server_save", fields.clone()).await;
     assert!(failed, "{text}");
@@ -2186,7 +2215,10 @@ async fn the_assistant_manages_global_servers_with_the_same_rights() {
     let (failed, text) = werkzeug(&s, Some(admin.id), "mail_servers", json!({})).await;
     assert!(!failed, "{text}");
     assert!(text.contains("Sammelpost"), "{text}");
-    assert!(!text.contains("127.0.0.1") && !text.contains("2525"), "{text}");
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("2525"),
+        "{text}"
+    );
     let (failed, text) = werkzeug(
         &s,
         Some(admin.id),
@@ -2195,9 +2227,21 @@ async fn the_assistant_manages_global_servers_with_the_same_rights() {
     )
     .await;
     assert!(!failed, "{text}");
-    assert_eq!(e.mail_an("kunde@example.test").await.0, "versand@example.test");
-    let (_, text) = werkzeug(&s, boss, "mail_servers", json!({"customer": "Beispielverein"})).await;
-    assert!(text.contains("127.0.0.1"), "operator sees the target: {text}");
+    assert_eq!(
+        e.mail_an("kunde@example.test").await.0,
+        "versand@example.test"
+    );
+    let (_, text) = werkzeug(
+        &s,
+        boss,
+        "mail_servers",
+        json!({"customer": "Beispielverein"}),
+    )
+    .await;
+    assert!(
+        text.contains("127.0.0.1"),
+        "operator sees the target: {text}"
+    );
     // The target of a server in use is not redirected through the chat.
     let (failed, text) = werkzeug(
         &s,
@@ -2207,7 +2251,12 @@ async fn the_assistant_manages_global_servers_with_the_same_rights() {
     )
     .await;
     assert!(failed, "{text}");
-    let (failed, text) =
-        werkzeug(&s, boss, "mail_server_delete", json!({"name": "Sammelpost"})).await;
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "mail_server_delete",
+        json!({"name": "Sammelpost"}),
+    )
+    .await;
     assert!(failed && text.contains("Beispielverein"), "{text}");
 }

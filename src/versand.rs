@@ -330,7 +330,7 @@ impl Store {
         // nl-frei: Anlegen: der Aufrufer hat den Newsletter über `ziel_newsletter` im Umfang gewählt
         let r = sqlx::query(
             "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, mailserver_id, newsletter_id) \
-             SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM mailserver WHERE mandant_id = ? AND standard = 1), n.id \
+             SELECT ?, ?, ?, ?, 'draft', ?, (SELECT id FROM customer_mailservers WHERE customer_id = ? AND is_default), n.id \
              FROM newsletters n WHERE n.id = ? AND n.mandant_id = ?",
         )
         .bind(self.mandant())
@@ -1352,14 +1352,13 @@ async fn pass(
     .await?;
 
     let mut campaigns: std::collections::HashMap<u64, Campaign> = Default::default();
-    // Mailserver aller Mandanten; jeder hat eigene Grenzen (Konzept Mandanten, Abschnitt 3).
-    let mut server: std::collections::HashMap<u64, crate::mailserver::Mailserver> =
+    // What each customer may send through (own and released shared servers); limits count per server.
+    let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
-    for (id, mandant) in sqlx::query_as::<_, (u64, u64)>("SELECT id, mandant_id FROM mailserver")
-        .fetch_all(pool)
-        .await?
-    {
-        server.insert(id, store.fuer(mandant).mailserver(id).await?);
+    for customer in crate::mandanten::liste(store).await? {
+        for m in store.mailserver_liste(customer.id).await? {
+            server.insert((customer.id, m.id), m);
+        }
     }
     // Je Kunde: Adressen seiner Seiten (Abmelde-Links) und Empfänger der Rückmeldung.
     let kunden: std::collections::HashMap<u64, crate::mandanten::Mandant> =
@@ -1371,9 +1370,9 @@ async fn pass(
     // Newsletter ohne gewählten Mailserver laufen über den Standard ihres Mandanten. Als Ausdruck statt
     // Verknüpfung, damit die Sperre der Sendung nicht auch Zeilen der Mailserver sperrt.
     let standard = match server
-        .values()
-        .filter(|m| m.standard)
-        .map(|m| format!(" WHEN {} THEN {}", m.mandant_id, m.id))
+        .iter()
+        .filter(|(_, m)| m.standard)
+        .map(|((customer, id), _)| format!(" WHEN {customer} THEN {id}"))
         .collect::<String>()
     {
         w if w.is_empty() => "NULL".to_string(),
@@ -1382,22 +1381,19 @@ async fn pass(
     let mut sent = 0;
     loop {
         let zaehler = store.send_counts_je_mailserver(now).await?;
-        let frei: Vec<u64> = server
-            .values()
-            .filter(|m| {
+        // (customer, server) pairs below the server's limit.
+        let free: Vec<String> = server
+            .iter()
+            .filter(|(_, m)| {
                 m.grenzen
                     .allows(&zaehler.get(&m.id).copied().unwrap_or_default())
             })
-            .map(|m| m.id)
+            .map(|((customer, id), _)| format!("({customer},{id})"))
             .collect();
-        if frei.is_empty() {
+        if free.is_empty() {
             break;
         }
-        let liste = frei
-            .iter()
-            .map(u64::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
+        let liste = free.join(",");
         let mut tx = pool.begin().await?;
         // Nur Sendungen über Mailserver unter ihrer Grenze; ohne gewählten Mailserver gilt der Standard.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -1405,7 +1401,7 @@ async fn pass(
             "SELECT d.id, d.campaign_id, d.contact_id, d.attempts, CAST(COALESCE(c.mailserver_id, {standard}) AS UNSIGNED) AS ms \
              FROM deliveries d JOIN campaigns c ON c.id = d.campaign_id \
              WHERE d.status = 'pending' AND d.next_attempt_at <= ? AND c.status IN ('approved', 'sending') \
-             AND COALESCE(c.mailserver_id, {standard}) IN ({liste}) \
+             AND (c.mandant_id, COALESCE(c.mailserver_id, {standard})) IN ({liste}) \
              ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
         .bind(millis(now))
@@ -1509,7 +1505,7 @@ async fn pass(
             .await?;
         tx.commit().await?;
 
-        let ms = &newsletter.absender(&server[&ms_id]);
+        let ms = &newsletter.absender(&server[&(contact.mandant_id, ms_id)]);
         let basis = kunden
             .get(&campaign.mandant_id)
             .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));

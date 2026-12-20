@@ -1222,7 +1222,8 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
             "kunden" | "foto_uebernehmen" | "interessenten" | "customer_link_check"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
-        ) || name.starts_with("tag")
+        ) || name.starts_with("mail_server")
+            || name.starts_with("tag")
             || name.starts_with("group")
             || name.starts_with("optin")
         {
@@ -2447,6 +2448,25 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("kunde.verwalten"),
     ),
+    (
+        "mail_servers",
+        "assistent.lesen",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "mail_server_default",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "mail_server_test",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
+    ("mail_server_save", "assistent.versenden", None),
+    ("mail_server_share", "assistent.versenden", None),
+    ("mail_server_delete", "assistent.versenden", None),
 ];
 
 #[tokio::test]
