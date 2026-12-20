@@ -2000,3 +2000,23 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
+
+- **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
+  er dieselben sichtbaren Wörter und dieselben Links zeigt wie seine Stelle in der Mail und als Baustein gültig ist;
+  sonst bleibt die Stelle unverändert als „HTML-Stück“ (neuer Baustein `html`). Grund: „Nichts geht verloren“ aus dem
+  Konzept; Mailchimp-Platzhalter wie `*|UNSUB|*`, Sternchen im Text oder unbekannte Zeichennamen würden sonst still
+  anders aussehen.
+- **Was bleibt HTML-Stück:** Spalten nebeneinander, nummerierte Listen, versteckte Teile (Vorschautext), Bilder, die
+  nicht aus „Medien“ stammen. Grund: Dafür gibt es (noch) keinen Baustein, der dasselbe zeigt; ein Bild von fremder
+  Adresse in „Medien“ zu laden hieße fremde Adressen abrufen (siehe Regel zu `NEWSLETTER_FOTO_QUELLEN`).
+- **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
+  Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
+- **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Gespeichert wird nur auf dem Stand, den der Vergleich
+  zeigte (sonst 409). Grund: Umwandeln soll nichts still verändern; die Textfassung kann man danach selbst auf
+  „automatisch“ stellen.
+- **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
+  erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
+  HTML-Stücke Zeichen für Zeichen zu übernehmen.
