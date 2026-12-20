@@ -115,7 +115,8 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
     let open = page
         || API.contains(&path.as_str())
         || path.starts_with("/assets/")
-        || path.starts_with("/fotos/");
+        || path.starts_with("/fotos/")
+        || path.starts_with("/media/");
     if !open {
         return not_found();
     }

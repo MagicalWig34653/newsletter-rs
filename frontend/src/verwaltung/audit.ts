@@ -39,6 +39,11 @@ export const AUDIT_LABELS: Record<string, string> = {
   'versand.anhalten': 'Versand angehalten',
   'versand.fortsetzen': 'Versand fortgesetzt',
   'import.ausfuehren': 'Import ausgeführt',
+  'media.upload': 'Bild hochgeladen',
+  'media.replace': 'Bild ersetzt',
+  'media.restore': 'Frühere Fassung zurückgeholt',
+  'media.delete': 'Bild gelöscht',
+  'media.alt_text': 'Bildbeschreibung geändert',
 };
 
 /** Who did it, also without a signed-in person. */

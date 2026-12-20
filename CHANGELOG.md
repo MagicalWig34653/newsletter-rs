@@ -6,8 +6,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
+  Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
+- Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
+- Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
+  GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
 - Tag-Liste: Die Spalte heißt „Personen“, die Liste ist höchstens 880 px breit (Zahl und „Bearbeiten“ rücken näher an den
   Namen), und ein Tag ohne Personen zeigt grau „Noch niemand“ statt eines Links „0 Personen“ (Karte 7E084740).
+
+### Neu
+- Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
+  30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
+  und die Beschreibung ändern. Auch über den Assistenten.
 
 ## [0.15.0] – 2026-12-20
 
