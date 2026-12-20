@@ -5,7 +5,7 @@
   import { ArrowLeft, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, href, sitzungLaden } from '../api.svelte';
+  import { anfrage, app, href, sitzungLaden, zeit } from '../api.svelte';
   import Assign from '../Assign.svelte';
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -15,7 +15,7 @@
   let { id }: { id: string } = $props();
 
   type Access = { id: number; name: string; member: boolean; groups: string[]; selected: string[] };
-  type Person = { id: number; email: string; name: string; blocked: boolean; set_up: boolean; manages_all: boolean };
+  type Person = { id: number; email: string; name: string; blocked: boolean; set_up: boolean; manages_all: boolean; block: { reason: string; by: string | null; at: string } | null };
 
   let person = $state<Person | null>(null);
   let customers = $state<Access[]>([]);
@@ -81,7 +81,7 @@
   function add(e: SubmitEvent) {
     e.preventDefault();
     if (!addCustomer || !person) return;
-    const text = `${person.name} hat jetzt Zugang bei ${addCustomer.name}.`;
+    const text = `${person.name} gehört jetzt zu ${addCustomer.name}.`;
     void send({ action: 'add', customer: addCustomer.id, groups: addGroups }, (mail) => text + mailSentence(mail));
   }
 
@@ -90,7 +90,7 @@
     const name = person.name;
     const last = member.length === 1;
     // When this blocks the access, the notice on the page says so.
-    void send({ action: 'remove', customer: k.id, block: last }, () => (last && !person?.manages_all ? '' : `${name} hat keinen Zugang mehr bei ${k.name}.`));
+    void send({ action: 'remove', customer: k.id, block: last }, () => (last && !person?.manages_all ? '' : `${name} gehört nicht mehr zu ${k.name}.`));
   }
 </script>
 
@@ -107,7 +107,7 @@
 {#if !app.sitzung?.superadmin}
   <Hinweisseite titel="Nicht freigegeben" text="Diese Seite ist nur für die Verwaltung aller Kunden." />
 {:else}
-  <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Benutzer</a>
+  <a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
 
   {#if loadError}
     <Ladefehler text={missing ? 'Diese Person gibt es nicht.' : loadError} erneut={load} endgueltig={missing} />
@@ -121,8 +121,8 @@
       <div class="mt-2 flex flex-wrap gap-2 empty:mt-0">
         {#if own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
         {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">gesperrt</span>{/if}
-        {#if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
-        {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
+        {#if !person.set_up && !person.blocked}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
+        {#if person.manages_all && !person.blocked}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
       </div>
     </div>
 
@@ -131,6 +131,9 @@
     {#if person.blocked}
       <Meldung art="warnung">
         <p class="m-0">Der Zugang ist gesperrt: {person.name} kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert.</p>
+        {#if person.block}
+          <p class="m-0 mt-1 [overflow-wrap:anywhere]">Grund: {person.block.reason} ({person.block.by ? `${person.block.by}, ` : ''}{zeit(person.block.at)})</p>
+        {/if}
         <Button class="mt-2 text-foreground" variant="outline" size="sm" disabled={busy} onclick={() => send({ action: 'unlock' }, () => `${person!.name} ist entsperrt.`)}>Entsperren</Button>
       </Meldung>
       <h2 class="mt-6 text-base">Gespeicherte Zuordnung</h2>

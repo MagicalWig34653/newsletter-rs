@@ -419,10 +419,19 @@ for (const modus of modi) {
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-einladen', modus, geraet, false);
     await p.keyboard.press('Escape');
+    // Who manages all customers changes groups on the person's page; the dialog is what everyone else gets.
+    const session = (url) => url.pathname.endsWith('/api/sitzung');
+    await p.route(session, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
+    });
+    await p.reload();
     await p.getByRole('button', { name: 'Gruppen von Paula Pflege ändern' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-gruppen', modus, geraet, false);
     await p.keyboard.press('Escape');
+    await p.unroute(session);
+    await p.reload();
     await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-sperren', modus, geraet, false);
