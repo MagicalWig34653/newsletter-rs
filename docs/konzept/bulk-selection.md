@@ -11,7 +11,8 @@ Mehrfachauswahl einbauen lassen“
   (Karte BD23868F) und noch nicht gebaut.
 - **Neu nur bei den Entwürfen:** „Löschen“ und „Anderem Kunden zuweisen“. Entwürfe lassen sich heute auch einzeln nicht
   löschen; das kommt mit.
-- **Alle anderen Listen: keine Mehrfachauswahl.** Sie sind meist kurz oder man kann dort nur lesen.
+- **Alle anderen Listen: keine Mehrfachauswahl.** Sie sind meist kurz, man kann dort nur lesen, oder es gibt schon
+  einen Knopf für alle. Das weicht bei Versänden und Protokoll von „mehr als 5“ ab (Frage 2).
 
 ## 2. Bestand: alle Listen
 
@@ -26,7 +27,7 @@ Mehrfachauswahl einbauen lassen“
 | Formulare | nein | nein | keine |
 | Benutzer (Personen & Rechte) | meist nein | nein | keine (Frage 3) |
 | Gruppen und Rechte | nein | Haken je Recht | keine |
-| Protokoll | ja | nein | keine, nur lesen |
+| Protokoll | ja | nein | keine, nur lesen (Frage 2) |
 | Mailserver | nein | Haken „für Kunden“ im Dialog | keine |
 | Kunden | nein | nein | keine |
 | Kunden einer Person | nein | nein | keine |
@@ -42,7 +43,8 @@ mehrere Newsletter haben noch keine eigene Seite (Karten BD23868F, 326E3BDA).
 
 ## 3. So bedient man sie
 
-Genau wie heute bei den Empfängern, mit **einem gemeinsamen Baustein** statt einer zweiten Lösung:
+Genau wie heute bei den Empfängern, mit **einem gemeinsamen Baustein** statt einer zweiten Lösung (bewusst auch kein
+zusätzlicher „Auswählen“-Modus, damit sich beide Listen gleich verhalten):
 
 - Haken links an jeder Zeile, darüber „Alle auswählen“.
 - Ab einem Haken erscheint die Leiste: „3 ausgewählt“, „Auswahl aufheben“, die Aktionen.
@@ -67,6 +69,8 @@ Genau wie heute bei den Empfängern, mit **einem gemeinsamen Baustein** statt ei
 - **Nie als Sammelaktion:** Test-Mail und Freigeben. Dabei gehen Mails raus, das bleibt je Newsletter einzeln.
 - **Löschen ist endgültig**, ohne Papierkorb. Verschickte Newsletter sind nie betroffen. Wurde ein Entwurf inzwischen
   freigegeben, bleibt er stehen und die Meldung nennt ihn.
+- **Danach** steht oben „3 Entwürfe gelöscht“. Klappt es nicht (z. B. keine Verbindung), bleiben Entwürfe und Haken
+  stehen und die Meldung sagt das.
 - **Ein Weg:** Einzeln und mehrfach, Oberfläche und Assistent laufen über dieselbe Stelle im Programm.
 - **Rechte:** Löschen darf, wer den Entwurf bearbeiten darf. Keine neuen Rechte.
 
@@ -78,6 +82,7 @@ Ein Bau-Auftrag: gemeinsamer Baustein aus der Empfängerliste (samt Fehler mit d
 ## 6. Fragen an Lino
 
 1. **Entwürfe mit Mehrfachauswahl, Löschen endgültig nach Rückfrage?** Empfehlung: ja.
-2. **Versände ohne Mehrfachauswahl?** Empfehlung: ja, ohne. Verschickte Newsletter bleiben als Nachweis, es gibt dort
-   nichts gemeinsam zu tun.
+2. **Versände und Protokoll ohne Mehrfachauswahl, obwohl dort mehr als 5 stehen?** Empfehlung: ja, ohne. Beides ist
+   Nachweis zum Nachlesen; Anhalten und Fortsetzen bleiben je Versand einzeln. Die übrigen reinen Lese-Listen
+   (Berichte, Hinweise) bleiben ebenfalls ohne.
 3. **Tags und Benutzer ohne Mehrfachauswahl?** Empfehlung: ja, ohne. Es sind meist höchstens fünf.
