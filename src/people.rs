@@ -191,6 +191,8 @@ pub struct Page {
     pub person: Person,
     pub customers: Vec<CustomerAccess>,
     pub own: bool,
+    /// The customer to send lock, unlock and setup link for (`X-Mandant`).
+    pub account_customer: u64,
     pub created_by: Option<String>,
     pub sign_in: SignIn,
     pub devices: Devices,
@@ -289,6 +291,7 @@ pub async fn page(
     Ok(Page {
         customers,
         own,
+        account_customer: account_store.mandant(),
         created_by,
         sign_in: if open {
             sign_in(st, id, now).await?

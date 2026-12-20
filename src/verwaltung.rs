@@ -3563,28 +3563,12 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
     }
 }
 
-/// [`crate::people::account_store`] for the person with `id`.
-macro_rules! account_store {
-    ($a:expr, $s:expr, $id:expr) => {
-        match crate::people::account_store(
-            &$a.o.store.fuer($s.mandant),
-            Some($s.benutzer.id),
-            $id,
-        )
-        .await
-        {
-            Ok(st) => st,
-            Err(e) => return store_fehler("Person lesen", e),
-        }
-    };
-}
-
 /// Schickt einer Person einen neuen Einrichtungslink (Einladung abgelaufen, Gerät verloren).
 async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie schicken jemandem einen neuen Anmelde-Link.");
     let now = (a.o.clock)();
-    let st = account_store!(a, s, id);
+    let st = a.o.store.fuer(s.mandant);
     // Nur Personen dieses Kunden; sonst wie bisher „nicht gefunden“ (in `link_neu`).
     let person = match benutzer::liste(&st).await {
         Ok(l) => l.into_iter().find(|b| b.id == id),
@@ -3643,7 +3627,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie sperren einen Zugang.");
-    let st = account_store!(a, s, id);
+    let st = a.o.store.fuer(s.mandant);
     match benutzer::sperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gesperrt"})),
         Err(e) => store_fehler("Sperren", e),
@@ -3663,7 +3647,7 @@ async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
 async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie entsperren einen Zugang.");
-    let st = account_store!(a, s, id);
+    let st = a.o.store.fuer(s.mandant);
     match benutzer::entsperren(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entsperrt"})),
         Err(e) => store_fehler("Entsperren", e),

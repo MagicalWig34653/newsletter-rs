@@ -114,6 +114,19 @@ impl Env {
         self.send(r.body(Body::from(v.to_string())).unwrap()).await
     }
 
+    /// Like `post`, with another customer chosen.
+    async fn post_at(&self, w: &Who, customer: u64, uri: &str, v: Value) -> Resp {
+        let r = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("origin", PUBLIC)
+            .header("x-mandant", customer)
+            .header("x-csrf-token", &w.csrf)
+            .header("cookie", format!("nl_verwaltung={}", w.token));
+        self.send(r.body(Body::from(v.to_string())).unwrap()).await
+    }
+
     async fn preview(&self, w: &Who, v: &Value) -> Value {
         self.post(w, "/verwaltung/api/assign/preview", v.clone())
             .await
@@ -344,7 +357,13 @@ async fn only_who_manages_all_customers_may_assign() {
         assert_eq!(a.status, StatusCode::FORBIDDEN, "{}", a.body);
     }
     for uri in ["/verwaltung/api/assign/targets", "/verwaltung/api/people/1"] {
-        assert_eq!(e.get(&w, uri).await.status, StatusCode::FORBIDDEN);
+        let expected = if uri.ends_with("targets") {
+            StatusCode::FORBIDDEN
+        } else {
+            // The page exists for a customer's administration, but only for its own members.
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(e.get(&w, uri).await.status, expected, "{uri}");
     }
     let a = e
         .post(
@@ -1043,4 +1062,157 @@ async fn blocked_person_page_names_the_reason() {
     assert_eq!(block["reason"], format!("Letzter Kunde entfernt: {old}"));
     assert_eq!(block["by"], "Chef");
     assert!(block["at"].is_string(), "{block}");
+}
+
+/// A customer's administration opens the same page for its own members: only its customer on it, and nothing
+/// that reaches beyond it (card 325F6B9C).
+#[tokio::test]
+async fn customer_admin_edits_members_only_within_the_customer() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let admin_id = e.user(e.north, "Nora", &["Verwaltung"]).await;
+    let admin = e.session(admin_id).await;
+    let own = e.user(e.north, "Paul", &["Verwaltung"]).await;
+    let other = e.user(e.south, "Sven", &["Verwaltung"]).await;
+    let both = e.user(e.north, "Bea", &["Verwaltung"]).await;
+    let uri = |id: u64, tail: &str| format!("/verwaltung/api/people/{id}{tail}");
+    e.post(
+        &chef,
+        &uri(both, "/customers"),
+        json!({"action": "add", "customer": e.south, "groups": ["Verwaltung"]}),
+    )
+    .await
+    .ok();
+
+    // Own member: page with this customer only; every account action works.
+    let page = e.get(&admin, &uri(own, "")).await.ok();
+    assert_eq!(page["customers"].as_array().unwrap().len(), 1, "{page}");
+    assert_eq!(page["may"]["account"], Value::Null, "{page}");
+    assert_eq!(page["may"]["remove"], true, "{page}");
+    assert_eq!(page["may"]["manages_all"], false, "{page}");
+    e.post(&admin, &uri(own, "/name"), json!({"name": "Paula"}))
+        .await
+        .ok();
+    let paul = e.session(own).await;
+    e.post(&admin, &uri(own, "/sign-out"), json!({})).await.ok();
+    assert_eq!(
+        e.get(&paul, "/verwaltung/api/konto/sitzungen").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Someone who is not a member does not exist.
+    for r in [
+        e.get(&admin, &uri(other, "")).await,
+        e.post(&admin, &uri(other, "/name"), json!({"name": "X"}))
+            .await,
+        e.post(&admin, &uri(other, "/email"), json!({"email": "x@example.test"}))
+            .await,
+        e.post(&admin, &uri(other, "/sign-out"), json!({})).await,
+    ] {
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    }
+
+    // Also with access elsewhere: visible, but the account stays untouched and closed.
+    let page = e.get(&admin, &uri(both, "")).await.ok();
+    assert_eq!(page["customers"].as_array().unwrap().len(), 1, "{page}");
+    assert!(page["may"]["account"].is_string(), "{page}");
+    assert_eq!(page["devices"]["sessions"], json!([]), "{page}");
+    assert_eq!(page["sign_in"]["passkeys"], json!([]), "{page}");
+    for (tail, body) in [
+        ("/name", json!({"name": "X"})),
+        ("/email", json!({"email": "x@example.test"})),
+        ("/sign-out", json!({})),
+        ("/manages-all", json!({"on": true})),
+    ] {
+        let r = e.post(&admin, &uri(both, tail), body).await;
+        assert!(
+            !r.status.is_success(),
+            "{tail}: {} {}",
+            r.status,
+            r.body
+        );
+    }
+    assert_eq!(
+        e.text(&format!("SELECT name FROM users WHERE id = {both}"))
+            .await,
+        "Bea"
+    );
+
+    // The own page is read only; the account is changed under "Mein Konto".
+    let page = e.get(&admin, &uri(admin_id, "")).await.ok();
+    assert_eq!(page["own"], true, "{page}");
+    assert!(page["may"]["account"].is_string(), "{page}");
+    for (tail, body) in [
+        ("/name", json!({"name": "X"})),
+        ("/sign-out", json!({})),
+    ] {
+        let r = e.post(&admin, &uri(admin_id, tail), body).await;
+        assert!(!r.status.is_success(), "{tail}: {}", r.body);
+    }
+}
+
+/// Who manages all customers reaches people of every customer, whichever one is chosen, and can hand the
+/// right on; a password without a second step is not enough for it.
+#[tokio::test]
+async fn manages_all_reaches_every_customer_and_can_be_handed_on() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let sven = e.user(e.south, "Sven", &["Verwaltung"]).await;
+    let uri = format!("/verwaltung/api/people/{sven}");
+
+    // Sven is only at the third customer; chosen is the first. The page names the customer to lock at.
+    e.user(e.south, "Sina", &["Verwaltung"]).await;
+    let page = e.get(&chef, &uri).await.ok();
+    assert_eq!(page["account_customer"], e.south, "{page}");
+    e.post_at(
+        &chef,
+        e.south,
+        &format!("/verwaltung/api/benutzer/{sven}/sperren"),
+        json!({}),
+    )
+    .await
+    .ok();
+    assert_eq!(e.get(&chef, &uri).await.ok()["person"]["blocked"], true);
+    // Name and address can be changed from anywhere.
+    e.post(&chef, &format!("{uri}/name"), json!({"name": "Sven S."}))
+        .await
+        .ok();
+    e.post_at(
+        &chef,
+        e.south,
+        &format!("/verwaltung/api/benutzer/{sven}/entsperren"),
+        json!({}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        e.number(&format!(
+            "SELECT COUNT(*) FROM audit_log WHERE object_id = {sven} AND action LIKE 'benutzer.%sperren' \
+             AND mandant_id = {}",
+            e.south
+        ))
+        .await,
+        2
+    );
+
+    e.run(&format!(
+        "UPDATE users SET passwort_hash = 'x' WHERE id = {sven}"
+    ))
+    .await;
+    let r = e
+        .post(&chef, &format!("{uri}/manages-all"), json!({"on": true}))
+        .await;
+    assert!(r.body.contains("zweite Stufe"), "{} {}", r.status, r.body);
+    e.run(&format!(
+        "UPDATE users SET passwort_hash = NULL WHERE id = {sven}"
+    ))
+    .await;
+    e.post(&chef, &format!("{uri}/manages-all"), json!({"on": true}))
+        .await
+        .ok();
+    assert_eq!(e.get(&chef, &uri).await.ok()["person"]["manages_all"], true);
+    e.post(&chef, &format!("{uri}/manages-all"), json!({"on": false}))
+        .await
+        .ok();
+    assert_eq!(e.get(&chef, &uri).await.ok()["person"]["manages_all"], false);
 }
