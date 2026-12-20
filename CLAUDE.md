@@ -27,6 +27,8 @@
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
 - `make spam-check-images` – Spam-Einschätzung am Entwurf, alle Zustände (`docs/bilder/spam-check/`), nebenbei Browser-Test
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
+- `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
+  browser test
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter

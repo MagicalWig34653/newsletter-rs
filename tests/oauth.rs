@@ -562,6 +562,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "kunden".to_string(),
             "newsletter_liste".to_string(),
             "optin_ways".to_string(),
+            "people".to_string(),
             "tags".to_string()
         ]
     );

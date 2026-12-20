@@ -672,6 +672,16 @@ async fn bestaetigungs_ziel(
         Some(e) if millis(now) <= e => Ok(()),
         _ => Err(StoreError::Expired),
     };
+    // A confirm link of an entry that was merged confirms the remaining entry's open signup, if it has one.
+    // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
+    let remaining: Option<String> = sqlx::query_scalar(
+        "SELECT a.confirm_token FROM former_link_tokens f JOIN abos a ON a.contact_id = f.contact_id \
+         WHERE f.token = ? AND f.kind = 'confirm' AND a.confirm_token IS NOT NULL LIMIT 1",
+    )
+    .bind(token)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let token = remaining.as_deref().unwrap_or(token);
     // nl-frei: Öffentlicher Weg: Bestätigungs-Link prüfen, keine Sicht der Verwaltung
     let person: Option<(u64, u64, Option<NaiveDateTime>)> = sqlx::query_as(
         "SELECT id, CAST(request_email IS NOT NULL AS UNSIGNED), confirm_expires_at FROM contacts \
@@ -733,6 +743,16 @@ async fn abmelde_ziel(
             .bind(token)
             .fetch_optional(&mut *conn)
             .await?;
+    }
+    if id.is_none() {
+        // The entry was merged into another one: its links act on that one.
+        // nl-frei: Öffentlicher Weg: Abmelde-Link prüfen, keine Sicht der Verwaltung
+        id = sqlx::query_scalar(
+            "SELECT contact_id FROM former_link_tokens WHERE token = ? AND kind = 'unsubscribe'",
+        )
+        .bind(token)
+        .fetch_optional(&mut *conn)
+        .await?;
     }
     let id = id.ok_or(StoreError::NotFound)?;
     sperren(conn, id).await?;

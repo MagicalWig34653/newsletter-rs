@@ -7,6 +7,7 @@
   import { anfrage, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -287,6 +288,7 @@
           {:else}
             <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
           {/if}
+          <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
         </div>
         <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
         {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}

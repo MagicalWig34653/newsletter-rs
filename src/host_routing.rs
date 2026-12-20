@@ -105,7 +105,7 @@ pub(crate) async fn gate(State(a): St, req: Request, next: Next) -> Response {
     }
 }
 
-async fn customer(a: &App, c: CustomerHost, mut req: Request, next: Next) -> Response {
+async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     if path == "/" {
         return Redirect::to("/anmelden").into_response();
@@ -120,7 +120,7 @@ async fn customer(a: &App, c: CustomerHost, mut req: Request, next: Next) -> Res
         return not_found();
     }
     if TOKEN_PATHS.contains(&path.as_str()) {
-        req = match token_of_this_customer(a, &c, req).await {
+        req = match token_of_this_customer(a, &mut c, req).await {
             Ok(r) => r,
             Err(r) => return r,
         };
@@ -139,10 +139,11 @@ async fn customer(a: &App, c: CustomerHost, mut req: Request, next: Next) -> Res
     next.run(req).await
 }
 
-/// A token of another customer counts as invalid on this address (same answer as an unknown token).
+/// A token of another customer counts as invalid on this address (same answer as an unknown token), unless
+/// something was assigned between the two: then the request is served as the token's current customer.
 async fn token_of_this_customer(
     a: &App,
-    c: &CustomerHost,
+    c: &mut CustomerHost,
     req: Request,
 ) -> Result<Request, Response> {
     let (parts, body) = req.into_parts();
@@ -160,8 +161,9 @@ async fn token_of_this_customer(
             .and_then(|v| v["token"].as_str().map(String::from))
             .unwrap_or_default()
     });
-    match link_address::token_customer(&a.o.store, &token).await {
-        Ok(Some(m)) if m != c.mandant => {
+    match owner_for_address(a, c, &token).await {
+        Ok(true) => Ok(Request::from_parts(parts, Body::from(bytes))),
+        Ok(false) => {
             tracing::warn!("Link eines anderen Kunden auf {} abgelehnt", c.host);
             Err((
                 StatusCode::NOT_FOUND,
@@ -169,12 +171,31 @@ async fn token_of_this_customer(
             )
                 .into_response())
         }
-        Ok(_) => Ok(Request::from_parts(parts, Body::from(bytes))),
         Err(e) => {
             tracing::error!("Link zuordnen: {e}");
             Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
+}
+
+/// Whether the token may be used on this address; `c` then names the customer that owns it now.
+async fn owner_for_address(
+    a: &App,
+    c: &mut CustomerHost,
+    token: &str,
+) -> Result<bool, crate::store::StoreError> {
+    let Some(owner) = link_address::token_customer(&a.o.store, token).await? else {
+        return Ok(true);
+    };
+    if owner == c.mandant {
+        return Ok(true);
+    }
+    if !link_address::same_link_group(&a.o.store, owner, c.mandant).await? {
+        return Ok(false);
+    }
+    c.kennung = a.o.store.fuer(owner).kunde().await?.kennung;
+    c.mandant = owner;
+    Ok(true)
 }
 
 /// Answer to the check of a customer address: proves that this installation answers on the entered host.

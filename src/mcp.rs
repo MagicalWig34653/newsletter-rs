@@ -110,6 +110,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_liste"
         | "kunden"
         | "tags"
+        | "people"
         | "interessenten"
         | "optin_ways"
         | "customer_link_check" => Some("assistent.lesen"),
@@ -128,7 +129,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_delete"
         | "optin_way_test"
         | "optin_way_publish"
-        | "optin_way_link_address" => Some("assistent.versenden"),
+        | "optin_way_link_address"
+        | "person_customers"
+        | "customer_assign" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -142,6 +145,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod assign;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -443,8 +447,13 @@ impl Server {
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
-        if name == "kunden" {
-            return self.kunden(user).await;
+        match name {
+            "kunden" => return self.kunden(user).await,
+            // People and assignments reach across all customers: no customer selection, superadmins only.
+            "people" => return self.people(user).await,
+            "person_customers" => return self.person_customers(args, user).await,
+            "customer_assign" => return self.customer_assign(args, user).await,
+            _ => {}
         }
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
@@ -1253,6 +1262,7 @@ fn werkzeuge() -> Value {
             w["inputSchema"]["properties"]["kunde"] = kunde.clone();
             l.push(w);
         }
+        l.extend(assign::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",
