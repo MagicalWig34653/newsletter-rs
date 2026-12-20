@@ -155,10 +155,6 @@ await alle(async (p, m, g) => {
   } else {
     await p.getByRole('region', { name: 'Vorschau' }).locator('iframe').contentFrame().getByRole('heading', { name: 'Einladung zum Sommerfest' }).waitFor();
     await bild(p, 'entwurf-vorschau', m, g, { markiere: [VOR] });
-    // Nach unten gescrollt, bei „Test und Freigabe“: die Vorschau bleibt rechts im Bild.
-    await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await p.waitForTimeout(300);
-    await bild(p, 'entwurf-gescrollt', m, g, { markiere: [VOR, '[aria-labelledby=freigabe]'] });
   }
 });
 

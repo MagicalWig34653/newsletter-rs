@@ -147,26 +147,32 @@ export const ansichten = ({ versandNr }) => [
       ['Karte 3', `${P} ul.grid > li:nth-child(3)`, 'main ul.grid > li:nth-child(3)', true],
     ],
   })),
-  {
-    name: 'Mail-Vorschau',
-    pfad: `/drafts/${versandNr}`,
-    api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
-    platz: `${P}[data-form="vorschau"]`,
-    // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
-    oeffnen: async (p) => {
-      if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
-    },
-    // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
-    scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
-    fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
-    anker: () => [
-      ['Kopfzeile der Vorschau (Titel, Reiter)', '#vorschau-titel >> xpath=..', '#vorschau-titel >> xpath=..'],
-      ['Von / Betreff', `${P} [data-platz="von"]`, 'section[aria-labelledby="vorschau-titel"] dl'],
-      ['Hinweiszeile', `${P} [data-platz="hinweis"]`, 'section[aria-labelledby="vorschau-titel"] p[role="status"]'],
-      ['Rahmen der Mail', `${P} .rounded-lg`, 'section[aria-labelledby="vorschau-titel"] div.overflow-x-auto'],
-      ['Schlusszeile', 'section[aria-labelledby="vorschau-titel"] > p:last-child', 'section[aria-labelledby="vorschau-titel"] > p:last-child'],
-    ],
-  },
+  // The sender as the server delivers it, and one whose name and address do not fit side by side in a narrow preview
+  // column: whether it wraps must not depend on the font (CI sets text wider than the Mac).
+  ...[
+    ['', null],
+    [', langer Absender', (d) => ({ ...d, absender: 'Beispielpraxis Neuigkeiten <newsletter@example.test>' })],
+  ].map(([titel, angepasst]) => ({
+    name: `Mail-Vorschau${titel}`,
+    ...(angepasst ? { angepasst } : {}),
+      pfad: `/drafts/${versandNr}`,
+      api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
+      platz: `${P}[data-form="vorschau"]`,
+      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
+      oeffnen: async (p) => {
+        if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
+      },
+      // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
+      scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),
+      fertig: (p) => p.frameLocator('iframe[title^="Vorschau der Mail"]').locator('body').waitFor(),
+      anker: () => [
+        ['Kopfzeile der Vorschau (Titel, Reiter)', '#vorschau-titel >> xpath=..', '#vorschau-titel >> xpath=..'],
+        ['Von / Betreff', `${P} [data-platz="von"]`, 'section[aria-labelledby="vorschau-titel"] dl'],
+        ['Hinweiszeile', `${P} [data-platz="hinweis"]`, 'section[aria-labelledby="vorschau-titel"] p[role="status"]'],
+        ['Rahmen der Mail', `${P} .rounded-lg`, 'section[aria-labelledby="vorschau-titel"] div.overflow-x-auto'],
+        ['Schlusszeile', 'section[aria-labelledby="vorschau-titel"] > p:last-child', 'section[aria-labelledby="vorschau-titel"] > p:last-child'],
+      ],
+  })),
 ];
 
 /**
@@ -177,8 +183,19 @@ export async function messen(p, BASE, a, breit) {
   const lage = async (sel) => {
     const l = p.locator(sel).first();
     if (!(await l.count())) return null;
-    const b = await l.boundingBox();
-    // Nur der sichtbare Teil zählt: Was unterhalb des Fensters liegt, kann nicht springen.
+    // Visible box only: what lies below the window or is cut off by a scrolling area cannot jump.
+    const b = await l.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width && !r.height) return null;
+      let { top, bottom } = r;
+      for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) {
+        if (getComputedStyle(a).overflowY === 'visible') continue;
+        const c = a.getBoundingClientRect();
+        top = Math.min(Math.max(top, c.top), c.bottom);
+        bottom = Math.max(Math.min(bottom, c.bottom), c.top);
+      }
+      return { x: r.x, width: r.width, y: top, height: bottom - top };
+    });
     const sicht = (y) => Math.round(Math.min(Math.max(y, 0), hoehe) * 10) / 10;
     if (b && process.env.SPRUNG_DEBUG) console.log(`  LAGE ${sel}: x ${b.x} breite ${b.width} höhe ${b.height} Kinder ${JSON.stringify(await l.evaluate((e) => [...e.children].map((c) => Math.round(c.getBoundingClientRect().height))))} | ${(await l.innerText()).replace(/\s+/g, ' ').slice(0, 400)}`);
     return b && { oben: sicht(b.y), unten: sicht(b.y + b.height) };
