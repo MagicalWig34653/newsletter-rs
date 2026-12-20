@@ -1765,7 +1765,8 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 
 - **Entscheidung:** Gebaut nach den Empfehlungen des Konzepts „Globale Mailserver“ (Branch
   `docs/global-mail-servers`). Die auf der Karte verlangte Abnahme dieses Konzepts durch Lino lag nicht vor; der
-  Auftrag verlangte Bauen und Zusammenführen. Kein Deploy, per Revert umkehrbar.
+  Auftrag verlangte Bauen und Zusammenführen. Kein Deploy. Der Code ist per Revert umkehrbar; in der Datenbank
+  nur, solange kein gemeinsamer Server angelegt ist (die Vorversion kommt mit einem Server ohne Kunde nicht zurecht).
 - **Entscheidung:** Ein gemeinsamer Mailserver ist eine Zeile in `mailserver` ohne Kunde. Freigabe und eigener Absender
   stehen je Kunde daneben; „alle Kunden“ gilt auch für später angelegte. Die Sicht `customer_mailservers` ist die
   einzige Quelle dafür, wer welchen Server mit welchem Absender und Standard sieht. **Grund:** Versand, Anmeldung und
