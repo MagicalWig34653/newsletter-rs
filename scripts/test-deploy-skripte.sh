@@ -1347,7 +1347,7 @@ ohne_env_wert() {
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
     --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
-    --db-admin-user|--db-admin-password-file|--firewall) ;; # einmalig beim Einrichten, nichts davon steht in .env
+    --db-admin-user|--db-admin-password-file|--firewall|--daily-backup) ;; # einmalig beim Einrichten, nichts davon steht in .env
     *) return 1 ;;
   esac
 }
@@ -1913,6 +1913,43 @@ pruefe "  verweist auf die Liste in der Verwaltung" grep -q '/verwaltung' "$WORK
 fw block --port 39000 --port 39001 >/dev/null 2>&1
 FW_OPEN_PORT=39001 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M2/deploy/swarm/healthcheck.sh" --setup > "$WORK/m6-preferred.out" 2>&1; rc=$?
 pruefe "Setup check reports an unblocked preferred port even when the general port is blocked" grep -q 'offen: .*39001' "$WORK/m6-preferred.out"
+
+echo "== Daily backup offered by setup.sh"
+CRON="$WORK/cron.d"; mkdir -p "$CRON"; CRON_FILE="$CRON/newsletter-daily-backup"
+D1="$WORK/daily"; projekt "$D1"; rm -f "$STUB_DIR"/secret.*
+DAILY_SETUP=(--yes --domain newsletter.example.test --db-host db.example.test --db-password-file "$WORK/db-pw-x" --skip-checks --no-deploy)
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" > "$WORK/daily0.out" 2>&1 </dev/null
+pruefe "without --daily-backup nothing is installed, the command is named" bash -c '[ ! -e "$1" ] && grep -q "sudo scripts/daily-backup.sh" "$2"' _ "$CRON_FILE" "$WORK/daily0.out"
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" --reconfigure --daily-backup --dry-run > "$WORK/daily-dry.out" 2>&1 </dev/null
+pruefe "dry run installs nothing" bash -c '[ ! -e "$1" ] && grep -q "daily-backup" "$2"' _ "$CRON_FILE" "$WORK/daily-dry.out"
+rm -rf "$D1/.env"; rm -f "$STUB_DIR"/secret.*
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D1/deploy/swarm/setup.sh" "${DAILY_SETUP[@]}" --daily-backup > "$WORK/daily1.out" 2>&1 </dev/null; rc=$?
+pruefe "setup.sh --daily-backup: exit 0" gleich "$rc" 0
+pruefe "  cron file runs every night as the owner of .env" grep -qE "^15 3 \* \* \* $(id -un) .*/scripts/daily-backup.sh' --run --env-file '.*/daily/.env'" "$CRON_FILE"
+pruefe "  cron file is readable for cron (0644)" gleich "$(modus "$CRON_FILE")" 644
+pruefe "  log folder exists and is private" gleich "$(modus "$D1/backups")" 700
+NEWSLETTER_CRON_DIR="$CRON" PATH="$BIN5:$PATH" "$B" "$D1/deploy/swarm/healthcheck.sh" --setup > "$WORK/daily-hc.out" 2>&1
+pruefe "healthcheck.sh --setup: daily backup is set up, not listed as open" bash -c 'grep -q "tägliche Sicherung eingerichtet" "$1" && ! grep -q "offen: tägliche Sicherung" "$1"' _ "$WORK/daily-hc.out"
+NEWSLETTER_CRON_DIR="$CRON" PATH="$BIN5:$PATH" "$B" "$M1/deploy/swarm/healthcheck.sh" --setup > "$WORK/daily-hc2.out" 2>&1
+pruefe "  another installation's cron file does not count" grep -q "offen: tägliche Sicherung.*sudo scripts/daily-backup.sh" "$WORK/daily-hc2.out"
+pruefe "  and it is never overwritten" bash -c '! NEWSLETTER_CRON_DIR="$1" "$2" "$3/scripts/daily-backup.sh" && grep -q "/daily/.env" "$4"' _ "$CRON" "$B" "$M1" "$CRON_FILE"
+pruefe "without cron on the server: clear message" bash -c '! out=$(NEWSLETTER_CRON_DIR="$1/missing" "$2" "$3/scripts/daily-backup.sh" 2>&1) && grep -q "cron" <<<"$out"' _ "$WORK" "$B" "$D1"
+printf '#!/usr/bin/env bash\necho "backup-db $*" >> "$STUB_LOG"\n' > "$D1/scripts/backup-db.sh"; : > "$STUB_LOG"
+"$B" "$D1/scripts/daily-backup.sh" --run --env-file "$D1/.env" >/dev/null 2>&1
+pruefe "--run uses the built-in backup" grep -q "backup-db --env-file $D1/.env" "$STUB_LOG"
+printf "NEWSLETTER_BACKUP_COMMAND='echo own-backup >> %s'\n" "$STUB_LOG" >> "$D1/.env"; : > "$STUB_LOG"
+"$B" "$D1/scripts/daily-backup.sh" --run --env-file "$D1/.env" >/dev/null 2>&1
+pruefe "--run uses NEWSLETTER_BACKUP_COMMAND instead, like update.sh" bash -c 'grep -q own-backup "$1" && ! grep -q backup-db "$1"' _ "$STUB_LOG"
+D2="$WORK/daily-compose"; projekt "$D2"; rm -f "$CRON_FILE"
+NEWSLETTER_CRON_DIR="$CRON" "$B" "$D2/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy --daily-backup > "$WORK/daily2.out" 2>&1 </dev/null
+pruefe "compose setup.sh --daily-backup installs the compose backup" grep -q -- "--run --env-file '.*/daily-compose/.env' --compose" "$CRON_FILE"
+ask() { # ANSWER: the one question of both setup.sh
+  rm -f "$CRON_FILE"; echo "$1" | NEWSLETTER_CRON_DIR="$CRON" NEWSLETTER_UI=zeile "$B" -c 'set -eu; source "$1/deploy/swarm/lib.sh"; YES=0; offer_daily_backup "$1" "$1/.env" 1' _ "$D2" > "$WORK/ask.out" 2>&1
+}
+ask j
+pruefe "one answer yes: installed" test -s "$CRON_FILE"
+ask n
+pruefe "answer no: nothing installed, the command is named" bash -c '[ ! -e "$1" ] && grep -q "sudo scripts/daily-backup.sh --compose" "$2"' _ "$CRON_FILE" "$WORK/ask.out"
 
 echo "== Compose auf ARM (S3)"
 S3="$WORK/s3"; projekt "$S3"
