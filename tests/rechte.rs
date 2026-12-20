@@ -2374,7 +2374,7 @@ async fn lists_say_what_the_person_may_change() {
     );
     let admins = locked["Verwaltung"].as_str().unwrap();
     assert!(
-        admins.starts_with("Gesperrt, weil ") && admins.contains("weitere"),
+        admins.starts_with("Nicht änderbar, weil ") && admins.contains("weitere"),
         "{admins}"
     );
     for b in v["benutzer"].as_array().unwrap() {

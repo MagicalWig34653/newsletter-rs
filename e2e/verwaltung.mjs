@@ -1014,7 +1014,7 @@ await ohneKontaktLinks(p);
   // Personen und Gruppen: Der Platzhalter steht wie die Karten in zwei Spalten (Benutzer ab 768 px, Gruppen ab 1024 px),
   // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
   for (const [pfad, api, name] of [
-    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Benutzer'],
+    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Personen'],
     ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
   ]) {
     let frei;
@@ -1135,7 +1135,7 @@ await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 await p.getByText('Du', { exact: true }).waitFor();
 const pflege = `verw-pflege-${tag}@example.test`;
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 const dlg = p.getByRole('dialog');
 await dlg.getByLabel('Name').fill('Paula Pflege');
 await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
@@ -1178,7 +1178,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   mailFrage.zeigen = true;
   const rueckfrage = p.getByTestId('mail-rueckfrage');
   const rita = `verw-rueckfrage-${tag}@example.test`;
-  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  await p.getByRole('button', { name: 'Person einladen' }).click();
   const formular = p.getByRole('dialog', { name: /einladen/ });
   await formular.getByLabel('Name').fill('Rita Rückfrage');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
@@ -1227,7 +1227,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('link', { name: 'Alle Personen' }).click();
   await h1(p, 'Personen & Rechte');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
-  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  await p.getByRole('button', { name: 'Person einladen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
   await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
@@ -1378,7 +1378,7 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Benutzer gesperrt: Paula Pflege').first().waitFor();
+await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
 await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
@@ -1869,7 +1869,7 @@ await p.getByText(mitglied).first().waitFor();
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 const vorstand = `vorstand-${tag}@example.test`;
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 assert.ok((await p.getByRole('dialog').innerText()).includes('Beispielverein Nord'), 'Einladen-Dialog nennt den Kunden nicht');
 assert.match(await p.getByRole('dialog').innerText(), /Beispielverein Nord\. Die Person/, 'Sätze im Einladen-Dialog kleben zusammen');
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
@@ -1896,7 +1896,7 @@ await h1(p, 'Übersicht');
 // Mit mehreren Kunden zählt der Name, auch „Standard“: so heißt er im Umschalter.
 await kopf(p).filter({ hasText: 'Standard' }).waitFor();
 await nav(p, 'Personen & Rechte');
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
 await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
@@ -1914,7 +1914,7 @@ assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
     await umschalter(p).selectOption({ label: kunde });
     await h1(p, 'Übersicht');
     await nav(p, 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Nord');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(nora);
     await p.getByRole('dialog').getByLabel('Verwaltung').check();

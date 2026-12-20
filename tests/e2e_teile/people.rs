@@ -261,3 +261,32 @@ async fn people_assistant_edits_a_blocked_person() {
     assert_eq!(page["person"]["name"], "Mia Neu", "{page}");
     assert_eq!(page["person"]["email"], new_email.as_str(), "{page}");
 }
+
+/// The history keeps more than the newest few entries, and each says at which customer and what changed.
+#[tokio::test]
+async fn people_history_names_customer_and_content() {
+    let app = start().await;
+    let chef = app.chef().await;
+    let (id, _) = app.member("Mia Muster").await;
+    app.ok_post(
+        &chef,
+        &format!("people/{id}/customers"),
+        json!({"action": "groups", "customer": 1, "groups": ["Verwaltung"]}),
+    )
+    .await;
+    for n in 1..=6 {
+        let body = json!({"name": format!("Mia {n}")});
+        app.ok_post(&chef, &format!("people/{id}/name"), body).await;
+    }
+    let page = app.page(&chef, id).await;
+    let entries = page["activity"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{page}"));
+    assert!(entries.len() >= 8, "older entries gone: {page}");
+    let groups = entries
+        .iter()
+        .find(|a| a["action"] == "benutzer.gruppen")
+        .unwrap_or_else(|| panic!("{page}"));
+    assert_eq!(groups["details"], "Gruppen: Verwaltung", "{page}");
+    assert_eq!(groups["customer"], page["customers"][0]["name"], "{page}");
+}
