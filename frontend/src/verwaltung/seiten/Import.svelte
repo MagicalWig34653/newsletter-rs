@@ -33,6 +33,10 @@
     uebersprungen: Hinweis[];
     leer_gelassen: Hinweis[];
     ausgelassen: string[];
+    tags: { name: string; people: number; added: number; created: boolean; blocked: string | null }[];
+    fields: { column: string; people: number }[];
+    ignored_columns: string[];
+    supplemented: number;
     text: string;
   };
 
@@ -90,7 +94,7 @@
       ? [
           ['Neu', summe(bericht.neu), 'kommen hinzu'],
           ['Geändert', summe(bericht.geaendert), 'Stand wird angepasst'],
-          ['Unverändert', bericht.unveraendert, 'schon so vorhanden'],
+          ['Unverändert', bericht.unveraendert, 'Status bleibt'],
           ['Doppelt', bericht.doppelte, 'dieselbe Adresse mehrmals, einmal gezählt'],
           ['Übersprungen', bericht.uebersprungen.length, 'unten mit Grund'],
         ]
@@ -102,6 +106,15 @@
     { art: 'abgemeldet', status: 'unsubscribed', titel: 'Abgemeldet' },
     { art: 'bereinigt', status: 'cleaned', titel: 'Nicht mehr erreichbar' },
   ];
+  // Spaltennamen aus Mailchimp in Alltagssprache.
+  const ANGABEN: Record<string, string> = {
+    OPTIN_TIME: 'Zeitpunkt der Anmeldung',
+    OPTIN_IP: 'IP-Adresse bei der Anmeldung',
+    CONFIRM_TIME: 'Zeitpunkt der Bestätigung',
+    CONFIRM_IP: 'IP-Adresse bei der Bestätigung',
+    UNSUB_TIME: 'Zeitpunkt der Abmeldung',
+    CLEAN_TIME: 'Seit wann nicht mehr erreichbar',
+  };
   const jeStatus = $derived(
     bericht
       ? JE_STATUS.map((z) => ({
@@ -114,7 +127,7 @@
   );
 </script>
 
-<Kopf titel="Import" text="Adressen aus einem Mailchimp-Export übernehmen. Immer zuerst ein Probelauf, der nichts speichert." />
+<Kopf titel="Import" text="Adressen und Tags aus einem Mailchimp-Export übernehmen. Immer zuerst ein Probelauf, der nichts speichert." />
 
 <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
   <section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="dateien">
@@ -200,6 +213,48 @@
           </div>
         {/each}
       </dl>
+      {#if bericht.supplemented}
+        <p class="mt-3 mb-0 text-sm" data-testid="import-ergaenzt">
+          {bericht.gespeichert ? 'Außerdem ergänzt' : 'Außerdem wird ergänzt'}: Tags oder fehlende Nachweise bei {zahl(bericht.supplemented)} {bericht.supplemented === 1 ? 'vorhandenen Person' : 'vorhandenen Personen'}.
+        </p>
+      {/if}
+      {#if bericht.tags.length}
+        <h3 class="mt-5 text-sm">Tags</h3>
+        <table class="mt-1 w-full text-sm tabular-nums" data-testid="import-tags">
+          <thead>
+            <tr class="border-b text-xs text-muted-foreground">
+              <th class="py-1.5 text-left font-normal">Tag</th>
+              <th class="py-1.5 pl-2 text-right font-normal">Personen in den Dateien</th>
+              <th class="py-1.5 pl-2 text-right font-normal">{bericht.gespeichert ? 'Neu gesetzt' : 'Wird neu gesetzt'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each bericht.tags as t (t.name)}
+              <tr class="border-b">
+                <th class="py-1.5 text-left font-medium [overflow-wrap:anywhere]">
+                  {t.name}
+                  {#if t.created && !t.blocked}<span class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs font-normal whitespace-nowrap">{bericht.gespeichert ? 'neu angelegt' : 'wird angelegt'}</span>{/if}
+                  {#if t.blocked}<span class="block text-xs font-normal text-muted-foreground">Wird {t.blocked}.</span>{/if}
+                </th>
+                <td class="py-1.5 pl-2 text-right align-top">{zahl(t.people)}</td>
+                <td class="py-1.5 pl-2 text-right align-top">{zahl(t.added)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
+      {/if}
+      {#if bericht.fields.length}
+        <h3 class="mt-5 text-sm">Übernommene Angaben</h3>
+        <ul class="m-0 mt-1 pl-5 text-sm" data-testid="import-angaben">
+          {#each bericht.fields as f (f.column)}<li>{ANGABEN[f.column] ?? f.column}: {zahl(f.people)} {f.people === 1 ? 'Person' : 'Personen'}</li>{/each}
+        </ul>
+      {/if}
+      {#if bericht.ignored_columns.length}
+        <h3 class="mt-5 text-sm">Nicht übernommene Spalten</h3>
+        <p class="m-0 mt-1 text-sm [overflow-wrap:anywhere]" data-testid="import-ignoriert">{bericht.ignored_columns.join(', ')}</p>
+        <p class="m-0 mt-1 text-xs text-muted-foreground">So heißen die Spalten in Mailchimp. Dafür gibt es hier kein Feld.</p>
+      {/if}
       <h3 class="mt-5 text-sm">Je Status</h3>
       <table class="mt-1 w-full text-sm tabular-nums">
         <thead>

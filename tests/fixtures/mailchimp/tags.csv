@@ -1,0 +1,4 @@
+Email Address,First Name,Last Name,MEMBER_RATING,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,LATITUDE,LONGITUDE,CC,LAST_CHANGED,LEID,EUID,NOTES,TAGS
+tags-anna@example.test,Anna,Beispiel,2,2024-07-01 12:00:00,192.0.2.41,2024-07-01 12:05:00,192.0.2.42,,,DE,2025-01-01 00:00:00,1,a,,"""Kurse"",""Vortrag, abends"""
+tags-bert@example.test,Bert,Beispiel,2,2024-07-02 12:00:00,192.0.2.43,2024-07-02 12:05:00,192.0.2.44,,,DE,2025-01-01 00:00:00,2,b,,"""Kurse"""
+tags-clara@example.test,Clara,Beispiel,3,2024-07-03 12:00:00,,2024-07-03 12:05:00,,,,DE,2025-01-01 00:00:00,3,c,,"""Kurse"",""Rundbrief Herbst"""

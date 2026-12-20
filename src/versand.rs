@@ -78,13 +78,13 @@ pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
 pub fn without_proof_phrase(c: &Campaign, n: u64) -> Option<String> {
     let (one, more) = if c.tags.len() < 2 {
         (
-            "hat den Tag ohne eigene Eintragung (von Hand gesetzt)",
-            "haben den Tag ohne eigene Eintragung (von Hand gesetzt)",
+            "hat den Tag ohne eigene Eintragung (von Hand gesetzt oder importiert)",
+            "haben den Tag ohne eigene Eintragung (von Hand gesetzt oder importiert)",
         )
     } else {
         (
-            "passt nur wegen von Hand gesetzter Tags",
-            "passen nur wegen von Hand gesetzter Tags",
+            "passt nur wegen von Hand gesetzter oder importierter Tags",
+            "passen nur wegen von Hand gesetzter oder importierter Tags",
         )
     };
     match n {

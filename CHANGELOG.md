@@ -11,6 +11,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   der Liste entfallen.
 
 ### Neu
+- Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
+  fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
+  Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
+  Auch über den Assistenten.
 - Auf der Seite je Person: Name und Anmelde-Adresse ändern, von allen Geräten abmelden, „Verwaltet alle Kunden“
   sowie Anmeldung, Geräte und Verlauf. Wer schon eine Anmeldung eingerichtet hat, erfährt an der bisherigen Adresse
   von einer neuen. Auch über den Assistenten.

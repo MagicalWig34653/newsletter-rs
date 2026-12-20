@@ -318,6 +318,11 @@ aus `--zeitzone` (Standard Europe/Berlin, wie in der Verwaltung und beim Assiste
   neu bestätigt (`confirmed_at` jünger als `UNSUB_TIME`/`CLEAN_TIME`); dann bleibt er aktiv und wird eigens
   gezählt. Ein wartender Kontakt wird durch eine Angemeldet-Zeile angemeldet und übernimmt den Nachweis aus
   Mailchimp. Der Nachweis eines bereits angemeldeten Kontakts wird nie überschrieben.
+  Leere Nachweisfelder werden ergänzt, aber nur bei Kontakten, die aus Mailchimp stammen.
+- **Tags:** Die Spalte `TAGS` wird übernommen, fehlende Tags werden angelegt. Sie gelten nicht als eigene Eintragung
+  (Versände an Tags erreichen die Person deswegen nicht). Abgemeldete und wer zu dem Tag schon eine Eintragung hat,
+  bekommen ihn nicht; ohne das Recht, Tags zu setzen bzw. anzulegen, werden nur die Adressen importiert. Andere
+  Spalten (Name, Notizen, Geodaten usw.) werden nicht übernommen und im Bericht genannt.
 - Jeder neue Kontakt bekommt einen Abmelde-Token. Ein zweiter Lauf mit denselben Dateien ändert nichts.
 - Ungültige oder leere Adressen werden übersprungen, nicht lesbare Zeitangaben oder IP-Adressen bleiben leer;
   beides nennt der Bericht mit Datei, Zeilennummer und gekürzter Adresse (`a…@example.test`).

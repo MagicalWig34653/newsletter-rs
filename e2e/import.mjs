@@ -1,0 +1,89 @@
+// Browser E2E: Mailchimp import with tags (card BCFD0D25). Upload, dry run, import, tags on the contact, second run.
+// Started by scripts/e2e.sh (own instance; sets BASE, ADMIN_LINK, MAILPIT_API). With IMPORT_IMAGES=<dir> it also
+// writes the images (390 px and desktop, light and dark).
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, MAILPIT_API, IMPORT_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+const FILE = fileURLToPath(new URL('../tests/fixtures/mailchimp/tags.csv', import.meta.url));
+
+const browser = await chromium.launch();
+mailJa(browser);
+const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } });
+const p = await context.newPage();
+const errors = [];
+p.on('pageerror', (e) => errors.push(e.message));
+
+async function shoot(name, target) {
+  for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+    await p.setViewportSize({ width, height });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await target.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await p.evaluate(() => window.scrollBy(0, -70));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize({ width: 1280, height: 800 });
+}
+
+const openImport = async () => {
+  await p.goto(`${BASE}/verwaltung/import`);
+  await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
+  await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
+  await p.getByRole('button', { name: 'Probelauf' }).click();
+  await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+};
+const rows = async () => (await p.getByTestId('import-tags').locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+// ---------------------------------------------------------------- dry run
+await openImport();
+assert.deepEqual(await rows(), [
+  'Kurse wird angelegt 3 3',
+  'Rundbrief Herbst wird angelegt 1 1',
+  'Vortrag, abends wird angelegt 1 1',
+]);
+const fields = await p.getByTestId('import-angaben').innerText();
+assert.ok(fields.includes('Zeitpunkt der Anmeldung: 3 Personen') && fields.includes('IP-Adresse bei der Anmeldung: 2 Personen'), fields);
+assert.ok((await p.getByTestId('import-ignoriert').innerText()).includes('First Name, Last Name, MEMBER_RATING'));
+await shoot('import-dry-run', p.getByRole('heading', { name: '2. Bericht' }));
+await shoot('import-dry-run-tags', p.getByRole('heading', { name: 'Tags', exact: true }));
+
+// ---------------------------------------------------------------- import
+await p.getByRole('button', { name: 'Import ausführen' }).click();
+await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+assert.deepEqual(await rows(), [
+  'Kurse neu angelegt 3 3',
+  'Rundbrief Herbst neu angelegt 1 1',
+  'Vortrag, abends neu angelegt 1 1',
+]);
+await shoot('import-done', p.getByRole('heading', { name: '2. Bericht' }));
+
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.locator('table').getByRole('link', { name: 'tags-anna@example.test' }).click();
+await p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
+await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.').waitFor();
+await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen, ohne eigene Bestätigung.'));
+
+// ---------------------------------------------------------------- second run changes nothing
+await openImport();
+assert.deepEqual(await rows(), ['Kurse 3 0', 'Rundbrief Herbst 1 0', 'Vortrag, abends 1 0']);
+assert.equal(await p.getByTestId('import-ergaenzt').count(), 0);
+
+const mails = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('to:"tags-"')}`)).json();
+assert.equal(mails.messages_count ?? mails.messages.length, 0, 'the import sends no mail');
+assert.deepEqual(errors, []);
+await browser.close();
+console.log('Browser E2E (Mailchimp import with tags) green.');
