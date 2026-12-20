@@ -1644,3 +1644,14 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   aus der Server-Konfiguration bleiben.
 - **Grund:** Zwei Wege zum selben Wert; nach der erzeugten Datei ohne Turnstile scheiterte jedes Speichern der Seite
   (422). Ein erzeugter Schlüssel ist lang genug und nie doppelt, die Prüfungen für getippte Werte entfallen.
+
+## 2026-12-20 – Konzept: Kunden löschen, Personen anlegen, Zugang zurücksetzen (Karten 2599BBF6, A47DE3A2)
+
+**Stand:** nur Konzept (`docs/konzept/customers-users.md`), acht Fragen an Lino offen; gebaut wird erst nach dem Ja.
+Vorgeschlagen: Kunden erst stilllegen, dann endgültig löschen; Nachweise vorher herunterladen, danach nichts behalten;
+Anlegen ohne E-Mail mit Link zum Weitergeben; „Zugang zurücksetzen“ auf der Seite der Person. Ersetzt die Teile zum
+Löschen und Anlegen aus dem früheren gemeinsamen Konzept (`lifecycle.md` auf `brain/lifecycle-concept`, nie in `main`).
+**Grund:** Zuweisen (8466046A) wird schon gebaut, die zwei übrigen Karten brauchen ein kurzes, eigenes Papier.
+
+**Entschieden:** Der Rahmen der Konzept-Skizzen liegt in `docs/konzept/mockup-lib.mjs` (aus demselben Branch
+übernommen). **Grund:** keine zweite Kopie von Farben, Leiste und Symbolen.
