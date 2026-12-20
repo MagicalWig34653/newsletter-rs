@@ -504,6 +504,21 @@ impl Store {
         text: &str,
         html: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.update_campaign_if_unchanged(id, subject, text, html, None)
+            .await
+            .map(drop)
+    }
+
+    /// Like [`Store::update_campaign`], but with `seen` only while the content is still the one of `seen`:
+    /// `Ok(false)` means somebody else changed it in the meantime and nothing was written.
+    pub async fn update_campaign_if_unchanged(
+        &self,
+        id: u64,
+        subject: &str,
+        text: &str,
+        html: Option<&str>,
+        seen: Option<&Campaign>,
+    ) -> Result<bool, StoreError> {
         check_subject(subject)?;
         // The flags first: MariaDB assigns from left to right. `BINARY`: a changed capital letter counts too.
         let changed = "status = 'paused' AND NOT (BINARY subject <=> BINARY ? AND BINARY body_text <=> BINARY ? \
@@ -513,7 +528,8 @@ impl Store {
             "UPDATE campaigns SET release_pending = IF({changed}, TRUE, release_pending), \
              text_changed_at = IF({changed}, UTC_TIMESTAMP(3), text_changed_at), \
              subject = ?, body_text = ?, body_html = ? \
-             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')"
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused') AND (? OR (BINARY subject <=> BINARY ? \
+             AND BINARY body_text <=> BINARY ? AND BINARY body_html <=> BINARY ?))"
         )))
         .bind(subject)
         .bind(text)
@@ -526,15 +542,58 @@ impl Store {
         .bind(html)
         .bind(id)
         .bind(self.mandant())
+        .bind(seen.is_none())
+        .bind(seen.map(|c| &c.subject))
+        .bind(seen.map(|c| &c.body_text))
+        .bind(seen.and_then(|c| c.body_html.as_ref()))
         .execute(self.pool())
         .await?;
         if r.rows_affected() == 0 {
-            self.campaign(id).await?;
+            let status = self.campaign(id).await?.status;
+            if seen.is_some() && (status == "draft" || status == "paused") {
+                return Ok(false);
+            }
             return Err(StoreError::State(
                 "Nur Entwürfe und angehaltene Versände lassen sich ändern.".into(),
             ));
         }
+        Ok(true)
+    }
+
+    /// Notes who changed the draft last and when, for "saved … ago by …".
+    pub async fn mark_edited(
+        &self,
+        id: u64,
+        by: Option<u64>,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE campaigns SET edited_at = ?, edited_by = ? WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(millis(now))
+        .bind(by)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
         Ok(())
+    }
+
+    /// When the draft was changed last and by whom (name of the person, if it was one). `None` for drafts
+    /// nobody has changed since this is recorded.
+    pub async fn last_edit(
+        &self,
+        id: u64,
+    ) -> Result<Option<(NaiveDateTime, Option<String>)>, StoreError> {
+        let row: Option<(Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(
+            "SELECT c.edited_at, u.name FROM campaigns c LEFT JOIN users u ON u.id = c.edited_by \
+             WHERE c.id = ? AND c.mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.and_then(|(at, by)| at.map(|at| (at, by))))
     }
 
     pub async fn campaign(&self, id: u64) -> Result<Campaign, StoreError> {

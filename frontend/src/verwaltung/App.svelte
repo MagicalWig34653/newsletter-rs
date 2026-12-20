@@ -17,7 +17,7 @@
   import Tags from './seiten/Tags.svelte';
   import Forms from './seiten/Forms.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
-  import Entwurf from './seiten/Entwurf.svelte';
+  import DraftEditor from './seiten/DraftEditor.svelte';
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
   import AlterVersandLink from './seiten/AlterVersandLink.svelte';
@@ -84,9 +84,9 @@
       {:else if bereich.id === 'forms'}
         <Forms />
       {:else if bereich.id === 'entwuerfe'}
-        {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
+        {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
-        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<Entwurf id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'import'}
         <Import />
       {:else if bereich.id === 'personen'}

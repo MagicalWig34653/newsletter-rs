@@ -1353,12 +1353,11 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
 
 ## 2026-12-18 – Zustell-Analyse: Rückläufer lesen, eine Seite „Zustellung“ (Karte FBE7AD78)
 
-- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) aus dem Absender-Postfach, nur lesend
-  (Weg: siehe 20.12. „IMAP zuerst“).
+- **Entscheidung:** Die Zustell-Analyse liest Rückläufer (Zustellberichte) per POP3 aus dem Absender-Postfach, nur lesend.
   Ersetzt „Rückläufer nicht Teil“ aus `konzept/mandanten.md` und `konzept/mehrfach-newsletter.md`. Sie teilt sich die Seite
   „Zustellung“ mit dem Zustellbarkeits-Check (B4361309). Kein Öffnungs- oder Klick-Tracking. Konzept:
   `konzept/zustellung.md`.
-- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht vermutlich meist erst im Rückläufer (Annahme, wird vor Paket 2a geklärt).
+- **Grund:** `sent` heißt nur „vom Postausgang angenommen“; warum Mails nicht ankamen, steht fast immer erst im Rückläufer.
 
 ## 2026-12-18 – Einrichtungsübersicht und Absender-Hinweise (Karte 498B4CF0)
 
@@ -1541,7 +1540,7 @@ Entscheidungen beim Bauen, wo das Konzept nichts festlegte:
   Sperrlisten und MX auf der Seite „Zustellung“ (Versand-Adresse aus der Prüf-Mail; Sperrlisten mit Gegenprobe, Fehler-Antworten
   gelten als „nicht geprüft“; vorgeschlagen nur SpamCop, Spamhaus frei nur nicht-gewerblich); der
   Erklärkasten auf „Mailserver“ zieht dorthin um. DKIM über eine Prüf-Mail an die eigene Absenderadresse, abgeholt mit
-  dem Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
+  dem POP3-Abruf der Zustell-Analyse. Spam-Einschätzung aus eigenen Regeln am Entwurf, warnt nur. Kein fremder
   Prüfdienst, kein `rspamd` (fragt in der Grundeinstellung fremde Listen ab). Konzept: `konzept/zustellbarkeit.md`.
 - **Grund:** Inhalte bleiben im Haus, und jede Prüfung gibt es an genau einer Stelle.
 
@@ -1747,8 +1746,6 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   Kennwort irgendwo im Archiv lehnt alles ab.
 - **Bekannte Abweichung:** Stehen zwei Dateien mit exakt demselben Pfad im Archiv, liest `zip` nur die
   letzte (vorher beide). Ein Export aus Mailchimp enthält das nicht.
-  Außerdem liest `zip` ein Archiv mit fremden Bytes davor oder dahinter, statt es mit „kein ZIP oder
-  unvollständig“ abzulehnen; die gelesenen Zeilen stimmen.
 
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 
@@ -1891,9 +1888,6 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
 - **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
   Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
-- **Beim Entwurf gehört die Höhe dem Textfeld** (Abnahme 20.12.): Die Tag-Auswahl ist nebeneinander zugeklappt
-  („Tags wählen“), der Satz, wer die Mail bekommt, steht immer da. Das Textfeld ist bei 1280 × 800 mindestens
-  260 px hoch (rund 12 Zeilen, vorher 6) und lässt sich größer ziehen; dann scrollt die Spalte, nicht die Seite.
 - **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
 
 ## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
@@ -1964,39 +1958,28 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
-## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
 
-Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
-„Versand an einen Tag“ (18.12.) und die Folge in „Mailchimp-Import übernimmt Tags“ (20.12.).
+## 2026-12-20 – Entwurfs-Ansicht: ein Entwurf speichert von selbst (Karte 75584588)
 
-- **Empfänger je Tag:** Tag an der Person **und** (Newsletter des Versands abonniert **oder** eigene, nicht
-  zurückgenommene Eintragung); nie dauerhaft Ausgeschlossene. **Grund:** Abonnenten haben in den Newsletter
-  eingewilligt, der Tag grenzt nur ein. Ohne Abo gilt unverändert allein die Vormerk-Einwilligung.
-- **Fußzeile:** Nur über das Abo erreicht → Newsletter-Fußzeile mit „Abmelden“, Tag ungenannt. Mit eigener Eintragung →
-  „Austragen“ wie bisher. **Grund:** Importierte haben sich nicht „eingetragen“, und nach „Abmelden“ darf nichts mehr
-  kommen.
-- **Austragen** entfernt jetzt alle Tags der Mail, über die sie die Person erreichen würde (bei Abonnenten auch
-  importierte und von Hand gesetzte). **Grund:** Sonst käme dieselbe Mail über den zweiten Tag wieder.
-- **Vorschau und Test-Mail** zeigen die Newsletter-Fußzeile, sobald jemand nur über das Abo erreicht wird.
-- **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
-- **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
-  benannter Empfängerkreis.
-
-## 2026-12-20 – Zustell-Analyse: IMAP zuerst, POP3 nur als Rückfall (Karte FBE7AD78)
-
-- **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die
-  zweite Wahl für Anbieter ohne IMAP; das Programm wechselt nie von selbst. Ersetzt „POP3“ aus dem Eintrag vom 18.12.
-  Vorgabe Lino 3.12.: „bevorzugt IMAP, POP3 als Rückfall“.
-- **Grund:** IMAP sieht auch Rückläufer im Spam-Ordner. Mailpit kann kein IMAP; die Tests bekommen dafür eine
-  Server-Attrappe (kein weiterer Testserver, Leitplanke „nur Mocks und Mailpit“).
-- **Entscheidung:** „Spam“ nennt die Seite nur, wenn die Antwort des Mailservers es ausdrücklich sagt. Jede andere
-  unbekannte Ablehnung heißt „Abgelehnt, Grund nicht erkannt“. **Grund:** Ein geratener Grund beantwortet das „warum“
-  falsch.
-- **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
-  Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
-
-## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
-- **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
-  grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
-- **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
-  führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+- **Ein Entwurf speichert von selbst,** eine Sekunde nach der letzten Eingabe, eine Anfrage nach der anderen. Der Kopf
+  sagt „Gespeichert vor 2 Minuten von Anna“ bzw. „Nicht gespeichert“; schlägt es fehl, wird alle zehn Sekunden erneut
+  versucht, und Test-Mail und Freigabe bleiben gesperrt, bis gespeichert ist. Grund: Wer eine Änderung nicht gespeichert
+  hat, gibt sonst eine andere Fassung frei, als er sieht.
+- **„Entwurf anlegen“ bleibt ein Klick** (sonst entstehen halbe Entwürfe aus jedem Antippen). **Ein angehaltener Versand**
+  behält „Speichern“: jede gespeicherte Fassung sperrt die Freigabe bis zur nächsten Test-Mail, das soll eine
+  Entscheidung bleiben.
+- **Veraltetes Speichern wird abgelehnt (409):** Jeder Speichervorgang nennt die Fassung, auf der er beruht (`base`,
+  der Fingerabdruck des Entwurfs). Hat inzwischen jemand anders oder der Assistent geändert, steht da, wer, und die Person
+  wählt „Neu laden“ oder „Meine Fassung speichern“. Es wird nie still überschrieben.
+- **Wer zuletzt gespeichert hat,** steht am Entwurf (`edited_at`, `edited_by`). Das Protokoll fasst die Änderungen
+  einer Person am selben Entwurf innerhalb von 30 Minuten zu einem Eintrag zusammen, sonst stünde dort jeder
+  Tastendruck.
+- **Die Empfänger gehen nur mit, wenn sie geändert wurden:** Ein gelöschter Tag im Entwurf darf das Speichern des Textes
+  nicht blockieren.
+- **Test-Mail-Schutz gegen Doppelklick** gilt je Fassung (Fingerabdruck), nicht je Entwurf: Dieselbe Fassung zweimal
+  innerhalb von drei Sekunden schickt eine Mail, eine geänderte Fassung sofort wieder.
+- **Aufbau:** Inhalt | Vorschau | Versand (Empfänger, Absender, Spam-Einschätzung, darunter immer sichtbar Test-Mail,
+  Code und Freigabe) bei mindestens 1280 px. Darunter steht „Versand“ oben, dann der Umschalter Inhalt/Vorschau; ein
+  Tipp darauf bringt die gewählte Ansicht nach oben. Vollbild gibt es nur ab 1280 px; auf dem Handy ersetzt es der
+  Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
+  wie auf dem Konzeptbild: Der Kartentext gilt.
