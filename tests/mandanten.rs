@@ -2487,3 +2487,224 @@ async fn the_assistant_switches_a_used_server_only_after_a_test_mail() {
     assert!(!failed, "{text}");
     assert_eq!(e.mail_an("chef@example.test").await.0, "neu@example.test");
 }
+
+// ---------------------------------------------------------------- Own server becomes a shared one, card 535C313E
+
+/// The body of the edit dialog with "Für mehrere Kunden" ticked; the password stays empty, i.e. unchanged.
+fn make_shared(owner_released: bool, two: u64) -> Value {
+    json!({"bezeichnung": "Post", "host": "127.0.0.1", "port": 1025, "tls": "required", "benutzer": "konto",
+        "passwort": "", "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test",
+        "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0, "global": true, "all_customers": false,
+        "customers": [{"customer_id": 1, "released": owner_released}, {"customer_id": two, "released": true}]})
+}
+
+/// A second own server of the first customer with an account and password, chosen as default.
+async fn own_default_server(e: &Env, chef: &Wer) -> u64 {
+    let mut body = make_shared(true, 1);
+    for (key, value) in [
+        ("global", json!(false)),
+        ("passwort", json!("geheim-4711")),
+        ("standard", json!(true)),
+    ] {
+        body[key] = value;
+    }
+    e.post(Some(&chef.bei(1)), SERVERS, body).await.ok()["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_existing_own_server_can_be_made_shared_and_keeps_its_owner() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let id = own_default_server(&e, &chef).await;
+    let path = format!("{SERVERS}/{id}");
+
+    // Only the operator may do this.
+    let admin = customer_admin(&e, two).await;
+    let other = e
+        .mailserver(&admin, "verein@example.test", "Beispielverein")
+        .await;
+    let r = e
+        .post(
+            Some(&admin),
+            &format!("{SERVERS}/{other}"),
+            make_shared(true, two),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // The customer whose default it is cannot be left without it; nothing changes then.
+    let r = e
+        .post(Some(&chef.bei(1)), &path, make_shared(false, two))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    assert_eq!(
+        entry(&list, "mailserver", "Post")["global"],
+        false,
+        "{list}"
+    );
+    assert_eq!(list["global_servers"], json!([]), "{list}");
+
+    e.post(Some(&chef.bei(1)), &path, make_shared(true, two))
+        .await
+        .ok();
+    for customer in [1, two] {
+        let list = e.get(Some(&chef.bei(customer)), SERVERS).await.ok();
+        let m = entry(&list, "global_servers", "Post");
+        assert_eq!(
+            (m["id"].as_u64(), &m["global"]),
+            (Some(id), &json!(true)),
+            "{list}"
+        );
+        assert_eq!(m["passwort_status"], "gespeichert", "{list}");
+        assert!(
+            list["mailserver"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["id"] == id),
+            "customer {customer} sees it: {list}"
+        );
+    }
+    // The former owner keeps it as default.
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    let defaults: Vec<_> = list["mailserver"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["standard"] == true)
+        .map(|m| m["id"].as_u64())
+        .collect();
+    assert_eq!(defaults, vec![Some(id)], "{list}");
+}
+
+#[tokio::test]
+async fn the_assistant_makes_an_own_server_shared() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let id = own_default_server(&e, &chef).await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: {
+            let i = Installation::neu(false, vec![], TrustedProxies::default());
+            i.interne_ziele_erlauben(true);
+            i
+        },
+        key: test_schluessel(),
+    };
+    let release =
+        json!({"name": "Post", "customers": [{"customer": "Beispielverein", "released": true}]});
+    let admin = customer_admin(&e, two).await;
+    let (failed, text) = werkzeug(&s, Some(admin.id), "mail_server_share", release.clone()).await;
+    assert!(failed, "{text}");
+    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_share", release).await;
+    assert!(!failed, "{text}");
+    assert!(text.contains("gemeinsam"), "{text}");
+    let list = e.get(Some(&chef.bei(1)), SERVERS).await.ok();
+    let m = entry(&list, "global_servers", "Post");
+    assert_eq!(m["id"].as_u64(), Some(id), "{list}");
+    assert_eq!(m["passwort_status"], "gespeichert", "{list}");
+    assert_eq!(
+        entry(&list, "mailserver", "Post")["standard"],
+        true,
+        "{list}"
+    );
+    assert_eq!(
+        entry(
+            &e.get(Some(&chef.bei(two)), SERVERS).await.ok(),
+            "mailserver",
+            "Post"
+        )["global"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn making_a_server_shared_keeps_access_and_the_tested_sender_of_approved_sends() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let two = e.kunde(&chef, "Beispielverein").await;
+    let who = chef.bei(two);
+    let own = json!({"global": false, "standard": true});
+    let id = e.post(Some(&who), SERVERS, global_server(own)).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (?, 'leser@example.test', 'subscribed', 'test', 'tok-leser')",
+    )
+    .bind(two)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let v = e
+        .post(
+            Some(&who),
+            "/verwaltung/api/versaende",
+            json!({"betreff": "Vereinsnachricht", "text": "Hallo"}),
+        )
+        .await
+        .ok()["id"]
+        .clone();
+    let campaign = format!("/verwaltung/api/versaende/{v}");
+    e.post(Some(&who), &format!("{campaign}/test"), json!({}))
+        .await
+        .ok();
+    let (_, test) = e.mail_an("chef@example.test").await;
+    let code: String = test
+        .body
+        .split("Freigabe-Code: ")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take(6)
+        .collect();
+    e.post(
+        Some(&who),
+        &format!("{campaign}/freigeben"),
+        json!({"code": code}),
+    )
+    .await
+    .ok();
+    let path = format!("{SERVERS}/{id}");
+
+    // Access data and sender are not changed in the same step: nobody would have tested them.
+    for change in [
+        json!({"host": "127.0.0.2"}),
+        json!({"absender_adresse": "neu@example.test"}),
+        json!({"passwort": "anders-4711"}),
+    ] {
+        let mut body = global_server(json!({"passwort": ""}));
+        body.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let r = e.post(Some(&who), &path, body).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+
+    e.post(Some(&who), &path, global_server(json!({"passwort": ""})))
+        .await
+        .ok();
+    // A later change of the now shared server does not reach the send that was approved before.
+    e.post(
+        Some(&chef),
+        &path,
+        global_server(json!({"passwort": "", "absender_adresse": "neu@example.test"})),
+    )
+    .await
+    .ok();
+    run_sending(&e).await;
+    assert_eq!(
+        e.mail_an("leser@example.test").await.0,
+        "versand@example.test"
+    );
+}

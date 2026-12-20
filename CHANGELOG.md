@@ -23,6 +23,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `sudo scripts/daily-backup.sh` (Compose: `--compose`).
 
 ### Behoben
+- Ein vorhandener Mailserver lässt sich nachträglich für mehrere Kunden freigeben (Häkchen „Für mehrere Kunden“ beim
+  Bearbeiten, auch über den Assistenten). Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter.
+  Zurückstellen lässt sich das nicht.
 - Verwaltung am Laptop: Überblicksseiten passen ganz ins Fenster, nur lange Listen scrollen in sich. Beim Entwurf
   stehen Schreiben, Vorschau und „Test und Freigabe“ nebeneinander.
 - Karten gesperrter und entfernter Personen sind nicht mehr blass (gut lesbar). Wer eine solche Person neu einlädt,
