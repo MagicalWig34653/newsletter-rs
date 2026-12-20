@@ -48,7 +48,6 @@ async function images(name) {
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(400); // colour transitions of the dialog
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone' });
     }
   }

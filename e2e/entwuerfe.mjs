@@ -533,7 +533,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
       if (!dir) continue;
       // The preview sits below the header on the phone: bring its picture into view.
-      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 68));
+      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
       await p.evaluate((text) => {
         const note = document.createElement('div');
         note.id = 'shot-caption';
@@ -542,9 +542,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
           background: '#ffe27a', color: '#111', font: '600 15px/1.35 system-ui, sans-serif', borderTop: '2px solid #111' });
         document.body.append(note);
       }, `Hier prüfen: Der Entwurf wurde angenommen, die Vorschau zeigt das Bild (${device === 'handy' ? 'Handy' : 'Rechner'}, ${scheme === 'light' ? 'hell' : 'dunkel'}).`);
-      await p.waitForTimeout(500);
       await p.mouse.move(0, 0);
-      await p.screenshot({ path: `${dir}/accepted-${device === 'handy' ? 'phone' : 'desktop'}-${scheme}.png` });
+      await p.screenshot({ path: `${dir}/accepted-${device === 'handy' ? 'phone' : 'desktop'}-${scheme}.png`, animations: 'disabled' });
       await p.evaluate(() => document.getElementById('shot-caption').remove());
     }
   }

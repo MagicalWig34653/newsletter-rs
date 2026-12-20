@@ -50,7 +50,6 @@ async function images(p, name) {
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(400);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !opened, handy: device === 'phone' });
     }
   }
