@@ -1014,6 +1014,27 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     let mut page = String::new();
     std::io::Read::read_to_string(&mut zip.by_name("newsletter.php").unwrap(), &mut page).unwrap();
     assert!(page.contains("newsletter-sdk/src/autoload.php"), "{page}");
+    // The guide in the archive names only what the shipped library knows: English field names, existing classes.
+    let mut guide = String::new();
+    std::io::Read::read_to_string(
+        &mut zip.by_name("newsletter-sdk/README.md").unwrap(),
+        &mut guide,
+    )
+    .unwrap();
+    for stale in [
+        "'einwilligung'",
+        "email, einwilligung",
+        "PLATZHALTER",
+        "ausserhalb",
+    ] {
+        assert!(!guide.contains(stale), "{stale} in the guide");
+    }
+    for word in guide.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.ends_with("Exception") && word != "Exception" {
+            let file = format!("newsletter-sdk/src/Exception/{word}.php");
+            assert!(names.contains(&file), "{word} does not exist");
+        }
+    }
     // Only for people who may read the settings.
     let r = app
         .http
