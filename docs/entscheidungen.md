@@ -1811,3 +1811,15 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20 – Server-Ordner nur mit Branch `deploy`, ohne Geschichte (Karte 9CF3423A)
+
+- **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
+  `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
+  Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
+- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+  `backups/` und eigene Branches müssen nicht umziehen.
+- **Sicherungen** bleiben in `backups/` im Projektordner; Anzahl über `NEWSLETTER_BACKUP_KEEP` (Standard 14). Grund:
+  Begrenzt war schon, nur nicht einstellbar; `update.sh`, `healthcheck.sh` und `restore-db.sh` arbeiten dort.
+- **Keine großen PDFs/Bilder** mehr committen (ab 200 KB an die Karte); Historie wird nicht umgeschrieben. Gemergte
+  Branches werden gelöscht. Grund: Jeder volle Klon lädt sie mit.

@@ -843,6 +843,14 @@ pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1
 for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
 pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+cp "$CP/.env" "$WORK/env.before-keep"; echo NEWSLETTER_BACKUP_KEEP=1 >> "$CP/.env"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
+pruefe "NEWSLETTER_BACKUP_KEEP from .env limits the backups" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 1
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
+pruefe "  --keep wins over .env" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+pruefe "  settings.sh stores it" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=5
+pruefe "  settings.sh rejects 0" nicht "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=0
+cp "$WORK/env.before-keep" "$CP/.env"
 BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
@@ -1960,6 +1968,96 @@ S3="$WORK/s3"; projekt "$S3"
 STUB_ARCH=arm64 "$B" "$S3/deploy/compose/setup.sh" --yes --domain newsletter.example.test --no-deploy > "$WORK/s3.out" 2>&1 </dev/null
 pruefe "Server mit arm64: Plattform in .env angepasst" gleich "$(env_von NEWSLETTER_PLATFORM "$S3/.env")" linux/arm64
 export PATH="$PATH_VORHER"
+
+# ---------------------------------------------------------------- Server folder stays small (card 9CF3423A)
+# Real git against a throwaway origin: big files on main and on other branches must never reach the server folder.
+echo "== Server folder: only branch deploy, without history"
+DS="$WORK/size"; SRC="$DS/src"; URL="file://$SRC"; INST="$DS/inst"; mkdir -p "$DS"
+upstream() { g -C "$SRC" "$@" >/dev/null 2>&1; }
+big_file() { head -c 3000000 /dev/urandom > "$SRC/$1"; upstream add "$1"; upstream commit -qm "$1"; }
+new_deploy() { # FILE: one more commit on branch deploy, then back to main
+  upstream checkout -q deploy; echo "# $RANDOM$RANDOM" >> "$SRC/$1"; upstream commit -qam "$1"; upstream checkout -q main
+}
+g init -q -b main "$SRC"; big_file concept.pdf; upstream tag v0.1.0; upstream branch brain/old-picture
+upstream checkout -q --orphan deploy; upstream rm -rqf .; "$B" "$QUELLE/deploy/branch/export.sh" "$SRC"
+upstream add -A; upstream commit -qm "deploy 1"; new_deploy README.md; upstream checkout -q main
+size_kb() { du -sk "$1" | cut -f1; }
+smaller_than() { [ "$(size_kb "$1")" -lt "$2" ]; }
+only_deploy() { [ "$(git -C "$1" for-each-ref --format='%(refname)' refs/remotes)" = refs/remotes/origin/deploy ]; }
+at_upstream() { [ "$(git -C "$1" rev-parse HEAD)" = "$(git -C "$SRC" rev-parse deploy)" ]; }
+pull_deploy() { "$B" "$INST/scripts/pull-deploy.sh" >"$DS/pull.out" 2>&1; }
+
+pruefe "every documented clone takes only branch deploy, without history" bash -c \
+  '! grep -rhE "git clone .*newsletter-rs\.git" "$1/docs" "$1/deploy" | grep -vF -- "--depth 1 --single-branch -b deploy"' _ "$QUELLE"
+clone_line="$(grep -m1 -E 'git clone .*newsletter-rs\.git' "$QUELLE/deploy/branch/README.md")"
+clone_line="${clone_line%% && *}"
+clone_line="${clone_line/https:\/\/github.com\/MagicalWig34653\/newsletter-rs.git/$URL}"
+"$B" -c "${clone_line/\/srv\/newsletter/$INST}" >/dev/null 2>&1
+pruefe "  the documented command gives a folder under 1 MB" smaller_than "$INST" 1024
+pruefe "  one commit, only origin/deploy" bash -c '[ "$(git -C "$1" rev-list --count HEAD)" = 1 ]' _ "$INST"
+pruefe "  no other branch" only_deploy "$INST"
+
+printf 'SECRET=keep-me\n' > "$INST/.env"; chmod 600 "$INST/.env"; mkdir -p "$INST/backups"; echo dump > "$INST/backups/one"
+new_deploy README.md; big_file screenshot.png; upstream branch brain/new-picture
+pruefe "pull-deploy.sh brings the newest operating files" pull_deploy
+pruefe "  folder is at the newest deploy commit" at_upstream "$INST"
+pruefe "  still without history, other branches not fetched" bash -c '[ "$(git -C "$1" rev-list --count HEAD)" = 1 ]' _ "$INST"
+pruefe "  still under 1 MB" smaller_than "$INST" 1024
+pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$INST"
+
+new_deploy README.md; echo "# operator" >> "$INST/CHANGELOG.md"
+pruefe "an uncommitted change of the operator survives the pull" pull_deploy
+pruefe "  change still there, folder up to date" bash -c 'grep -qx "# operator" "$1/CHANGELOG.md"' _ "$INST"
+pruefe "  and the newest commit is checked out" at_upstream "$INST"
+git -C "$INST" checkout -q CHANGELOG.md
+new_deploy README.md; echo "# mine" >> "$INST/README.md"
+pruefe "a conflicting change stops the pull" nicht pull_deploy
+pruefe "  and is not overwritten" grep -qx "# mine" "$INST/README.md"
+git -C "$INST" checkout -q README.md
+pruefe "  after undoing it the pull works" pull_deploy
+pruefe "  newest commit" at_upstream "$INST"
+echo "# server" >> "$INST/CHANGELOG.md"; g -C "$INST" commit -qam "server change"; new_deploy README.md
+mine="$(git -C "$INST" rev-parse HEAD)"
+pruefe "a local commit stops the pull" nicht pull_deploy
+pruefe "  and stays checked out" gleich "$(git -C "$INST" rev-parse HEAD)" "$mine"
+pruefe "  with a message that says why" grep -qi "commit" "$DS/pull.out"
+git -C "$INST" reset -q --hard HEAD~1
+
+upstream checkout -q deploy; upstream tag deploy-9.9.9; upstream checkout -q main; new_deploy README.md
+ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal 9.9.9' \
+  _ "$INST/deploy/swarm/lib.sh" "$INST" >/dev/null 2>&1; rc=$?
+pruefe "stable: the release scripts come without history too" bash -c \
+  '[ "$1" = 10 ] && [ "$(git -C "$2" rev-list --count HEAD)" = 1 ]' _ "$rc" "$INST"
+pruefe "  and the folder stays under 1 MB" smaller_than "$INST" 1024
+pruefe "  back to branch deploy afterwards" pull_deploy
+
+# The guide for an existing folder is executed as written: first fenced block below its heading.
+OLD="$DS/old"
+g clone -q --branch deploy "$URL" "$OLD" 2>/dev/null
+printf 'SECRET=keep-me\n' > "$OLD/.env"; mkdir -p "$OLD/backups"; echo dump > "$OLD/backups/one"
+g -C "$OLD" branch server/host-local; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
+pruefe "existing folder as cloned before is big" nicht smaller_than "$OLD/.git" 3000
+sed -n '/^### Bestehenden Ordner verkleinern/,$p' "$QUELLE/docs/deploy-anleitung.md" | sed -n '/^```sh/,/^```$/{/^```/!p;/^```$/q;}' \
+  > "$DS/shrink.sh"
+pruefe "guide: shrink the existing folder" bash -c \
+  '[ -s "$1" ] && sed "s#^cd /srv/newsletter.*#cd $2#" "$1" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash -e' _ "$DS/shrink.sh" "$OLD"
+pruefe "  .git is under 1 MB afterwards" smaller_than "$OLD/.git" 1024
+pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$OLD"
+pruefe "  local branch and stash of the operator stay" bash -c \
+  'git -C "$1" rev-parse -q --verify server/host-local >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
+pruefe "  newest operating files" at_upstream "$OLD"
+new_deploy README.md; big_file video.bin
+g -C "$OLD" pull -q --ff-only >/dev/null 2>&1
+pruefe "  even a plain git pull fetches only deploy from now on" bash -c '[ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$OLD"
+
+run_guide() { sed "s#^cd /srv/newsletter.*#cd $1#" "$DS/shrink.sh" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash; }
+OWN="$DS/own"; g clone -q --branch deploy "$URL" "$OWN" 2>/dev/null
+echo "# server" >> "$OWN/CHANGELOG.md"; g -C "$OWN" commit -qam "server change"; mine="$(git -C "$OWN" rev-parse deploy)"
+pruefe "guide, pasted without bash -e, stops at local commits" nicht run_guide "$OWN"
+pruefe "  and leaves them on the branch" gleich "$(git -C "$OWN" rev-parse deploy)" "$mine"
+g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
+pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
+  '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

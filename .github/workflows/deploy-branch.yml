@@ -18,6 +18,7 @@ on:
       - "scripts/daily-backup.sh"
       - "scripts/restore-db.sh"
       - "scripts/swarm-deploy.sh"
+      - "scripts/pull-deploy.sh"
       - "docs/BETRIEB.md"
       - "docs/deploy-anleitung.md"
       - ".github/workflows/deploy-branch.yml"
