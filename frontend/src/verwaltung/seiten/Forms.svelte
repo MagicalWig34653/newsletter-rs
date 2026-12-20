@@ -266,49 +266,51 @@
 
 {#if ways && !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
 {#if notice}<p class="text-sm font-medium" role="status">{notice}</p>{/if}
-{#if loadError}
-  <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
-{:else if !ways}
-  <Loading rows={2} />
-{:else if ways.length === 0}
-  <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-    <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
-    {#if canEdit && tags.length}
-      <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
-      <Button class="mt-3" onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
-    {:else if canEdit}
-      <p class="mt-1 mb-0">Jedes Formular setzt einen Tag. Legen Sie zuerst unter <a class="underline underline-offset-2" href={href('/tags')}>Tags</a> einen an.</p>
-    {/if}
-  </div>
-{:else}
-  <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
-    {#each ways as way (way.id)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>
-            <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
+<div class="page-scroll">
+  {#if loadError}
+    <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
+  {:else if !ways}
+    <Loading rows={2} />
+  {:else if ways.length === 0}
+    <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+      <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
+      {#if canEdit && tags.length}
+        <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
+        <Button class="mt-3" onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
+      {:else if canEdit}
+        <p class="mt-1 mb-0">Jedes Formular setzt einen Tag. Legen Sie zuerst unter <a class="underline underline-offset-2" href={href('/tags')}>Tags</a> einen an.</p>
+      {/if}
+    </div>
+  {:else}
+    <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
+      {#each ways as way (way.id)}
+        <li class="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>
+              <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
+            </div>
+            <span class="mt-1 block text-sm text-muted-foreground">
+              {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
+            </span>
           </div>
-          <span class="mt-1 block text-sm text-muted-foreground">
-            {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
-            · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
-          </span>
-        </div>
-        <div class="flex shrink-0 flex-wrap gap-2">
-          {#if way.status === 'test' && canEdit}
-            <Button class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
-          {:else}
-            <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Code für „${way.name}“ anzeigen`} onclick={() => show(way, 'code')}>Code anzeigen</Button>
-          {/if}
-          {#if canEdit}
-            <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
-          {/if}
-          <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Kunden zuweisen`} ondone={load} />
-        </div>
-      </li>
-    {/each}
-  </ul>
-{/if}
+          <div class="flex shrink-0 flex-wrap gap-2">
+            {#if way.status === 'test' && canEdit}
+              <Button class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
+            {:else}
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Code für „${way.name}“ anzeigen`} onclick={() => show(way, 'code')}>Code anzeigen</Button>
+            {/if}
+            {#if canEdit}
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
+            {/if}
+            <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Kunden zuweisen`} ondone={load} />
+          </div>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">

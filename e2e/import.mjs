@@ -1,0 +1,192 @@
+// Browser E2E: Mailchimp import with tags (card BCFD0D25). Upload, dry run, import, tags on the contact, second run.
+// Started by scripts/e2e.sh (own instance; sets BASE, ADMIN_LINK, MAILPIT_API). With IMPORT_IMAGES=<dir> it also
+// writes the images (390 px and desktop, light and dark).
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { foto, link, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, MAILPIT_API, IMPORT_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+const FILE = fileURLToPath(new URL('../tests/fixtures/mailchimp/tags.csv', import.meta.url));
+
+const browser = await chromium.launch();
+mailJa(browser);
+const context = await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } });
+const owner = await context.newPage();
+const p = owner;
+const errors = [];
+p.on('pageerror', (e) => errors.push(e.message));
+
+async function shoot(name, target, p = owner) {
+  for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+    await p.setViewportSize({ width, height });
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await target.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await p.evaluate(() => window.scrollBy(0, -70));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize({ width: 1280, height: 800 });
+}
+
+const openImport = async (p = owner) => {
+  await p.goto(`${BASE}/verwaltung/import`);
+  await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
+  await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
+  await p.getByRole('button', { name: 'Probelauf' }).click();
+  await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+};
+const NOTICE = 'Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter gehen nicht an die neuen Kontakte.';
+// Once above the upload form, and once more in the report of a dry run.
+const notices = () => p.getByRole('main').getByText(NOTICE).filter({ visible: true }).count();
+const rows = async () => (await p.getByTestId('import-tags').locator('tbody tr').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+
+// The test mail server is shared with earlier tests: compare before and after instead of expecting none.
+const importedMails = async () => {
+  const found = await (await fetch(`${MAILPIT_API}/api/v1/search?query=${encodeURIComponent('to:"tags-"')}`)).json();
+  return found.messages_count;
+};
+const mailsBefore = await importedMails();
+assert.equal(typeof mailsBefore, 'number');
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+// ---------------------------------------------------------------- dry run without the right to create tags
+const admin = await verwaltungsApi(context, BASE);
+await admin.post('gruppen', {
+  name: 'Adresspflege mit Import',
+  beschreibung: 'Adressen pflegen und importieren, keine Tags anlegen',
+  rechte: ['kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'import.ausfuehren'],
+});
+await admin.post('benutzer', { email: 'paul@example.test', name: 'Paul Pflege', gruppen: ['Adresspflege mit Import'] });
+const limited = await (await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } })).newPage();
+limited.on('pageerror', (e) => errors.push(e.message));
+await passkeyEinrichten(limited, link(await postfach(MAILPIT_API).mail('paul@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await limited.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await limited.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+await openImport(limited);
+await limited.getByTestId('import-tags').getByText('Neue Tags anlegen darf nur', { exact: false }).first().waitFor();
+await shoot('import-without-tag-right', limited.getByRole('heading', { name: 'Tags', exact: true }), limited);
+
+// ---------------------------------------------------------------- empty, loading, broken file
+const reportHeading = () => p.getByRole('heading', { name: '2. Bericht' });
+await p.goto(`${BASE}/verwaltung/import`);
+await p.getByText('Zuerst eine Datei wählen.').waitFor();
+assert.equal(await notices(), 1, 'notice in the import dialog');
+await shoot('import-empty', reportHeading());
+await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles({ name: 'falsch.csv', mimeType: 'text/csv', buffer: Buffer.from('Name\nBeispiel\n') });
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByRole('alert').waitFor();
+await shoot('import-error', reportHeading());
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
+let release;
+const held = new Promise((done) => (release = done));
+await p.route('**/verwaltung/api/import', async (r) => { await held; await r.continue(); });
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByRole('button', { name: 'Probelauf läuft …' }).waitFor();
+await shoot('import-loading', reportHeading());
+release();
+await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
+await p.unroute('**/verwaltung/api/import');
+
+// ---------------------------------------------------------------- dry run
+await openImport();
+assert.deepEqual(await rows(), [
+  'Kurse wird angelegt 3 3',
+  'Rundbrief Herbst wird angelegt 1 1',
+  'Vortrag, abends wird angelegt 1 1',
+]);
+const fields = await p.getByTestId('import-angaben').innerText();
+assert.ok(fields.includes('Zeitpunkt der Anmeldung: 3 Personen') && fields.includes('IP-Adresse bei der Anmeldung: 2 Personen'), fields);
+assert.ok((await p.getByTestId('import-ignoriert').innerText()).includes('First Name, Last Name, MEMBER_RATING'));
+assert.equal(await notices(), 2, 'notice in the dialog and in the dry run');
+await shoot('import-dialog-notice', p.locator('h1'));
+// On a phone the column heads of "Je Status" must not run into each other.
+await p.setViewportSize({ width: 390, height: 844 });
+const gaps = await p.getByRole('heading', { name: 'Je Status' }).locator('xpath=following-sibling::table[1]').locator('thead th').evaluateAll((cells) => {
+  const boxes = cells.map((cell) => { const r = document.createRange(); r.selectNodeContents(cell); return r.getBoundingClientRect(); });
+  return boxes.slice(1).map((box, i) => box.left - boxes[i].right);
+});
+assert.ok(gaps.length === 3 && gaps.every((gap) => gap >= 6), `column heads touch: ${gaps}`);
+await p.setViewportSize({ width: 1280, height: 800 });
+await shoot('import-dry-run', p.getByRole('heading', { name: '2. Bericht' }));
+await shoot('import-dry-run-tags', p.getByRole('heading', { name: 'Tags', exact: true }));
+
+// ---------------------------------------------------------------- import
+await p.getByRole('button', { name: 'Import ausführen' }).click();
+await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+assert.deepEqual(await rows(), [
+  'Kurse neu angelegt 3 3',
+  'Rundbrief Herbst neu angelegt 1 1',
+  'Vortrag, abends neu angelegt 1 1',
+]);
+// Saved means past tense.
+const saved = await p.getByTestId('import-posten').innerText();
+assert.ok(saved.includes('sind hinzugekommen') && saved.includes('Stand angepasst') && !/kommen hinzu|wird angepasst/.test(saved), saved);
+await shoot('import-done', p.getByRole('heading', { name: '2. Bericht' }));
+
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.locator('table').getByRole('link', { name: 'tags-anna@example.test' }).click();
+await p.getByText('„Kurse“ wurde aus Mailchimp übernommen.').waitFor();
+await p.getByText('„Vortrag, abends“ wurde aus Mailchimp übernommen.').waitFor();
+// No system name on the contact page.
+assert.ok(!(await p.getByRole('main').innerText()).includes('mailchimp-import'), 'system name on the contact page');
+await shoot('contact-with-tags', p.getByText('„Kurse“ wurde aus Mailchimp übernommen.'));
+
+// ---------------------------------------------------------------- second run changes nothing
+await openImport();
+assert.deepEqual(await rows(), ['Kurse 3 0', 'Rundbrief Herbst 1 0', 'Vortrag, abends 1 0']);
+assert.equal(await p.getByTestId('import-ergaenzt').count(), 0);
+
+assert.equal(await importedMails(), mailsBefore, 'the import sends no mail');
+
+// ---------------------------------------------------------------- send to the imported tag (card 5D74036B)
+// The tag is a recipient filter: all three imported subscribers carry „Kurse“ and get the mail.
+const SUBJECT = 'Neue Kurse im Januar';
+await p.goto(`${BASE}/verwaltung/drafts`);
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await p.getByLabel('Betreff').fill(SUBJECT);
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
+const audience = p.getByRole('group', { name: 'Empfänger' });
+// Side by side the tag choice stays closed until asked for.
+const openChoice = audience.getByRole('button', { name: 'Tags wählen' });
+await openChoice.click();
+await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
+await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
+// The preview has loaded: the footer is the newsletter's.
+await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
+await shoot('send-choose-tag', audience);
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Kurse“.').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
+const { mail } = postfach(MAILPIT_API);
+const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
+assert.match(testMail, /an 3 Personen mit dem Tag „Kurse“/);
+await p.getByLabel('Code aus der Test-Mail').fill(testMail.match(/Freigabe-Code: (\d{6})/)[1]);
+const releaseButton = p.getByRole('button', { name: 'An 3 Empfänger freigeben und versenden' });
+await shoot('send-release', releaseButton);
+await releaseButton.click();
+await p.getByText('Empfänger: Tag „Kurse“').waitFor();
+for (const who of ['anna', 'bert', 'clara']) {
+  const text = await mail(`tags-${who}@example.test`, SUBJECT);
+  // A subscriber reached through the filter gets the newsletter's footer, not one about an entry they never made.
+  assert.match(text, /abonniert haben/);
+  link(text, '/abmelden');
+  assert.doesNotMatch(text, /eingetragen|vormerkung/);
+}
+await p.getByText(/fertig verschickt/).first().waitFor({ timeout: 20000 });
+await shoot('send-done', p.getByRole('heading', { level: 1 }));
+assert.deepEqual(errors, []);
+await browser.close();
+console.log('Browser E2E (Mailchimp import with tags) green.');

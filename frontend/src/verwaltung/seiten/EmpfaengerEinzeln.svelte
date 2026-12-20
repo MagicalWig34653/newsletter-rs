@@ -151,15 +151,20 @@
   };
 </script>
 
-<a class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/empfaenger')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
+{#snippet back()}
+  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/empfaenger')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
+{/snippet}
 
 {#if fehler}
+  {@render back()}
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !k}
+  {@render back()}
   <h1 class="mb-6">Empfänger</h1>
-  <Laden form="formular" />
+  <div class="page-scroll"><Laden form="formular" /></div>
 {:else}
-  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  {@render back()}
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">
       <h1 class="break-all">{k.email}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
@@ -201,6 +206,7 @@
     <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/empfaenger')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
   {/if}
 
+  <div class="page-scroll">
   <div class="mb-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
     <section class="rounded-xl border p-5" aria-labelledby="tags">
       <h2 id="tags" class="text-base">Tags</h2>
@@ -217,7 +223,8 @@
           <p class="mt-2 mb-0 text-xs text-muted-foreground">„{newsletterTag.name}“ wurde ohne Bestätigung zugeordnet.</p>
         {/if}
         {#each tags.filter((t) => t.herkunft !== 'formular') as t (t.id)}
-          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ {t.herkunft === 'unconfirmed' ? 'wurde ohne Bestätigung zugeordnet.' : `wurde ${t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt, ohne eigene Bestätigung.`}</p>
+          <!-- Where the tag comes from changes nothing for a subscriber; without a subscription only an own entry counts. -->
+          <p class="mt-2 mb-0 text-xs text-muted-foreground">„{t.name}“ {t.herkunft === 'unconfirmed' ? 'wurde ohne Bestätigung zugeordnet.' : `${t.herkunft === 'import' ? 'wurde aus Mailchimp übernommen' : `wurde ${t.herkunft === 'assistent' ? 'vom Assistenten' : 'von Hand'} gesetzt`}.${k.status === 'subscribed' ? '' : ' Ohne Newsletter-Abo erreicht ein Versand an diesen Tag die Person nicht.'}`}</p>
         {/each}
       {:else}
         <p class="m-0 text-sm text-muted-foreground">Noch keine Tags an dieser Adresse.</p>
@@ -294,6 +301,7 @@
         </ol>
       {/if}
     </section>
+  </div>
   </div>
 {/if}
 

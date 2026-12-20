@@ -447,7 +447,7 @@ async fn anhalten_und_fortsetzen() {
     let s = settings();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 0);
     assert_eq!(st.campaign(id).await.unwrap().status, "paused");
-    st.resume_campaign(id).await.unwrap();
+    st.resume_campaign(id, None).await.unwrap();
     assert_eq!(versand::run_once(&st, &m, &s, t0()).await.unwrap(), 2);
     assert_eq!(st.campaign(id).await.unwrap().status, "done");
     // Ein Entwurf lässt sich nicht anhalten.
@@ -471,7 +471,24 @@ async fn anhalten_gleichzeitig_mit_versandbeginn_haelt_wirklich_an() {
         .unwrap();
     let st2 = st.clone();
     let anhalten = tokio::spawn(async move { st2.pause_campaign(id).await });
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Only go on once the pause really waits for the lock held here.
+    // InnoDB refreshes this view only if nobody has read it for 100 ms, so poll more slowly than that.
+    let mut waiting = 0;
+    for _ in 0..100 {
+        waiting = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM information_schema.innodb_trx t \
+             JOIN information_schema.processlist p ON p.id = t.trx_mysql_thread_id \
+             WHERE p.db = DATABASE() AND t.trx_state = 'LOCK WAIT'",
+        )
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+    assert!(waiting > 0, "pause never waited for the lock");
     sqlx::query("UPDATE campaigns SET status = 'sending' WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -731,7 +748,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "aus@example.test",
             "SMTP: Connection error: Connection refused (os error 61)",
-            "Postausgang",
+            "Mailserver für den Versand",
         ),
         (
             "tippfehler@example.test",
@@ -789,14 +806,20 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .find(|z| z.contains(e))
             .unwrap_or_else(|| panic!("{e} fehlt:\n{}", mail.body));
         assert!(zeile.contains(grund), "{zeile}");
-        // Ein Ausfall des eigenen Postausgangs oder des Systems liegt nicht am Empfänger.
-        if ["Postausgang", "Newsletter-System", "unverständlich"].contains(&grund) {
+        // Ein Ausfall des Versandservers oder des Systems liegt nicht am Empfänger.
+        if [
+            "Mailserver für den Versand",
+            "Newsletter-System",
+            "unverständlich",
+        ]
+        .contains(&grund)
+        {
             assert!(zeile.contains("nicht an der Adresse"), "{zeile}");
         }
         // Nur ein echter Verbindungsausfall heißt „nicht erreichbar“.
-        if grund != "Postausgang" {
+        if grund != "Mailserver für den Versand" {
             assert!(
-                !zeile.contains("Postausgang war nicht erreichbar"),
+                !zeile.contains("Mailserver für den Versand war nicht erreichbar"),
                 "{zeile}"
             );
         }

@@ -1159,7 +1159,18 @@ async fn f1_antwort_verraet_keinen_abonnentenstatus() {
         }
     }
     // Die Mails gehen trotzdem raus: Bestätigung an die neue, Abmelde-Link an die angemeldete Adresse.
-    tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+    for _ in 0..200 {
+        let both = {
+            let sent = e.mail.sent.lock().unwrap();
+            ["f1-unbekannt@example.test", dabei]
+                .iter()
+                .all(|to| sent[vorher..].iter().any(|m| m.to == *to))
+        };
+        if both {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let sent = e.sent().await;
     let an = |to: &str| sent[vorher..].iter().filter(|m| m.to == to).count();
     assert_eq!(an("f1-unbekannt@example.test"), 1);

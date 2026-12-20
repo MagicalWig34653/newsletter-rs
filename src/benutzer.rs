@@ -30,10 +30,7 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Empfängerliste als Tabelle herunterladen",
     ),
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
-    (
-        "newsletter.bearbeiten",
-        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
-    ),
+    ("newsletter.bearbeiten", "Name eines Newsletters ändern"),
     (
         "newsletter.verwalten",
         "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
@@ -288,7 +285,7 @@ pub(crate) async fn verwalter_zahl(
 }
 
 pub(crate) const LETZTER: &str =
-    "Das geht nicht: Danach gäbe es niemanden mehr, der Benutzer verwalten darf.";
+    "Das geht nicht: Danach gäbe es niemanden mehr, der Personen verwalten darf.";
 pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
 const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Kunden oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
@@ -298,7 +295,7 @@ const NEEDS_GROUP: &str =
     "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
 /// Antwort für alle, die nicht alle Kunden verwalten.
 pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Kunden verwaltet.";
-const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
+pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
 pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
@@ -337,7 +334,7 @@ pub(crate) async fn mit_verwalter(
 }
 
 /// Darf `von` diese Person ansprechen (Mitglied beim Kunden) und am Konto selbst etwas ändern?
-async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
+pub(crate) async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), StoreError> {
     // Ohne `von` handelt der Betreiber am Server (CLI).
     let Some(von) = von else { return Ok(()) };
     let (mitglied, superadmin, kunden, alle): (i64, i64, i64, i64) = sqlx::query_as(
@@ -350,7 +347,8 @@ async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Result<(), Stor
     .fetch_optional(st.pool())
     .await?
     .ok_or(StoreError::NotFound)?;
-    if mitglied == 0 {
+    // Who manages all customers also reaches a person who is left without any customer.
+    if mitglied == 0 && (kunden > 0 || !ist_superadmin(st, von).await?) {
         return Err(StoreError::NotFound);
     }
     // Mit nur einem Kunden gibt es nichts Fremdes zu schützen: Verwalter bleiben untereinander gleich.
@@ -471,7 +469,7 @@ fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
         0..=2 => String::new(),
         n => format!(" und {} weitere", n - 2),
     };
-    Some(format!("Gesperrt, weil {lead}: {shown}{more}."))
+    Some(format!("Nicht änderbar, weil {lead}: {shown}{more}."))
 }
 
 /// Which people and groups of the customer the actor may touch, for the lists of the administration.
@@ -1112,12 +1110,7 @@ pub async fn create_group_with_scope(
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
     rechte_pruefen(rechte)?;
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 64 {
-        return Err(StoreError::State(
-            "Bitte einen Namen (bis 64 Zeichen) eingeben.".into(),
-        ));
-    }
+    let name = group_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let mine = actor_access(&mut tx, st.mandant(), von).await?;
@@ -1128,12 +1121,7 @@ pub async fn create_group_with_scope(
             .bind(beschreibung.trim())
             .execute(&mut *tx)
             .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(d) if d.is_unique_violation() => {
-                    StoreError::State("Diese Gruppe gibt es schon.".into())
-                }
-                _ => StoreError::Db(e),
-            })?
+            .map_err(taken_group_name)?
             .last_insert_id();
     rechte_schreiben(&mut tx, gid, rechte).await?;
     if let Some((alle, ids)) = newsletter {
@@ -1164,6 +1152,7 @@ pub async fn gruppe_setzen(
     gid: u64,
     rechte: &[&str],
     newsletter: Option<(bool, &[u64])>,
+    way: &str,
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
@@ -1192,7 +1181,7 @@ pub async fn gruppe_setzen(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        way,
         "gruppe.rechte",
         ("group", Some(gid)),
         &det,
@@ -1200,6 +1189,73 @@ pub async fn gruppe_setzen(
     )
     .await?;
     mit_verwalter(tx, &vorher).await
+}
+
+/// Changes the name and description of a group. Its rights and members stay; who may not change the rights may not
+/// rename it either.
+pub async fn edit_group(
+    st: &Store,
+    gid: u64,
+    name: &str,
+    description: &str,
+    way: &str,
+    by: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let name = group_name(name)?;
+    let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    let found: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
+            .bind(gid)
+            .bind(st.mandant())
+            .fetch_one(&mut *tx)
+            .await?;
+    if found == 0 {
+        return Err(StoreError::NotFound);
+    }
+    let mine = actor_access(&mut tx, st.mandant(), by).await?;
+    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
+    sqlx::query("UPDATE user_groups SET name = ?, description = ? WHERE id = ? AND mandant_id = ?")
+        .bind(name)
+        .bind(description.trim())
+        .bind(gid)
+        .bind(st.mandant())
+        .execute(&mut *tx)
+        .await
+        .map_err(taken_group_name)?;
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        by,
+        way,
+        "group.edit",
+        ("group", Some(gid)),
+        name,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn group_name(name: &str) -> Result<&str, StoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(StoreError::State(
+            "Bitte einen Namen (bis 64 Zeichen) eingeben.".into(),
+        ));
+    }
+    Ok(name)
+}
+
+fn taken_group_name(e: sqlx::Error) -> StoreError {
+    match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            StoreError::State("Diese Gruppe gibt es schon.".into())
+        }
+        _ => StoreError::Db(e),
+    }
 }
 
 /// Text der Protokollzeile zur Newsletter-Auswahl einer Gruppe.
@@ -1543,7 +1599,7 @@ pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<
     Ok(())
 }
 
-fn name_ok(name: &str) -> Result<&str, StoreError> {
+pub(crate) fn name_ok(name: &str) -> Result<&str, StoreError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(StoreError::State(
@@ -1713,6 +1769,7 @@ pub async fn link_neu(
     st: &Store,
     user_id: u64,
     von: Option<u64>,
+    way: &str,
     now: DateTime<Utc>,
 ) -> Result<(Benutzer, String), StoreError> {
     konto_pruefen(st, user_id, von).await?;
@@ -1729,7 +1786,7 @@ pub async fn link_neu(
         &mut *tx,
         st.mandant(),
         von,
-        "web",
+        way,
         "benutzer.link",
         ("user", Some(user_id)),
         "",

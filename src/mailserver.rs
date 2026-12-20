@@ -345,6 +345,26 @@ fn adresse_ok(a: &str) -> bool {
 }
 
 impl Eingabe {
+    /// The stored values of a server as input; the empty password keeps the stored one.
+    pub fn of(m: &Mailserver) -> Eingabe {
+        Eingabe {
+            bezeichnung: m.bezeichnung.clone(),
+            host: m.host.clone(),
+            port: m.port.into(),
+            tls: tls_text(m.tls).to_string(),
+            benutzer: m.benutzer.clone(),
+            passwort: None,
+            absender_name: m.absender_name.clone(),
+            absender_adresse: m.absender_adresse.clone(),
+            antwort_an: m.antwort_an.clone(),
+            pro_minute: m.grenzen.per_minute,
+            pro_stunde: m.grenzen.per_hour,
+            pro_tag: m.grenzen.per_day,
+            global: true,
+            ..Default::default()
+        }
+    }
+
     /// Prüft und bereinigt die Eingabe; Fehlertexte in einfacher Sprache.
     pub fn pruefen(&self) -> Result<(Eingabe, SmtpTls), StoreError> {
         let mut e = self.clone();
@@ -1180,10 +1200,98 @@ impl Store {
         s: &Schluessel,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        let (checked, tls) = e.pruefen()?;
         let old = self.global_server(id).await?;
-        let password = kept_password(&old, &checked, tls, s);
+        self.write_shared(&old, e, s, now, false).await
+    }
+
+    /// Turns a customer's own server into a shared one of the operator. Id, password and newsletters stay; the
+    /// former owner keeps it as default if it was theirs, and `share` refuses to take it away from them.
+    pub async fn global_adopt(
+        &self,
+        own: &Mailserver,
+        e: &Eingabe,
+        s: &Schluessel,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write_shared(own, e, s, now, true).await
+    }
+
+    async fn write_shared(
+        &self,
+        old: &Mailserver,
+        e: &Eingabe,
+        s: &Schluessel,
+        now: DateTime<Utc>,
+        adopt: bool,
+    ) -> Result<(), StoreError> {
+        let (checked, tls) = e.pruefen()?;
+        let password = kept_password(old, &checked, tls, s);
+        let id = old.id;
+        // Nobody tests settings that change while an own server is turned into a shared one: they stay as they are.
+        let mut new = old.clone();
+        new.passwort.clone_from(&password);
+        new.host.clone_from(&checked.host);
+        new.port = u16::try_from(checked.port).unwrap_or_default();
+        new.tls = tls;
+        new.benutzer.clone_from(&checked.benutzer);
+        new.absender_name.clone_from(&checked.absender_name);
+        new.absender_adresse.clone_from(&checked.absender_adresse);
+        new.antwort_an.clone_from(&checked.antwort_an);
+        let tested = SendConfig::of(old);
+        if adopt
+            && (tested != SendConfig::of(&new)
+                || e.passwort.as_deref().is_some_and(|p| !p.is_empty())
+                || e.customers.iter().flatten().any(|r| {
+                    r.customer_id == old.mandant_id
+                        && !(r.sender_name.is_empty()
+                            && r.sender_address.is_empty()
+                            && r.reply_to.is_empty())
+                }))
+        {
+            return Err(ungueltig(
+                "Beim Freigeben für mehrere Kunden bleiben Zugangsdaten und Absender, wie sie sind. Bitte zuerst so \
+                 speichern und sie danach ändern.",
+            ));
+        }
         let mut tx = self.pool().begin().await?;
+        if adopt {
+            // Same lock order as choosing a default, so both cannot interleave.
+            sqlx::query("SELECT id FROM mandanten WHERE id = ? FOR UPDATE")
+                .bind(old.mandant_id)
+                .fetch_one(&mut *tx)
+                .await?;
+            let moved = sqlx::query(
+                "UPDATE mailserver SET mandant_id = NULL, standard = NULL WHERE id = ? AND mandant_id = ?",
+            )
+            .bind(id)
+            .bind(old.mandant_id)
+            .execute(&mut *tx)
+            .await?;
+            if moved.rows_affected() == 0 {
+                return Err(StoreError::NotFound);
+            }
+            // Sends approved over the own server keep what was tested, like those over a shared one.
+            // nl-frei: Systemlauf: the operator takes over the server together with its released sends
+            sqlx::query(
+                "UPDATE campaigns SET approved_config = ?, mailserver_id = ? WHERE mandant_id = ? \
+                 AND status IN ('approved', 'sending', 'paused') AND approved_config IS NULL \
+                 AND (mailserver_id = ? OR (mailserver_id IS NULL AND ?))",
+            )
+            .bind(serde_json::to_string(&tested).unwrap_or_default())
+            .bind(id)
+            .bind(old.mandant_id)
+            .bind(id)
+            .bind(old.standard)
+            .execute(&mut *tx)
+            .await?;
+            if old.standard {
+                sqlx::query("UPDATE mandanten SET default_global_mailserver_id = ? WHERE id = ?")
+                    .bind(id)
+                    .bind(old.mandant_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
         sqlx::query(
             "UPDATE mailserver SET bezeichnung = ?, host = ?, port = ?, tls = ?, benutzer = ?, passwort = ?, \
              absender_name = ?, absender_adresse = ?, antwort_an = ?, pro_minute = ?, pro_stunde = ?, pro_tag = ?, \
@@ -1207,7 +1315,7 @@ impl Store {
         .await?;
         share(&mut tx, id, e).await?;
         tx.commit().await?;
-        self.hold_sends(&old).await
+        self.hold_sends(old).await
     }
 
     /// Changes releases and senders only.

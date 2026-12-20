@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -49,8 +49,7 @@ async function images(p, name) {
     }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(400);
+      await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !opened, handy: device === 'phone' });
     }
   }
@@ -67,9 +66,20 @@ async function mailServers(p) {
 const customerSwitch = (p) => p.locator('label > select.feld-auswahl').filter({ visible: true }).first();
 
 async function chooseCustomer(p, name) {
-  await customerSwitch(p).selectOption({ label: name });
-  await p.waitForLoadState('networkidle');
+  const selector = customerSwitch(p);
+  const selected = selector.locator('option:checked');
+  if (await selected.textContent() !== name) {
+    // Switching customers loads a new dashboard document, even from the dashboard itself.
+    await Promise.all([
+      p.waitForEvent('framenavigated', (frame) => (
+        frame === p.mainFrame() && new URL(frame.url()).pathname === '/verwaltung'
+      )),
+      selector.selectOption({ label: name }),
+    ]);
+    await h1(p, 'Übersicht');
+  }
   await mailServers(p);
+  assert.equal(await selected.textContent(), name);
 }
 
 // ---------------------------------------------------------------- Operator: two more customers, one staff member
@@ -226,6 +236,35 @@ await images(p, '15-send-paused-after-change');
 await button(p, 'Fortsetzen').click();
 // The delivery itself waits for its next attempt after the outage; resuming and sending is covered by the Rust test.
 await p.getByText('Versand läuft weiter.').waitFor();
+
+// ---------------------------------------------------------------- An existing own server becomes a shared one (card 535C313E)
+const OWN = 'Praxis-Postfach';
+await chooseCustomer(p, 'Standard');
+await button(p, 'Mailserver anlegen').click();
+await dialog.getByLabel('Bezeichnung').fill(OWN);
+await dialog.locator('#ms-absender-name').fill('Beispielpraxis');
+await dialog.locator('#ms-absender-adresse').fill('praxis@example.test');
+await dialog.locator('#ms-host').fill(host);
+await dialog.locator('#ms-port').fill(port);
+await dialog.locator('#ms-tls').selectOption('none');
+await button(dialog, 'Anlegen').click();
+await dialog.waitFor({ state: 'detached' });
+await button(card(p, OWN), `${OWN} zum Standard machen`).click();
+await card(p, OWN).locator('span').getByText('Standard', { exact: true }).waitFor();
+await button(card(p, OWN), `${OWN} bearbeiten`).click();
+await dialog.getByLabel('Für mehrere Kunden').check();
+assert.ok(await release('Standard').getByLabel('Standard').isChecked(), 'owner not preselected');
+await release(NORTH).getByLabel(NORTH).check();
+await dialog.getByLabel('Für mehrere Kunden').scrollIntoViewIfNeeded();
+await images(p, '16-own-server-becomes-shared');
+await button(dialog, 'Speichern').click();
+await dialog.waitFor({ state: 'detached' });
+await card(p, OWN).getByText('Freigegeben für', { exact: false }).waitFor();
+await card(p, OWN).locator('span').getByText('Standard', { exact: true }).waitFor();
+await images(p, '17-own-server-shared');
+await chooseCustomer(p, NORTH);
+await card(p, OWN).waitFor();
+await button(card(p, OWN), `${OWN} zum Standard machen`).waitFor();
 
 assert.deepEqual(errors, []);
 await browser.close();

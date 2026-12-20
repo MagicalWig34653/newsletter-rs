@@ -109,8 +109,12 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
 - **Letzter Verwalter:** Der letzte aktive Benutzer mit `benutzer.verwalten` lässt sich weder sperren noch
   aus seiner Gruppe nehmen, noch kann seiner Gruppe das Recht entzogen werden.
 - **Sich selbst sperren** geht nie, auch wenn es weitere Verwalter gibt (Server lehnt ab). Die Oberfläche
-  bietet „Sperren“ am eigenen Eintrag und am letzten Verwalter gar nicht erst an; der Knopf ist
-  ausgegraut, darunter steht der Grund.
+  bietet „Sperren“ auf der eigenen Seite gar nicht an; beim letzten Verwalter ist der Knopf ausgegraut, darunter steht
+  der Grund.
+- **Eine Seite je Person** (Karten 8466046A, 325F6B9C): In der Liste hat jede Person nur „Bearbeiten“. Die Seite zeigt
+  Profil, Verlauf, Anmeldung und Geräte, Kunden und Gruppen und ändert alles davon, in jedem Zustand (aktiv,
+  eingeladen, gesperrt, entfernt): Name, Anmelde-Adresse, Gruppen, Sperren, Entsperren, Einrichtungslink, „Von allen
+  Geräten abmelden“, Entfernen; wer alle Kunden verwaltet, dazu Kunden und das Recht „Verwaltet alle Kunden“.
 - **Mitarbeiter setzen Adressen nie ohne Bestätigungs-Mail aktiv** (Entscheidung 9). Abgemeldete oder
   bereinigte Kontakte werden nicht wieder aktiv gesetzt; das geht nur durch eine neue Anmeldung des Lesers.
 - **Protokoll:** Anlegen, Adresse ändern oder verwerfen, Sperren, Gruppen, Rechte, Abmelden durch Mitarbeiter, Freigabe, Anhalten und Import

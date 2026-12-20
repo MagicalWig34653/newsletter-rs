@@ -415,7 +415,7 @@ for (const modus of modi) {
     await bild(p, 'dialog-abmelden', modus, geraet, false);
     await p.keyboard.press('Escape');
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-einladen', modus, geraet, false);
     await p.keyboard.press('Escape');
@@ -456,7 +456,7 @@ for (const modus of modi) {
     await p.keyboard.press('Escape');
     // Erneute Bestätigung vor einer sensiblen Änderung: über dem offenen Einladen-Dialog, dann abgebrochen.
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
     bestaetigungAlt();
@@ -473,7 +473,7 @@ for (const modus of modi) {
     // erneuter Link. Es geht nichts raus, solange nicht „Ja“ gedrückt wird.
     mailFrage.zeigen = true;
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
     await p.getByRole('button', { name: 'Einladen', exact: true }).click();
@@ -495,7 +495,8 @@ for (const modus of modi) {
     if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage für eine Einladung ohne Mail');
     await bild(p, 'mail-rueckfrage-einladung-schon-da', modus, geraet, false, ['[role="alert"]']);
     await p.keyboard.press('Escape');
-    await p.getByRole('button', { name: 'Tom Theke einen neuen Einrichtungslink schicken' }).click();
+    await p.getByRole('link', { name: 'Tom Theke bearbeiten' }).click();
+    await p.getByRole('button', { name: /^(Einladung erneut schicken|Neuen Einrichtungslink schicken)$/ }).click();
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-link', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
@@ -772,7 +773,7 @@ for (const modus of modi) {
     const p = await kontext(modus, geraet, zustand);
     bestaetigungFrisch();
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
     await p.getByRole('button', { name: 'Einladen', exact: true }).click();

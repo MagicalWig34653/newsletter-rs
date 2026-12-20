@@ -17,8 +17,12 @@ mod anmeldung;
 mod assign;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/editability.rs"]
+mod editability;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
+#[path = "e2e_teile/people.rs"]
+mod people;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
@@ -448,7 +452,7 @@ async fn e_neuer_abmeldelink_per_mail() {
         .post_json("/api/abmeldelink", json!({"email": fremd, "website": ""}))
         .await;
     assert_eq!(r.status(), 200);
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_outbox().await;
     let q = url::form_urlencoded::byte_serialize(format!("to:\"{fremd}\"").as_bytes())
         .collect::<String>();
     let found: Value = app
@@ -569,6 +573,33 @@ impl App {
         panic!("Bericht erreicht den Zustand nicht: {}", self.bericht(id));
     }
 
+    /// Waits until the delivery loop has run a whole pass that started after this call: a campaign
+    /// without deliveries is marked `done` at the end of a pass. Twice, because the pass that finishes
+    /// the first one may already have been running.
+    async fn wait_for_delivery_pass(&self) {
+        for _ in 0..2 {
+            let id = self.newsletter("delivery-sentinel");
+            sqlx::query("UPDATE campaigns SET status = 'approved' WHERE id = ?")
+                .bind(id.parse::<u64>().unwrap())
+                .execute(self.store.pool())
+                .await
+                .unwrap();
+            self.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+        }
+    }
+
+    /// Waits until a mail queued now has arrived: whatever the program put into its outbox before this
+    /// call has been picked up and sent by then.
+    async fn wait_for_outbox(&self) {
+        let admin = self.verwalter(&["Verwaltung"]).await;
+        let to = unique("outbox-sentinel");
+        let (s, j) = self
+            .v_post(&admin, "empfaenger", json!({"email": to}))
+            .await;
+        assert_eq!(s, 200, "{j}");
+        self.mail_id(&to, "Bitte bestätigen").await;
+    }
+
     /// Alle Mails an `to` in Mailpit.
     async fn mails_an(&self, to: &str) -> Vec<Value> {
         let q = url::form_urlencoded::byte_serialize(format!("to:\"{to}\"").as_bytes())
@@ -646,9 +677,14 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_delivery_pass().await;
+    let subject = format!("Versand abgeschlossen: {betreff}");
+    let reports = app.mails_an(&bericht_an).await;
     assert_eq!(
-        app.mails_an(&bericht_an).await.len(),
+        reports
+            .iter()
+            .filter(|m| m["Subject"] == subject.as_str())
+            .count(),
         1,
         "genau eine Rückmeldung"
     );
@@ -666,8 +702,8 @@ async fn h_drosselung_je_minute() {
     let id = app.newsletter("Gedrosselt");
     app.freigeben(&id).await;
     app.warte_auf_bericht(&id, |b| b["sent"] == 2).await;
-    // Mehrere weitere Durchläufe (alle 100 ms) dürfen in dieser Minute nichts mehr senden.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Further passes may not send anything more within this minute.
+    app.wait_for_delivery_pass().await;
     let b = app.bericht(&id);
     assert_eq!(
         (b["sent"].as_u64(), b["pending"].as_u64()),
@@ -780,7 +816,6 @@ async fn k_test_mail_nur_an_eine_adresse() {
             .await
             .contains("hier sind unsere Neuigkeiten")
     );
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(
         app.mails_an(&abonnent).await.is_empty(),
         "Test-Mail an Abonnenten"
@@ -1623,7 +1658,6 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     );
     let code = code_aus(&test_text);
     assert_ne!(code, alter_code);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         app.bericht(&id.to_string())["total"],
         0,
@@ -1757,7 +1791,6 @@ async fn r_assistent_leerer_verteiler_und_fotos() {
         "{text}"
     );
     // Der Newsletter ist nicht verbraucht: weiter Entwurf und änderbar.
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.bericht(&id.to_string())["status"], "draft");
     let (err, text, _) = mcp.werkzeug(
         "entwurf_speichern",
@@ -1821,13 +1854,13 @@ async fn s_assistent_anhalten_und_fortsetzen() {
     );
     let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": id}));
     assert!(!err && text.contains("angehalten"), "{text}");
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_delivery_pass().await;
     let (_, text, b) = mcp.werkzeug("bericht", json!({"id": id}));
     assert_eq!(b["status"], "paused", "{b}");
     assert!(text.contains("angehalten"), "{text}");
     let gesendet = b["sent"].as_u64().unwrap();
     assert!(gesendet < 30, "Anhalten wirkt nicht: {b}");
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    app.wait_for_delivery_pass().await;
     assert_eq!(
         app.bericht(&id.to_string())["sent"].as_u64(),
         Some(gesendet),
@@ -1888,6 +1921,209 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(d["gespeichert"], true, "{d}");
     assert_eq!(app.contact(IMPORT_AKTIV[0]).await.status, "subscribed");
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
+}
+
+/// Tags and columns of the export: command line and assistant report the same, a second run changes nothing,
+/// nobody gets mail.
+#[tokio::test]
+async fn mailchimp_import_takes_over_tags_without_mail() {
+    let app = start().await;
+    let file = fixture("tags.csv");
+    let run = |extra: &[&str]| {
+        let mut args = vec!["--angemeldet", file.as_str(), "--json"];
+        args.extend_from_slice(extra);
+        let (ok, out, err) = app.import(&args);
+        assert!(ok, "{err}\n{out}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let dry = run(&[]);
+    assert_eq!(
+        dry["tags"],
+        json!([
+            {"name": "Kurse", "people": 3, "added": 3, "created": true, "blocked": null},
+            {"name": "Rundbrief Herbst", "people": 1, "added": 1, "created": true, "blocked": null},
+            {"name": "Vortrag, abends", "people": 1, "added": 1, "created": true, "blocked": null}
+        ])
+    );
+    assert_eq!(
+        dry["fields"][0],
+        json!({"column": "OPTIN_TIME", "people": 3})
+    );
+    assert!(
+        dry["ignored_columns"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("First Name"))
+    );
+    let count = async |table: &str| -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(count("tags").await + count("contacts").await, 0);
+
+    // The assistant: same file, same numbers.
+    let folder = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+    let mut args = json!({"angemeldet": "tags.csv"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], dry["tags"]);
+    assert!(
+        text.contains("Kurse (neu): 3, 3") && text.contains("First Name"),
+        "{text}"
+    );
+    args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args);
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], dry["tags"]);
+    assert_eq!((count("tags").await, count("contact_tags").await), (3, 5));
+    assert_eq!(count("tag_anmeldungen").await, 0);
+
+    let again = run(&["--ausfuehren"]);
+    assert_eq!(again["supplemented"], 0, "{again}");
+    assert_eq!(again["tags"][0]["added"], 0, "{again}");
+    assert_eq!(count("contact_tags").await, 5);
+    for e in [
+        "tags-anna@example.test",
+        "tags-bert@example.test",
+        "tags-clara@example.test",
+    ] {
+        assert!(app.mails_an(e).await.is_empty(), "mail to {e}");
+    }
+}
+
+/// The sentence the import dialog, the dry run and the assistant show (card BCFD0D25).
+const NO_MAIL_NOTICE: &str = "Beim Import werden keine Mails verschickt. Schon freigegebene Newsletter \
+                              gehen nicht an die neuen Kontakte.";
+
+/// An approved send that is still open, and an export with addresses no other test uses.
+struct ImportWithOpenSend {
+    app: App,
+    admin: Verwalter,
+    campaign: String,
+    folder: std::path::PathBuf,
+    csv: String,
+    imported: Vec<String>,
+    recipients: Vec<(u64, u64)>,
+}
+
+impl ImportWithOpenSend {
+    async fn recipients_now(app: &App) -> Vec<(u64, u64)> {
+        sqlx::query_as("SELECT campaign_id, contact_id FROM deliveries ORDER BY 1, 2")
+            .fetch_all(app.store.pool())
+            .await
+            .unwrap()
+    }
+
+    async fn new() -> Self {
+        // One mail per minute and two recipients: the send cannot finish before it is paused.
+        let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "1")]).await;
+        let admin = app.verwalter(&["Verwaltung"]).await;
+        app.kontakt(&unique("before-import"), "subscribed").await;
+        app.kontakt(&unique("before-import-too"), "subscribed")
+            .await;
+        let campaign = app.newsletter("Approved before the import");
+        app.freigeben(&campaign).await;
+        let (s, j) = app
+            .v_post(&admin, &format!("versaende/{campaign}/anhalten"), json!({}))
+            .await;
+        assert_eq!(s, 200, "{j}");
+        // Lift the limit at the mail server, so the resumed send finishes at once.
+        sqlx::query("UPDATE mailserver SET pro_minute = 0")
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        let imported: Vec<String> = ["imp-anna", "imp-bert"].map(unique).into();
+        let csv = format!(
+            "Email Address,OPTIN_TIME,CONFIRM_TIME,TAGS\n\
+             {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n\
+             {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n",
+            imported[0], imported[1]
+        );
+        let folder = std::env::temp_dir().join(unique("import"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("subscribed.csv"), &csv).unwrap();
+        let recipients = Self::recipients_now(&app).await;
+        assert!(!recipients.is_empty());
+        ImportWithOpenSend {
+            app,
+            admin,
+            campaign,
+            folder,
+            csv,
+            imported,
+            recipients,
+        }
+    }
+
+    /// After the imports: same recipient rows, nothing queued, and the resumed send reaches none of the new ones.
+    async fn assert_no_mail(self) {
+        let app = &self.app;
+        let count = async |sql: &'static str| -> i64 {
+            sqlx::query_scalar(sql)
+                .fetch_one(app.store.pool())
+                .await
+                .unwrap()
+        };
+        assert_eq!(count("SELECT COUNT(*) FROM contact_tags").await, 2);
+        assert_eq!(count("SELECT COUNT(*) FROM confirmation_queue").await, 0);
+        assert_eq!(Self::recipients_now(app).await, self.recipients);
+        let (s, j) = app
+            .v_post(
+                &self.admin,
+                &format!("versaende/{}/fortsetzen", self.campaign),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, 200, "{j}");
+        app.warte_auf_bericht(&self.campaign, |b| b["status"] == "done")
+            .await;
+        app.wait_for_outbox().await;
+        for email in &self.imported {
+            assert!(app.mails_an(email).await.is_empty(), "mail to {email}");
+        }
+        assert_eq!(Self::recipients_now(app).await, self.recipients);
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+#[tokio::test]
+async fn ui_import_sends_no_mail_and_keeps_approved_recipients() {
+    let t = ImportWithOpenSend::new().await;
+    let body = |execute: bool| {
+        json!({"ausfuehren": execute, "zeitzone": "Europe/Berlin",
+               "dateien": [{"art": "angemeldet", "name": "subscribed.csv", "inhalt": t.csv}]})
+    };
+    // Dry run, import, second import.
+    for execute in [false, true, true] {
+        let (s, j) = t.app.v_post(&t.admin, "import", body(execute)).await;
+        assert_eq!(s, 200, "{j}");
+        assert_eq!(j["gespeichert"], execute, "{j}");
+    }
+    t.assert_no_mail().await;
+}
+
+#[tokio::test]
+async fn mcp_import_sends_no_mail_and_keeps_approved_recipients() {
+    let t = ImportWithOpenSend::new().await;
+    let folder = t.folder.to_str().unwrap().to_string();
+    {
+        let mut mcp = t.app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+        // Import and second import, each with its dry run first.
+        for _ in 0..2 {
+            let mut args = json!({"angemeldet": "subscribed.csv"});
+            let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+            assert!(!err, "{text}");
+            assert!(text.contains(NO_MAIL_NOTICE), "{text}");
+            args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+            let (err, text, _) = mcp.werkzeug("import_mailchimp", args);
+            assert!(!err, "{text}");
+            assert!(text.contains(NO_MAIL_NOTICE), "{text}");
+        }
+    }
+    t.assert_no_mail().await;
 }
 
 /// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
@@ -2041,7 +2277,7 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
             .await;
         assert_eq!(r.status(), 403, "{pfad}");
     }
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    app.wait_for_outbox().await;
     assert!(
         app.store.contact_by_email(&neu).await.is_err(),
         "Kontakt angelegt"
@@ -2283,7 +2519,7 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
         assert_eq!(r.status(), 200);
     }
     let mail = app.mail_id(&email, "Bitte bestätigen Sie").await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&email).await, 1, "genau eine Mail");
     let nachher = app.contact(&email).await;
     assert_eq!(nachher.status, "unsubscribed");
@@ -2323,7 +2559,7 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
         assert_eq!(r.status(), 200);
     }
     app.mail_id(&ziel, "Bitte bestätigen Sie").await;
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_count(&ziel).await, 1);
 
     // Wechselnde Adressen aus einem /64: ab der sechsten Anfrage gedrosselt.
@@ -2341,6 +2577,9 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     }
     assert_eq!(status, [200, 200, 200, 200, 200, 429]);
 }
+
+/// Log line of `smtp_ohne_starttls` once a connection is over.
+const CONNECTION_CLOSED: &str = "<connection closed>";
 
 /// Attrappe eines Mailservers, der Anmeldung (AUTH) anbietet, aber kein STARTTLS, und jede empfangene
 /// Zeile mitschreibt.
@@ -2378,14 +2617,15 @@ async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
                         b"354 los\r\n"
                     } else if cmd.starts_with("QUIT") {
                         let _ = w.write_all(b"221 tschuess\r\n").await;
-                        return;
+                        break;
                     } else {
                         b"250 ok\r\n"
                     };
                     if w.write_all(antwort).await.is_err() {
-                        return;
+                        break;
                     }
                 }
+                log.lock().unwrap().push(CONNECTION_CLOSED.into());
             });
         }
     });
@@ -2414,8 +2654,15 @@ async fn sec_f4_smtp_verlangt_tls() {
         )
         .await;
     assert_eq!(r.status(), 200);
-    tokio::time::sleep(Duration::from_millis(2000)).await;
+    // The signup mail goes out in the background: wait until the client has given up on the connection.
+    for _ in 0..600 {
+        if log.lock().unwrap().iter().any(|z| z == CONNECTION_CLOSED) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let zeilen = log.lock().unwrap().clone();
+    assert!(zeilen.iter().any(|z| z == CONNECTION_CLOSED), "{zeilen:?}");
     assert!(
         !zeilen.iter().any(|z| {
             let z = z.to_ascii_uppercase();
@@ -2461,7 +2708,7 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
         )
         .await;
     assert_eq!(r.status(), 422);
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    app.wait_for_outbox().await;
     // Die Suche von Mailpit faltet Zeichen; daher exakt nach Empfänger zählen.
     let alle: Value = app
         .http
@@ -5574,7 +5821,6 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
         .v_post(&w, &format!("mailserver/{uebernommen}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.mail_anzahl(&w.email).await, mail_vorher);
 
     // Mit Testschalter geht dasselbe Ziel.
@@ -5804,7 +6050,6 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
-    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.mail_anzahl(&w.email).await, vorher);
 
     // Ohne Recht „Server“ (kein Superadmin) lässt sich der Schalter nicht umlegen. (Der erste Benutzer
@@ -5856,11 +6101,16 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .v_post(&w, "installation", json!({"interne_mailserver": false}))
         .await;
     assert_eq!(s, 200, "{r}");
-    // Nach der Doppelklick-Frist, sonst gilt die letzte Test-Mail noch als dieselbe Aktion.
-    tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
-    let (s, t) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
-        .await;
+    // Within the double-click window the last test mail still counts as the same action: ask until it is over.
+    let path = format!("versaende/{id}/test");
+    let (mut s, mut t) = app.v_post(&w, &path, json!({})).await;
+    for _ in 0..100 {
+        if t["ergebnis"] != "schon_gesendet" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        (s, t) = app.v_post(&w, &path, json!({})).await;
+    }
     assert_eq!(s, 409, "{t}");
 }
 
@@ -5932,7 +6182,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
             && wtext.contains("von selbst weiter"),
         "{warnung}"
     );
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    app.wait_for_delivery_pass().await;
     let versuche: i64 = sqlx::query_scalar(
         "SELECT CAST(COALESCE(SUM(attempts), 0) AS SIGNED) FROM deliveries WHERE campaign_id = ?",
     )
@@ -6075,7 +6325,7 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
     assert_eq!(j["mail"]["an"], an, "{pfad}: {j}");
     assert!(!j["mail"]["betreff"].as_str().unwrap().is_empty(), "{j}");
     assert!(!j["mail"]["absender"].as_str().unwrap().is_empty(), "{j}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(
         app.mail_anzahl(an).await,
         vorher,
@@ -6095,7 +6345,7 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    tokio::time::sleep(Duration::from_millis(800)).await;
+    app.wait_for_outbox().await;
     assert_eq!(
         app.mail_anzahl(an).await,
         vorher + 1,
@@ -6202,7 +6452,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         j["fehler"].as_str().unwrap().contains("schon einen Zugang"),
         "{j}"
     );
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&neu).await, vorher, "keine Mail");
 
     // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
@@ -6215,7 +6465,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     assert_eq!(s, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
     assert_eq!(j["grund"], "sperrfrist", "{j}");
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.wait_for_outbox().await;
     assert_eq!(app.mail_anzahl(&eben).await, 1, "keine zweite Mail");
 
     // 10. Abgemeldet und dauerhaft ausgeschlossen (noch nie angeschrieben): die Rückfrage nennt den wahren Status.
@@ -6390,8 +6640,8 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert!(!err, "{text}");
     assert_eq!(d["anzahl"], 1);
 
-    // Keine Mail an die beiden, auch nach einer Weile.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // No mail to either of them, also once the outbox is through.
+    app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
     assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
@@ -6931,7 +7181,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
     assert_eq!(
         reason,
-        "Gesperrt, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
+        "Nicht änderbar, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
     );
     assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
 
@@ -6960,4 +7210,183 @@ async fn z_rights_limits_for_granting_and_removing() {
         .await;
     assert_eq!(status, 409, "{v}");
     assert!(v.to_string().contains("wurde entfernt"), "{v}");
+}
+
+#[tokio::test]
+async fn contact_filter_matches_http_and_mcp() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let names = ["Praxis", "Chor", "Rat", "Archiv", "Verein"];
+    let mut ids = Vec::new();
+    for name in names {
+        let (error, message, _) = mcp.werkzeug("tag_speichern", json!({"name": name}));
+        assert!(!error, "{message}");
+        ids.push(
+            sqlx::query_scalar::<_, u64>("SELECT id FROM tags WHERE name = ?")
+                .bind(name)
+                .fetch_one(app.store.pool())
+                .await
+                .unwrap(),
+        );
+    }
+    let masks = [19, 21, 17, 27, 2, 3, 0];
+    for mask in masks {
+        let email = format!("case{mask}@example.test");
+        app.kontakt(&email, "subscribed").await;
+        for (i, name) in names.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                legacy_hand_tag(&app, &email, name).await;
+            }
+        }
+    }
+    for combination in (0..8).rev() {
+        let mut args = json!({"search":"case", "statuses":["subscribed"]});
+        let mut path = "empfaenger?search=case&statuses=subscribed".to_string();
+        for (bit, key, values) in [
+            (1, "tags_all", vec![ids[0], ids[4]]),
+            (2, "tags_any", vec![ids[1], ids[2]]),
+            (4, "tags_none", vec![ids[3]]),
+        ] {
+            if combination & bit != 0 {
+                path.push_str(&format!(
+                    "&{key}={}",
+                    values
+                        .iter()
+                        .map(u64::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                ));
+                args[key] = json!(values);
+            }
+        }
+        let expected: Vec<_> = masks
+            .into_iter()
+            .rev()
+            .filter(|mask| {
+                (combination & 1 == 0 || mask & 17 == 17)
+                    && (combination & 2 == 0 || mask & 6 != 0)
+                    && (combination & 4 == 0 || mask & 8 == 0)
+            })
+            .map(|mask| format!("case{mask}@example.test"))
+            .collect();
+        let (code, response) = app.v_get(&admin, &path).await;
+        assert_eq!(code, 200, "{response}");
+        let emails = |rows: &Value| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["email"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(emails(&response["empfaenger"]), expected, "{path}");
+        assert_eq!(response["gesamt"], expected.len());
+        let (error, message, data) = mcp.werkzeug("contacts", args);
+        assert!(!error, "{message}");
+        assert_eq!(emails(&data["contacts"]), expected);
+        assert_eq!(data["total"], expected.len());
+        assert_eq!(response["sentence"], data["sentence"]);
+        if combination == 7 {
+            assert!(
+                message.contains("Praxis und Verein und (Chor oder Rat), ohne Archiv"),
+                "{message}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn contact_filter_combines_groups_sources_and_berlin_dates() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let group = app.store.create_contact_group("Chor").await.unwrap();
+    for (name, time, source) in [
+        ("start", "2026-03-28 23:00:00", "website"),
+        ("end", "2026-03-29 21:59:59", "mitarbeiter"),
+        ("late", "2026-03-29 22:00:00", "website"),
+        ("early", "2026-03-28 22:59:59", "website"),
+        ("other", "2026-03-29 10:00:00", "mailchimp-import"),
+        ("outside", "2026-03-29 10:00:00", "website"),
+    ] {
+        let email = format!("{name}@example.test");
+        app.kontakt(&email, "subscribed").await;
+        sqlx::query("UPDATE contacts SET signup_at=?,source=? WHERE email=?")
+            .bind(time)
+            .bind(source)
+            .bind(&email)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        if name != "outside" {
+            app.store
+                .set_group_members(
+                    group,
+                    &[app.contact(&email).await.id],
+                    true,
+                    chrono::Utc::now(),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let path = format!(
+        "empfaenger?groups={group}&sources=form,staff&statuses=pending,subscribed&signed_up_from=2026-03-29&signed_up_to=2026-03-29&deliverable=true"
+    );
+    let (code, response) = app.v_get(&admin, &path).await;
+    assert_eq!(code, 200, "{response}");
+    assert_eq!(response["gesamt"], 2, "{response}");
+    let (error,message,data)=mcp.werkzeug("contacts",json!({"groups":[group],"sources":["form","staff"],"statuses":["pending","subscribed"],"signed_up_from":"2026-03-29","signed_up_to":"2026-03-29","deliverable":true}));
+    assert!(!error, "{message}");
+    assert_eq!(data["contacts"][0]["email"], "end@example.test");
+    assert_eq!(data["contacts"][1]["email"], "start@example.test");
+    for i in 0..2 {
+        assert_eq!(
+            data["contacts"][i]["email"],
+            response["empfaenger"][i]["email"]
+        );
+    }
+    assert_eq!(
+        app.v_get(
+            &admin,
+            "empfaenger?signed_up_from=2026-05-01&signed_up_to=2026-04-30"
+        )
+        .await
+        .0,
+        400
+    );
+
+    let newsletter: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard=1")
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap();
+    newsletter::benutzer::create_group_with_scope(
+        &app.store,
+        "Limited",
+        "",
+        &["kontakte.lesen"],
+        Some((false, &[newsletter])),
+        None,
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let limited = app.verwalter(&["Limited"]).await;
+    assert_eq!(
+        app.v_get(&limited, "sitzung").await.1["all_contacts"],
+        false
+    );
+    assert_eq!(app.v_get(&limited, "empfaenger?sources=form").await.0, 403);
+    assert_eq!(
+        app.v_get(&limited, &format!("empfaenger?groups={group}"))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        app.v_get(&limited, "empfaenger?statuses=subscribed")
+            .await
+            .0,
+        200
+    );
 }

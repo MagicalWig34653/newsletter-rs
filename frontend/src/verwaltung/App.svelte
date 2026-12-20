@@ -86,7 +86,7 @@
       {:else if bereich.id === 'entwuerfe'}
         {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
-        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<Entwurf id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'import'}
         <Import />
       {:else if bereich.id === 'personen'}

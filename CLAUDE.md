@@ -12,6 +12,9 @@
 - **Images immer linux/amd64 + linux/arm64** (ein Multi-Arch-Manifest). Nur die CI (`image.yml`) pusht nach
   `ghcr.io/magicalwig34653/newsletter-rs`: bei Push auf `main` (`sha-<kurz>`, `latest`) und Release-Tags `v*.*.*`
   (Semver, `sha-<kurz>`), nach grünen Smokes. Kein Push vom Mac; Server-Deploys bleiben bei Lino.
+- **Repo klein halten.** Keine PDFs und Bilder über 200 KB committen: an die Karte hängen oder vorher verkleinern
+  (WebP). Konzept-PDFs gehören an die Karte. Die Git-Historie wird nicht umgeschrieben.
+- Branches nach dem Merge löschen (GitHub löscht PR-Branches selbst).
 - Commits gezielt mit `git add <pfade>`, nie `git add -A`.
 - Nur eigene Container (Präfix `newsletter-rs-`) starten und entfernen; keine fremden Prozesse beenden.
 
@@ -26,11 +29,15 @@
   (`docs/abnahme/assistent-ablauf.md`)
 - `make bilder-verwaltung` – Bilder der Verwalter-Oberfläche samt Zuständen (`docs/bilder/verwaltung/`);
   eigene Container-Namen mit `CONTAINER_PRAEFIX=newsletter-rs-…` (gilt auch für `make e2e`)
+- `make layout-images` – every administration page at 1440×900 and 1280×800, light and dark (`docs/bilder/layout/`),
+  also the browser test that no overview page needs vertical scrolling
 - `make bilder-anmeldung` – Bilder der Anmeldung mit Passwort (`docs/bilder/anmeldung/`), nebenbei Browser-Test
 - `make spam-check-images` – Spam-Einschätzung am Entwurf, alle Zustände (`docs/bilder/spam-check/`), nebenbei Browser-Test
 - `make bilder-tags` – Bilder zu Tags und Vormerkung samt Zuständen (`docs/bilder/tags/`), nebenbei Browser-Test
 - `make assign-images` – assign to another customer and page per person, all states (`docs/bilder/assign/`), also a
   browser test
+- `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
+  (`docs/bilder/editability/`), also a browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
@@ -43,7 +50,8 @@
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`
-- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen
+- `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
+  die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
   Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)
 - `make image` – Multi-Arch-Build ohne Push

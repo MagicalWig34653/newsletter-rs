@@ -1,3 +1,4 @@
+import { setStatus } from './contact-filters.mjs';
 // Browser-E2E der Verwalter-Oberfläche gegen das echte Programm, MariaDB und Mailpit.
 // Aufruf über scripts/e2e.sh (setzt BASE, MAILPIT_API, VERWALTER_LINK aus `newsletter benutzer anlegen` sowie
 // DB_CONTAINER und DB_NAME, um eine Sitzung altern zu lassen).
@@ -463,9 +464,9 @@ await h1(p, 'Empfänger');
 await p.getByLabel('Suche').fill(anna);
 await p.locator('tr', { hasText: anna }).getByText('angemeldet', { exact: true }).waitFor();
 // Filter „Abgemeldet“ zeigt sie nicht (Suche bleibt auf ihre Adresse beschränkt; die DB ist mit browser.mjs geteilt).
-await p.getByLabel('Status').selectOption('abgemeldet');
+await setStatus(p, 'Abgemeldet');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
-await p.getByLabel('Status').selectOption('alle');
+await p.getByRole('button', {name:'Status entfernen'}).click();
 await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
@@ -522,7 +523,7 @@ await p.getByText('1 Empfänger', { exact: true }).waitFor();
 /** Lage von Suchfeld, Auswahl und Lupe in Pixeln. */
 const filterzeile = async () => {
   const lage = (ort) => p.locator(ort).evaluate((e) => e.getBoundingClientRect().toJSON());
-  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#status'), await lage('label[for="suche"] + svg')];
+  const [suche, wahl, lupe] = [await lage('#suche'), await lage('#add-filter'), await lage('label[for="suche"] + svg')];
   return { suche, wahl, lupeDaneben: Math.round(Math.abs(lupe.y + lupe.height / 2 - (suche.y + suche.height / 2))) };
 };
 const zeileBreit = await filterzeile();
@@ -687,7 +688,7 @@ assert.match(await p.getByTestId('import-ohne-bestaetigung').innerText(), /^1 /)
   const summe = (await Promise.all(['import-neu', 'import-geändert', 'import-unverändert', 'import-doppelt', 'import-übersprungen'].map(n))).reduce((a, b) => a + b, 0);
   assert.equal(summe, await n('import-gelesen'), 'Posten ergeben gelesen (ZIP)');
 }
-await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
+await p.getByRole('heading', { name: 'Nicht übernommen', exact: true }).waitFor();
 await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
 // Handybreite: lange Dateinamen brechen um, die Seite scrollt nicht quer.
 const breite = p.viewportSize();
@@ -1023,7 +1024,7 @@ await ohneKontaktLinks(p);
   // Personen und Gruppen: Der Platzhalter steht wie die Karten in zwei Spalten (Benutzer ab 768 px, Gruppen ab 1024 px),
   // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
   for (const [pfad, api, name] of [
-    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Benutzer'],
+    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Personen'],
     ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
   ]) {
     let frei;
@@ -1053,7 +1054,7 @@ await ohneKontaktLinks(p);
   const zeile = p.locator('main tbody tr').first();
   await zeile.waitFor();
   await haengt(api('empfaenger'), async () => {
-    await p.getByLabel('Status').selectOption('angemeldet');
+    await p.getByLabel('Suche', {exact:true}).fill('example');
     await warte(600);
     assert.ok(await zeile.isVisible(), 'alter Inhalt verschwindet beim Aktualisieren');
     assert.equal(await platz.count(), 0, 'Platzhalter ersetzt den alten Inhalt');
@@ -1144,7 +1145,7 @@ await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 await p.getByText('Du', { exact: true }).waitFor();
 const pflege = `verw-pflege-${tag}@example.test`;
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 const dlg = p.getByRole('dialog');
 await dlg.getByLabel('Name').fill('Paula Pflege');
 await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
@@ -1187,7 +1188,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   mailFrage.zeigen = true;
   const rueckfrage = p.getByTestId('mail-rueckfrage');
   const rita = `verw-rueckfrage-${tag}@example.test`;
-  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  await p.getByRole('button', { name: 'Person einladen' }).click();
   const formular = p.getByRole('dialog', { name: /einladen/ });
   await formular.getByLabel('Name').fill('Rita Rückfrage');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
@@ -1215,24 +1216,28 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'genau eine Einladung nach dem Doppelklick');
   assert.equal(await p.getByRole('listitem').filter({ hasText: 'Rita Rückfrage' }).count(), 1, 'eine Person');
-  // Link schicken: dieselbe Rückfrage mit dem Betreff der Link-Mail.
-  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  // Link schicken: dieselbe Rückfrage mit dem Betreff der Link-Mail, auf der Seite der Person.
+  await p.getByRole('link', { name: 'Rita Rückfrage bearbeiten' }).click();
+  await h1(p, 'Rita Rückfrage');
+  // Noch nie eingerichtet: Der Knopf heißt nach dem, was er tut.
+  const linkKnopf = p.getByRole('button', { name: 'Einladung erneut schicken' });
+  await linkKnopf.click();
   await rueckfrage.waitFor();
   const linkText = await rueckfrage.innerText();
   assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Zugangslink'), linkText);
   await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
-  await p.getByRole('button', { name: 'Rita Rückfrage einen neuen Einrichtungslink schicken' }).click();
+  await linkKnopf.click();
   await rueckfrage.getByRole('button', { name: 'Link schicken' }).dblclick();
   await p.getByText('Rita Rückfrage bekommt eine E-Mail').waitFor();
   assert.match(await p.getByText('Rita Rückfrage bekommt eine E-Mail').innerText(), /Passwort oder Passkey/);
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'Einladung und genau ein neuer Link');
-  // Der Knopf verspricht nicht nur einen Passkey: die Mail danach erlaubt Passwort oder Passkey.
-  assert.ok(await p.getByRole('button', { name: /einen neuen Einrichtungslink schicken/ }).filter({ hasText: 'Neuen Einrichtungslink schicken' }).count() > 0, 'Knopf „Neuen Einrichtungslink schicken“');
+  await p.getByRole('link', { name: 'Alle Personen' }).click();
+  await h1(p, 'Personen & Rechte');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
-  await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+  await p.getByRole('button', { name: 'Person einladen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
   await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
@@ -1297,13 +1302,20 @@ chefPasskey = await pGeraet.schluessel();
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 
-// Am eigenen Eintrag wird „Sperren“ nicht angeboten; der Grund steht daneben.
-assert.ok(await p.getByRole('button', { name: 'Chef sperren' }).isDisabled(), 'Sperren am eigenen Eintrag');
-await p.getByText('Sperren nicht möglich: Sich selbst kann man nicht sperren.').waitFor();
+// Auf der eigenen Seite wird nichts am Zugang angeboten; der Satz oben sagt, wo man das ändert.
+await p.getByRole('link', { name: 'Chef bearbeiten' }).click();
+await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
+assert.equal(await p.getByRole('button', { name: 'Sperren', exact: true }).count(), 0, 'Sperren auf der eigenen Seite');
+await p.getByRole('link', { name: 'Alle Personen' }).click();
 // Paula sperren: Sie ist sofort abgemeldet.
-await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
+await p.getByRole('link', { name: 'Paula Pflege bearbeiten' }).click();
+await h1(p, 'Paula Pflege');
+await p.getByRole('button', { name: 'Neuen Einrichtungslink schicken' }).waitFor();
+await p.getByRole('button', { name: 'Sperren', exact: true }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
 await p.getByText('Paula Pflege ist gesperrt und sofort abgemeldet.').waitFor();
+await p.getByRole('link', { name: 'Alle Personen' }).click();
+await h1(p, 'Personen & Rechte');
 await pp.goto(`${BASE}/verwaltung/empfaenger`);
 await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();
@@ -1327,9 +1339,9 @@ await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen all
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
 const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
-assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Name ändern fehlt je Newsletter');
+assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
-assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
 assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();
@@ -1376,7 +1388,7 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Benutzer gesperrt: Paula Pflege').first().waitFor();
+await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
 await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
@@ -1867,7 +1879,7 @@ await p.getByText(mitglied).first().waitFor();
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 const vorstand = `vorstand-${tag}@example.test`;
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 assert.ok((await p.getByRole('dialog').innerText()).includes('Beispielverein Nord'), 'Einladen-Dialog nennt den Kunden nicht');
 assert.match(await p.getByRole('dialog').innerText(), /Beispielverein Nord\. Die Person/, 'Sätze im Einladen-Dialog kleben zusammen');
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
@@ -1894,7 +1906,7 @@ await h1(p, 'Übersicht');
 // Mit mehreren Kunden zählt der Name, auch „Standard“: so heißt er im Umschalter.
 await kopf(p).filter({ hasText: 'Standard' }).waitFor();
 await nav(p, 'Personen & Rechte');
-await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+await p.getByRole('button', { name: 'Person einladen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
 await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
@@ -1912,7 +1924,7 @@ assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
     await umschalter(p).selectOption({ label: kunde });
     await h1(p, 'Übersicht');
     await nav(p, 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Benutzer einladen' }).click();
+    await p.getByRole('button', { name: 'Person einladen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Nord');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(nora);
     await p.getByRole('dialog').getByLabel('Verwaltung').check();

@@ -49,10 +49,11 @@
   onMount(() => () => clearTimeout(timer));
 
   const zeigeHtml = $derived(ansicht === 'html' && !!v?.hat_html && !!v?.url);
+  const sender = $derived(v?.absender?.match(/^(.*?)\s*(<[^<>]*>)$/));
   const reiter = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
 
-<section class="flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
+<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
     <div class="flex flex-wrap gap-2">
@@ -77,10 +78,14 @@
   {:else if !v}
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
-    <div class="inhalt-ein flex flex-col gap-4">
+    <div class="preview-body @container inhalt-ein flex flex-col gap-4">
     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
       <dt class="text-muted-foreground">Von</dt>
-      <dd class="m-0 break-words">{v.absender ?? 'Noch kein Mailserver eingerichtet'}</dd>
+      <!-- In a narrow column the address stands on its own line, and two lines are kept: whether "Name <address>"
+           fits side by side would depend on the font, and the content would jump when it arrives. -->
+      <dd class="m-0 break-words @max-md:min-h-10">
+        {#if sender}{sender[1]} <span class="@max-md:block">{sender[2]}</span>{:else}{v.absender ?? 'Noch kein Mailserver eingerichtet'}{/if}
+      </dd>
       <dt class="text-muted-foreground">Betreff</dt>
       <dd class="m-0 font-medium break-words">{v.betreff}</dd>
     </dl>
@@ -93,21 +98,21 @@
       <p class="m-0 text-xs text-muted-foreground" role="status">
         {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
       </p>
-      <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
+      <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
         <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
         <iframe
           title="Vorschau der Mail (HTML)"
           src={v.url}
           sandbox=""
           referrerpolicy="no-referrer"
-          class="mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
+          class="preview-mail mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
           style:width={breite === 'handy' ? '390px' : '720px'}
           style:max-width={breite === 'handy' ? '100%' : 'none'}
           bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
     {:else}
-      <pre class="m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
+      <pre class="preview-text m-0 max-h-[34rem] overflow-auto xl:max-h-[max(20rem,calc(100vh-25rem))] rounded-lg border bg-background p-4 font-sans text-sm whitespace-pre-wrap break-words">{v.text}</pre>
     {/if}
     </div>
   {/if}

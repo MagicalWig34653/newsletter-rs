@@ -79,6 +79,11 @@ pub struct Config {
     /// Test hook (`NEWSLETTER_LINK_CHECK_LOCAL=on`, E2E build only): the check of a customer address connects to
     /// the program's own listening address and sends the entered address as `Host`.
     pub link_check_local: bool,
+    /// Test hook (`NEWSLETTER_DNS_SERVER=<ip:port>`, E2E build only): the DNS check of a mail server asks this server.
+    pub dns_server: Option<std::net::SocketAddr>,
+    /// Test hook (`NEWSLETTER_SMTP_TEST_ROOT=<PEM file>`, E2E build only): additional root certificate of the
+    /// connection check.
+    pub smtp_test_root: Option<Vec<u8>>,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
     /// `NEWSLETTER_REPORT_TO`, `NEWSLETTER_MCP_TEST_ADDRESSES` and `NEWSLETTER_FOTO_QUELLEN`: only the source of the
@@ -331,6 +336,19 @@ impl Config {
             }
         }
         let link_check_local = fest("NEWSLETTER_LINK_CHECK_LOCAL", "off").trim() == "on";
+        let dns_server = match fest("NEWSLETTER_DNS_SERVER", "").trim() {
+            "" => None,
+            v => Some(
+                v.parse()
+                    .map_err(|e| format!("NEWSLETTER_DNS_SERVER invalid ({v:?}): {e}"))?,
+            ),
+        };
+        let smtp_test_root = match fest("NEWSLETTER_SMTP_TEST_ROOT", "").trim() {
+            "" => None,
+            v => Some(
+                std::fs::read(v).map_err(|e| format!("NEWSLETTER_SMTP_TEST_ROOT ({v:?}): {e}"))?,
+            ),
+        };
         let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
             "an" => true,
             "aus" => false,
@@ -425,6 +443,8 @@ impl Config {
             mcp_http,
             mailserver_intern,
             link_check_local,
+            dns_server,
+            smtp_test_root,
             migrate_on_start,
             passkey,
             website,

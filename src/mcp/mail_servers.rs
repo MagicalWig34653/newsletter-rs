@@ -23,6 +23,16 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
+            "name": "mail_server_check",
+            "title": "Check a mail server and its DNS entries",
+            "description": "Connects to the server step by step (address, port, encryption, login, sender) without \
+                            sending a message, and looks up SPF, DKIM, DMARC and MX of the sender domain. Says what \
+                            is missing and what to enter.",
+            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name,
+                "dkim_selector": {"type": "string", "description": "DKIM selector named by the mail provider"}}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
             "name": "mail_server_default",
             "title": "Choose the default mail server",
             "description": "Makes an own or shared server the customer's default for new campaigns and automatic \
@@ -60,9 +70,11 @@ pub(super) fn tools() -> Vec<Value> {
             "title": "Release a shared mail server for customers",
             "description": "Only for people who manage all customers. Releases a shared server for all customers or \
                             for single ones, optionally with their own sender. A customer named here replaces its \
-                            former entry; customers not named keep theirs.",
+                            former entry; customers not named keep theirs. If id or name is an own server of \
+                            `customer`, it becomes a shared one first: that customer keeps using it, and it cannot \
+                            be turned back.",
             "inputSchema": {"type": "object", "properties": {
-                "id": id, "name": name,
+                "id": id, "name": name, "customer": customer,
                 "all_customers": {"type": "boolean"},
                 "customers": {"type": "array", "items": {"type": "object", "properties": {
                     "customer": {"type": "string"}, "released": {"type": "boolean"},
@@ -258,6 +270,31 @@ impl Server {
         ))
     }
 
+    pub(super) async fn mail_server_check(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let operator = self.only_superadmin(user).await.is_ok();
+        let m = match self.visible_server(a).await {
+            Ok(m) => m,
+            // The operator checks a shared server before releasing it.
+            Err(e) if operator => {
+                pick(self.store.global_servers().await.map_err(message)?, a).map_err(|_| e)?
+            }
+            Err(e) => return Err(e),
+        };
+        let selector =
+            crate::mail_check::selector(a["dkim_selector"].as_str().unwrap_or_default())?;
+        let report = crate::mail_check::check(
+            &m,
+            &self.key,
+            &self.installation,
+            !m.global || operator,
+            selector.as_deref(),
+        )
+        .await;
+        self.record(user, self.store.mandant(), "mailserver.check", m.id)
+            .await;
+        Ok((report.text(&m.bezeichnung), json!(report)))
+    }
+
     pub(super) async fn mail_server_test(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let m = self.visible_server(a).await?;
         let to = self.test_address(user).await?;
@@ -376,21 +413,40 @@ impl Server {
 
     pub(super) async fn mail_server_share(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let m = pick(self.store.global_servers().await.map_err(message)?, a)?;
+        let shared = self.store.global_servers().await.map_err(message)?;
+        // Not shared yet: an own server of the chosen customer, which becomes shared here.
+        let (m, own) = match pick(shared, a) {
+            Ok(m) => (m, false),
+            Err(missing) => match self.visible_server(a).await {
+                Ok(m) if !m.global => (m, true),
+                _ => return Err(missing),
+            },
+        };
         let customers: Vec<Mandant> = crate::mandanten::liste(&self.store)
             .await
             .map_err(message)?;
-        let (_, releases) = self.store.global_releases(m.id).await.map_err(message)?;
-        let mut list: Vec<ReleaseInput> = releases
-            .into_iter()
-            .map(|r| ReleaseInput {
-                customer_id: r.customer_id,
-                released: r.released,
-                sender_name: r.sender_name,
-                sender_address: r.sender_address,
-                reply_to: r.reply_to,
-            })
-            .collect();
+        let mut list: Vec<ReleaseInput> = if own {
+            customers
+                .iter()
+                .map(|k| ReleaseInput {
+                    customer_id: k.id,
+                    released: k.id == m.mandant_id,
+                    ..Default::default()
+                })
+                .collect()
+        } else {
+            let (_, releases) = self.store.global_releases(m.id).await.map_err(message)?;
+            releases
+                .into_iter()
+                .map(|r| ReleaseInput {
+                    customer_id: r.customer_id,
+                    released: r.released,
+                    sender_name: r.sender_name,
+                    sender_address: r.sender_address,
+                    reply_to: r.reply_to,
+                })
+                .collect()
+        };
         for wish in a["customers"].as_array().into_iter().flatten() {
             let wanted = wish["customer"].as_str().unwrap_or_default().trim();
             let customer = customers
@@ -413,23 +469,39 @@ impl Server {
                 }
             }
         }
-        let input = Eingabe {
-            bezeichnung: m.bezeichnung.clone(),
-            all_customers: a["all_customers"].as_bool(),
-            customers: Some(list),
-            ..Default::default()
-        };
-        self.test_before_switching(m.id, &input, false, user)
-            .await?;
-        self.store
-            .global_share(m.id, &input)
-            .await
-            .map_err(message)?;
+        let all_customers = a["all_customers"].as_bool();
+        if own {
+            // Settings stay as they are, so there is nothing new to test.
+            let input = Eingabe {
+                all_customers,
+                customers: Some(list),
+                ..Eingabe::of(&m)
+            };
+            self.store
+                .global_adopt(&m, &input, &self.key, Utc::now())
+                .await
+                .map_err(message)?;
+        } else {
+            let input = Eingabe {
+                bezeichnung: m.bezeichnung.clone(),
+                all_customers,
+                customers: Some(list),
+                ..Default::default()
+            };
+            self.test_before_switching(m.id, &input, false, user)
+                .await?;
+            self.store
+                .global_share(m.id, &input)
+                .await
+                .map_err(message)?;
+        }
         self.record(user, MANDANT, "mailserver.aendern", m.id).await;
-        Ok((
-            format!("Freigaben für „{}“ gespeichert.", m.bezeichnung),
-            json!({"id": m.id}),
-        ))
+        let what = if own {
+            "ist jetzt ein gemeinsamer Mailserver, Freigaben gespeichert"
+        } else {
+            "Freigaben gespeichert"
+        };
+        Ok((format!("„{}“: {what}.", m.bezeichnung), json!({"id": m.id})))
     }
 
     pub(super) async fn mail_server_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {
