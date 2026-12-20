@@ -424,10 +424,14 @@
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
       {#if operator && !bearbeitet?.global}
-        <label class="flex items-start gap-2.5 text-sm">
-          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} />
-          <span>Für mehrere Kunden<span class="block text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</span></span>
-        </label>
+        <!-- The hint stays outside the label: otherwise its words (e.g. "Passwort") become part of the box's name. -->
+        <div class="text-sm">
+          <label class="flex items-start gap-2.5">
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={f.global} onchange={releaseOwner} aria-describedby="ms-global-hint" />
+            <span>Für mehrere Kunden</span>
+          </label>
+          <p id="ms-global-hint" class="m-0 pl-[26px] text-xs text-muted-foreground">{bearbeitet ? 'Aus diesem Mailserver wird ein gemeinsamer. Zugangsdaten und Passwort bleiben, der bisherige Kunde nutzt ihn weiter. Zurückstellen lässt sich das nicht.' : 'Sie richten ihn einmal ein und geben ihn frei. Die Kunden sehen Absender und Grenzen, aber keine Zugangsdaten.'}</p>
+        </div>
       {/if}
       <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis={f.global ? 'Sehen auch die Kunden, z. B. „Versand-Postfach“.' : 'Nur für Sie, z. B. „Praxis-Postfach“.'}>
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
