@@ -159,6 +159,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -186,7 +187,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_replace"
         | "media_restore_previous"
         | "media_delete"
-        | "draft_copy" => Some("versand.bearbeiten"),
+        | "draft_copy"
+        | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -560,6 +562,7 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "draft_delete",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -581,6 +584,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,

@@ -252,6 +252,10 @@
 /* Side by side (draft, campaign): every column is as high as the rest of the window and scrolls on its own, so the
    preview and the actions stay where they are. */
 @media (min-width: 1280px) and (min-height: 640px) {
+  /* Side by side, the columns need the room: no width cap (card 9C68877E). */
+  .app-main:has(.page-columns) {
+    max-width: none;
+  }
   /* A long subject or a wider font must not add a line to the head, it would push the columns down: the state moves up
      next to the back link and the subject stays on one line. */
   .app-main:has(.page-columns) .page-head > .page-back {

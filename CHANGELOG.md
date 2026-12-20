@@ -5,12 +5,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.16.0] – 2026-12-20
+
+### Neu
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
+
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
 - Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
   GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+- Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
 - Tag-Liste: Die Spalte heißt „Personen“, die Liste ist höchstens 880 px breit (Zahl und „Bearbeiten“ rücken näher an den
   Namen), und ein Tag ohne Personen zeigt grau „Noch niemand“ statt eines Links „0 Personen“ (Karte 7E084740).
 
@@ -38,6 +45,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [0.14.0] – 2026-12-20
 
 ### Neu
+- Entwürfe: Mehrere Entwürfe lassen sich abhaken und zusammen löschen oder (wer alle Kunden verwaltet) einem anderen
+  Kunden zuweisen. Das Löschen fragt mit den Betreffzeilen nach und ist endgültig; freigegebene und verschickte
+  Newsletter bleiben, die Meldung nennt sie. Löschen gibt es auch im geöffneten Entwurf und für den Assistenten
+  (`draft_delete`, erst nach dem Ja der Person). Die Auswahlleiste bleibt beim Scrollen unter der Kopfzeile
+  sichtbar, auch bei den Empfängern.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
