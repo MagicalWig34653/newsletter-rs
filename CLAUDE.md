@@ -40,6 +40,8 @@
   (`docs/bilder/editability/`), also a browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
+- `make media-images` – page „Medien“, all states, 390 px and desktop, light and dark (`docs/bilder/media/`), also
+  a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
