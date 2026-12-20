@@ -106,7 +106,7 @@
     </a>
   </div>
 
-  <h2 class="mt-8 text-base font-semibold">Letzter Versand</h2>
+  <h2 class="mt-8 text-base font-semibold lg:mt-4">Letzter Versand</h2>
   {#if d.letzter_versand}
     {@const l = d.letzter_versand}
     <div class="{kachel} {versandHoehe} grid gap-4 sm:grid-cols-[1fr_auto]">
@@ -138,21 +138,21 @@
   {:else}
     <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
   {/if}
-  <p class="mt-4 text-sm text-muted-foreground">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+  <p class="mt-4 text-sm text-muted-foreground lg:mt-2 lg:mb-0">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
 {/snippet}
 
 {#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
-  <section class={first ? 'mb-8' : 'mt-6'} aria-labelledby="setup-heading">
+  <section class={first ? 'mb-8 lg:mb-4' : 'mt-6 lg:mt-4'} aria-labelledby="setup-heading">
     <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
     <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
       {#each pendingTasks as task (task)}
         {@const details = setupTasks[task]}
-        <li class="py-3 text-sm">
+        <li class="py-3 text-sm lg:flex lg:items-center lg:justify-between lg:gap-4 lg:py-1.5">
           <p class="m-0 text-muted-foreground">{details.text}</p>
           {#if task === 'mail_server'}
-            <Button class="mt-2" href={href(details.path)}>{details.label}</Button>
+            <Button class="mt-2 lg:mt-0 lg:shrink-0" href={href(details.path)}>{details.label}</Button>
           {:else}
-            <a class="mt-1 inline-flex min-h-8 items-center font-medium text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
+            <a class="mt-1 inline-flex min-h-8 items-center font-medium lg:mt-0 lg:shrink-0 text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
           {/if}
         </li>
       {/each}
@@ -169,13 +169,13 @@
   {@const needsMailServer = pendingTasks.includes('mail_server')}
   {@const mailServerMissing = needsMailServer || d.warnungen.some((warning) => warning.art === 'mailserver')}
   {@const warnings = d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer)}
-  <div class="inhalt-ein">
+  <div class="page-scroll inhalt-ein">
   {#if needsMailServer}{@render setupChecklist(pendingTasks, true)}{/if}
   {@render inhalt(d, mailServerMissing)}
   {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
 
   {#if warnings.length}
-    <section class="mt-6 flex flex-col gap-2" aria-label="Warnungen">
+    <section class="mt-6 flex flex-col gap-2 lg:mt-4" aria-label="Warnungen">
       {#each warnings as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
         <Meldung art="warnung">
           {w.text}

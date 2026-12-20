@@ -313,95 +313,97 @@
   <div class="mb-4"><Meldung art="warnung">Noch kein Standard gewählt. Bitte bei einem Mailserver „Zum Standard machen“ wählen; bis dahin gehen keine Bestätigungs-Mails hinaus.</Meldung></div>
 {/if}
 
-{#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !liste}
-  <Laden />
-{:else if liste.length === 0}
-  <section class="grid justify-items-center gap-3 rounded-xl border border-dashed p-8 text-center">
-    <Server size={32} class="text-muted-foreground" aria-hidden="true" />
-    <h2 class="m-0 text-base">Noch kein Mailserver eingerichtet</h2>
-    <p class="m-0 max-w-md text-sm text-muted-foreground">Solange hier keiner steht, gehen keine Mails hinaus: keine Newsletter und keine Bestätigungs-Mails für neue Anmeldungen. Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</p>
-    <Button onclick={neu}><Plus size={16} aria-hidden="true" />Ersten Mailserver anlegen</Button>
-  </section>
-{:else}
-  <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
-    {#each liste as m (m.id)}
-      {@const sperre = loeschSperre(m)}
-      {@const testLabel = testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
-      <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <strong class="truncate">{m.bezeichnung}</strong>
-            {#if m.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
-            {#if m.global}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">{operator ? 'Für mehrere Kunden' : 'Vom Betreiber bereitgestellt'}</span>{/if}
+<div class="page-scroll">
+  {#if fehler}
+    <Ladefehler text={fehler} erneut={laden} />
+  {:else if !liste}
+    <Laden />
+  {:else if liste.length === 0}
+    <section class="grid justify-items-center gap-3 rounded-xl border border-dashed p-8 text-center">
+      <Server size={32} class="text-muted-foreground" aria-hidden="true" />
+      <h2 class="m-0 text-base">Noch kein Mailserver eingerichtet</h2>
+      <p class="m-0 max-w-md text-sm text-muted-foreground">Solange hier keiner steht, gehen keine Mails hinaus: keine Newsletter und keine Bestätigungs-Mails für neue Anmeldungen. Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</p>
+      <Button onclick={neu}><Plus size={16} aria-hidden="true" />Ersten Mailserver anlegen</Button>
+    </section>
+  {:else}
+    <ul class="m-0 grid list-none gap-3 p-0 xl:grid-cols-2">
+      {#each liste as m (m.id)}
+        {@const sperre = loeschSperre(m)}
+        {@const testLabel = testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
+        <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <strong class="truncate">{m.bezeichnung}</strong>
+              {#if m.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
+              {#if m.global}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">{operator ? 'Für mehrere Kunden' : 'Vom Betreiber bereitgestellt'}</span>{/if}
+            </div>
+            <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
           </div>
-          <div class="truncate text-sm text-muted-foreground">{m.absender_name} &lt;{m.absender_adresse}&gt;</div>
-        </div>
-        {#if m.absender_hinweis}<Meldung art="warnung">{m.absender_hinweis}</Meldung>{/if}
-        {#if m.passwort_fehlt}
-          <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
-        {:else if m.passwort_problem}
-          <Meldung art="warnung">{m.passwort_problem}</Meldung>
-        {/if}
-        <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          {#if !m.global || operator}
-            <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
-            <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
-            <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
+          {#if m.absender_hinweis}<Meldung art="warnung">{m.absender_hinweis}</Meldung>{/if}
+          {#if m.passwort_fehlt}
+            <Meldung art="warnung">Passwort fehlt – bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.</Meldung>
+          {:else if m.passwort_problem}
+            <Meldung art="warnung">{m.passwort_problem}</Meldung>
           {/if}
-          {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
-          <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag{m.global ? ', für alle Kunden zusammen' : ''}</dd>
-          {#if m.global && operator}
-            <dt class="text-muted-foreground">Freigegeben für</dt><dd class="m-0 min-w-0 break-words">{releasedFor(m)}</dd>
-            <dt class="text-muted-foreground">Standard bei</dt><dd class="m-0 min-w-0 break-words">{names(m.customers ?? [], (r) => r.is_default) || 'niemandem'}</dd>
-          {/if}
-        </dl>
-        {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
-        <div class="mt-auto flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
-            <Send size={14} aria-hidden="true" />{testLabel}
-          </Button>
-          {#if !m.global || operator}
-            <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
-          {/if}
-          {#if !m.standard && m.usable}
-            <Button variant="outline" size="sm" disabled={laeuft} onclick={() => zumStandard(m)} aria-label="{m.bezeichnung} zum Standard machen">Zum Standard machen</Button>
-          {/if}
-          {#if m.global && !operator}
-            <!-- Only the operator changes, deletes or assigns a shared server. -->
-          {:else if sperre}
-            <Button variant="outline" size="sm" disabled aria-label="{m.bezeichnung} löschen" aria-describedby="loesch-grund-{m.id}">Löschen</Button>
-          {:else}
-            <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
-          {/if}
-          {#if !m.global}
-            <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
-          {/if}
-        </div>
-        <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
-        {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        {#if sperre && (!m.global || operator)}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
-      </li>
-    {/each}
-  </ul>
-  <aside class="mt-6 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
-    <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
-    <p class="mb-0 mt-2 text-sm text-muted-foreground">
-      Richten Sie bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) nach Anleitung Ihres Mail-Anbieters drei Schutzmaßnahmen ein:
-    </p>
-    <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-      <li><strong>SPF</strong> legt fest, welche Server für die Domain senden dürfen.</li>
-      <li><strong>DKIM</strong> fügt eine digitale Unterschrift hinzu. So kann der empfangende Server prüfen, ob die Mail unterwegs verändert wurde.</li>
-      <li><strong>DMARC</strong> legt fest, wie Empfänger mit Mails umgehen sollen, deren Absender-Domain sie nicht bestätigen können.</li>
+          <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            {#if !m.global || operator}
+              <dt class="text-muted-foreground">Server</dt><dd class="m-0 min-w-0 break-words">{m.host}, Port {m.port}</dd>
+              <dt class="text-muted-foreground">Verschlüsselung</dt><dd class="m-0">{VERSCHLUESSELUNG[m.tls]}</dd>
+              <dt class="text-muted-foreground">Anmeldung</dt><dd class="m-0 min-w-0 break-words">{m.benutzer ? `${m.benutzer}, Passwort ${m.passwort_status}` : 'ohne Anmeldung'}</dd>
+            {/if}
+            {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
+            <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag{m.global ? ', für alle Kunden zusammen' : ''}</dd>
+            {#if m.global && operator}
+              <dt class="text-muted-foreground">Freigegeben für</dt><dd class="m-0 min-w-0 break-words">{releasedFor(m)}</dd>
+              <dt class="text-muted-foreground">Standard bei</dt><dd class="m-0 min-w-0 break-words">{names(m.customers ?? [], (r) => r.is_default) || 'niemandem'}</dd>
+            {/if}
+          </dl>
+          {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
+          <div class="mt-auto flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
+              <Send size={14} aria-hidden="true" />{testLabel}
+            </Button>
+            {#if !m.global || operator}
+              <Button variant="outline" size="sm" onclick={() => bearbeiten(m)} aria-label="{m.bezeichnung} bearbeiten">Bearbeiten</Button>
+            {/if}
+            {#if !m.standard && m.usable}
+              <Button variant="outline" size="sm" disabled={laeuft} onclick={() => zumStandard(m)} aria-label="{m.bezeichnung} zum Standard machen">Zum Standard machen</Button>
+            {/if}
+            {#if m.global && !operator}
+              <!-- Only the operator changes, deletes or assigns a shared server. -->
+            {:else if sperre}
+              <Button variant="outline" size="sm" disabled aria-label="{m.bezeichnung} löschen" aria-describedby="loesch-grund-{m.id}">Löschen</Button>
+            {:else}
+              <Button variant="destructive" size="sm" onclick={() => (loeschFrage = m)} aria-label="{m.bezeichnung} löschen">Löschen</Button>
+            {/if}
+            {#if !m.global}
+              <Assign type="mail_server" ids={[m.id]} what={`Mailserver „${m.bezeichnung}“`} ariaLabel="{m.bezeichnung} einem anderen Kunden zuweisen" ondone={laden} />
+            {/if}
+          </div>
+          <!-- Ergebnis von Test-Mail und Standard-Wechsel direkt unter den Knöpfen (Konzept §7). -->
+          {#if meldung && meldung.bei === m.id}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
+          {#if sperre && (!m.global || operator)}<p id="loesch-grund-{m.id}" class="m-0 text-xs text-muted-foreground">Löschen nicht möglich: {sperre}</p>{/if}
+        </li>
+      {/each}
     </ul>
-    <p class="mb-0 mt-3 text-sm text-muted-foreground">
-      Schicken Sie sich danach eine Test-Mail. Wählen Sie in Ihrem Mailprogramm „Original anzeigen“ oder „Nachrichtenquelle“.
-      Suchen Sie dort in den Kopfzeilen (den technischen Angaben) nach <code>spf=pass</code>, <code>dkim=pass</code> und
-      <code>dmarc=pass</code>. Daran sehen Sie, welche Prüfungen der empfangende Server bestätigt hat.
-    </p>
-  </aside>
-{/if}
+    <aside class="mt-3 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
+      <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
+      <p class="mb-0 mt-2 text-sm text-muted-foreground">
+        Richten Sie bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) nach Anleitung Ihres Mail-Anbieters drei Schutzmaßnahmen ein:
+      </p>
+      <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <li><strong>SPF</strong> legt fest, welche Server für die Domain senden dürfen.</li>
+        <li><strong>DKIM</strong> fügt eine digitale Unterschrift hinzu. So kann der empfangende Server prüfen, ob die Mail unterwegs verändert wurde.</li>
+        <li><strong>DMARC</strong> legt fest, wie Empfänger mit Mails umgehen sollen, deren Absender-Domain sie nicht bestätigen können.</li>
+      </ul>
+      <p class="mb-0 mt-3 text-sm text-muted-foreground">
+        Schicken Sie sich danach eine Test-Mail. Wählen Sie in Ihrem Mailprogramm „Original anzeigen“ oder „Nachrichtenquelle“.
+        Suchen Sie dort in den Kopfzeilen (den technischen Angaben) nach <code>spf=pass</code>, <code>dkim=pass</code> und
+        <code>dmarc=pass</code>. Daran sehen Sie, welche Prüfungen der empfangende Server bestätigt hat.
+      </p>
+    </aside>
+  {/if}
+</div>
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg">

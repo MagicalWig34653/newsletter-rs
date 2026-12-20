@@ -218,21 +218,23 @@
       </li>
 {/snippet}
 
-{#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !benutzer}
-  <Laden form="liste">
+<div class="page-scroll">
+  {#if fehler}
+    <Ladefehler text={fehler} erneut={laden} />
+  {:else if !benutzer}
+    <Laden form="liste">
+      <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
+        {#each BEISPIELE as b (b.id)}{@render karte(b)}{/each}
+      </ul>
+    </Laden>
+  {:else}
     <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
-      {#each BEISPIELE as b (b.id)}{@render karte(b)}{/each}
+      {#each benutzer as b (b.id)}
+        {@render karte(b)}
+      {/each}
     </ul>
-  </Laden>
-{:else}
-  <ul class="m-0 grid list-none items-start gap-3 p-0 md:grid-cols-2">
-    {#each benutzer as b (b.id)}
-      {@render karte(b)}
-    {/each}
-  </ul>
-{/if}
+  {/if}
+</div>
 
 <Dialog.Root bind:open={neu}>
   <Dialog.Content class="sm:max-w-md">

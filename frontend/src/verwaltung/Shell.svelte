@@ -190,7 +190,7 @@
     <Button variant="ghost" size="icon" aria-label="Darstellung ändern" onclick={() => (darstellung = true)}><Palette size={18} aria-hidden="true" /></Button>
   </header>
 
-  <main id="inhalt" bind:this={inhalt} tabindex="-1" class="mx-auto w-full max-w-6xl px-4 py-6 outline-none sm:px-7 sm:py-8">
+  <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl px-4 py-6 outline-none sm:px-7 sm:py-8">
     {@render children()}
   </main>
 </div>

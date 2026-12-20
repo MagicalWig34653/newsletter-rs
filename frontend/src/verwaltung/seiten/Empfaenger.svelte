@@ -257,118 +257,120 @@
 
 {#if tagFehler}<div class="mb-4"><Ladefehler text="Die Tags konnten nicht geladen werden." erneut={tagsLaden} /></div>{/if}
 
-{#if fehler}
-  <Ladefehler text={fehler} erneut={laden} />
-{:else if !d}
-  <Laden form="tabelle" zeilen={8} />
-{:else}
-  <div class="inhalt-ein">
-  <div class="mb-3 flex items-center justify-between gap-3">
-    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
-    {#if mayAssign && d.empfaenger.length}
-      <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
-        Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
-      </label>
-    {/if}
-  </div>
-  {#if mayAssign && selectedCount > 0}
-    <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
-      <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
-      {#if everyHit}
-        <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
-      {:else if d.gesamt > selected.length}
-        <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
-      {/if}
-      <span class="ml-auto flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
-        {#if assignable && !everyHit}
-          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
-        {/if}
-        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
-      </span>
-    </div>
-  {/if}
-  {#if d.empfaenger.length === 0}
-    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-      <!-- Liegt es nur am Tag, sagt der Satz das. -->
-      <p class="m-0">{tag !== 'alle' && status === 'alle' && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
-      {#if parameter}
-        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
-      {/if}
-    </div>
+<div class="page-fill">
+  {#if fehler}
+    <Ladefehler text={fehler} erneut={laden} />
+  {:else if !d}
+    <div class="page-scroll"><Laden form="tabelle" zeilen={8} /></div>
   {:else}
-    <!-- Breit: Tabelle -->
-    <div class="hidden overflow-hidden rounded-xl border md:block">
-      <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
-           nicht fehlen (sonst bricht die Zeile um). -->
-      <table class="w-full text-sm">
-        <thead class="bg-muted/50 text-left text-muted-foreground">
-          <tr>
-            {#if mayAssign}
-              <th scope="col" class="w-8 py-2.5 pl-3 xl:pl-4">
-                <Checkbox aria-label="Alle auf dieser Seite auswählen" checked={everyHit || pageSelected} indeterminate={!everyHit && !pageSelected && pageIds.some((id) => selected.includes(id))} onCheckedChange={togglePage} />
-              </th>
-            {/if}
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
-            <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
-            <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
-            {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
-            <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each d.empfaenger as e (e.id)}
-            <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
-              {#if mayAssign}
-                <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
-              {/if}
-              <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
-              <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
-              <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
-              {#if mitTags}
-                <td class="px-2 py-2.5 xl:px-4">
-                  <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-                </td>
-              {/if}
-              <td class="hidden px-2 py-2.5 text-muted-foreground lg:table-cell xl:px-4">{datum(e.angemeldet_am)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+    <div class="page-fill inhalt-ein">
+    <div class="mb-3 flex items-center justify-between gap-3">
+      <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} {d.gesamt === 1 ? 'Empfänger' : 'Empfänger'}</p>
+      {#if mayAssign && d.empfaenger.length}
+        <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
+          Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
+        </label>
+      {/if}
     </div>
-    <!-- Schmal: Karten -->
-    <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
-      {#each d.empfaenger as e (e.id)}
-        <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
-          {#if mayAssign}
-            <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
-              <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
-            </label>
+    {#if mayAssign && selectedCount > 0}
+      <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
+        <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
+        {#if everyHit}
+          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
+        {:else if d.gesamt > selected.length}
+          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
+        {/if}
+        <span class="ml-auto flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
+          {#if assignable && !everyHit}
+            <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
           {/if}
-          <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
-            <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
-            <span class="mt-1 flex items-center gap-2">
-              <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
-              <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
-              <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
-            </span>
-            {#if e.tags?.length}
-              <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
-            {/if}
-          </a>
-        </li>
-      {/each}
-    </ul>
-    {#if seiten > 1}
-      <nav class="mt-4 flex items-center justify-between gap-2" aria-label="Seiten">
-        <Button variant="outline" disabled={seite <= 1} onclick={() => (seite -= 1)}>Zurück</Button>
-        <span class="text-sm text-muted-foreground">Seite {seite} von {seiten}</span>
-        <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
-      </nav>
+          <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+        </span>
+      </div>
     {/if}
+    {#if d.empfaenger.length === 0}
+      <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <!-- Liegt es nur am Tag, sagt der Satz das. -->
+        <p class="m-0">{tag !== 'alle' && status === 'alle' && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
+        {#if parameter}
+          <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
+        {/if}
+      </div>
+    {:else}
+      <!-- Breit: Tabelle -->
+      <div class="page-scroll hidden overflow-hidden rounded-xl border md:block">
+        <!-- Unter 1280 px engerer Innenabstand: „Eingetragen am“ ist breiter als das Datum, der Platz darf den anderen Spalten
+             nicht fehlen (sonst bricht die Zeile um). -->
+        <table class="w-full text-sm">
+          <thead class="bg-muted/50 text-left text-muted-foreground">
+            <tr>
+              {#if mayAssign}
+                <th scope="col" class="w-8 py-2.5 pl-3 xl:pl-4">
+                  <Checkbox aria-label="Alle auf dieser Seite auswählen" checked={everyHit || pageSelected} indeterminate={!everyHit && !pageSelected && pageIds.some((id) => selected.includes(id))} onCheckedChange={togglePage} />
+                </th>
+              {/if}
+              <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Adresse</th>
+              <th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Status</th>
+              <th scope="col" class="hidden px-2 py-2.5 xl:table-cell xl:px-4 font-medium">Herkunft</th>
+              {#if mitTags}<th scope="col" class="px-2 py-2.5 xl:px-4 font-medium">Tags</th>{/if}
+              <th scope="col" class="hidden px-2 py-2.5 font-medium whitespace-nowrap lg:table-cell xl:px-4">Eingetragen am</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each d.empfaenger as e (e.id)}
+              <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
+                {#if mayAssign}
+                  <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
+                {/if}
+                <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+                <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
+                <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
+                {#if mitTags}
+                  <td class="px-2 py-2.5 xl:px-4">
+                    <span class="flex flex-wrap gap-1">{#each e.tags ?? [] as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+                  </td>
+                {/if}
+                <td class="hidden px-2 py-2.5 text-muted-foreground lg:table-cell xl:px-4">{datum(e.angemeldet_am)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <!-- Schmal: Karten -->
+      <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
+        {#each d.empfaenger as e (e.id)}
+          <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
+            {#if mayAssign}
+              <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
+                <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
+              </label>
+            {/if}
+            <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
+              <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
+              <span class="mt-1 flex items-center gap-2">
+                <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />
+                <!-- Zwei enge Zeilen sind so hoch wie die Marke: Ein Umbruch macht die Karte nicht höher. -->
+                <span class="min-w-0 text-xs leading-3 text-muted-foreground">{e.herkunft_text} · {datum(e.angemeldet_am)}</span>
+              </span>
+              {#if e.tags?.length}
+                <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
+              {/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+      {#if seiten > 1}
+        <nav class="mt-4 flex items-center justify-between gap-2" aria-label="Seiten">
+          <Button variant="outline" disabled={seite <= 1} onclick={() => (seite -= 1)}>Zurück</Button>
+          <span class="text-sm text-muted-foreground">Seite {seite} von {seiten}</span>
+          <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
+        </nav>
+      {/if}
+    {/if}
+    </div>
   {/if}
-  </div>
-{/if}
+</div>
 
 {#if mayAssign}
   <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />

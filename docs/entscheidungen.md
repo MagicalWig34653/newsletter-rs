@@ -1811,3 +1811,15 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20 – Überblicksseiten ohne senkrechtes Scrollen (Karte CF59EC27)
+
+- **Entscheidung:** Ab 1024 × 640 ist eine Seite mit langem Teil (`.page-scroll`) genau so hoch wie das Fenster;
+  nur dieser Teil (Liste, Karten) scrollt, Kopf, Filter und Knöpfe bleiben stehen. Ein gemeinsamer Weg in
+  `verwaltung.css`, keine Höhenrechnung je Seite. Entwurf und Versand stehen ab 1280 px nebeneinander
+  (`.page-columns`); beim Entwurf: Schreiben, Vorschau, „Test und Freigabe“. Kleinere Fenster und Handys
+  scrollen wie bisher.
+- **Grund:** Lino 20.12.: „entweder oben oder unten ein Stück verdeckt und man scrollt immer hin und her“.
+- **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
+  Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
+- **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.

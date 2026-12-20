@@ -106,36 +106,41 @@ const ROUTES = [
 ];
 
 // Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
-const quiet = () => p.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
-const settle = async () => {
-  await p.locator('main h1').first().waitFor();
-  await quiet();
-  await p.getByTestId('platzhalter').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-  await p.waitForTimeout(600); // the preview is fetched 400 ms after the page
-  await quiet();
+const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+const settle = async (page = p) => {
+  await page.locator('main h1').first().waitFor();
+  await quiet(page);
+  await page.getByTestId('platzhalter').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(600); // the preview is fetched 400 ms after the page
+  await quiet(page);
 };
 
 const LONG_FORMS = ['settings', 'account'];
 const tooTall = [];
-for (const [name, path] of ROUTES) {
-  for (const size of SIZES) {
-    await p.setViewportSize(size);
-    await p.goto(`${BASE}/verwaltung/${path}`);
-    await settle();
-    const { height, width } = await p.evaluate(() => ({ height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth }));
+// One tab per size, side by side: half the time.
+await Promise.all(SIZES.map(async (size) => {
+  const page = await ctx.newPage();
+  await page.setViewportSize(size);
+  page.on('pageerror', (e) => errors.push(String(e)));
+  for (const [name, path] of ROUTES) {
+    await page.goto(`${BASE}/verwaltung/${path}`);
+    await settle(page);
+    const { height, width } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth }));
     const label = `${name} ${size.width}x${size.height}`;
     console.log(`  ${label}: page height ${height}`);
     if (height > size.height && !LONG_FORMS.includes(name)) tooTall.push(`${label}: ${height - size.height} px too tall`);
     if (width > size.width) tooTall.push(`${label}: ${width - size.width} px too wide`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(300);
-      await foto(p, `${IMAGES}/${name}-${size.width}-${mode}.png`, {});
+      await page.emulateMedia({ colorScheme: mode });
+      await page.waitForTimeout(300);
+      await foto(page, `${IMAGES}/${name}-${size.width}-${mode}.png`, {});
     }
-    await p.emulateMedia({ colorScheme: 'light' });
+    await page.emulateMedia({ colorScheme: 'light' });
   }
-}
+  await page.close();
+}));
+tooTall.sort();
 if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrolling');
 
 // ---------------------------------------------------------------- The draft: preview and every action on screen
@@ -144,8 +149,13 @@ async function onScreen(locator, what) {
   await locator.waitFor();
   const ok = await locator.evaluate((el) => {
     const r = el.getBoundingClientRect();
-    const points = [[r.left + 3, r.top + 3], [r.right - 3, r.top + 3], [r.left + 3, r.bottom - 3], [r.right - 3, r.bottom - 3]];
-    return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    const events = el.style.pointerEvents;
+    el.style.pointerEvents = 'auto'; // disabled buttons ignore the pointer, hit testing would look past them
+    // Inset past rounded corners (hit testing follows the border radius).
+    const points = [[r.left + 8, r.top + 8], [r.right - 8, r.top + 8], [r.left + 8, r.bottom - 8], [r.right - 8, r.bottom - 8]];
+    const visible = r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    el.style.pointerEvents = events;
+    return visible;
   });
   assert.ok(ok, `${what} is not fully on screen`);
 }
