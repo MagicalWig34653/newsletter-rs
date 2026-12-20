@@ -53,6 +53,10 @@ pub struct Installation {
     /// Test hook of the E2E build (`NEWSLETTER_LINK_CHECK_LOCAL`): the check of a customer address connects to
     /// this listening address instead of the entered one.
     link_check_local: RwLock<Option<String>>,
+    /// Test hook of the E2E build (`NEWSLETTER_DNS_SERVER`): the mail server check asks this DNS server.
+    dns_server: RwLock<Option<std::net::SocketAddr>>,
+    /// Test hook of the E2E build (`NEWSLETTER_SMTP_TEST_ROOT`): one more trusted root for the connection check.
+    smtp_test_root: RwLock<Option<Vec<u8>>>,
     foto_quellen: RwLock<Vec<String>>,
     /// Zusätze zu den automatisch erkannten privaten Netzen.
     zusatz: RwLock<TrustedProxies>,
@@ -66,6 +70,8 @@ impl Installation {
             interne_ziele: AtomicBool::new(false),
             interne_ziele_test: AtomicBool::new(false),
             link_check_local: RwLock::new(None),
+            dns_server: RwLock::new(None),
+            smtp_test_root: RwLock::new(None),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
         })
@@ -122,6 +128,23 @@ impl Installation {
     /// Test hook: check customer addresses against the program's own listening address (E2E build only).
     pub fn link_check_local(&self, listen: Option<String>) {
         *self.link_check_local.write().expect("Sperre") = listen;
+    }
+
+    pub fn dns_server(&self, address: Option<std::net::SocketAddr>) {
+        *self.dns_server.write().expect("lock") = address;
+    }
+
+    pub fn smtp_test_root(&self, pem: Option<Vec<u8>>) {
+        *self.smtp_test_root.write().expect("lock") = pem;
+    }
+
+    /// Where the mail server check looks up DNS records; `None` is the system's resolver.
+    pub fn check_dns_server(&self) -> Option<std::net::SocketAddr> {
+        *self.dns_server.read().expect("lock")
+    }
+
+    pub fn check_test_root(&self) -> Option<Vec<u8>> {
+        self.smtp_test_root.read().expect("lock").clone()
     }
 
     /// Where the check of a customer address connects.

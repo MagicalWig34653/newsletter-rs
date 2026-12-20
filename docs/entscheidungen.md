@@ -1849,6 +1849,16 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
   bisherigen Kunden behalten den geprüften Stand. **Grund:** Änderungen an einem benutzten gemeinsamen Server brauchen
   eine Test-Mail (E452AA2C); das Freigeben darf daran nicht vorbeiführen.
 
+## 2026-12-20 – Verbindung und DNS prüfen: auf „Mailserver“, ohne Mail (535C313E)
+
+- **Entscheidung (Auftrag Lino 20.12.):** „Verbindung testen“ je Mailserver prüft Verbindung, Anmeldung, Absender und
+  die Domain-Einträge SPF, DKIM, DMARC und MX. Ersetzt für diese vier Einträge „Die automatische Prüfung kommt auf die
+  Seite ‚Zustellung‘“ (18.12., Paket A aus `konzept/zustellbarkeit.md`). Prüf-Mail, Rückwärtsauflösung und Sperrlisten
+  bleiben bei Paket C; eine spätere Seite „Zustellung“ zeigt höchstens den Stand und verweist hierher.
+  **Grund:** Die Prüfung gehört zum Einrichten des Servers, und sie steht an genau einer Stelle.
+- **Entscheidung:** Beim Absender meldet das Programm nur `MAIL FROM` an und nimmt es zurück; geprüft wird der
+  gespeicherte Stand. **Grund:** Keine Mail, und das gespeicherte Passwort geht nie an ein ungespeichertes Ziel.
+
 ## 2026-12-20 – Überblicksseiten ohne senkrechtes Scrollen (Karte CF59EC27)
 
 - **Entscheidung:** Ab 1024 × 640 ist eine Seite mit langem Teil (`.page-scroll`) genau so hoch wie das Fenster;

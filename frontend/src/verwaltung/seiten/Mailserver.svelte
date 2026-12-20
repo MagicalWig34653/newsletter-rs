@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Send, Server } from '@lucide/svelte';
+  import { PlugZap, Plus, Send, Server } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -10,6 +10,7 @@
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import MailServerCheck from '../MailServerCheck.svelte';
   import Meldung from '../Meldung.svelte';
 
   type Mailserver = {
@@ -87,6 +88,7 @@
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
+  let checking = $state<Mailserver | null>(null);
 
   let offen = $state(false);
   let bearbeitet = $state<Mailserver | null>(null);
@@ -373,6 +375,11 @@
           </dl>
           {#if m.global && operator && !m.usable}<p class="m-0 text-xs text-muted-foreground">Für den gerade gewählten Kunden nicht freigegeben. Freigeben geht über „Bearbeiten“.</p>{/if}
           <div class="mt-auto flex flex-wrap gap-2">
+            {#if m.usable || (m.global && operator)}
+              <Button variant="outline" size="sm" onclick={() => (checking = m)} aria-label="Verbindung testen ({m.bezeichnung})">
+                <PlugZap size={14} aria-hidden="true" />Verbindung testen
+              </Button>
+            {/if}
             <Button variant="outline" size="sm" disabled={testLaeuft !== null} onclick={() => testen(m)} aria-label="{testLabel} ({m.bezeichnung})">
               <Send size={14} aria-hidden="true" />{testLabel}
             </Button>
@@ -402,21 +409,19 @@
     <aside class="mt-3 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="sender-domain-heading">
       <h2 id="sender-domain-heading" class="m-0 text-base font-semibold">Absender-Domain vorbereiten</h2>
       <p class="mb-0 mt-2 text-sm text-muted-foreground">
-        Richten Sie bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) nach Anleitung Ihres Mail-Anbieters drei Schutzmaßnahmen ein:
+        Ob SPF, DKIM, DMARC und MX bei Ihrer Absender-Domain (dem Teil der Adresse nach dem @) eingetragen sind und was fehlt,
+        zeigt „Verbindung testen“ beim Mailserver.
       </p>
-      <ul class="mb-0 mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li><strong>SPF</strong> legt fest, welche Server für die Domain senden dürfen.</li>
-        <li><strong>DKIM</strong> fügt eine digitale Unterschrift hinzu. So kann der empfangende Server prüfen, ob die Mail unterwegs verändert wurde.</li>
-        <li><strong>DMARC</strong> legt fest, wie Empfänger mit Mails umgehen sollen, deren Absender-Domain sie nicht bestätigen können.</li>
-      </ul>
       <p class="mb-0 mt-3 text-sm text-muted-foreground">
-        Schicken Sie sich danach eine Test-Mail. Wählen Sie in Ihrem Mailprogramm „Original anzeigen“ oder „Nachrichtenquelle“.
-        Suchen Sie dort in den Kopfzeilen (den technischen Angaben) nach <code>spf=pass</code>, <code>dkim=pass</code> und
-        <code>dmarc=pass</code>. Daran sehen Sie, welche Prüfungen der empfangende Server bestätigt hat.
+        Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
+        „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
+        <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
       </p>
     </aside>
   {/if}
 </div>
+
+<MailServerCheck bind:server={checking} />
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg">

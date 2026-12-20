@@ -189,6 +189,8 @@ async fn run() -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     if store.schema_aktuell().await? {
         env_uebernehmen(&cfg, &store, &installation).await?;
     } else {
@@ -463,6 +465,8 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
+    installation.dns_server(cfg.dns_server);
+    installation.smtp_test_root(cfg.smtp_test_root.clone());
     env_uebernehmen(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
