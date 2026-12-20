@@ -175,7 +175,7 @@
       {#if done}
         <Dialog.Header>
           <Dialog.Title>Zugewiesen</Dialog.Title>
-          <Dialog.Description class="[overflow-wrap:anywhere]">{what} gehört jetzt zu „{done.target}“.</Dialog.Description>
+          <Dialog.Description class="[overflow-wrap:anywhere]">{what} {ids.length > 1 ? 'gehören' : 'gehört'} jetzt zu „{done.target}“.</Dialog.Description>
         </Dialog.Header>
         {@render list('Mitgenommen', done.moves.map((line) => line.replaceAll('gehört dann', 'gehört jetzt').replaceAll('gehören dann', 'gehören jetzt')))}
         {@render list('Das hat sich geändert', [...done.changes, ...done.existing])}

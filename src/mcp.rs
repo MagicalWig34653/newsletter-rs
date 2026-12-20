@@ -130,7 +130,9 @@ fn current_args(tool: &str, args: &Value) -> Value {
     }
     let mut args = args.clone();
     match tool {
-        "person_newsletters" | "newsletter_rename" => rename(&mut args, "customer", "newsletter"),
+        "person_newsletters" | "newsletter_rename" | "person_create" => {
+            rename(&mut args, "customer", "newsletter")
+        }
         "assign_to_newsletter" => {
             // `target_newsletter` used to name the list inside the target.
             if args.get("target_customer").is_some() {
@@ -192,11 +194,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_newsletters"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
         | "newsletter_settings_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -214,9 +218,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "bericht" | "campaign_list" | "check_draft" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "newsletter_link_check" | "newsletter_settings" => Some("einstellungen.lesen"),
-        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
-            Some("versand.bearbeiten")
-        }
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy"
+        | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "newsletter_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -575,6 +578,7 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
@@ -636,6 +640,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,

@@ -1,11 +1,11 @@
 //! One person for the assistant: what the page per person shows and changes in the administration. Like the other
 //! person tools only for who manages all newsletters. Locally over stdio (no person) everything is allowed.
 
-use super::assign::message;
+use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
 use crate::benutzer::{self, einladung_ttl, konto_mandant};
 use crate::people::{self, Page};
-use crate::verwaltung::{LinkArt, address_changed_mail, link_mail};
+use crate::verwaltung::{LinkArt, address_changed_mail, link_mail, zugang_mail};
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
@@ -39,14 +39,31 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
         }),
         json!({
+            "name": "person_create",
+            "title": "Create a person",
+            "description": "Creates a person with access to a newsletter and, unless send_invitation is false, mails \
+                            them the invitation. Without the mail the link to pass on is only shown in the \
+                            administration, on the person's page, never here. An address that already has an access \
+                            is added to the newsletter. Only on explicit request.",
+            "inputSchema": {"type": "object", "properties": {
+                "email": {"type": "string", "description": "Sign-in address of the new person"},
+                "name": {"type": "string"},
+                "newsletter": {"type": "string", "description": "Name of the newsletter"},
+                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the newsletter"},
+                "send_invitation": {"type": "boolean", "description": "Mail the invitation (default true)"}
+            }, "required": ["email", "name", "newsletter", "groups"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
+        }),
+        json!({
             "name": "person_access",
-            "title": "Lock, sign out or invite a person",
+            "title": "Lock, sign out, invite or reset a person",
             "description": "Locks the access, signs the person out on all devices (sessions, remembered devices, \
-                            assistants) or mails them a new setup link. Unlock with person_newsletters. Only on \
-                            explicit request.",
+                            assistants), mails the invitation again (send_setup_link, only while the access was never \
+                            set up) or resets the access (reset_access: a link by mail; once used, the old password \
+                            and passkeys are gone). Unlock with person_newsletters. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person"},
-                "action": {"type": "string", "enum": ["lock", "sign_out_everywhere", "send_setup_link"]}
+                "action": {"type": "string", "enum": ["lock", "sign_out_everywhere", "send_setup_link", "reset_access"]}
             }, "required": ["email", "action"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
         }),
@@ -58,7 +75,7 @@ fn summary(p: &Page) -> String {
     let state = match (person.removed, person.blocked, person.set_up) {
         (true, ..) => "entfernt",
         (_, true, _) => "gesperrt",
-        (_, _, false) => "Einladung offen",
+        (_, _, false) => "noch nicht eingerichtet",
         _ => "aktiv",
     };
     let customers: Vec<String> = p
@@ -192,6 +209,86 @@ impl Server {
         }
     }
 
+    pub(super) async fn person_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let email = text(a, "email")?.trim();
+        let name = text(a, "name")?.trim();
+        let wanted = text(a, "newsletter")?;
+        let customers = crate::mandanten::liste(&self.store)
+            .await
+            .map_err(message)?;
+        let customer = find(&customers, wanted)?;
+        let (customer, customer_name) = (customer.id, customer.name.clone());
+        let groups = strings(a, "groups");
+        let groups: Vec<&str> = groups.iter().map(String::as_str).collect();
+        if groups.is_empty() {
+            return Err("Bitte mindestens eine Gruppe angeben.".into());
+        }
+        let invite = a["send_invitation"] != json!(false);
+        let ms = if invite {
+            Some(
+                self.store
+                    .mailserver_standard(customer)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or("Für diesen Newsletter ist kein Mailserver eingerichtet. Mit send_invitation: false geht es ohne E-Mail.")?,
+            )
+        } else {
+            None
+        };
+        let st = self.store.fuer(customer);
+        if let Some(user) = user {
+            benutzer::check_grant(&st, user, &groups)
+                .await
+                .map_err(message)?;
+        }
+        let now = chrono::Utc::now();
+        let (_, token) = benutzer::anlegen(&st, email, name, &groups, user, einladung_ttl(), now)
+            .await
+            .map_err(message)?;
+        let known = token.is_none();
+        let mail_sent = match ms {
+            Some(ms) => {
+                let public_url = &self.settings.public_url;
+                let mail = match &token {
+                    Some(t) => link_mail(
+                        &ms.absender_name,
+                        email,
+                        &crate::links::einrichten_link(public_url, t),
+                        LinkArt::Einladung,
+                    ),
+                    None => zugang_mail(&ms.absender_name, email, public_url),
+                };
+                Some(match self.mailer.send(&ms, mail).await {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!("invitation: {e}");
+                        false
+                    }
+                })
+            }
+            None => None,
+        };
+        let answer = match (known, mail_sent) {
+            (true, _) => format!(
+                "{name} hatte schon einen Zugang und gehört jetzt auch zu {customer_name}. Die Anmeldung bleibt, wie sie ist."
+            ),
+            (false, Some(true)) => {
+                format!("{name} ist angelegt und bekommt eine E-Mail mit dem Link.")
+            }
+            (false, Some(false)) => format!(
+                "{name} ist angelegt, aber die E-Mail ging nicht raus. Später mit person_access send_setup_link nachholen."
+            ),
+            (false, None) => format!(
+                "{name} ist angelegt, ohne E-Mail. Den Link zum Weitergeben zeigt die Verwaltung auf der Seite der Person."
+            ),
+        };
+        Ok((
+            answer,
+            json!({"email": email, "newsletter": customer_name, "known": known, "mail_sent": mail_sent}),
+        ))
+    }
+
     pub(super) async fn person_access(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
@@ -213,7 +310,24 @@ impl Server {
                     .map_err(message)?;
                 "Auf allen Geräten abgemeldet.".to_string()
             }
-            "send_setup_link" => {
+            action @ ("send_setup_link" | "reset_access") => {
+                let reset = action == "reset_access";
+                let set_up = benutzer::benutzer(&st, id)
+                    .await
+                    .map_err(message)?
+                    .eingerichtet;
+                if reset && !set_up {
+                    return Err(
+                        "Der Zugang ist noch nicht eingerichtet. Zum Einladen: send_setup_link."
+                            .into(),
+                    );
+                }
+                if !reset && set_up {
+                    return Err(
+                        "Der Zugang ist schon eingerichtet. Zum Neueinrichten: reset_access."
+                            .into(),
+                    );
+                }
                 let customer = konto_mandant(self.store.pool(), id)
                     .await
                     .map_err(message)?;
@@ -227,13 +341,18 @@ impl Server {
                     .await
                     .map_err(message)?;
                 let link = crate::links::einrichten_link(&self.settings.public_url, &token);
-                let mail = link_mail(&ms.absender_name, &person.email, &link, LinkArt::Erneut);
+                let kind = if reset {
+                    LinkArt::Reset
+                } else {
+                    LinkArt::Einladung
+                };
+                let mail = link_mail(&ms.absender_name, &person.email, &link, kind);
                 self.mailer
                     .send(&ms, mail)
                     .await
                     .map_err(|e| format!("Die Mail ließ sich nicht verschicken: {e}"))?;
                 format!(
-                    "Der Einrichtungslink ist verschickt und {} Stunden gültig.",
+                    "Der Link ist per E-Mail verschickt und {} Stunden gültig.",
                     einladung_ttl().num_hours()
                 )
             }

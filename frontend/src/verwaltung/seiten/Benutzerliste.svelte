@@ -8,9 +8,10 @@
   import Feld from '../Feld.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
-  // Wer mehrere Kunden hat, muss sehen, für welchen er einlädt.
+  // Wer mehrere Newsletter hat, muss sehen, für welchen er anlegt.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
   // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIELE: Benutzer[] = [0, 1, 2, 3].map((i) => ({
@@ -33,12 +34,14 @@
   let locked = $state<Record<string, string>>({});
   let ich = $state(app.sitzung?.benutzer.id ?? 0);
   let fehler = $state<string | null>(null);
-  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let meldung = $state<{ art: 'ok' | 'warnung'; text: string } | null>(null);
+  let handOver = $state<{ title: string; name: string; link: string; lost: string } | null>(null);
 
   let neu = $state(false);
   let neuName = $state('');
   let neuEmail = $state('');
   let neuGruppen = $state<string[]>(['Adresspflege']);
+  let byMail = $state(true);
   let neuFehler = $state<Record<string, string>>({});
   let laeuft = $state(false);
 
@@ -59,19 +62,29 @@
     e.preventDefault();
     laeuft = true;
     neuFehler = {};
-    const r = await anfrage('POST', 'benutzer', { name: neuName.trim(), email: neuEmail.trim(), gruppen: neuGruppen });
+    meldung = null;
+    const name = neuName.trim();
+    const r = await anfrage<{ vorhanden?: boolean; link?: string; mail_sent?: boolean; feld?: string }>('POST', 'benutzer', { name, email: neuEmail.trim(), gruppen: neuGruppen, send_mail: byMail });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
       neu = false;
-      meldung = {
-        art: 'ok',
-        text: r.daten.vorhanden
-          ? `${neuName.trim()} hatte schon ein Konto und hat jetzt auch hier Zugang. Eine E-Mail sagt Bescheid; angemeldet wird wie bisher.`
-          : `${neuName.trim()} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).`,
-      };
+      const { vorhanden, link, mail_sent } = r.daten;
+      if (link) {
+        handOver = { title: `${name} ist angelegt`, name, link, lost: 'Verloren? Auf der Seite der Person zeigen Sie einen neuen an.' };
+      } else if (mail_sent === false) {
+        meldung = { art: 'warnung', text: `${name} ist angelegt, aber die E-Mail ging nicht raus. Auf der Seite der Person schicken Sie sie später noch einmal oder geben den Link selbst weiter.` };
+      } else if (vorhanden) {
+        meldung = {
+          art: 'ok',
+          text: `${name} hatte schon ein Konto und hat jetzt auch hier Zugang. ${byMail ? 'Eine E-Mail sagt Bescheid; angemeldet' : 'Es braucht keinen Link; angemeldet'} wird wie bisher.`,
+        };
+      } else {
+        meldung = { art: 'ok', text: `${name} ist angelegt und bekommt eine E-Mail mit einem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).` };
+      }
       neuName = '';
       neuEmail = '';
+      byMail = true;
       await laden();
     } else if (typeof r.daten.feld === 'string') neuFehler = { [r.daten.feld]: r.fehler ?? '' };
     else neuFehler = { allgemein: r.fehler ?? '' };
@@ -95,7 +108,7 @@
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h2 class="m-0 text-base">Personen</h2>
-  <Button onclick={() => { neu = true; neuFehler = {}; }}><Plus size={16} aria-hidden="true" />Person einladen</Button>
+  <Button onclick={() => { neu = true; neuFehler = {}; }}><Plus size={16} aria-hidden="true" />Person anlegen</Button>
 </div>
 
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
@@ -108,7 +121,7 @@
               <strong class="truncate"><span class="laden-wert">{b.name}</span></strong>
               {#if b.id === ich}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
               {#if b.gesperrt}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{b.removed ? 'entfernt' : 'gesperrt'}</span>{/if}
-              {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>{/if}
+              {#if !b.eingerichtet && !b.gesperrt}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground"><span class="laden-wert">{b.email}</span></div>
           </div>
@@ -151,8 +164,8 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
-        <Dialog.Title>Person {kunde ? `für ${kunde} ` : ''}einladen</Dialog.Title>
-        <Dialog.Description>{kunde ? `Zugang für den Newsletter ${kunde}. ` : ''}Die Person bekommt eine E-Mail mit einem Link, über den sie ein Passwort oder einen Passkey einrichtet (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Title>Person {kunde ? `für ${kunde} ` : ''}anlegen</Dialog.Title>
+        <Dialog.Description>{kunde ? `Zugang für den Newsletter ${kunde}. ` : ''}Die Person richtet über einen Link selbst ein Passwort oder einen Passkey ein (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />
@@ -167,11 +180,20 @@
         {/each}
         {@render hints(neuGruppen)}
       </fieldset>
+      <fieldset class="m-0 border-0 p-0">
+        <legend class="mb-2 text-sm font-medium">Einladung</legend>
+        <label class="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={byMail} />
+          <span>Per E-Mail schicken<span class="block text-xs text-muted-foreground">{byMail ? 'Die Person bekommt den Link zum Einrichten zugeschickt.' : 'Sie bekommen den Link gleich angezeigt und geben ihn selbst weiter.'}</span></span>
+        </label>
+      </fieldset>
       {#if neuFehler.allgemein}<Meldung>{neuFehler.allgemein}</Meldung>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !neuGruppen.length}>Einladen</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !neuGruppen.length}>{byMail ? 'Anlegen und einladen' : 'Anlegen ohne E-Mail'}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+<LinkHandOver bind:shown={handOver} />

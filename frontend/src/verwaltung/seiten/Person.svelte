@@ -12,6 +12,7 @@
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
   let { id }: { id: string } = $props();
@@ -57,6 +58,7 @@
   let addTo = $state(0);
   let addGroups = $state<string[]>([]);
   let allEntries = $state(false);
+  let handOver = $state<{ title: string; name: string; link: string; lost: string } | null>(null);
   const SHOWN = 4;
 
   const person = $derived(page?.person);
@@ -116,6 +118,16 @@
   /** Lock, unlock and setup link run at the person's own customer. */
   const account = (tail: string, done: string) => change(`benutzer/${person!.id}/${tail}`, {}, () => done, page!.account_customer);
   const mailSentence = (mail?: boolean) => (mail ? ' Eine E-Mail sagt Bescheid.' : ' Es ging keine E-Mail raus.');
+
+  async function showLink() {
+    busy = true;
+    message = null;
+    const r = await anfrage<{ link: string }>('POST', people('setup-link'), {}, false, false, page!.account_customer);
+    if (r.status === 200) handOver = { title: `Link für ${person!.name}`, name: person!.name, link: r.daten.link, lost: 'Verloren? Zeigen Sie hier einfach einen neuen an.' };
+    else if (!r.abgebrochen) message = { art: 'fehler', text: r.fehler ?? '' };
+    await load();
+    busy = false;
+  }
 
   function edit(field: 'name' | 'email') {
     editing = field;
@@ -310,7 +322,7 @@
       <h1 class="m-0 break-words">{person.name}</h1>
       {#if page.own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
       {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
-      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>
+      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
       {:else}<span class="rounded-full border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
       {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
     </div>
@@ -403,8 +415,18 @@
           <div class="mt-3 grid gap-2">
             {#if !page.may.account}
               <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={askSignOut}>Von allen Geräten abmelden</Button>
-              {#if !person.blocked}
-                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).`)}>{person.set_up ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+              {#if person.blocked}
+                <!-- A blocked access gets no link; unlocking comes first. -->
+              {:else if person.set_up}
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link (48 Stunden gültig).`)}>Zugang zurücksetzen</Button>
+                <p class="m-0 text-xs text-muted-foreground">
+                  Die Person bekommt einen Link per E-Mail und richtet damit {person.manages_all && !page.sign_in.second_step ? 'einen neuen Passkey ein. Ein Passwort geht bei Personen, die alle Newsletter verwalten, nur mit zweiter Stufe.' : 'ein neues Passwort oder einen neuen Passkey ein.'} Bis dahin gilt der alte Zugang, danach nicht mehr.
+                </p>
+              {:else}
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit dem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).`)}>Einladung per E-Mail schicken</Button>
+                {#if superadmin || !person.manages_all}
+                  <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={showLink}>Link zum Weitergeben anzeigen</Button>
+                {/if}
               {/if}
             {/if}
             {#if person.blocked}
@@ -530,3 +552,5 @@
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
+<LinkHandOver bind:shown={handOver} />

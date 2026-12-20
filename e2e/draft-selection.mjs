@@ -1,0 +1,249 @@
+// Browser E2E: ticking several drafts to delete or assign them (card 706E4407), and the selection bar that drafts
+// share with the recipients. Started by scripts/e2e.sh (own instance; sets BASE, MAILPIT_API, SMTP_ADDR,
+// ADMIN_LINK, DB_CONTAINER, DB_NAME, APP_BIN …). With SELECTION_IMAGES=<dir> it also writes the images (390 px and
+// desktop, light and dark). Addresses only under example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { foto, setScreenshotColorScheme, useWideFont, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, SELECTION_IMAGES: IMAGES } = process.env;
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', statement]);
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+const NORTH = 'Beispielverein Nord';
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+async function page() {
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+  const p = await ctx.newPage();
+  // 4xx are produced on purpose; the lost connection in the error case is logged by the browser itself.
+  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d|ERR_FAILED|blocked|sandboxed/i.test(m.text()) && errors.push(m.text()));
+  p.on('pageerror', (e) => errors.push(String(e)));
+  return p;
+}
+const p = await page();
+
+const h1 = (s, text) => s.locator('h1').filter({ hasText: text }).first().waitFor();
+const dialog = () => p.getByRole('dialog');
+const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
+const tick = (subject) => p.getByRole('checkbox', { name: `Entwurf „${subject}“ auswählen`, exact: true });
+const bar = () => p.getByTestId('selection-bar');
+const row = (subject) => p.getByRole('link', { name: new RegExp(`^${subject}`) });
+const chosen = (n) => bar().getByText(`${n} ausgewählt`, { exact: true }).waitFor();
+
+/** The current state in four versions; also checks that nothing scrolls sideways. */
+async function images(name, s = p) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await s.setViewportSize(viewport);
+    assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    const open = (await s.getByRole('dialog').count()) > 0;
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(s, mode);
+      await foto(s, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && device === 'desktop', handy: device === 'phone' });
+    }
+  }
+  await s.emulateMedia({ colorScheme: 'light' });
+  await s.setViewportSize(DESKTOP);
+}
+
+/** The bar stays in sight below the top bar, with nothing lying over it, also at the end of the list. */
+async function barStaysVisible(s, scroller) {
+  await scroller();
+  const b = s.getByTestId('selection-bar');
+  await b.waitFor();
+  const seen = await b.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const head = document.querySelector('header').getBoundingClientRect();
+    const at = (y) => document.elementFromPoint(r.left + r.width / 2, y);
+    const hit = (y) => el.contains(at(y));
+    const over = [r.top + 2, r.bottom - 2].map(at).filter((e) => !el.contains(e)).map((e) => `${e.tagName}.${e.className}`);
+    return { top: r.top, bottom: r.bottom, head: head.bottom, height: window.innerHeight, width: window.innerWidth, over, clear: hit(r.top + 2) && hit(r.bottom - 2) };
+  });
+  assert.ok(seen.top >= seen.head && seen.bottom <= seen.height && seen.clear, `selection bar hidden: ${JSON.stringify(seen)}`);
+}
+const toTheEnd = (s) => async () => {
+  await s.evaluate(() => {
+    for (const el of document.querySelectorAll('.page-scroll')) el.scrollTop = el.scrollHeight;
+    window.scrollTo({ top: document.documentElement.scrollHeight });
+  });
+};
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await h1(p, 'Übersicht');
+const { post, get } = await verwaltungsApi(p.context(), BASE);
+const [host, port] = SMTP_ADDR.split(':');
+await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('mandanten', { name: NORTH });
+await post('gruppen', { name: 'Lesende', rechte: ['versand.lesen'] });
+const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Lesende'] });
+
+const subjects = [
+  'Herbstsprechstunde: neue Zeiten ab November',
+  'Grippeschutz: jetzt Termin sichern',
+  'Praxis geschlossen am Brückentag',
+  'Neu im Team: Verstärkung am Empfang',
+  'Rezepte bestellen ohne Wartezeit',
+  'Sommerpause vom 3. bis 14. August',
+  'Vorsorge-Wochen im Frühjahr',
+  'Parkplätze: Hof bis Ende März gesperrt',
+  'Ernährungsberatung wieder am Donnerstag',
+  'Kinderimpfungen: Sprechstunde am Samstag',
+  'Umbau im Wartezimmer',
+  'Frohe Feiertage und ein gutes neues Jahr',
+  'Befunde künftig online abholen',
+  'Telefonzeiten ändern sich',
+];
+for (const betreff of subjects) await post('versaende', { betreff, text: 'Guten Tag,\n\nhier sind unsere Neuigkeiten.' });
+// Newest first, as the list shows them.
+const [first, second, third, fourth, fifth] = [...subjects].reverse();
+
+// ---------------------------------------------------------------- Nothing ticked: no bar
+await p.goto(`${BASE}/verwaltung/drafts`);
+await h1(p, 'Entwürfe');
+await tick(first).waitFor();
+assert.equal(await bar().count(), 0, 'selection bar without a tick');
+await images('drafts');
+
+// ---------------------------------------------------------------- Three ticks
+for (const s of [first, second, third]) await tick(s).click();
+await chosen(3);
+await button('Löschen', bar()).waitFor();
+await button('Anderem Newsletter zuweisen', bar()).waitFor();
+assert.equal(await bar().getByRole('button', { name: /Test|Freigeben/ }).count(), 0, 'test mail and release are never bulk actions');
+await images('three-ticked');
+// "All" ticks every draft shown, "Auswahl aufheben" removes every tick.
+await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
+await chosen(subjects.length);
+await button('Auswahl aufheben', bar()).click();
+await bar().waitFor({ state: 'detached' });
+for (const s of [first, second, third]) await tick(s).click();
+
+// ---------------------------------------------------------------- The bar stays in sight while scrolling
+for (const viewport of [DESKTOP, { width: 1024, height: 700 }, { width: 768, height: 700 }, PHONE]) {
+  await p.setViewportSize(viewport);
+  await barStaysVisible(p, toTheEnd(p));
+}
+await useWideFont(p);
+await barStaysVisible(p, toTheEnd(p));
+await images('scrolled');
+if (IMAGES) {
+  await p.setViewportSize(PHONE);
+  await toTheEnd(p)();
+  await foto(p, `${IMAGES}/scrolled-to-end-phone-light.png`, { handy: true });
+  await p.setViewportSize(DESKTOP);
+}
+await p.reload();
+await h1(p, 'Entwürfe');
+for (const s of [first, second, third]) await tick(s).click();
+
+// ---------------------------------------------------------------- Asking first, cancelling keeps everything
+await button('Löschen', bar()).click();
+await dialog().getByRole('heading', { name: '3 Entwürfe löschen?' }).waitFor();
+for (const s of [first, second, third]) await dialog().getByText(s, { exact: true }).waitFor();
+await dialog().getByText('Das lässt sich nicht rückgängig machen.').waitFor();
+await images('confirm');
+await button('Abbrechen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+await chosen(3);
+assert.equal((await get('versaende')).versaende.length, subjects.length);
+
+// ---------------------------------------------------------------- No connection: drafts and ticks stay
+await p.route('**/verwaltung/api/drafts/delete', (route) => route.abort());
+await button('Löschen', bar()).click();
+await button('Endgültig löschen', dialog()).click();
+await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
+await images('error');
+await button('Abbrechen', dialog()).click();
+await p.unroute('**/verwaltung/api/drafts/delete');
+await chosen(3);
+for (const s of [first, second, third]) await row(s).waitFor();
+
+// ---------------------------------------------------------------- One was released meanwhile: it stays and is named
+sql(`UPDATE campaigns SET status = 'approved' WHERE subject = '${third}'`);
+await button('Löschen', bar()).click();
+await button('Endgültig löschen', dialog()).click();
+await p.getByText('2 Entwürfe gelöscht.', { exact: false }).waitFor();
+await p.getByText(`Nicht gelöscht, weil schon freigegeben: „${third}“.`, { exact: false }).waitFor();
+await row(first).waitFor({ state: 'detached' });
+await row(third).waitFor({ state: 'detached' });
+await bar().waitFor({ state: 'detached' });
+assert.equal((await get('versaende')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
+await images('deleted-one-released');
+
+// ---------------------------------------------------------------- Assign several to another customer
+for (const s of [fourth, fifth]) await tick(s).click();
+await button('Anderem Newsletter zuweisen', bar()).click();
+await dialog().getByText(/^2 Entwürfe\./).waitFor();
+await dialog().getByLabel('Ziel-Newsletter').selectOption({ label: NORTH });
+await dialog().getByTestId('assign-preview').getByText('2 Entwürfe', { exact: false }).first().waitFor();
+await images('assign-preview');
+await button('Zuweisen', dialog()).click();
+await dialog().getByText(`2 Entwürfe gehören jetzt zu „${NORTH}“.`, { exact: true }).waitFor();
+await button('Schließen', dialog()).click();
+await row(fourth).waitFor({ state: 'detached' });
+await bar().waitFor({ state: 'detached' });
+
+// ---------------------------------------------------------------- A single draft, in the opened draft
+const remaining = [...subjects].reverse()[5];
+await row(remaining).click();
+await h1(p, remaining);
+await button('Löschen').click();
+await dialog().getByRole('heading', { name: 'Entwurf löschen?' }).waitFor();
+await dialog().getByText(remaining, { exact: true }).waitFor();
+await images('confirm-single');
+await button('Endgültig löschen', dialog()).click();
+await h1(p, 'Entwürfe');
+await p.getByText('1 Entwurf gelöscht.', { exact: true }).waitFor();
+assert.equal(await row(remaining).count(), 0);
+await images('deleted-single');
+
+// ---------------------------------------------------------------- Recipients: the same bar, also while scrolling
+sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token)
+  SELECT CONCAT('leser', seq, '@example.test'), 'subscribed', 'website', NOW(), UUID() FROM seq_1_to_40`);
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await h1(p, 'Empfänger');
+for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
+  await p.setViewportSize(viewport);
+  const box = p.getByRole('checkbox', { name: 'leser40@example.test auswählen' }).filter({ visible: true });
+  await box.waitFor();
+  if (!(await box.isChecked())) await box.click();
+  await chosen(1);
+  await barStaysVisible(p, toTheEnd(p));
+}
+await images('recipients');
+
+// ---------------------------------------------------------------- Without the right: no ticks, no buttons
+const m = await page();
+await passkeyEinrichten(m, MEMBER_LINK);
+await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+// Which page a person lands on depends on their rights.
+await m.locator('h1').first().waitFor();
+await m.goto(`${BASE}/verwaltung/drafts`);
+await h1(m, 'Entwürfe');
+await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).waitFor();
+assert.equal(await m.getByRole('checkbox').count(), 0, 'ticks without the right');
+assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(), 0);
+await images('no-right', m);
+await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).click();
+await h1(m, [...subjects].reverse()[6]);
+assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(), 0, 'delete without the right');
+await images('no-right-draft', m);
+
+// ---------------------------------------------------------------- The log says who deleted what
+await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.getByText(`Entwurf gelöscht – „${remaining}“`, { exact: false }).waitFor();
+
+assert.deepEqual(errors, [], 'console errors');
+await browser.close();
+console.log('Browser E2E (draft selection) green.');
