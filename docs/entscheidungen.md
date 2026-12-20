@@ -2235,3 +2235,22 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
+
+- **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in
+  Stellen (Text zwischen Tags, ohne Kopf, Stile, Skripte und Kommentare; `href` von Links) und schreibt nur diese
+  Bereiche neu, maskiert (`src/text_edit.rs`). Darum geht es mit jedem HTML, auch aus Mailchimp. Eingetipptes HTML
+  erscheint als Text; Link-Ziele nur `https://`, `http://`, `mailto:` oder `tel:`.
+- **Die Mail läuft im Rahmen ohne Skripte, die Verwaltung liest nur mit:** Die markierte Mail kommt wie die Vorschau
+  aus `vorschauen` (nur für die Person, die sie geöffnet hat), aber ohne `sandbox` in der Richtlinie und im Rahmen mit
+  `allow-same-origin`, damit die Seite das Getippte lesen kann. Skripte bleiben aus (kein `allow-scripts`,
+  `default-src 'none'`). Eine gewöhnliche Vorschau wird nie als änderbar ausgeliefert (Marke am Anfang).
+- **Rechnen statt Speichern:** Öffnen und Übernehmen speichern nichts; die Seite speichert das Ergebnis wie jede
+  andere Änderung (automatisches Speichern mit Fassungsprüfung, danach neue Test-Mail). Kein zweiter Speicherweg.
+- **Textfassung zieht mit, wenn die Stelle dort wörtlich steht** (Leerraum zählt als ein Leerzeichen), sonst nennt die
+  Seite sie. Gilt gleich für den Assistenten (`draft_text_replace`).
+- **Assistent:** `draft_text_replace` nennt die Stelle mit ihren Worten; mehrdeutige oder fehlende Stellen werden
+  abgelehnt, eine Stelle geht nicht über Hervorhebungen oder Links hinweg. `draft_read` kommt aus dem Baukasten
+  (Karte 7B5355B7) und wird nicht doppelt gebaut.
+- **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
+  nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
