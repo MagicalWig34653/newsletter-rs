@@ -763,6 +763,13 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** Side by side the tag choice stays closed until asked for. */
+async function openChoice() {
+  const open = audience.getByRole('button', { name: 'Tags wählen' });
+  await open.or(audience.getByRole('button', { name: 'Auswahl schließen' })).waitFor();
+  if (await open.isVisible()) await open.click();
+}
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
@@ -771,6 +778,7 @@ await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // A changed, unsaved audience: no number of the saved one next to it.
+await openChoice();
 await box('Shop-Eröffnung').uncheck();
 await p.getByText('Die Zahl steht hier nach dem Speichern.', { exact: false }).waitFor({ timeout: 10000 });
 assert.equal(await p.getByText(/Danach geht der Newsletter an [\d.]+ /).count(), 0);
@@ -803,6 +811,7 @@ await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (2 Personen)' }).waitFor();
 // Nobody has entered this tag yet; later the tag is deleted while the draft still names it.
 await h1(p, 'Neuer Entwurf');
@@ -880,6 +889,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await h1(p, 'Neuer Entwurf');
   await p.getByLabel('Betreff').fill(subject);
   await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nam Samstag gibt es einen neuen Kurs.\n\nViele Grüße\nBeispielpraxis');
+  await openChoice();
   await box('Stammkunden').check();
   await box('Workshops').check();
   // "or" is the start value; the other word changes the number at once, without saving.
@@ -896,6 +906,7 @@ async function sendToBoth(word, subject, people, phrase) {
   // The saved choice comes back after a reload.
   await p.reload();
   await h1(p, subject);
+  await openChoice();
   assert.ok(await box('Stammkunden').isChecked() && await box('Workshops').isChecked());
   assert.ok(await audience.getByRole('radio', { name: word === 'and' ? /^und/ : /^oder/ }).isChecked());
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
@@ -931,6 +942,7 @@ const counting = '**/verwaltung/api/versaende/tags?*';
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await p.route(counting, (route) => route.fulfill({ status: 500, json: {} }));
+await openChoice();
 await box('Stammkunden').check();
 await p.getByText('Die Empfänger konnten nicht gezählt werden.').waitFor();
 await bilder(p, 'send-several-count-error');
@@ -947,6 +959,7 @@ await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
 await audience.getByRole('checkbox', { name: 'Tag „Workshops“ (1 Person)' }).waitFor();
 // Two tags in a saved draft: without rights, and after one of them was deleted.
@@ -955,6 +968,7 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 await p.getByLabel('Betreff').fill('Kurse im Frühjahr');
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis bald.');
+await openChoice();
 await box('Stammkunden').check();
 await box('Workshops').check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
