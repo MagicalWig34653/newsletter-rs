@@ -157,9 +157,12 @@ assert.deepEqual(delays, ['0s', '0.09s', '0.18s', '0.27s', '0.36s'], 'steps do n
 await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
 // The record does not name the server's address: present, but not shown as fine.
 assert.equal(await record('spf').getAttribute('data-status'), 'unknown');
-await record('spf').getByText('Bei der Domain eintragen').waitFor();
+// Maybe nothing is to be done: the box only says how to extend the record if needed (N1, acceptance f-57bb28c3).
+await record('spf').getByText('Falls nötig, bei der Domain ergänzen', { exact: true }).waitFor();
+assert.equal(await record('spf').getByText('Bei der Domain eintragen').count(), 0);
+await record('dmarc').getByText('Bei der Domain eintragen', { exact: true }).waitFor();
 assert.equal(await dialog.getByText('<selector>', { exact: false }).count(), 0, 'no placeholder to copy');
-assert.equal(await record('dkim').getByText('Bei der Domain eintragen').count(), 0);
+assert.equal(await record('dkim').getByText('Bei der Domain', { exact: false }).count(), 0);
 assert.equal(await record('mx').getAttribute('data-status'), 'ok');
 assert.equal(await record('dkim').getAttribute('data-status'), 'unknown');
 assert.equal(await record('dmarc').getAttribute('data-status'), 'missing');
@@ -179,6 +182,8 @@ records['TXT example.test'] = ['v=spf1 -all'];
 await button(dialog, 'Erneut prüfen').click();
 await dialog.locator('[data-testid="check-record-spf"][data-status="failed"]').waitFor({ timeout: 20000 });
 await record('spf').getByText('erlaubt keinem Server', { exact: false }).waitFor();
+// The present record has to be changed, not a second one entered.
+await record('spf').getByText('Bei der Domain ändern', { exact: true }).waitFor();
 await settled();
 await images('02b-check-spf-forbids');
 records['TXT example.test'] = ['v=spf1 ip4:127.0.0.1 ~all'];

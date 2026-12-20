@@ -2870,6 +2870,15 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
         assert_eq!(spf["status"], status, "{record}: {spf}");
         // Whatever is not in order says what to enter.
         assert_eq!(spf["entry"].is_null(), status == "ok", "{record}: {spf}");
+        // An undecided record is described truthfully, also when it excludes the address on purpose.
+        if status == "unknown" {
+            let message = spf["message"].as_str().unwrap();
+            assert!(
+                message.contains("erlaubt die Adresse des Mailservers nicht ausdrücklich"),
+                "{record}: {message}"
+            );
+            assert!(!message.contains("nennt dessen Adresse nicht"), "{record}: {message}");
+        }
     }
 }
 
