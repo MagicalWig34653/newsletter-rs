@@ -180,7 +180,10 @@ await button(card(p, SHARED), `${SHARED} bearbeiten`).click();
 await dialog.locator('#ms-host').fill('127.0.0.1');
 await dialog.locator('#ms-port').fill('9');
 await button(dialog, 'Speichern').click();
-await dialog.getByRole('alert').filter({ hasText: 'Nicht gespeichert' }).waitFor();
+await dialog.getByRole('alert').filter({ hasText: 'Nicht gespeichert' }).waitFor().catch(async (e) => {
+  console.log(await p.locator('body').innerText());
+  throw e;
+});
 await images(p, '11-operator-change-refused');
 await dialog.locator('#ms-port').fill(String(forwarder.address().port));
 await button(dialog, 'Speichern').click();
@@ -198,7 +201,7 @@ const campaign = (await inNorth('versaende', { betreff: 'Vereinsnachricht', text
 await inNorth(`versaende/${campaign}/test`, {});
 const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
-await inNorth(`versaende/${campaign}/freigeben`, { code: /Freigabe-Code: (\d{6})/.exec(testMail.Text)[1] });
+await inNorth(`versaende/${campaign}/freigeben`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
 await chooseCustomer(p, NORTH);
 for (let i = 0; !(await inNorth(`versaende/${campaign}`)).bericht.outage; i++) {
   assert.ok(i < 60, 'no outage reported');
