@@ -1812,6 +1812,18 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
 
+## 2026-12-20: Änderungen an einem genutzten gemeinsamen Mailserver (Karte E452AA2C, nach der Abnahme)
+
+- Entscheidung: Nutzt ein Kunde den Server (Standard oder offener Versand), wird ein neues Ziel, Passwort oder ein
+  neuer Absender erst gespeichert, wenn eine Test-Mail mit genau diesen Angaben an die ändernde Person rausging.
+  Freigegebene Versände behalten Absender und Server; ändert sich Server, Port, Verschlüsselung oder Benutzer, werden
+  sie angehalten und bewusst fortgesetzt. Berichte behalten den Servernamen.
+- Grund: Konzept „Globale Mailserver“, Seite 2. Eine automatische Test-Mail beim Speichern braucht keinen zweiten
+  Bedienschritt und prüft Passwort, Ziel und Absender zusammen.
+- Gilt nur für gemeinsame Server; eigene Server eines Kunden verhalten sich wie bisher.
+- Damit erledigt: die beiden Punkte „Offen gegenüber dem Konzept“ oben. Weiter offen: der „Betriebsstatus“ auf der
+  Kundenkarte; ein Ausfall erscheint am betroffenen Versand und in der Übersicht.
+
 ## 2026-12-20 – Jede Person in jedem Zustand bearbeitbar (Karte 325F6B9C)
 
 Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).

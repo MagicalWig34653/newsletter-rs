@@ -1709,6 +1709,24 @@ async fn uebersicht_daten(
         let grund = versand::wartegrund(&roh);
         warnungen.push(json!({"art": "wartet", "text": format!("Der Versand „{betreff}“ wartet. {grund} Danach läuft er von selbst weiter."), "versand": vid}));
     }
+    // Sends that stall because their outgoing server cannot be reached.
+    let retrying: Vec<(u64, String, Option<String>, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT k.id, k.subject, MAX(k.server_label), MIN(d.last_error) FROM deliveries d \
+         JOIN campaigns k ON k.id = d.campaign_id WHERE k.mandant_id = ? AND k.status IN ('approved', 'sending') \
+         AND d.status = 'pending' AND d.attempts > 0 AND d.last_error NOT LIKE 'Wartet: %' AND {} \
+         GROUP BY k.id, k.subject ORDER BY k.id",
+        umfang.versaende("k")
+    )))
+    .bind(st.mandant())
+    .fetch_all(st.pool())
+    .await?;
+    for (vid, betreff, label, raw) in retrying {
+        let reason = versand::grund_einfach(&raw);
+        if reason.contains("Postausgang") {
+            let server = label.map_or_else(String::new, |l| format!(" über „{l}“"));
+            warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{betreff}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
+        }
+    }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
     let server = st.mailserver_liste(st.mandant()).await?;
     let default_mail_server = server.iter().find(|mail_server| mail_server.standard);
@@ -2654,12 +2672,31 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
     v["getestet"] = json!(getestet.as_deref() == Some(versand::fingerprint(&c).as_str()));
+    // nl-frei: oben durch `versand_gate` geprüft
+    let (label, config, pause_reason): (Option<String>, Option<String>, Option<String>) =
+        sqlx::query_as(
+            "SELECT server_label, approved_config, pause_reason FROM campaigns WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(st.pool())
+        .await
+        .unwrap_or_default();
+    v["pause_reason"] = json!(pause_reason.filter(|_| c.status == "paused"));
     v["mailserver"] = match st.mailserver_fuer(c.mailserver_id).await {
-        Ok(Some(m)) => {
-            json!({"id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
-                              "absender_adresse": m.absender_adresse, "standard": m.standard})
+        Ok(Some(mut m)) => {
+            // A released send shows what it was released with.
+            if let Some(config) =
+                config.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
+            {
+                config.apply(&mut m);
+            }
+            let name = label
+                .filter(|_| c.status != "draft")
+                .unwrap_or(m.bezeichnung);
+            json!({"id": m.id, "bezeichnung": name, "absender_name": m.absender_name,
+                   "absender_adresse": m.absender_adresse, "standard": m.standard})
         }
-        _ => Value::Null,
+        _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
     let fehl: Vec<Value> = bericht
         .failed
@@ -2668,7 +2705,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
@@ -4228,10 +4265,26 @@ async fn mailserver_aendern(
             Err(e) => return mailserver_fehler("Mailserver ändern", e),
         },
     };
-    let unveraendert =
-        old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
-    if !unveraendert && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
+    let same_target = old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
+    if !same_target && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
+    }
+    // A used shared server is switched only after the new settings delivered a test mail to the operator.
+    let mut test_to = None;
+    if is_shared {
+        let tested = async {
+            let configs =
+                a.o.store
+                    .untested_configs(id, &b, &a.o.schluessel, true)
+                    .await?;
+            crate::mailserver::test_configs(&*a.o.mailer, &configs, &s.benutzer.email).await?;
+            Ok::<_, StoreError>(!configs.is_empty())
+        };
+        match tested.await {
+            Ok(true) => test_to = Some(s.benutzer.email.clone()),
+            Ok(false) => {}
+            Err(e) => return mailserver_fehler("Mailserver ändern", e),
+        }
     }
     let changed = if is_shared {
         a.o.store
@@ -4262,7 +4315,7 @@ async fn mailserver_aendern(
             if let Err(e) = woken {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(json!({"ergebnis": "gespeichert"}))
+            ok(json!({"ergebnis": "gespeichert", "test_an": test_to}))
         }
         Err(e) => mailserver_fehler("Mailserver ändern", e),
     }
