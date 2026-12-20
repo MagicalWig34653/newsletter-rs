@@ -1395,7 +1395,7 @@ assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Perso
 assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
 assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
-await p.getByRole('link', { name: 'Chef', exact: true }).click();
+await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();
