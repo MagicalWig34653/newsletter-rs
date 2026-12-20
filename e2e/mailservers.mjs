@@ -41,6 +41,10 @@ async function images(p, name) {
     const opened = (await dialog.count()) > 0;
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     if (opened) assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    // Resizing keeps the old scroll position: bring a refusal back into the picture.
+    if (opened && (await dialog.getByRole('alert').count())) {
+      await dialog.getByRole('alert').first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: mode });
@@ -58,8 +62,10 @@ async function mailServers(p) {
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
 
+const customerSwitch = (p) => p.locator('label > select.feld-auswahl').filter({ visible: true }).first();
+
 async function chooseCustomer(p, name) {
-  await p.getByLabel('Kunde', { exact: true }).filter({ visible: true }).first().selectOption({ label: name });
+  await customerSwitch(p).selectOption({ label: name });
   await p.waitForLoadState('networkidle');
   await mailServers(p);
 }
@@ -79,12 +85,12 @@ await post(`people/${member.id}/customers`, { action: 'add', customer: north, gr
 await mailServers(p);
 await images(p, '01-operator-empty');
 const [host, port] = SMTP_ADDR.split(':');
-await button(p, 'Mailserver anlegen').click();
+await button(p, 'Ersten Mailserver anlegen').click();
 const dialog = p.getByRole('dialog');
 await dialog.getByLabel('Für mehrere Kunden').check();
 await dialog.getByLabel('Bezeichnung').fill(SHARED);
-await dialog.locator('#ms-name').fill('Beispielpraxis');
-await dialog.locator('#ms-adresse').fill('versand@example.test');
+await dialog.locator('#ms-absender-name').fill('Beispielpraxis');
+await dialog.locator('#ms-absender-adresse').fill('versand@example.test');
 await dialog.locator('#ms-host').fill(host);
 await dialog.locator('#ms-port').fill(port);
 await dialog.locator('#ms-tls').selectOption('none');
@@ -94,10 +100,11 @@ await release(NORTH).getByLabel(NORTH).check();
 await release(NORTH).getByLabel('Eigener Absender').check();
 await release(NORTH).getByLabel('Name', { exact: true }).fill(NORTH);
 await release(NORTH).getByLabel('E-Mail-Adresse').fill('nord@example.test');
+await dialog.getByLabel('Für mehrere Kunden').scrollIntoViewIfNeeded();
 await images(p, '02-operator-dialog');
 await release(NORTH).scrollIntoViewIfNeeded();
 await images(p, '03-operator-dialog-releases');
-await button(dialog, 'Speichern').click();
+await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 await p.getByText(`„${SHARED}“ ist angelegt.`, { exact: false }).waitFor();
 await p.getByText('Noch kein Standard gewählt.', { exact: false }).waitFor();
@@ -105,7 +112,7 @@ await images(p, '04-operator-created');
 
 // ---------------------------------------------------------------- Choose it as default and send a real test mail
 await button(card(p, SHARED), `${SHARED} zum Standard machen`).click();
-await card(p, SHARED).getByText('Standard', { exact: true }).waitFor();
+await card(p, SHARED).locator('span').getByText('Standard', { exact: true }).waitFor();
 await button(card(p, SHARED), `Test-Mail an mich (${SHARED})`).click();
 await card(p, SHARED).getByText('an chef@example.test unterwegs', { exact: false }).waitFor();
 assert.ok(await mail('chef@example.test', 'Test'), 'no test mail');
@@ -122,7 +129,7 @@ const { page: m } = await open();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(m, 'Übersicht');
-if (await m.getByLabel('Kunde', { exact: true }).filter({ visible: true }).count()) {
+if (await customerSwitch(m).count()) {
   await chooseCustomer(m, NORTH);
 } else {
   await mailServers(m);
@@ -136,7 +143,7 @@ assert.equal(await own.getByRole('button', { name: /bearbeiten/i }).count(), 0);
 assert.equal(await own.getByRole('button', { name: /löschen/i }).count(), 0);
 await images(m, '07-customer-released');
 await button(own, `${SHARED} zum Standard machen`).click();
-await own.getByText('Standard', { exact: true }).waitFor();
+await own.locator('span').getByText('Standard', { exact: true }).waitFor();
 await button(own, `Test-Mail an mich (${SHARED})`).click();
 await own.getByText('an mia.muster@example.test unterwegs', { exact: false }).waitFor();
 await mail('mia.muster@example.test', 'Test');
