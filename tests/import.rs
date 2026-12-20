@@ -644,14 +644,14 @@ async fn tags_are_counted_in_the_dry_run_and_created_on_import() {
         ]
     );
     assert_eq!(tags_of(&st, "b@example.test").await.len(), 1);
-    // Not entered by the person: no proof of consent, so neither a send to the tag nor an unsubscribe link.
+    // Not entered by the person, so no entry of its own. The tag still filters the subscribers.
     assert_eq!(table(&st, "SELECT COUNT(*) FROM tag_anmeldungen").await, 0);
     let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM tags")
         .fetch_all(st.pool())
         .await
         .unwrap();
-    let audience = st.tag_counts(&ids, false).await.unwrap();
-    assert_eq!((audience.recipients, audience.without_proof), (0, 2));
+    let audience = st.tag_counts(&ids, false, None).await.unwrap();
+    assert_eq!((audience.recipients, audience.without_proof), (2, 0));
 }
 
 #[tokio::test]

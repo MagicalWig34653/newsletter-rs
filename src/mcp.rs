@@ -37,8 +37,9 @@ Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
- einer) oder \"all\" (und: alle). Er erreicht nur, wer sich selbst eingetragen hat; die \
-Antwort nennt die Zahl und wie viele den Tag nur von Hand haben. \
+ einer) oder \"all\" (und: alle). Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
+und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
+eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
 Person. Nennt die Antwort eine Spam-Einschätzung mit Hinweisen, gib sie in einfachen Worten weiter; sie sperrt \
 nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht. \
@@ -1361,7 +1362,7 @@ fn werkzeuge() -> Value {
             "name": "import_mailchimp",
             "title": "Kontakte aus Mailchimp importieren",
             "description": "Gleicht Mailchimp-Exportdateien aus dem Import-Ordner mit den Kontakten ab, \
-                            samt Tags (Spalte TAGS; sie gelten nicht als eigene Eintragung). Ohne \
+                            samt Tags (Spalte TAGS; sie zählen beim Versand an Tags). Ohne \
                             ausfuehren_code ein Probelauf (speichert nichts) mit Bericht und Code. Speichern nur \
                             nach Zustimmung der Person mit dem Code des Probelaufs. Verschickt nie Mails.",
             "inputSchema": {"type": "object", "properties": {
