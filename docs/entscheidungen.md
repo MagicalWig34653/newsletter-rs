@@ -1665,6 +1665,8 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
 - **Hinweis-Mail** beim Zuweisen einer Person ohne eigene Mail-Rückfrage. **Grund:** die Vorschau sagt es schon.
 - **MCP:** `customer_assign` nimmt Gruppen als Namen (`groups` statt `group_ids`) und Objekte wahlweise als `names`
   mit `source_customer`. **Grund:** ein Assistent kennt Namen, keine Nummern.
+- **Empfänger:** Die Auswahlkästchen erscheinen erst nach „Empfänger auswählen“. **Grund:** eine feste zusätzliche
+  Spalte bricht bei mittlerer Breite die Zeilen um, und die Liste springt beim Laden.
 
 
 ## 2026-12-19 – Release-Kanal aus der Vorlage, neuer Name (Karte 7DB10F41)
