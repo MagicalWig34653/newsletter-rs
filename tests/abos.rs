@@ -18,6 +18,7 @@ use http_body_util::BodyExt;
 use newsletter::installation::Installation;
 use newsletter::mailer::Mail;
 use newsletter::proxy::TrustedProxies;
+use newsletter::rechte::Umfang;
 use newsletter::store::Store;
 use newsletter::versand;
 use newsletter::web::{Options, router};
@@ -739,5 +740,49 @@ async fn customer_address_serves_the_page_of_one_newsletter() {
     ] {
         let (s, _) = e.req("GET", path, &host, String::new()).await;
         assert_eq!(s, expected, "{path}");
+    }
+}
+
+/// Unsubscribing drops an open request the same way through the link and through the admin UI (card 344A1204).
+#[tokio::test]
+async fn unsubscribing_without_subscription_clears_every_request_field() {
+    let e = env().await;
+    for name in ["link", "admin"] {
+        sql(
+            &e.st,
+            &format!(
+                "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token, confirm_token, \
+                   confirm_expires_at, request_at, request_ip, request_source, request_consent_version, request_email) \
+                 VALUES (1, '{name}@example.test', 'pending', 'website', 'unsubscribe-{name}', 'confirm-{name}', \
+                   NOW(3), NOW(3), '192.0.2.1', 'website', 'v1', 'new-{name}@example.test')"
+            ),
+        )
+        .await;
+    }
+    let (s, b) = e
+        .post("/api/abmelden", json!({"token": "unsubscribe-link"}))
+        .await;
+    assert_eq!(s, 200, "{b}");
+    let admin =
+        e.st.contact_by_email("admin@example.test")
+            .await
+            .unwrap()
+            .id;
+    e.st.abmelden_im_umfang(admin, &Umfang::Alle, e.now())
+        .await
+        .unwrap();
+
+    for name in ["link", "admin"] {
+        let (status, left): (String, i64) = sqlx::query_as(
+            "SELECT status, CAST((confirm_token IS NOT NULL) + (confirm_expires_at IS NOT NULL) \
+               + (request_at IS NOT NULL) + (request_ip IS NOT NULL) + (request_source IS NOT NULL) \
+               + (request_consent_version IS NOT NULL) + (request_email IS NOT NULL) AS SIGNED) \
+             FROM contacts WHERE email = ?",
+        )
+        .bind(format!("{name}@example.test"))
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+        assert_eq!((status.as_str(), left), ("unsubscribed", 0), "{name}");
     }
 }
