@@ -38,7 +38,7 @@ const setup = `${pageHead('Mailserver', 'Praxis-Postfach')}<div class="card"><h2
 ${check('Rückläufer abholen')}
 <div class="field" style="margin-top:12px"><label>Art des Abrufs</label><div class="inp sel">IMAP (empfohlen, liest auch den Spam-Ordner)</div><span class="m small">POP3 nur, falls Ihr Anbieter kein IMAP hat. POP3 sieht nur den Posteingang.</span></div>
 ${field('Server', 'imap.example.test')}${field('Port', '993')}${field('Verschlüsselung', 'SSL/TLS')}${field('Benutzer', 'newsletter@example.test')}${field('Passwort', 'wie beim Versand')}
-<div class="row">${btn('Speichern', 'p')}${btn('Abruf prüfen')}</div></div>`;
+<div class="row">${btn('Speichern', 'p')}${btn('Verbindung testen')}${btn('Probe-Rückläufer senden')}</div></div>`;
 
 await render(target, [
   ['01-zustellung', 'Seite „Zustellung“ nach einem Versand (Entwurf)', (phone) => page(result, phone)],

@@ -1990,3 +1990,5 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** „Spam“ nennt die Seite nur, wenn die Antwort des Mailservers es ausdrücklich sagt. Jede andere
   unbekannte Ablehnung heißt „Abgelehnt, Grund nicht erkannt“. **Grund:** Ein geratener Grund beantwortet das „warum“
   falsch.
+- **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
+  Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.

@@ -95,7 +95,7 @@ wie beim Versand). TLS-Arten wie beim Versand; „ohne Verschlüsselung“ nur d
 Das Programm wechselt nie von selbst den Weg.
 
 - **IMAP** liest den Posteingang und den Spam-Ordner (dort landen Rückläufer gern; gefunden über die IMAP-Kennzeichnung
-  `\Junk` nach RFC 6154, sonst über übliche Namen; wird keiner gefunden, sagt „Abruf prüfen“ das), mit fertiger Bibliothek
+  `\Junk` nach RFC 6154, sonst über übliche Namen; wird keiner gefunden, sagt „Verbindung testen“ das), mit fertiger Bibliothek
   (z. B. `async-imap`) und TLS über `tokio-rustls`, das schon im Abhängigkeitsbaum liegt.
 - **POP3** sieht nur den Posteingang. Das steht bei der Auswahl dabei.
 
@@ -110,7 +110,9 @@ Das Programm wechselt nie von selbst den Weg.
 - Ziel geprüft wie beim Versand (`ziel_aufloesen`), Verbindung an die geprüfte IP mit dem Namen im TLS. Zeitlimits
   und Höchstgrenzen für Zeilenlänge, Antwortgröße und Nachrichten je Lauf (auch beim ersten Lauf über ein volles
   Postfach).
-- **Probe** (Knopf „Abruf prüfen“): meldet an, und schickt eine Mail an eine nicht existierende Adresse
+- **Anmeldung am Postfach** prüft der vorhandene Knopf „Verbindung testen“ (`verbindungstest.md`) als weiteren
+  Schritt, ohne Mail. Kein zweiter Prüfknopf dafür.
+- **Probe** (Knopf „Probe-Rückläufer senden“): schickt eine Mail an eine nicht existierende Adresse
   (`…@<zufall>.invalid`). Erst wenn ihr Rückläufer im Postfach ankommt, gilt der Abruf als gedeckt. Viele
   Postausgänge lehnen `.invalid` sofort ab; dann geht eine zweite Probe an eine zufällige Adresse der eigenen
   Absender-Domain. Bringt auch sie keinen Rückläufer (z. B. weil die Domain alles annimmt), bleibt es bei „übergeben“,
