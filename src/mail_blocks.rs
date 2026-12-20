@@ -13,6 +13,8 @@ pub const MAX_BLOCKS: usize = 200;
 pub const MAX_TEXT: usize = 20_000;
 /// Longest link or button label, in characters.
 const MAX_SHORT: usize = 2_000;
+/// Longest HTML piece, in bytes (a whole pasted mail fits).
+pub const MAX_HTML: usize = 500_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +72,10 @@ pub enum Block {
         link: String,
         #[serde(default)]
         align: Align,
+    },
+    /// A part of a pasted mail kept as it was, because converting found no block for it for sure.
+    Html {
+        html: String,
     },
 }
 
@@ -198,6 +204,7 @@ impl Block {
             Block::Divider => "Trennlinie",
             Block::Spacer { .. } => "Abstand",
             Block::Image { .. } => "Bild",
+            Block::Html { .. } => "HTML-Stück",
         }
     }
 }
@@ -252,6 +259,14 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
                 if !link.trim().is_empty() && !link_ok(link.trim()) {
                     return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
+            Block::Html { html } => {
+                if html.trim().is_empty() {
+                    return fail("Das HTML-Stück ist leer.");
+                }
+                if html.len() > MAX_HTML {
+                    return fail(&format!("Höchstens {} KB HTML.", MAX_HTML / 1000));
                 }
             }
             Block::Divider | Block::Spacer { .. } => {}
@@ -383,6 +398,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
                 align_css(*align)
             )
         }
+        Block::Html { html } => format!("{}\n", html.trim()),
     }
 }
 
@@ -544,6 +560,10 @@ pub fn render_text(blocks: &[Block]) -> String {
                 Some(format!("[Bild]: {}", link.trim()))
             }
             Block::Image { .. } => None,
+            Block::Html { html } => {
+                Some(crate::html_read::plain_text(&crate::html_read::parse(html)))
+                    .filter(|t| !t.is_empty())
+            }
         })
         .collect();
     let mut text = parts.join("\n\n");
@@ -817,6 +837,26 @@ mod tests {
         assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; co"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("text-align:center\">&lt;script"));
+    }
+
+    #[test]
+    fn html_piece_goes_out_as_it_was_and_gives_its_text() {
+        let piece = Block::Html {
+            html: "<table><tr><td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td></tr></table>"
+                .into(),
+        };
+        let html = render_html(std::slice::from_ref(&piece), &Context::default());
+        assert!(html.contains(
+            "<td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td>"
+        ));
+        assert_eq!(
+            render_text(&[piece.clone(), Block::Divider]),
+            "Unser Team\nSeite (https://example.test/t)\n\n----------\n"
+        );
+        assert!(validate(&[piece], &Context::default()).is_ok());
+        let e = validate(&[Block::Html { html: " ".into() }], &Context::default()).unwrap_err();
+        assert_eq!(e, "Baustein 1 (HTML-Stück): Das HTML-Stück ist leer.");
+        assert!(parse(r#"[{"type":"html","html":"<p>x</p>"}]"#).is_ok());
     }
 
     #[test]
