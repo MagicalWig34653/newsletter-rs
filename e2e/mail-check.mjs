@@ -218,24 +218,17 @@ await images('04-check-login-refused');
 await button(dialog, 'Schließen').click();
 await dialog.waitFor({ state: 'detached' });
 
-// The existing server is made shared and can still be checked right there.
+// The right password again: the same check now passes.
 await button(p, `${NAME} bearbeiten`).click();
 await dialog.locator('#ms-passwort').fill('geheim-4711');
 await button(dialog, 'Speichern').click();
 await dialog.waitFor({ state: 'detached' });
-await button(p, `${NAME} bearbeiten`).click();
-await dialog.getByRole('checkbox', { name: 'Für mehrere Kunden', exact: true }).check();
-await button(dialog, 'Speichern').click();
-await dialog.waitFor({ state: 'detached' });
-await p.getByText('Für mehrere Kunden', { exact: true }).first().waitFor();
-await button(p, `Verbindung testen (${NAME})`).waitFor();
-if (IMAGES) await foto(p, `${IMAGES}/05-shared-server-with-check-desktop-light.png`, { voll: false, handy: false });
 await button(p, `Verbindung testen (${NAME})`).click();
 await step('sender').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'ok');
 await dialog.getByText('Verbindung in Ordnung', { exact: false }).waitFor();
 await settled();
-await images('06-check-shared-server');
+await images('05-check-after-fix');
 await button(dialog, 'Schließen').click();
 
 await browser.close();

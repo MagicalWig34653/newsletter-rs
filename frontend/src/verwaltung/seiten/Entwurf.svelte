@@ -41,7 +41,6 @@
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   let geaendert = $state(false);
-  let auswahl = $state<MsKurz[]>([]);
   // Audience: no tag = all subscribers. Without rights for all newsletters the list stays empty.
   // `mayChoose` stays null until the list has loaded: unknown is not the same as "not allowed".
   let picked = $state<number[]>([]);
@@ -125,26 +124,6 @@
     return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 
-  async function auswahlLaden() {
-    const r = await anfrage<{ mailserver: MsKurz[] }>('GET', 'mailserver/auswahl');
-    if (r.status === 200) auswahl = r.daten.mailserver;
-  }
-
-  async function mailserverWaehlen(e: Event) {
-    const wert = Number((e.currentTarget as HTMLSelectElement).value);
-    laeuft = true;
-    meldung = null;
-    const r = await anfrage('POST', `versaende/${id}/mailserver`, { mailserver: wert });
-    laeuft = false;
-    if (r.status === 200) {
-      meldung = { art: 'ok', text: 'Mailserver gewählt. Für die Freigabe bitte eine neue Test-Mail schicken.' };
-      await laden();
-    } else meldung = { art: 'fehler', text: r.fehler ?? '' };
-  }
-
-  // Kurz, damit die Auswahl auch auf dem Handy nicht abgeschnitten wird; der Absender steht im Hinweis darunter.
-  const msText = (m: MsKurz) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
-
   async function laden() {
     fehler = null;
     const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
@@ -175,7 +154,6 @@
     if (app.darf('versand.bearbeiten')) void loadTags();
     if (neu) return;
     void laden();
-    if (app.darf('versand.bearbeiten') && !resume) void auswahlLaden();
   });
 
   const bearbeitbar = $derived(app.darf('versand.bearbeiten'));
@@ -277,14 +255,9 @@
         {#if resume && !d.bericht.release_pending && !geaendert}
           <p class="m-0 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
         {:else}
-        {#if auswahl.length > 1}
-          <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
-            <select id="mailserver" class="h-9 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={mailserverWaehlen} disabled={laeuft} aria-describedby="mailserver-hinweis">
-              {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
-            </select>
-          </Feld>
-        {:else if d.versand.mailserver}
-          <p class="m-0 text-sm text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+        {#if d.versand.mailserver}
+          <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
+          <p class="m-0 text-sm text-muted-foreground">Versendet über „{d.versand.mailserver.bezeichnung}“, Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
         {:else}
           <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
         {/if}

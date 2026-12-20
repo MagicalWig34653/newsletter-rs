@@ -21,11 +21,13 @@ await post('mandanten/1', { name: 'Beispielpraxis' });
 const { id: verein } = await post('mandanten', { name: 'Beispielverein' });
 await post('mandanten', { name: 'Musterwerkstatt' });
 const [host, port] = SMTP.split(':');
-await post('mailserver', {
+// Another mail server, assigned to this newsletter only (card 9BF35111).
+const { id: vereinServer } = await post('mailserver', {
   bezeichnung: 'Postausgang Verein', host, port: Number(port), tls: 'none', benutzer: '', passwort: null,
   absender_name: 'Beispielverein', absender_adresse: 'verein@example.test', antwort_an: '',
-  pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: true,
+  pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: false,
 }, verein);
+await post('mailserver/assignment', { mailserver: vereinServer }, verein);
 await post('einstellungen', {
   akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
   knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
