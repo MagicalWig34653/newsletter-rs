@@ -339,7 +339,28 @@ const withoutPeople = async (route) => {
 await p.route(session, withoutPeople);
 await p.goto(BASE + address);
 await h1('Nicht freigegeben');
+await images('person-without-right');
 await p.unroute(session);
+
+// The page while it loads, when loading fails, and for someone who does not exist.
+const personApi = `/api/people/${address.split('/').pop()}`;
+release = await hold(personApi);
+await p.goto(BASE + address);
+await p.getByTestId('platzhalter').waitFor();
+await images('person-loading');
+await release();
+await p.getByRole('heading', { name: 'Profil' }).waitFor();
+const thisPerson = (url) => url.pathname.endsWith(personApi);
+await p.route(thisPerson, (route) => route.fulfill({ status: 500, json: {} }));
+await p.goto(BASE + address);
+await button('Erneut versuchen').waitFor();
+await images('person-load-error');
+await p.unroute(thisPerson);
+await button('Erneut versuchen').click();
+await p.getByRole('heading', { name: 'Profil' }).waitFor();
+await p.goto(`${BASE}/verwaltung/personen/person/999999`);
+await p.getByText('Diese Person gibt es nicht.').waitFor();
+await images('person-missing');
 
 // The audit log says it in words, at the old and at the new customer.
 await p.goto(`${BASE}/verwaltung/personen/protokoll`);
