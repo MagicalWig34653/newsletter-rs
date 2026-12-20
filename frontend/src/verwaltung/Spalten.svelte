@@ -15,7 +15,7 @@
   <button type="button" class={knopf} aria-pressed={ansicht === 'rechts'} onclick={() => (ansicht = 'rechts')}>Vorschau</button>
 </div>
 
-<div class="page-scroll page-columns grid content-start gap-6 xl:items-start {third ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]' : 'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]'}">
+<div class="page-scroll page-columns grid content-start gap-6 xl:items-start {third ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_20rem]' : 'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]'}">
   <div class="flex min-w-0 flex-col gap-6 {ansicht === 'rechts' ? 'hidden xl:flex' : ''}">{@render links()}</div>
   <div class="min-w-0 xl:sticky xl:top-[76px] xl:max-h-[calc(100vh-92px)] xl:overflow-y-auto {ansicht === 'links' ? 'hidden xl:block' : ''}">{@render rechts()}</div>
   {#if third}<div class="min-w-0 {ansicht === 'rechts' ? 'hidden xl:block' : ''}">{@render third()}</div>{/if}

@@ -313,7 +313,7 @@
         {#snippet zwei()}Den sechsstelligen Code aus der Test-Mail hier eingeben.{/snippet}
         {#snippet drei()}
           {#if resume}
-            Danach läuft der Versand mit der neuen Fassung weiter.
+            Danach läuft der Versand weiter.
           {:else if audienceChanged}
             Danach geht der Newsletter an die oben gewählten Empfänger. Die Zahl steht hier nach dem Speichern.
           {:else if savedGone}

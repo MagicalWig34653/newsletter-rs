@@ -386,7 +386,7 @@
   }
   .page-columns .draft-release > .draft-spam {
     flex-shrink: 1;
-    min-height: 4.5rem;
+    min-height: 2.75rem;
     overflow: auto;
   }
   /* Code and button stay at the bottom edge, also with a message above them and in a wider font. */

@@ -15,6 +15,28 @@ const sql = (statement) =>
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+// The line under each image: what the person who looks at it should check.
+const CAPTIONS = {
+  'group-card': 'Rechtegruppe · Hier prüfen: Jede Gruppe hat den Knopf „Ändern“ für Name und Beschreibung, auch mit Mitgliedern.',
+  'group-rename-taken': 'Gruppe ändern · Hier prüfen: Ein Name, den es schon gibt, wird am Feld gemeldet; nichts wird gespeichert.',
+  'group-rename': 'Gruppe ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
+  'group-renamed': 'Rechtegruppe · Hier prüfen: Die Meldung „Gruppe … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
+  'group-no-rights': 'Rechtegruppe ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Gruppe nicht geändert werden darf.',
+  'newsletter-name': 'Einstellungen · Hier prüfen: Der neue Name ist eingetippt, „Umbenennen“ ist jetzt aktiv.',
+  'newsletter-renamed': 'Einstellungen · Hier prüfen: Die Meldung „Der Newsletter heißt jetzt …“ und der neue Name im Feld.',
+  'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
+  'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
+  'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
+  'paused-changed': 'Angehaltener Versand, Text geändert · Hier prüfen: Statt „Fortsetzen“ steht „Testen und fortsetzen“, der Bericht nennt die Änderung.',
+  'edit-paused-wrong-code': 'Test und Fortsetzen · Hier prüfen: Ein falscher Code wird in Worten abgelehnt, mit der Zahl der Versuche; es geht nichts raus.',
+  'edit-paused-code': 'Test und Fortsetzen · Hier prüfen: Der Code aus der Test-Mail ist eingetragen; „Fortsetzen an …“ nennt die offenen Empfänger.',
+  resumed: 'Versand fortgesetzt · Hier prüfen: „Der Versand läuft mit der neuen Fassung weiter“ und wie viele die frühere Fassung schon hatten.',
+  sent: 'Versendeter Newsletter · Hier prüfen: Ändern geht über „Als neuen Entwurf übernehmen“; der versendete bleibt unverändert.',
+  'sent-copy-failed': 'Versendeter Newsletter · Hier prüfen: Wenn das Übernehmen scheitert, steht der Grund in Worten da und man kann es noch einmal versuchen.',
+  'sent-copying': 'Versendeter Newsletter · Hier prüfen: Während des Übernehmens ist der Knopf gesperrt, es entsteht nur ein Entwurf.',
+  'copied-draft': 'Neuer Entwurf · Hier prüfen: Der Entwurf ist geändert und gespeichert (Betreff „Winterpause“); für die Freigabe braucht er eine neue Test-Mail.',
+  'paused-no-rights': 'Angehaltener Versand ohne Berechtigung · Hier prüfen: Es gibt weder „Text ändern“ noch „Fortsetzen“.',
+};
 
 const browser = await chromium.launch();
 mailJa(browser);
@@ -52,7 +74,7 @@ async function images(name, at, page = p) {
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(page, mode);
       if (at) await at.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !at, handy: device === 'phone' });
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !at, handy: device === 'phone', caption: CAPTIONS[name] });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -72,8 +94,11 @@ await p.goto(`${BASE}/verwaltung/personen/gruppen`);
 await h1('Personen & Rechte');
 const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Gruppe ${name} ändern` });
 await rename('Aushilfen').waitFor();
+// The button and the window say what they do: name and description change, so it is not "Umbenennen".
+assert.equal((await rename('Aushilfen').innerText()).trim(), 'Ändern');
 await images('group-card', rename('Aushilfen'));
 await rename('Aushilfen').click();
+await dialog().getByRole('heading', { name: 'Gruppe ändern', exact: true }).waitFor();
 await dialog().getByLabel('Name').fill('Verwaltung');
 await button('Speichern', dialog()).click();
 await dialog().getByRole('alert').waitFor();
@@ -95,6 +120,12 @@ await h1('Einstellungen');
 const nameCard = p.getByRole('region', { name: 'Name des Newsletters' });
 await nameCard.waitFor();
 assert.ok(await button('Umbenennen', nameCard).isDisabled(), 'save without a change');
+// Before: the name the newsletter has now (the image shows it), then the typed one.
+const nameBefore = await nameCard.getByLabel('Name').inputValue();
+assert.notEqual(nameBefore, 'Beispielpost');
+CAPTIONS['newsletter-name-before'] = `Einstellungen · Hier prüfen: So heißt der Newsletter jetzt („${nameBefore}“); gleich wird er in „Beispielpost“ geändert.`;
+await p.waitForTimeout(700); // the page fades in; the shot must not catch it half grey
+await images('newsletter-name-before', nameCard);
 await nameCard.getByLabel('Name').fill('Beispielpost');
 await images('newsletter-name', nameCard);
 await button('Umbenennen', nameCard).click();
@@ -139,7 +170,13 @@ await p.getByLabel('Text', { exact: true }).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
 const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
+// Nothing of the column hides behind the code field and button that stay at its bottom edge (1280x800).
+const nothingHidden = async (what) => {
+  const over = await section.evaluate((e) => e.scrollHeight - e.clientHeight);
+  assert.ok(over <= 1, `${what}: ${over}px of the column are out of sight at 1280x800`);
+};
 await images('edit-paused-saved', section);
+await nothingHidden('saved');
 await p.goto(`${BASE}/verwaltung/campaigns/${paused}`);
 await linkTo('Testen und fortsetzen').waitFor();
 assert.equal(await button('Fortsetzen').count(), 0, 'resume without test mail offered');
@@ -157,6 +194,7 @@ await section.getByLabel('Code aus der Test-Mail').fill(code === '000000' ? '111
 await submit.click();
 await section.getByText(/Code/).filter({ hasText: /stimmt nicht|falsch|passt nicht/i }).first().waitFor();
 await images('edit-paused-wrong-code', section);
+await nothingHidden('wrong code');
 await section.getByLabel('Code aus der Test-Mail').fill(code);
 await images('edit-paused-code', section);
 // The resume button is in view without scrolling its column, also with the error of a wrong code above it.
@@ -167,6 +205,8 @@ for (const wide of [false, true]) {
   const cut = await submit.evaluate((b) => b.getBoundingClientRect().bottom - Math.min(b.closest('section').getBoundingClientRect().bottom, window.innerHeight));
   assert.ok(cut <= 0, `resume button cut off by ${cut}px at 1280x800${wide ? ' in a wide font' : ''}`);
 }
+// Back to the normal font, so the pictures that follow look like the real thing.
+await p.evaluate(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1); });
 await submit.click();
 await message('Der Versand läuft mit der neuen Fassung weiter.');
 await message('1 Person hatte die Mail schon in der früheren Fassung.');
