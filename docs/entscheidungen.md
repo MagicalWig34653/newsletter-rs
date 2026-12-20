@@ -1811,3 +1811,14 @@ Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperso
 - **Entscheidung:** Alles auf der Seite „Mailserver“, keine zweite Seite.
 - **Offen gegenüber dem Konzept:** Freigegebene Versände frieren die geprüfte Server-Konfiguration nicht ein, und
   fertige Berichte behalten den Servernamen nicht; beides verhält sich wie bisher bei eigenen Servern.
+
+## 2026-12-20 – Acht Konzepte aus dem HITL 20.12. (Karten 124CE641, F89CDC0F, 283D47EF, BAC7B20B, 65CE00C4, 94A74FE8, 6333E12A, E056A6B6)
+
+- **Entscheidung:** Die Konzepte liegen als Markdown in `docs/konzept/` (`draft-editor`, `list-filters`, `audit-log`,
+  `recipient-preview`, `draft-gallery`, `overview-charts`, `overview-widgets`, `domains-and-website`), die Skizzen erzeugt
+  `docs/konzept/hitl-1220-mockups.mjs` nach `target/concept-images/`. PDFs und Bilder hängen an den Karten, nicht im Repo.
+  **Grund:** Auftrag f-32efa997 (keine PDFs oder Bilder committen); die Quelle bleibt nachvollziehbar und neu erzeugbar.
+- **Entscheidung (Vorschlag, offen bis Linos Ja):** Gemeinsame Bausteine statt Doppelungen: eine Filterregel für alle
+  Empfänger-Wege (8) trägt auch die Empfängerliste des Entwurfs (7); das Protokoll (11) liefert „Geändert von“ für die
+  Entwürfe (5); Diagramme (9) sind Kacheln der Übersicht (10); „Domains & Website“ (12) nimmt die DNS-Teile aus
+  Einstellungen und Mailserver auf. Gebaut wird erst nach Linos Entscheidung je Konzept.

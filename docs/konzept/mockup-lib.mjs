@@ -1,10 +1,10 @@
 // Shared frame for concept mockups (no product code): colours, icons and navigation like the real admin UI.
 // Needs Playwright in scripts/node_modules (run scripts/konzept-pdf.sh once).
 import { chromium } from '../../scripts/node_modules/playwright/index.mjs';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Colours as in frontend/src/verwaltung/verwaltung.css
-const css = `
+export const css = `
 :root{--bg:oklch(1 0 0);--fg:oklch(.141 .005 285.823);--pri:oklch(.21 .006 285.885);--prifg:#fafafa;--mut:oklch(.5 .016 285.938);--line:oklch(.92 .004 286.32);--soft:oklch(.967 .001 286);--side:oklch(.985 0 0);--card:#fff;--bad:#b42318}
 .dark{--bg:oklch(.141 .005 285.823);--fg:oklch(.985 0 0);--pri:oklch(.92 .004 286.32);--prifg:#18181b;--mut:oklch(.75 .015 286.067);--line:oklch(1 0 0/12%);--soft:oklch(.274 .006 286);--side:oklch(.21 .006 285.885);--card:oklch(.18 .005 286);--bad:#ff8a80}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,"Helvetica Neue",Arial,sans-serif}
@@ -81,8 +81,10 @@ export async function render(target, views) {
   mkdirSync(target, { recursive: true });
   const browser = await chromium.launch();
   const tooWide = [];
-  for (const [file, title, html] of views) {
-    for (const [device, width, height] of [['desktop', 1000, 620], ['phone', 390, 780]]) {
+  // Optional fourth entry per view: { desktop: [width, height], phone: false } for wide editors or desktop-only views.
+  for (const [file, title, html, opts = {}] of views) {
+    const devices = [['desktop', ...(opts.desktop ?? [1000, 620])], ['phone', 390, 780]].filter(([d]) => d === 'desktop' || opts.phone !== false);
+    for (const [device, width, height] of devices) {
       const phone = device === 'phone';
       const shots = [];
       for (const [label, scheme] of [['hell', ''], ['dunkel', 'dark']]) {
@@ -91,11 +93,14 @@ export async function render(target, views) {
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) tooWide.push(`${file} ${device} ${label}`);
         // Dialogs are fixed in the window; everything else may be longer than the window.
         const fixed = await page.$('.scrim');
-        shots.push([label, await page.screenshot({ fullPage: !fixed })]);
+        const shot = await page.screenshot({ fullPage: !fixed });
+        // Single shots too: a desktop sheet with both schemes stacked is too small to read on A4.
+        writeFileSync(`${target}${file}-${device}-${label}.png`, shot);
+        shots.push([label, shot]);
         await page.close();
       }
       // Light and dark on one labelled sheet: desktop stacked, phone side by side.
-      const sheet = await browser.newPage({ viewport: { width: phone ? 830 : 1030, height: 100 }, deviceScaleFactor: 1.5 });
+      const sheet = await browser.newPage({ viewport: { width: phone ? 830 : width + 30, height: 100 }, deviceScaleFactor: 1.5 });
       await sheet.setContent(`<meta charset="utf-8"><body style="margin:0;padding:15px;background:#d9d9de;color:#111;font:bold 17px -apple-system,Arial">
         <div style="margin-bottom:10px">${title} · ${phone ? 'Handy' : 'Rechner'}</div>
         <div style="display:flex;gap:20px;flex-direction:${phone ? 'row' : 'column'};align-items:flex-start">${shots.map(([f, b]) => `<figure style="margin:0"><figcaption style="font-size:14px;margin-bottom:4px">${f}</figcaption><img style="display:block;width:${width}px" src="data:image/png;base64,${b.toString('base64')}"></figure>`).join('')}</div>`);
@@ -104,5 +109,5 @@ export async function render(target, views) {
     }
   }
   await browser.close();
-  console.log(`${views.length * 2} images, too wide: ${tooWide.join(', ') || 'none'}`);
+  console.log(`${views.length} views, too wide: ${tooWide.join(', ') || 'none'}`);
 }
