@@ -7,7 +7,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, verwaltungsApi, link } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -112,9 +112,9 @@ const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).
 const settle = async (page = p) => {
   await page.locator('main h1').first().waitFor();
   await quiet(page);
-  await page.getByTestId('platzhalter').first().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
-  await page.waitForTimeout(600); // the preview is fetched 400 ms after the page
-  await quiet(page);
+  // Every placeholder is gone (the preview keeps its own until the mail has arrived) and nothing is still flying in.
+  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
+    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
 
 const LONG_FORMS = ['settings', 'account'];
@@ -134,11 +134,10 @@ await Promise.all(SIZES.map(async (size) => {
     if (width > size.width) tooTall.push(`${label}: ${width - size.width} px too wide`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme: mode });
-      await page.waitForTimeout(300);
+      await setScreenshotColorScheme(page, mode);
       await foto(page, `${IMAGES}/${name}-${size.width}-${mode}.png`, {});
     }
-    await page.emulateMedia({ colorScheme: 'light' });
+    await setScreenshotColorScheme(page, 'light');
   }
   await page.close();
 }));
@@ -149,12 +148,14 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
 // A Linux browser sets text wider and higher than a Mac does, so the draft is checked a second time in a wide font.
 const WIDE_FONT = '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
 const widen = async (page) => {
-  await page.evaluate((css) => {
+  await page.evaluate(async (css) => {
     const sheet = new CSSStyleSheet(); // an inserted <style> would be blocked by the content security policy
     sheet.replaceSync(css);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    await document.fonts.ready;
+    // Two frames: size observers (the mail view) react after the new layout.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   }, WIDE_FONT);
-  await page.waitForTimeout(300);
 };
 
 /** Fully inside the window and not cut off by a scrolling area around it. */

@@ -1889,3 +1889,10 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Einstellungen und Mein Konto** sind lange Formulare, keine Überblicksseiten; sie scrollen weiter. Ohne
   Scrollen ginge dort nur mit Reitern (Umbau, nicht Teil dieser Karte).
 - **Beleg:** `e2e/layout.mjs` misst jede Seite bei 1440 × 900 und 1280 × 800.
+
+## 2026-12-20 – Tests warten auf Zustand, nicht auf Zeit (Karte A1355D21)
+
+Entscheidung: Tests schlafen keine feste Zeit, um etwas abzuwarten. „Es passiert nichts“ wird geprüft, nachdem
+eine danach angestoßene Kontrollaktion durch denselben Weg angekommen ist (`wait_for_outbox`,
+`wait_for_delivery_pass` in `tests/e2e.rs`); sonst wird der Zustand abgefragt (mit Obergrenze).
+Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen verschenkt.

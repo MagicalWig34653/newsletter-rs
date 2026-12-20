@@ -8,7 +8,7 @@ import dgram from 'node:dgram';
 import net from 'node:net';
 import tls from 'node:tls';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, warte } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, DNS_PORT, SMTP_PORT, SMTP_KEY, SMTP_CERT, CHECK_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && DNS_PORT && SMTP_PORT && SMTP_KEY && SMTP_CERT, 'environment incomplete');
@@ -53,7 +53,6 @@ await new Promise((done) => dns.bind(Number(DNS_PORT), '127.0.0.1', done));
 
 // ---------------------------------------------------------------- Fake SMTP with STARTTLS and login
 const commands = [];
-let greetingDelay = 0;
 const credentials = { key: readFileSync(SMTP_KEY), cert: readFileSync(SMTP_CERT) };
 function session(socket, secure) {
   let buffer = '';
@@ -81,10 +80,8 @@ function session(socket, secure) {
   });
 }
 const smtp = net.createServer((socket) => {
-  setTimeout(() => {
-    socket.write('220 fake.example.test ESMTP\r\n');
-    session(socket, false);
-  }, greetingDelay);
+  socket.write('220 fake.example.test ESMTP\r\n');
+  session(socket, false);
 });
 await new Promise((done) => smtp.listen(Number(SMTP_PORT), '127.0.0.1', done));
 
@@ -111,8 +108,7 @@ async function images(name, { tall = true } = {}) {
     assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await p.emulateMedia({ colorScheme: mode });
-      await p.waitForTimeout(400);
+      await setScreenshotColorScheme(p, mode);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
     }
   }
@@ -139,13 +135,18 @@ await dialog.locator('#ms-passwort').fill('geheim-4711');
 await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 
-// While the check runs every step waits.
-greetingDelay = 4000;
+// Hold the request while observing the loading state, then run the real SMTP and DNS checks.
+let releaseCheck;
+const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
+await p.route(/\/mailserver\/\d+\/check$/, async (route) => {
+  await checkGate;
+  await route.continue();
+}, { times: 1 });
 await button(p, `Verbindung testen (${NAME})`).click();
 await dialog.locator('[data-status="pending"]').first().waitFor();
 assert.equal(await dialog.locator('[data-status="pending"]').count(), 5);
 await images('01-check-running', { tall: false });
-greetingDelay = 0;
+releaseCheck();
 
 for (const id of ['resolve', 'connect', 'encryption', 'login', 'sender']) {
   await step(id).waitFor({ timeout: 20000 });
@@ -218,9 +219,8 @@ await settled();
 await images('06-check-shared-server');
 await button(dialog, 'Schließen').click();
 
-assert.deepEqual(errors, []);
-await warte(100);
 await browser.close();
+assert.deepEqual(errors, []);
 smtp.close();
 dns.close();
 console.log('Browser E2E mail check green.');
