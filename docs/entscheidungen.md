@@ -2027,3 +2027,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-20 – Newsletter stilllegen und endgültig löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Zwei Wege, beide nur für Betreiber: „Stilllegen“ (umkehrbar, nichts geht verloren) und „Endgültig
+  löschen“ mit Download der Einwilligungsnachweise davor, ohne Wartezeit. Löschen geht direkt aus einem aktiven
+  Newsletter; ein vorheriges Stilllegen ist nicht nötig. **Grund:** Lino 20.12.: ein Weg weniger, derselbe Schutz durch
+  Namen tippen, Häkchen und Mailbestätigung. Beim Löschen werden Versände zuerst angehalten; läuft noch eine Mail,
+  bricht das Löschen mit einer Meldung ab.
+- **Der erste Newsletter bleibt.** Er trägt Anmelde- und Einladungsmails; Stilllegen und Löschen sind für ihn gesperrt.
+- **Ein Löschpfad:** `removal::wipe_customer` räumt für „Newsletter löschen“ und den bestehenden Löschpfad gleich auf;
+  Personen, die nur hier waren, gehen mit.
+- **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
+  `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
