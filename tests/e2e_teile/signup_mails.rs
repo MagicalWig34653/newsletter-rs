@@ -1,0 +1,341 @@
+//! Signup mails editable (card DD603CB1), against the running program with MariaDB and Mailpit: change, test mail,
+//! publish, and the next signup gets exactly that version; the fixed parts cannot be removed.
+
+use super::*;
+
+/// Key of the newsletter's mail of this kind in the list.
+async fn newsletter_key(app: &App, w: &Verwalter, kind: &str) -> String {
+    let (status, v) = app.v_get(w, "signup-mails").await;
+    assert_eq!(status, 200, "{v}");
+    v["mails"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["scope"] == "newsletter" && m["kind"] == kind)
+        .unwrap_or_else(|| panic!("{v}"))["key"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Signs up and confirms, without waiting for a welcome mail.
+async fn confirm(app: &App, email: &str) {
+    let l = app.signup_link(email).await;
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+}
+
+#[tokio::test]
+async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+
+    // The fixed confirmation link cannot be removed, unknown placeholders are refused.
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "Fast geschafft", "text": "Danke!"}),
+        )
+        .await;
+    assert_eq!(status, 422, "{v}");
+    assert_eq!(v["feld"], "text", "{v}");
+    assert!(
+        v["fehler"].as_str().unwrap().contains("{{confirm_link}}"),
+        "{v}"
+    );
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "Hallo", "text": "{{confirm_link}}", "html": "<p>ohne Link</p>"}),
+        )
+        .await;
+    assert_eq!(status, 422, "{v}");
+    assert_eq!(v["feld"], "html", "{v}");
+
+    let subject = format!("Fast geschafft {}", &unique("s")[..8]);
+    let text = "Hallo,\n\nein Klick fehlt noch für {{newsletter}} von {{customer}}:\n{{confirm_link}}\n\nGültig: {{valid_days}}.";
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": subject, "text": text}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "draft", "{v}");
+
+    // Publishing needs a test mail of exactly this version; until then readers get the old one.
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+    assert_eq!(status, 409, "{v}");
+    let early = unique("early");
+    app.post_json(
+        "/api/anmelden",
+        json!({"email": early, "einwilligung": true}),
+    )
+    .await;
+    app.mail_id(&early, "Bitte bestätigen Sie").await;
+
+    // The test mail goes to the person and its links register nobody.
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let test = app
+        .mail_text(&app.mail_id(&chef.email, &format!("[Test] {subject}")).await)
+        .await;
+    assert!(test.contains("Gültig: 7 Tage."), "{test}");
+    let test_link = link(&test, "/test-mail");
+    let page = app.http.get(&test_link).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await.unwrap().contains("Test-Mail"));
+
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "own", "{v}");
+
+    // The next signup gets the published version, with the fixed footer, and its link confirms.
+    let reader = unique("reader");
+    app.post_json(
+        "/api/anmelden",
+        json!({"email": reader, "einwilligung": true}),
+    )
+    .await;
+    let mail = app
+        .mail_text(&app.mail_id(&reader, &subject).await)
+        .await
+        .replace("\r\n", "\n");
+    assert!(
+        mail.contains("ein Klick fehlt noch für Newsletter von"),
+        "{mail}"
+    );
+    assert!(
+        mail.contains("\n-- \nSie erhalten diese E-Mail, weil diese Adresse"),
+        "{mail}"
+    );
+    let r = app
+        .post_json(
+            "/api/bestaetigen",
+            json!({"token": token(&link(&mail, "/bestaetigen"))}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(app.contact(&reader).await.status, "subscribed");
+
+    // Back to the default: the next signup gets the program's wording again.
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/reset"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "default", "{v}");
+    let later = unique("later");
+    app.post_json(
+        "/api/anmelden",
+        json!({"email": later, "einwilligung": true}),
+    )
+    .await;
+    app.mail_id(&later, "Bitte bestätigen Sie").await;
+}
+
+#[tokio::test]
+async fn signup_mails_welcome_mail_is_changed_and_can_be_switched_off() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "welcome").await;
+    let subject = format!("Schön, dass Sie da sind {}", &unique("w")[..8]);
+    app.ok_post(
+        &chef,
+        &format!("signup-mails/{key}"),
+        json!({"subject": subject, "text": "Willkommen bei {{customer}}!",
+               "html": "<html><body><p>Willkommen bei {{customer}}!</p></body></html>"}),
+    )
+    .await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+
+    let reader = unique("welcome");
+    confirm(&app, &reader).await;
+    let mail = app.mail_text(&app.mail_id(&reader, &subject).await).await;
+    // The unsubscribe link is a fixed part, even though the text does not mention it.
+    let unsubscribe = link(&mail, "/abmelden");
+    assert!(!unsubscribe.is_empty(), "{mail}");
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/enabled"),
+            json!({"enabled": false}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["enabled"], false, "{v}");
+    let quiet = unique("quiet");
+    confirm(&app, &quiet).await;
+    app.wait_for_outbox().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        app.mail_anzahl(&quiet).await,
+        1,
+        "only the confirmation mail"
+    );
+}
+
+#[tokio::test]
+async fn signup_mails_tag_confirmation_mail_comes_from_the_editor_not_the_tag_window() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    // The tag window no longer takes a subject or text.
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "tags",
+            json!({"name": "Herbstkurs", "mail_betreff": "Alt", "mail_text": "Alt"}),
+        )
+        .await;
+    assert_eq!(status, 422, "{v}");
+    assert!(
+        v["fehler"].as_str().unwrap().contains("Anmelde-Mails"),
+        "{v}"
+    );
+    let tag = app
+        .ok_post(&chef, "tags", json!({"name": "Herbstkurs"}))
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    let key = format!("tag-{tag}-confirm");
+    let (status, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["current"]["subject"], "Bitte bestätigen: {{tag}}", "{v}");
+
+    let subject = format!("Kurs {{{{tag}}}} {}", &unique("t")[..8]);
+    app.ok_post(
+        &chef,
+        &format!("signup-mails/{key}"),
+        json!({"subject": subject, "text": "Bitte kurz bestätigen:\n{{confirm_link}}"}),
+    )
+    .await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+
+    // An opt-in way of this tag sends the new mail; "Austragen" stays in the fixed footer.
+    let way = app
+        .ok_post(
+            &chef,
+            "ways",
+            json!({"name": "Kursanmeldung", "tag_id": tag, "integration": "domain"}),
+        )
+        .await;
+    let id = way["id"].as_u64().unwrap();
+    app.exec("UPDATE optin_ways SET published = TRUE WHERE id = ?", id)
+        .await;
+    let (_, list) = app.v_get(&chef, "ways").await;
+    let public_id = list.to_string();
+    let public_id = list
+        .as_array()
+        .and_then(|w| w.iter().find(|w| w["id"] == id))
+        .and_then(|w| w["public_id"].as_str())
+        .unwrap_or_else(|| panic!("{public_id}"))
+        .to_string();
+    let reader = unique("kurs");
+    let r = app
+        .post_json(
+            &format!("/api/ways/{public_id}"),
+            json!({"email": reader, "consent": true}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let mail = app
+        .mail_text(
+            &app.mail_id(&reader, &subject.replace("{{tag}}", "Herbstkurs"))
+                .await,
+        )
+        .await;
+    assert!(mail.starts_with("Bitte kurz bestätigen:"), "{mail}");
+    assert!(!link(&mail, "/vormerkung/abmelden").is_empty(), "{mail}");
+}
+
+#[tokio::test]
+async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
+    let app = start().await;
+    let tester = unique("signup-tester");
+    app.pruefadressen(&tester).await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, list) = mcp.werkzeug("signup_mails", json!({}));
+    assert!(!err, "{text}");
+    assert!(
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["kind"] == "welcome"),
+        "{list}"
+    );
+
+    // The tag tool no longer writes mail texts.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_speichern",
+        json!({"name": "Laden", "mail_betreff": "Alt"}),
+    );
+    assert!(err && text.contains("signup_mail_save"), "{text}");
+
+    let subject = format!("Bitte bestätigen {}", &tester[..8]);
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"kind": "confirm", "subject": subject, "text": "Ohne Link"}),
+    );
+    assert!(err && text.contains("{{confirm_link}}"), "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_save",
+        json!({"kind": "confirm", "subject": subject, "text": "Bitte hier klicken:\n{{confirm_link}}"}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("signup_mail_publish", json!({"kind": "confirm"}));
+    assert!(err && text.contains("Test-Mail"), "{text}");
+    let (err, text, _) = mcp.werkzeug("signup_mail_test", json!({"kind": "confirm"}));
+    assert!(!err, "{text}");
+    app.mail_id(&tester, &format!("[Test] {subject}")).await;
+    let (err, text, _) = mcp.werkzeug("signup_mail_publish", json!({"kind": "confirm"}));
+    assert!(!err, "{text}");
+    let (err, text, mail) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
+    assert!(!err, "{text}");
+    assert_eq!(mail["state"], "own", "{mail}");
+
+    let reader = unique("mcp-reader");
+    app.post_json(
+        "/api/anmelden",
+        json!({"email": reader, "einwilligung": true}),
+    )
+    .await;
+    assert!(
+        app.mail_text(&app.mail_id(&reader, &subject).await)
+            .await
+            .starts_with("Bitte hier klicken:")
+    );
+
+    let (err, text, _) = mcp.werkzeug("signup_mail_reset", json!({"kind": "confirm"}));
+    assert!(
+        err && text.contains("confirm"),
+        "reset needs confirm: {text}"
+    );
+    let (err, text, mail) = mcp.werkzeug(
+        "signup_mail_reset",
+        json!({"kind": "confirm", "confirm": true}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(mail["state"], "default", "{mail}");
+    let (err, text, mail) = mcp.werkzeug("signup_mail_welcome", json!({"enabled": false}));
+    assert!(!err, "{text}");
+    assert_eq!(mail["enabled"], false, "{mail}");
+}

@@ -59,7 +59,7 @@ impl Server {
     }
 
     /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
-    async fn tag_wahl(&self, a: &Value, u: &Umfang) -> Result<Tag, String> {
+    pub(super) async fn tag_wahl(&self, a: &Value, u: &Umfang) -> Result<Tag, String> {
         let gesucht = self
             .store
             .tag_finden(text(a, "tag")?)
@@ -259,17 +259,14 @@ impl Server {
             Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?),
             None => None,
         };
-        // Weggelassene Mail-Angaben bleiben, leere stellen den neutralen Vorschlag wieder her.
-        let feld = |f: &str, bisher: Option<&Option<String>>| match a[f].as_str() {
-            Some(s) => s.to_string(),
-            None => bisher.and_then(Clone::clone).unwrap_or_default(),
-        };
-        let mut e = crate::tags::eingabe(
-            text(a, "name")?,
-            &feld("mail_betreff", alt.as_ref().map(|t| &t.mail_betreff)),
-            &feld("mail_text", alt.as_ref().map(|t| &t.mail_text)),
-        )
-        .map_err(|(_, t)| t.to_string())?;
+        if !a["mail_betreff"].is_null() || !a["mail_text"].is_null() {
+            return Err(
+                "Die Bestätigungs-Mail eines Tags ändert jetzt signup_mail_save (mit tag), danach \
+                        signup_mail_test und signup_mail_publish."
+                    .into(),
+            );
+        }
+        let mut e = crate::tags::eingabe(text(a, "name")?).map_err(|(_, t)| t.to_string())?;
         e.bestaetigungsmail = super::wahrheit(a, "bestaetigungsmail")?;
         let (id, aktion) = match &alt {
             Some(t) => {
@@ -623,7 +620,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
                             bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Betreff und Text \
-                            werden je Kunde beim gewählten Tag gepflegt (tag_speichern). Neue Formulare starten im Test.",
+                            stehen bei den Anmelde-Mails des gewählten Tags (signup_mail_save). Neue Formulare starten im Test.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
@@ -685,12 +682,11 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             }, "required": ["aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
-            "description": "Legt einen Tag an (ohne tag) oder ändert Name, Bestätigungs-Mail und ihren Text. \
+            "description": "Legt einen Tag an (ohne tag) oder ändert Name und ob eine Bestätigungs-Mail nötig ist; \
+                            ihren Text ändert signup_mail_save. \
                             Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
-                "mail_betreff": {"type": "string", "description": "Betreff der Bestätigungs-Mail; leer = neutraler Vorschlag. {{tag}} und {{kunde}} werden ersetzt"},
-                "mail_text": {"type": "string", "description": "Text der Bestätigungs-Mail; die Links zum Bestätigen und Austragen kommen automatisch dazu"},
                 "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Die Person bestätigt per Klick in einer Mail. false: Einträge über die Website gelten sofort, ohne Mail und ohne Austragen-Link. Nur auf ausdrücklichen Wunsch abschalten"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),

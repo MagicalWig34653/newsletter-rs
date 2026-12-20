@@ -174,6 +174,27 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
+        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route(
+            "/verwaltung/api/signup-mails/{key}",
+            get(signup_mails::read).post(signup_mails::save),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/test",
+            post(signup_mails::test),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/publish",
+            post(signup_mails::publish),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/reset",
+            post(signup_mails::reset),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/enabled",
+            post(signup_mails::enabled),
+        )
         .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
         .route("/verwaltung/api/ways/{id}", post(ways::update))
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
@@ -591,6 +612,7 @@ mod assignments;
 mod contact_groups;
 mod link_address;
 mod people;
+mod signup_mails;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -2328,6 +2350,16 @@ async fn empfaenger_anlegen(
             }
         }
     }
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &newsletter,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = if grund.is_some() {
         None
     } else {
@@ -2339,7 +2371,7 @@ async fn empfaenger_anlegen(
             email,
             bestaetigung_frage(
                 &ms,
-                newsletter.liste(),
+                betreff.clone(),
                 &email,
                 &BestFall::Anmeldung {
                     vorhanden: vorhanden.map(|v| v.1)
@@ -2357,12 +2389,15 @@ async fn empfaenger_anlegen(
     let token = tokens.pop();
     let gesendet = token.is_some();
     if let Some((_, tok)) = token {
-        let mail = crate::mailer::confirm_mail(
+        let mail = crate::signup_mails::newsletter_confirm(
+            &st,
+            &kunde,
+            &newsletter,
             &ms.absender_name,
-            newsletter.liste(),
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
-        );
+        )
+        .await;
         if let Some(k) = klick {
             k.fertig();
         }
@@ -2402,7 +2437,7 @@ enum BestFall {
 /// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
 fn bestaetigung_frage(
     ms: &crate::mailserver::Mailserver,
-    liste: Option<&str>,
+    betreff: String,
     an: &str,
     fall: &BestFall,
 ) -> MailFrage {
@@ -2439,7 +2474,7 @@ fn bestaetigung_frage(
         was: "Bestätigungs-Mail",
         inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
         an: an.to_string(),
-        betreff: crate::mailer::confirm_mail(&ms.absender_name, liste, an, "").subject,
+        betreff,
         absender: MailFrage::absender_von(ms),
         gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
         hinweis: Some(hinweis),
@@ -2492,6 +2527,18 @@ async fn empfaenger_adresse(
         return keine_adresse();
     };
     let ms = standard_ms!(a, s.mandant);
+    // Read before the change: if that fails, no change is left without a mail. A changed address belongs to no
+    // newsletter; the standard newsletter's confirmation mail applies.
+    let st = a.o.store.fuer(s.mandant);
+    let kunde = match st.kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let standard = match st.newsletter_liste().await.map(|l| l.into_iter().next()) {
+        Ok(Some(n)) => n,
+        Ok(None) => return failure("Newsletter lesen", "kein Newsletter"),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     // Verwerfen und abgelehnte Adressen schicken keine Mail: keine Rückfrage, der Server antwortet gleich.
     let fall = match a.o.store.fuer(s.mandant).adresse_fall(id, &email).await {
         Ok(f) => f,
@@ -2502,6 +2549,16 @@ async fn empfaenger_adresse(
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
         crate::store::AdressFall::Wechsel { alt } => Some(BestFall::Wechsel { alt }),
     };
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = match best {
         Some(b) => Some(mail_frage!(
             a,
@@ -2509,7 +2566,7 @@ async fn empfaenger_adresse(
             h,
             "empfaenger-adresse",
             format!("{id}:{email}"),
-            bestaetigung_frage(&ms, None, &email, &b)
+            bestaetigung_frage(&ms, betreff.clone(), &email, &b)
         )),
         None => {
             // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
@@ -2524,11 +2581,6 @@ async fn empfaenger_adresse(
             }
             None
         }
-    };
-    // Vor der Änderung gelesen: Scheitert das, bleibt kein Wechsel ohne Mail zurück.
-    let kunde = match a.o.store.fuer(s.mandant).kunde().await {
-        Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
     };
     let token = match a
         .o
@@ -2554,12 +2606,15 @@ async fn empfaenger_adresse(
         .await;
         return ok(json!({"ergebnis": "verworfen"}));
     };
-    let mail = crate::mailer::confirm_mail(
+    let mail = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
         &ms.absender_name,
-        None,
         &email,
         &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
-    );
+    )
+    .await;
     if let Some(k) = klick {
         k.fertig();
     }
@@ -2853,8 +2908,11 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     if c.subject.trim().is_empty() {
         c.subject = "(ohne Betreff)".into();
     }
-    let basis = match st.kunde().await {
-        Ok(k) => k.basis(&a.o.versand.public_url),
+    let (basis, legal) = match st.kunde().await {
+        Ok(k) => (
+            k.basis(&a.o.versand.public_url),
+            crate::mailer::Legal::of(&k),
+        ),
         Err(e) => return store_fehler("Kunde lesen", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
@@ -2887,7 +2945,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(e) => return store_fehler("Kunde lesen", e),
         },
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &c, &basis);
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &c, &basis, &legal);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);

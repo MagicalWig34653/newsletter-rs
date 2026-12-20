@@ -29,6 +29,7 @@ pub mod people;
 pub mod proxy;
 pub mod rechte;
 pub mod schluessel;
+pub mod signup_mails;
 pub mod spam_check;
 pub mod sperre;
 pub mod store;

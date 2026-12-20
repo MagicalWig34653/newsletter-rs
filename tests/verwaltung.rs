@@ -486,7 +486,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
-    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name).unwrap();
     let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
     let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
     // Two opt-in ways on the first tag: one to change, one to delete.
@@ -2186,7 +2186,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC, &Default::default())
 }
 
 #[tokio::test]

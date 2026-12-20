@@ -1,9 +1,9 @@
-//! Mails: Inhalte der Bestätigungs- und Willkommens-Mail sowie Versand per SMTP.
+//! Mails: building and sending per SMTP. The signup mails themselves live in `signup_mails`.
 
 use crate::config::SmtpTls;
 use crate::mailserver::Mailserver;
 use crate::schluessel::Schluessel;
-use crate::store::{Contact, confirm_ttl};
+use crate::store::Contact;
 use lettre::message::Mailbox;
 
 /// Eine zu versendende Mail (nur Text).
@@ -55,111 +55,6 @@ pub fn abmelde_text(liste: Option<&str>) -> String {
     }
 }
 
-/// Bestätigungs-Mail der Anmeldung. `liste` ist der Name des Newsletters, wenn der Kunde mehrere hat.
-pub fn confirm_mail(sender_name: &str, liste: Option<&str>, to: &str, link: &str) -> Mail {
-    let (subject, wofuer) = match liste {
-        Some(name) => (
-            format!("Bitte bestätigen Sie Ihre Anmeldung: {name}"),
-            format!("„{name}“ von {sender_name}"),
-        ),
-        None => (
-            "Bitte bestätigen Sie Ihre Newsletter-Anmeldung".into(),
-            format!("Newsletter von {sender_name}"),
-        ),
-    };
-    let an = if liste.is_some() { "an" } else { "am" };
-    let tage = confirm_ttl().num_days();
-    Mail {
-        to: to.to_string(),
-        subject,
-        body: format!(
-            "Guten Tag,\n\n\
-             vielen Dank für Ihr Interesse {an} {wofuer}.\n\n\
-             Bitte bestätigen Sie Ihre Anmeldung über diesen Link:\n\
-             {link}\n\n\
-             Der Link ist {tage} Tage gültig. Wenn Sie sich nicht angemeldet haben, können Sie diese E-Mail einfach \
-             ignorieren. Sie erhalten dann keine weiteren Nachrichten von uns.\n\n\
-             Freundliche Grüße\n\
-             Ihr Team von {sender_name}\n"
-        ),
-        headers: vec![],
-        html: None,
-    }
-}
-
-/// Bestätigungs-Mail einer Vormerkung: Betreff und Text des Tags (sonst neutrale Vorschläge), darunter immer
-/// die Links zum Bestätigen und Austragen.
-pub fn vormerk_mail(
-    sender_name: &str,
-    to: &str,
-    tag: &crate::tags::Tag,
-    links: (String, String),
-) -> Mail {
-    let fuellen = |s: &str| {
-        s.replace("{{tag}}", &tag.name)
-            .replace("{{kunde}}", sender_name)
-    };
-    let text = fuellen(tag.mail_text.as_deref().unwrap_or(crate::tags::MAIL_TEXT));
-    let (ja, nein) = links;
-    Mail {
-        to: to.to_string(),
-        subject: fuellen(
-            tag.mail_betreff
-                .as_deref()
-                .unwrap_or(crate::tags::MAIL_BETREFF),
-        ),
-        body: format!("{text}\n\nBestätigen:\n{ja}\n\nAustragen:\n{nein}\n"),
-        headers: vec![],
-        html: None,
-    }
-}
-
-/// Willkommens-Mail nach der Bestätigung, mit Abmelde-Link und List-Unsubscribe-Kopfzeilen.
-/// `topic` sagt, worüber der Newsletter informiert; leer ergibt einen Satz ohne Zusatz.
-pub fn welcome_mail(
-    sender_name: &str,
-    liste: Option<&str>,
-    topic: &str,
-    contact: &Contact,
-    public_url: &str,
-) -> Mail {
-    let (link, headers) = crate::links::unsubscribe(
-        public_url,
-        contact.unsubscribe_token.as_deref().unwrap_or_default(),
-    );
-    let topic = if topic.is_empty() {
-        String::new()
-    } else {
-        format!(" mit {topic}")
-    };
-    let (subject, was, abmeldesatz) = match liste {
-        Some(name) => (
-            format!("Willkommen: {name}"),
-            format!("den Newsletter „{name}“"),
-            "Sie können sich von diesem Newsletter jederzeit hier abmelden:",
-        ),
-        None => (
-            format!("Willkommen beim Newsletter von {sender_name}"),
-            "unseren Newsletter".to_string(),
-            "Sie können sich jederzeit hier vom Newsletter abmelden:",
-        ),
-    };
-    Mail {
-        to: contact.email.clone(),
-        subject,
-        body: format!(
-            "Guten Tag,\n\n\
-             Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie {was}{topic}.\n\n\
-             {abmeldesatz}\n\
-             {link}\n\n\
-             Freundliche Grüße\n\
-             Ihr Team von {sender_name}\n"
-        ),
-        headers,
-        html: None,
-    }
-}
-
 /// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen. `abos` (Name, Token) ist nur bei mehreren
 /// Newslettern gefüllt: dann je angemeldetem Newsletter ein Link und keine Ein-Klick-Kopfzeilen (welchen auch?).
 pub fn unsubscribe_link_mail(
@@ -200,6 +95,37 @@ pub fn unsubscribe_link_mail(
         body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
         headers,
         html: None,
+    }
+}
+
+/// Imprint and privacy policy of the customer: in the fixed footer of every reader mail (Lino 20.12.2026, answer 3
+/// of the signup mail concept).
+#[derive(Debug, Clone, Default)]
+pub struct Legal {
+    pub imprint: Option<String>,
+    pub privacy: Option<String>,
+}
+
+impl Legal {
+    pub fn of(customer: &crate::mandanten::Mandant) -> Legal {
+        let url = |u: &Option<String>| {
+            u.as_deref()
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+                .map(str::to_string)
+        };
+        Legal {
+            imprint: url(&customer.impressum_url),
+            privacy: url(&customer.datenschutz_url),
+        }
+    }
+
+    /// (label, address) of each link that is set.
+    pub fn links(&self) -> Vec<(&'static str, &str)> {
+        [("Impressum", &self.imprint), ("Datenschutz", &self.privacy)]
+            .into_iter()
+            .filter_map(|(l, u)| u.as_deref().map(|u| (l, u)))
+            .collect()
     }
 }
 
@@ -256,6 +182,7 @@ pub fn campaign_mail(
     c: &crate::versand::Campaign,
     contact: &Contact,
     public_url: &str,
+    legal: &Legal,
 ) -> Mail {
     let ReaderFooter {
         link,
@@ -269,14 +196,30 @@ pub fn campaign_mail(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
+    let legal_text: String = legal
+        .links()
+        .iter()
+        .map(|(l, u)| format!("{l}: {u}\n"))
+        .collect();
     let body = format!(
-        "{}\n\n-- \n{reason}\n{label}: {link}\n",
+        "{}\n\n-- \n{reason}\n{label}: {link}\n{legal_text}",
         c.body_text.trim_end()
     );
     let html = c.body_html.as_deref().map(|h| {
+        let legal_html: String = legal
+            .links()
+            .iter()
+            .map(|(l, u)| {
+                format!(
+                    " · <a href=\"{}\">{}</a>",
+                    crate::hilfe::html_escape(u),
+                    crate::hilfe::html_escape(l)
+                )
+            })
+            .collect();
         let fuss = format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a></p>",
+             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
             crate::hilfe::html_escape(&reason),
             crate::hilfe::html_escape(&link),
             crate::hilfe::html_escape(&label)
@@ -531,28 +474,6 @@ mod tests {
         String::from_utf8(build(&from(), None, m).expect("build").formatted()).unwrap()
     }
 
-    #[test]
-    fn bestaetigungs_mail() {
-        let m = confirm_mail(
-            "Praxis am See",
-            None,
-            "a@example.test",
-            "http://x.example.test/bestaetigen?token=t",
-        );
-        assert_eq!(m.to, "a@example.test");
-        assert_eq!(m.subject, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung");
-        for s in [
-            "Guten Tag",
-            "Newsletter von Praxis am See",
-            "http://x.example.test/bestaetigen?token=t",
-            "7 Tage",
-            "Ihr Team von Praxis am See",
-        ] {
-            assert!(m.body.contains(s), "{s:?} fehlt in\n{}", m.body);
-        }
-        assert!(m.headers.is_empty());
-    }
-
     /// Der Weg heißt überall gleich („abmelden“): Mail-Fuß, Betreff, Abmeldeseite, Knopf und Ergebnis.
     #[test]
     fn der_abmeldeweg_nutzt_nur_ein_wort() {
@@ -567,7 +488,20 @@ mod tests {
         ];
         for (liste, abos) in [(None, &[][..]), (Some("Rezepte"), &abos[..])] {
             let url = "https://n.example.test";
-            let w = welcome_mail("Beispielpraxis", liste, "", &kontakt(), url);
+            let w = crate::signup_mails::render(
+                &crate::signup_mails::default_template(
+                    crate::signup_mails::Scope::Newsletter(1),
+                    crate::signup_mails::Kind::Welcome,
+                    liste.is_some(),
+                    false,
+                ),
+                &crate::signup_mails::Values::default(),
+                &crate::signup_mails::Footer {
+                    link: Some((abmelde_text(liste), format!("{url}/abmelden?token=t"))),
+                    ..Default::default()
+                },
+                "t@example.test",
+            );
             let l = unsubscribe_link_mail("Beispielpraxis", &kontakt(), url, abos);
             texte.push(("Willkommen", w.body));
             texte.push(("Abmeldelink-Mail", format!("{}\n{}", l.subject, l.body)));
@@ -579,37 +513,6 @@ mod tests {
                 .collect();
             assert!(zeilen.is_empty(), "{wo}: {zeilen:#?}");
         }
-    }
-
-    #[test]
-    fn willkommens_mail_mit_abmeldung() {
-        let c = Contact {
-            id: 1,
-            mandant_id: 1,
-            email: "b@example.test".into(),
-            status: "subscribed".into(),
-            source: "website".into(),
-            consent_text_version: None,
-            signup_at: None,
-            signup_ip: None,
-            confirmed_at: None,
-            confirm_ip: None,
-            unsubscribed_at: None,
-            confirm_expires_at: None,
-            unsubscribe_token: Some("abc".into()),
-        };
-        let m = welcome_mail("Beispielpraxis", None, "", &c, "https://n.example.test");
-        assert_eq!(m.to, "b@example.test");
-        assert_eq!(m.subject, "Willkommen beim Newsletter von Beispielpraxis");
-        assert!(
-            m.body.contains("https://n.example.test/abmelden?token=abc"),
-            "{}",
-            m.body
-        );
-        assert_eq!(
-            m.headers,
-            crate::links::unsubscribe("https://n.example.test", "abc").1
-        );
     }
 
     fn kontakt() -> Contact {
@@ -628,45 +531,6 @@ mod tests {
             confirm_expires_at: None,
             unsubscribe_token: Some("t".into()),
         }
-    }
-
-    #[test]
-    fn willkommens_mail_ohne_thema() {
-        let m = welcome_mail(
-            "Beispielpraxis",
-            None,
-            "",
-            &kontakt(),
-            "https://n.example.test",
-        );
-        assert!(
-            m.body
-                .contains("Ab jetzt erhalten Sie unseren Newsletter.\n"),
-            "{}",
-            m.body
-        );
-        assert!(!m.body.contains(" mit "), "{}", m.body);
-    }
-
-    #[test]
-    fn willkommens_mail_mit_thema() {
-        let m = welcome_mail(
-            "Beispielpraxis",
-            None,
-            "Neuigkeiten aus dem Verein",
-            &kontakt(),
-            "https://n.example.test",
-        );
-        assert!(
-            m.body.contains(
-                "Ab jetzt erhalten Sie unseren Newsletter mit Neuigkeiten aus dem Verein.\n"
-            ),
-            "{}",
-            m.body
-        );
-        // Das Thema steht nur im Text, nicht im Betreff oder in Kopfzeilen.
-        assert!(!m.subject.contains("Verein"));
-        assert!(m.headers.iter().all(|(_, v)| !v.contains("Verein")));
     }
 
     #[test]
@@ -696,6 +560,44 @@ mod tests {
         assert!(r.contains("Content-Type: text/plain; charset=utf-8"), "{r}");
     }
 
+    /// Imprint and privacy policy stand in the fixed footer of the newsletter too, in text and HTML.
+    #[test]
+    fn newsletter_footer_names_imprint_and_privacy() {
+        let legal = Legal {
+            imprint: Some("https://www.example.test/impressum".into()),
+            privacy: Some("https://www.example.test/datenschutz".into()),
+        };
+        let m = campaign_mail(
+            "Beispielpraxis",
+            None,
+            &kampagne(Some("<html><body><p>Hallo</p></body></html>")),
+            &kontakt(),
+            "https://n.example.test",
+            &legal,
+        );
+        assert!(
+            m.body
+                .ends_with("Impressum: https://www.example.test/impressum\nDatenschutz: https://www.example.test/datenschutz\n"),
+            "{}",
+            m.body
+        );
+        let html = m.html.unwrap();
+        assert!(
+            html.contains("<a href=\"https://www.example.test/impressum\">Impressum</a>"),
+            "{html}"
+        );
+        // Without the customer's addresses the footer stays as it was.
+        let plain = campaign_mail(
+            "Beispielpraxis",
+            None,
+            &kampagne(None),
+            &kontakt(),
+            "https://n.example.test",
+            &Legal::default(),
+        );
+        assert!(!plain.body.contains("Impressum"), "{}", plain.body);
+    }
+
     #[test]
     fn photos_follow_the_customer_address() {
         let k = kampagne(Some("<img src=\"https://n.example.test/fotos/a.jpg\">"));
@@ -710,6 +612,7 @@ mod tests {
             &own,
             &kontakt(),
             "https://news.p.example.test",
+            &Legal::default(),
         );
         let html = m.html.unwrap();
         assert!(
@@ -752,6 +655,7 @@ mod tests {
             &kampagne(None),
             &kontakt(),
             "https://n.example.test",
+            &Legal::default(),
         );
         assert_eq!(m.to, "t@example.test");
         assert_eq!(m.subject, "Neuigkeiten im Dezember");
@@ -791,6 +695,7 @@ mod tests {
             &k,
             &kontakt(),
             "https://n.example.test",
+            &Legal::default(),
         );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(html.contains("<p>Hallo &amp; willkommen</p>"), "{html}");
@@ -822,6 +727,7 @@ mod tests {
             &k,
             &kontakt(),
             "https://n.example.test",
+            &Legal::default(),
         );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(
