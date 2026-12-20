@@ -234,7 +234,7 @@
                 <th class="py-1.5 text-left font-medium [overflow-wrap:anywhere]">
                   {t.name}
                   {#if t.created && !t.blocked}<span class="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs font-normal whitespace-nowrap">{bericht.gespeichert ? 'neu angelegt' : 'wird angelegt'}</span>{/if}
-                  {#if t.blocked}<span class="block text-xs font-normal text-muted-foreground">Wird {t.blocked}.</span>{/if}
+                  {#if t.blocked}<span class="block text-xs font-normal text-muted-foreground">{bericht.gespeichert ? 'Wurde' : 'Wird'} {t.blocked}.</span>{/if}
                 </th>
                 <td class="py-1.5 pl-2 text-right align-top">{zahl(t.people)}</td>
                 <td class="py-1.5 pl-2 text-right align-top">{zahl(t.added)}</td>
