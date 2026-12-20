@@ -244,7 +244,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
       {/if}
       {#if bericht.fields.length}
         <h3 class="mt-5 text-sm">Übernommene Angaben</h3>

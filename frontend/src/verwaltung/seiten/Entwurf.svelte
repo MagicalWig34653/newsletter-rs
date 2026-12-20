@@ -55,7 +55,7 @@
 
   async function loadTags() {
     tagsFailed = false;
-    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', 'versaende/tags');
+    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', `versaende/tags${neu ? '' : `?versand=${id}`}`);
     if (r.status !== 200) {
       tagsFailed = true;
       return;
@@ -68,7 +68,7 @@
   let recount = $state(0);
   $effect(() => {
     void recount;
-    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}` : '';
+    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}${neu ? '' : `&versand=${id}`}` : '';
     selection = null;
     countFailed = false;
     if (!query) return;
@@ -104,11 +104,12 @@
   const audienceChanged = $derived(!!mayChoose && key(picked, match) !== key(savedTags.map((t) => t.id), d?.versand.tag_match ?? null));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
 
-  function byHand(n: number) {
+  // Who has the tag and still gets nothing: neither subscribed nor entered themselves.
+  function leftOut(n: number) {
     if (n === 0) return '';
-    const several = picked.length > 1;
-    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter oder importierter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand oder durch den Import bekommen und erhält die Mail nicht.';
-    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter oder importierter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand oder durch den Import bekommen und erhalten die Mail nicht.`;
+    const has = picked.length > 1 ? 'passende Tags' : 'den Tag';
+    const why = 'aber weder den Newsletter abonniert noch sich selbst dafür eingetragen';
+    return n === 1 ? ` 1 weitere Person hat ${has}, ${why}, und erhält die Mail nicht.` : ` ${zahl(n)} weitere Personen haben ${has}, ${why}, und erhalten die Mail nicht.`;
   }
 
   const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
@@ -120,7 +121,7 @@
     if (!selection) return 'Empfänger werden gezählt …';
     const word = picked.length > 1 ? 'diese Tags' : 'diesen Tag';
     const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
-    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt nur, wer sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Austragen.${byHand(selection.without_proof)}${none}`;
+    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 
   async function auswahlLaden() {
@@ -399,7 +400,7 @@
             <Input id="betreff" bind:value={betreff} oninput={() => (geaendert = true)} maxlength={255} aria-invalid={feldFehler.betreff ? 'true' : undefined} aria-describedby={feldFehler.betreff ? 'betreff-fehler' : undefined} />
           </Feld>
           <div class="draft-text">
-          <Feld id="text" titel="Text" hinweis={picked.length ? 'Reiner Text. Der Link zum Austragen wird automatisch angehängt.' : 'Reiner Text. Der Abmeldelink wird automatisch angehängt.'} fehler={feldFehler.text}>
+          <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
             <Textarea id="text" rows={14} bind:value={text} oninput={() => (geaendert = true)} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
           </Feld>
           </div>

@@ -5,10 +5,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.15.0] – 2026-12-20
+
 ### Geändert
+- Ein Tag ist ein Empfängerfilter: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag, gleich
+  ob er importiert, von Hand gesetzt oder selbst eingetragen wurde. Schon importierte Tags zählen ohne neuen Import.
+  Wer nur vorgemerkt ist, bekommt wie bisher nur, wofür er sich selbst eingetragen hat.
 - „Personen & Rechte“: Der Verlauf je Person nennt Kunde und Inhalt jeder Änderung und zeigt auf Wunsch alle
   Einträge. Bei gesperrten und entfernten Personen steht dabei, dass Zuordnung und Gruppen gespeichert bleiben.
   Überall heißt es jetzt „Person“ statt „Benutzer“.
+
+## [0.14.0] – 2026-12-20
 
 ### Neu
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
@@ -16,7 +23,6 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Der Assistent nutzt dieselben Filter über `contacts`.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
-  Importierte Tags gelten nicht als eigene Eintragung: Versände an Tags erreichen diese Personen deswegen nicht.
   Auch über den Assistenten.
 - Import-Dialog, Probelauf und Assistent sagen jetzt dazu: „Beim Import werden keine Mails verschickt. Schon
   freigegebene Newsletter gehen nicht an die neuen Kontakte.“
