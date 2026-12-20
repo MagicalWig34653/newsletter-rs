@@ -1914,3 +1914,17 @@ Grund: Feste Wartezeiten sind auf lahmen Läufern zu kurz und auf schnellen vers
   BD23868F); die Kennung eines Newsletters bleibt dem Assistenten.
 - **Folge beim Zurückrollen:** Eine ältere Fassung des Programms kennt die Sperre nach einer Textänderung nicht und
   würde einen so geänderten, angehaltenen Versand ohne neue Test-Mail fortsetzen.
+
+## 2026-12-20 – Mailchimp-Import übernimmt Tags, sonst nur Spalten mit Ziel (Karte BCFD0D25)
+
+Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angenommen.
+
+- **Spalten:** `TAGS` und wie bisher der Einwilligungsnachweis. Namen, Notizen, Bewertung, Sprache, Interessengruppen
+  und Zusatzfelder nicht: Das Datenmodell hat kein Ziel dafür. Der Probelauf nennt sie.
+- **Herkunft `import`, keine Zeile in `tag_anmeldungen`:** Die Person hat sich den Tag nicht selbst eingetragen; Versand
+  an Tags und Austragen-Regel bleiben unverändert.
+- **Kein Tag**, wenn es zu Person und Tag schon eine Eintragung gibt (auch zurückgenommen) oder die Person abgemeldet
+  bzw. dauerhaft ausgeschlossen ist. Grund: Der Import schaltet nichts wieder ein.
+- **Rechte wie beim Zuordnen von Hand** (`kontakte.aendern`, zum Anlegen `newsletter.verwalten`, für alle Newsletter);
+  ohne sie werden nur die Adressen importiert.
+- **Erneuter Import** füllt leere Nachweisfelder nur bei Personen mit Herkunft `mailchimp-import`.

@@ -687,7 +687,7 @@ assert.match(await p.getByTestId('import-ohne-bestaetigung').innerText(), /^1 /)
   const summe = (await Promise.all(['import-neu', 'import-geändert', 'import-unverändert', 'import-doppelt', 'import-übersprungen'].map(n))).reduce((a, b) => a + b, 0);
   assert.equal(summe, await n('import-gelesen'), 'Posten ergeben gelesen (ZIP)');
 }
-await p.getByRole('heading', { name: 'Nicht übernommen' }).waitFor();
+await p.getByRole('heading', { name: 'Nicht übernommen', exact: true }).waitFor();
 await p.getByText('nonsubscribed_email_audience_export_0a1b2c3d4e.csv').first().waitFor();
 // Handybreite: lange Dateinamen brechen um, die Seite scrollt nicht quer.
 const breite = p.viewportSize();

@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
-use newsletter::import::{self, Art, Bericht, Gelesen, Optionen};
+use newsletter::import::{self, Art, Bericht, Gelesen, Optionen, TagCount, TagRights};
 use newsletter::store::{Contact, SignupInput, Store, testdb};
 
 fn t0() -> DateTime<Utc> {
@@ -35,6 +35,7 @@ fn opt(ausfuehren: bool) -> Optionen {
         ausfuehren,
         umfang: newsletter::rechte::Umfang::Alle,
         ziel: None,
+        tags: TagRights::ALL,
     }
 }
 
@@ -576,4 +577,225 @@ fn kopfzeile_deutsch_und_fehlende_pflichtspalte() {
     let daten = b"geheim@example.test,X\n";
     let f = import::lesen(Art::Angemeldet, "d.csv", daten, BERLIN).unwrap_err();
     assert!(!f.contains("geheim"), "{f}");
+}
+
+// ---------------------------------------------------------------- Tags and more columns
+
+/// The export quotes each tag inside the cell: `"A","B"`.
+const WITH_TAGS: &str =
+    "Email Address,First Name,MEMBER_RATING,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP,TAGS";
+
+fn tagged(rows: &[&str]) -> Vec<Gelesen> {
+    vec![datei(Art::Angemeldet, WITH_TAGS, rows)]
+}
+
+/// (tag name, origin) of a person, by name.
+async fn tags_of(st: &Store, email: &str) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT t.name, ct.herkunft FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id \
+         JOIN contacts c ON c.id = ct.contact_id WHERE c.email_norm = ? ORDER BY t.name",
+    )
+    .bind(email)
+    .fetch_all(st.pool())
+    .await
+    .unwrap()
+}
+
+fn count(b: &Bericht, name: &str) -> TagCount {
+    b.tags
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("{name}: {b:?}"))
+        .clone()
+}
+
+async fn table(st: &Store, q: &'static str) -> i64 {
+    sqlx::query_scalar(q).fetch_one(st.pool()).await.unwrap()
+}
+
+const ROWS: [&str; 3] = [
+    r#"a@example.test,Anna,2,2024-01-01 10:00:00,192.0.2.1,2024-01-01 10:01:00,192.0.2.2,"""Kurse"",""Vortrag, abends""""#,
+    r#"b@example.test,Bert,,,,,,"""kurse"",""Kurse""""#,
+    "c@example.test,,,,,,,",
+];
+
+#[tokio::test]
+async fn tags_are_counted_in_the_dry_run_and_created_on_import() {
+    let st = testdb::fresh().await;
+    let dry = import::importieren(&st, tagged(&ROWS), &opt(false), t0())
+        .await
+        .unwrap();
+    let kurse = count(&dry, "Kurse");
+    assert_eq!((kurse.people, kurse.added, kurse.created), (2, 2, true));
+    assert_eq!(count(&dry, "Vortrag, abends").people, 1);
+    assert_eq!(
+        table(&st, "SELECT COUNT(*) FROM tags").await,
+        0,
+        "dry run writes nothing"
+    );
+
+    let real = lauf(&st, tagged(&ROWS)).await;
+    assert_eq!(real.tags, dry.tags);
+    assert_eq!(
+        tags_of(&st, "a@example.test").await,
+        [
+            ("Kurse".to_string(), "import".to_string()),
+            ("Vortrag, abends".into(), "import".into())
+        ]
+    );
+    assert_eq!(tags_of(&st, "b@example.test").await.len(), 1);
+    // Not entered by the person: no proof of consent, so neither a send to the tag nor an unsubscribe link.
+    assert_eq!(table(&st, "SELECT COUNT(*) FROM tag_anmeldungen").await, 0);
+    let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM tags")
+        .fetch_all(st.pool())
+        .await
+        .unwrap();
+    let audience = st.tag_counts(&ids, false).await.unwrap();
+    assert_eq!((audience.recipients, audience.without_proof), (0, 2));
+}
+
+#[tokio::test]
+async fn columns_are_named_taken_over_or_not() {
+    let st = testdb::fresh().await;
+    let b = import::importieren(&st, tagged(&ROWS), &opt(false), t0())
+        .await
+        .unwrap();
+    let fields: Vec<(&str, u64)> = b
+        .fields
+        .iter()
+        .map(|f| (f.column.as_str(), f.people))
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            ("OPTIN_TIME", 1),
+            ("OPTIN_IP", 1),
+            ("CONFIRM_TIME", 1),
+            ("CONFIRM_IP", 1)
+        ]
+    );
+    assert_eq!(b.ignored_columns, ["First Name", "MEMBER_RATING"]);
+    let text = b.text();
+    for part in ["Kurse (neu): 2", "OPTIN_IP", "First Name, MEMBER_RATING"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn second_import_adds_tags_and_empty_proof_without_overwriting() {
+    let st = testdb::fresh().await;
+    lauf(
+        &st,
+        tagged(&["d@example.test,D,,2024-01-01 10:00:00,,,,Alt"]),
+    )
+    .await;
+    let before = k(&st, "d@example.test").await;
+    let rows = [
+        "d@example.test,D,,2025-05-05 10:00:00,192.0.2.7,2024-01-01 10:01:00,192.0.2.8,\"Alt,Neu\"",
+    ];
+    let dry = import::importieren(&st, tagged(&rows), &opt(false), t0())
+        .await
+        .unwrap();
+    assert_eq!(dry.supplemented, 1);
+    let b = lauf(&st, tagged(&rows)).await;
+    assert_eq!((b.unveraendert, b.supplemented), (1, 1));
+    assert_eq!((count(&b, "Alt").added, count(&b, "Neu").added), (0, 1));
+    let after = k(&st, "d@example.test").await;
+    assert_eq!(after.signup_at, before.signup_at, "existing values stay");
+    assert_eq!(after.signup_ip.as_deref(), Some("192.0.2.7"));
+    assert_eq!(after.confirm_ip.as_deref(), Some("192.0.2.8"));
+    assert_eq!(after.status, "subscribed");
+    assert_eq!(after.unsubscribed_at, None);
+    let again = lauf(&st, tagged(&rows)).await;
+    assert_eq!(again.supplemented, 0);
+    assert_eq!(k(&st, "d@example.test").await, after);
+}
+
+#[tokio::test]
+async fn proof_of_another_origin_is_not_mixed_with_mailchimp() {
+    let st = testdb::fresh().await;
+    let before = formular(&st, "web@example.test", Some(t0())).await;
+    let b = lauf(
+        &st,
+        tagged(&["web@example.test,W,,2020-01-01 10:00:00,192.0.2.9,,,"]),
+    )
+    .await;
+    assert_eq!(b.supplemented, 0);
+    assert_eq!(k(&st, "web@example.test").await, before);
+}
+
+#[tokio::test]
+async fn unsubscribed_and_withdrawn_get_no_tags() {
+    let st = testdb::fresh().await;
+    let c = formular(&st, "weg@example.test", Some(t0())).await;
+    st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), t0())
+        .await
+        .unwrap();
+    lauf(&st, tagged(&["r@example.test,R,,,,,,Kurse"])).await;
+    // The person entered the tag themselves once and left again (or staff removed it by hand).
+    sqlx::query("DELETE FROM contact_tags")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, token, einwilligung_version, quelle, \
+         signup_at, expires_at, confirmed_at, widerrufen_at) SELECT mandant_id, id, name, 'r@example.test', \
+         'rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr', 'v', 'website', '2025-01-01', '2025-02-01', '2025-01-02', \
+         '2025-03-01' FROM tags",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let mut d = tagged(&[
+        "r@example.test,R,,,,,,Kurse",
+        "weg@example.test,W,,,,,,Kurse",
+    ]);
+    d.push(datei(
+        Art::Abgemeldet,
+        "Email Address,TAGS",
+        &["x@example.test,Kurse"],
+    ));
+    let b = lauf(&st, d).await;
+    assert_eq!(
+        (count(&b, "Kurse").people, count(&b, "Kurse").added),
+        (3, 0)
+    );
+    assert_eq!(table(&st, "SELECT COUNT(*) FROM contact_tags").await, 0);
+}
+
+#[tokio::test]
+async fn without_the_rights_tags_stay_out_and_the_report_says_so() {
+    let st = testdb::fresh().await;
+    lauf(&st, tagged(&["e@example.test,E,,,,,,Alt"])).await;
+    let mut o = opt(true);
+    o.tags = TagRights {
+        set: true,
+        create: false,
+    };
+    let b = import::importieren(
+        &st,
+        tagged(&["f@example.test,F,,,,,,\"Alt,Neu\""]),
+        &o,
+        t0(),
+    )
+    .await
+    .unwrap();
+    assert!(count(&b, "Alt").blocked.is_none());
+    assert_eq!(count(&b, "Alt").added, 1);
+    assert!(count(&b, "Neu").blocked.is_some());
+    assert_eq!(table(&st, "SELECT COUNT(*) FROM tags").await, 1);
+    o.tags = TagRights {
+        set: false,
+        create: false,
+    };
+    let b = import::importieren(&st, tagged(&["g@example.test,G,,,,,,Alt"]), &o, t0())
+        .await
+        .unwrap();
+    assert!(count(&b, "Alt").blocked.is_some());
+    assert_eq!(tags_of(&st, "g@example.test").await, []);
+    assert_eq!(
+        k(&st, "g@example.test").await.status,
+        "subscribed",
+        "addresses still come"
+    );
 }

@@ -1923,6 +1923,77 @@ async fn q_assistent_import_mailchimp_mit_probelauf() {
     assert_eq!(app.contact(IMPORT_INAKTIV[0]).await.status, "unsubscribed");
 }
 
+/// Tags and columns of the export: command line and assistant report the same, a second run changes nothing,
+/// nobody gets mail.
+#[tokio::test]
+async fn mailchimp_import_takes_over_tags_without_mail() {
+    let app = start().await;
+    let file = fixture("tags.csv");
+    let run = |extra: &[&str]| {
+        let mut args = vec!["--angemeldet", file.as_str(), "--json"];
+        args.extend_from_slice(extra);
+        let (ok, out, err) = app.import(&args);
+        assert!(ok, "{err}\n{out}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let dry = run(&[]);
+    assert_eq!(
+        dry["tags"],
+        json!([
+            {"name": "Kurse", "people": 3, "added": 3, "created": true, "blocked": null},
+            {"name": "Rundbrief Herbst", "people": 1, "added": 1, "created": true, "blocked": null},
+            {"name": "Vortrag, abends", "people": 1, "added": 1, "created": true, "blocked": null}
+        ])
+    );
+    assert_eq!(
+        dry["fields"][0],
+        json!({"column": "OPTIN_TIME", "people": 3})
+    );
+    assert!(
+        dry["ignored_columns"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("First Name"))
+    );
+    let count = async |table: &str| -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(count("tags").await + count("contacts").await, 0);
+
+    // The assistant: same file, same numbers.
+    let folder = format!("{}/tests/fixtures/mailchimp", env!("CARGO_MANIFEST_DIR"));
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_IMPORT_DIR", &folder)]);
+    let mut args = json!({"angemeldet": "tags.csv"});
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args.clone());
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], dry["tags"]);
+    assert!(
+        text.contains("Kurse (neu): 3, 3") && text.contains("First Name"),
+        "{text}"
+    );
+    args["ausfuehren_code"] = d["ausfuehren_code"].clone();
+    let (err, text, d) = mcp.werkzeug("import_mailchimp", args);
+    assert!(!err, "{text}");
+    assert_eq!(d["tags"], dry["tags"]);
+    assert_eq!((count("tags").await, count("contact_tags").await), (3, 5));
+    assert_eq!(count("tag_anmeldungen").await, 0);
+
+    let again = run(&["--ausfuehren"]);
+    assert_eq!(again["supplemented"], 0, "{again}");
+    assert_eq!(again["tags"][0]["added"], 0, "{again}");
+    assert_eq!(count("contact_tags").await, 5);
+    for e in [
+        "tags-anna@example.test",
+        "tags-bert@example.test",
+        "tags-clara@example.test",
+    ] {
+        assert!(app.mails_an(e).await.is_empty(), "mail to {e}");
+    }
+}
+
 /// Der Import über den Assistenten wirkt nur auf den gewählten Newsletter (Prüfrunde, Fund S9).
 #[tokio::test]
 async fn q_assistent_import_wirkt_nur_auf_den_gewaehlten_newsletter() {

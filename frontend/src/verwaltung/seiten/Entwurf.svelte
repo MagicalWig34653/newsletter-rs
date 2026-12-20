@@ -107,8 +107,8 @@
   function byHand(n: number) {
     if (n === 0) return '';
     const several = picked.length > 1;
-    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand bekommen und erhält die Mail nicht.';
-    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand bekommen und erhalten die Mail nicht.`;
+    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter oder importierter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand oder durch den Import bekommen und erhält die Mail nicht.';
+    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter oder importierter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand oder durch den Import bekommen und erhalten die Mail nicht.`;
   }
 
   const subscribers = (n: number) => `${zahl(n)} ${n === 1 ? 'angemeldeten' : 'angemeldete'} Empfänger`;
