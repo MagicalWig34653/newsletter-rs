@@ -160,6 +160,51 @@ pub fn welcome_mail(
     }
 }
 
+/// Info mail when an address that is already confirmed signs up again (the form answers neutrally, as for every
+/// signup). `tag` is the tag the new signup added; without it nothing changed. With the unsubscribe link and
+/// List-Unsubscribe headers. Default text of the reader system mail „Sie sind schon angemeldet“
+/// (docs/konzept/mail-editor-everywhere.md); when it is sent is decided by the signup logic.
+pub fn already_subscribed_mail(
+    sender_name: &str,
+    liste: Option<&str>,
+    tag: Option<&str>,
+    contact: &Contact,
+    public_url: &str,
+) -> Mail {
+    let (link, headers) = crate::links::unsubscribe(
+        public_url,
+        contact.unsubscribe_token.as_deref().unwrap_or_default(),
+    );
+    let (subject, was) = match liste {
+        Some(name) => (
+            format!("Sie sind schon angemeldet: {name}"),
+            format!("den Newsletter „{name}“ von {sender_name}"),
+        ),
+        None => (
+            "Sie sind schon angemeldet".to_string(),
+            format!("den Newsletter von {sender_name}"),
+        ),
+    };
+    let neu = match tag {
+        Some(t) => format!("Ab jetzt erhalten Sie zusätzlich Informationen zu „{t}“."),
+        None => "Es ändert sich nichts, und Sie müssen nichts tun.".to_string(),
+    };
+    Mail {
+        to: contact.email.clone(),
+        subject,
+        body: format!(
+            "Guten Tag,\n\n\
+             mit dieser Adresse hat sich gerade jemand für {was} eingetragen. Sie sind schon angemeldet. {neu}\n\n\
+             Wenn Sie den Newsletter nicht mehr möchten, können Sie sich hier abmelden:\n\
+             {link}\n\n\
+             Freundliche Grüße\n\
+             Ihr Team von {sender_name}\n"
+        ),
+        headers,
+        html: None,
+    }
+}
+
 /// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen. `abos` (Name, Token) ist nur bei mehreren
 /// Newslettern gefüllt: dann je angemeldetem Newsletter ein Link und keine Ein-Klick-Kopfzeilen (welchen auch?).
 pub fn unsubscribe_link_mail(
@@ -569,6 +614,9 @@ mod tests {
             let url = "https://n.example.test";
             let w = welcome_mail("Beispielpraxis", liste, "", &kontakt(), url);
             let l = unsubscribe_link_mail("Beispielpraxis", &kontakt(), url, abos);
+            let a =
+                already_subscribed_mail("Beispielpraxis", liste, Some("Kurse"), &kontakt(), url);
+            texte.push(("Schon angemeldet", format!("{}\n{}", a.subject, a.body)));
             texte.push(("Willkommen", w.body));
             texte.push(("Abmeldelink-Mail", format!("{}\n{}", l.subject, l.body)));
         }
@@ -579,6 +627,47 @@ mod tests {
                 .collect();
             assert!(zeilen.is_empty(), "{wo}: {zeilen:#?}");
         }
+    }
+
+    #[test]
+    fn already_subscribed_says_nothing_changes_or_names_the_new_tag() {
+        let url = "https://n.example.test";
+        let m = already_subscribed_mail("Beispielpraxis", None, None, &kontakt(), url);
+        assert_eq!(m.to, kontakt().email);
+        assert_eq!(m.subject, "Sie sind schon angemeldet");
+        for s in [
+            "Guten Tag",
+            "Newsletter von Beispielpraxis",
+            "schon angemeldet",
+            "müssen nichts tun",
+            "https://n.example.test/abmelden?token=",
+            "Ihr Team von Beispielpraxis",
+        ] {
+            assert!(m.body.contains(s), "{s:?} fehlt in\n{}", m.body);
+        }
+        assert!(!m.body.contains("zusätzlich"), "{}", m.body);
+        assert!(
+            m.headers.iter().any(|(k, _)| k == "List-Unsubscribe"),
+            "{:?}",
+            m.headers
+        );
+
+        let m = already_subscribed_mail(
+            "Beispielpraxis",
+            Some("Rezepte"),
+            Some("Kochkurse"),
+            &kontakt(),
+            url,
+        );
+        assert_eq!(m.subject, "Sie sind schon angemeldet: Rezepte");
+        assert!(m.body.contains("„Rezepte“"), "{}", m.body);
+        assert!(
+            m.body
+                .contains("Ab jetzt erhalten Sie zusätzlich Informationen zu „Kochkurse“."),
+            "{}",
+            m.body
+        );
+        assert!(!m.body.contains("müssen nichts tun"), "{}", m.body);
     }
 
     #[test]
