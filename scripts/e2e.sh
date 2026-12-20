@@ -121,7 +121,7 @@ APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mailservers.log
 MS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 MS_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$MS_ADMIN MEMBER_LINK=$MS_MEMBER \
-  node "$ROOT/e2e/mailservers.mjs" || { cat "$TMP/mailservers.log"; exit 1; }
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers} node "$ROOT/e2e/mailservers.mjs" || { cat "$TMP/mailservers.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_MAILSERVERS:-}" ]]; then echo "E2E (mail servers only) green."; exit 0; fi
 

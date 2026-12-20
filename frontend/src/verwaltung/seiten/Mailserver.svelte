@@ -113,7 +113,8 @@
     });
   }
 
-  const names = (releases: Release[], keep: (r: Release) => boolean) => releases.filter(keep).map((r) => r.name).join(', ');
+  // „Kunde“ in front: a customer may be called „Standard“, like the default server.
+  const names = (releases: Release[], keep: (r: Release) => boolean) => releases.filter(keep).map((r) => `Kunde „${r.name}“`).join(', ');
 
   async function laden() {
     fehler = null;
@@ -210,12 +211,13 @@
       const name = f.bezeichnung.trim();
       const neuId = bearbeitet ? bearbeitet.id : (r.daten as { id?: number } | null)?.id;
       const altId = bearbeitet?.id;
+      const testAn = (r.daten as { test_an?: string | null } | null)?.test_an;
       await laden();
       // Kein Erfolgssignal, wenn danach doch etwas fehlt (Passwort weg, weil das Ziel gewechselt hat).
       const jetzt = (liste ?? []).find((m) => m.id === (altId ?? neuId));
       meldung = jetzt?.passwort_fehlt
         ? { art: 'warnung', text: `„${name}“ ist gespeichert, aber das Passwort fehlt: Bitte über „Bearbeiten“ eintragen. Bis dahin gehen über diesen Mailserver keine Mails hinaus.` }
-        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
+        : { art: 'ok', text: bearbeitet ? `„${name}“ ist gespeichert.${testAn ? ` Die Test-Mail mit den neuen Angaben ist an ${testAn} unterwegs.` : ''}` : `„${name}“ ist angelegt. Schicken Sie am besten gleich eine Test-Mail.` };
     } else formFehler = r.fehler;
   }
 
@@ -294,6 +296,8 @@
           : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.',
   );
 
+  const benutztVon = $derived(names(bearbeitet?.customers ?? [], (r) => r.is_default || r.open_campaigns > 0));
+
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 
   function releasedFor(m: Mailserver): string {
@@ -309,7 +313,9 @@
 </Kopf>
 
 {#if meldung && meldung.bei === undefined}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
-{#if liste && liste.some((m) => m.usable) && !liste.some((m) => m.standard)}
+{#if liste && liste.length && !liste.some((m) => m.usable)}
+  <div class="mb-4"><Meldung art="warnung">Für den gerade gewählten Kunden gehen keine Mails hinaus: Kein Mailserver ist für ihn freigegeben. Bitte bei einem Mailserver „Bearbeiten“ wählen und den Kunden freigeben, oder einen eigenen anlegen.</Meldung></div>
+{:else if liste && liste.length && !liste.some((m) => m.standard)}
   <div class="mb-4"><Meldung art="warnung">Noch kein Standard gewählt. Bitte bei einem Mailserver „Zum Standard machen“ wählen; bis dahin gehen keine Bestätigungs-Mails hinaus.</Meldung></div>
 {/if}
 
@@ -473,10 +479,10 @@
             Alle Kunden, auch später angelegte
           </label>
           {#each f.customers as c (c.customer_id)}
-            <div class="grid gap-2 rounded-lg border p-3" role="group" aria-label={c.name}>
+            <div class="grid gap-2 rounded-lg border p-3" role="group" aria-label="Kunde {c.name}">
               <label class="flex min-w-0 items-center gap-2.5 text-sm font-medium">
                 <input type="checkbox" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={f.all_customers || c.released} disabled={f.all_customers} onchange={(e) => (c.released = e.currentTarget.checked)} />
-                <span class="min-w-0 break-words">{c.name}</span>
+                <span class="min-w-0 break-words">Kunde „{c.name}“</span>
               </label>
               {#if f.all_customers || c.released}
                 <label class="flex items-center gap-2.5 pl-6.5 text-sm text-muted-foreground">
@@ -503,6 +509,9 @@
           Standard: neue Newsletter und alle Bestätigungs-Mails gehen hierüber
         </label>
       {/if}
+      {/if}
+      {#if bearbeitet?.global && benutztVon}
+        <Meldung art="warnung">In Benutzung bei: {benutztVon}. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis der Kunde sie fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
       <!-- Bleibt beim Scrollen unten sichtbar, damit „Speichern“ auch auf kleinen Bildschirmen erreichbar ist. -->
