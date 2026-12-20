@@ -1978,3 +1978,37 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
 - **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
   benannter Empfängerkreis.
+
+
+## 2026-12-20 – Aus Kunden werden Newsletter (Konzept, wartet auf Linos Ja)
+
+Vorgabe (Lino, 19:24 und 19:27): getrennt wird nach Newsletter, Newsletter lassen sich gruppieren, Rechte laufen über
+Gruppen; jeder Newsletter hat seine eigene Adressliste, keine globale. Konzept: `docs/konzept/newsletter-list.md`.
+
+- **Vorschlag:** Der Kunden-Datensatz wird eins zu eins der Newsletter (keine Adresse wird kopiert, Links und
+  Schlüssel bleiben). Grund: Die Trennung nach Kunde ist bereits genau die Trennung, die ein Newsletter braucht.
+- **Vorschlag:** Gruppen in einer Ebene nur für Ordnung und Zugriff; Rechte als einmal definierte Rollen je Newsletter
+  oder Gruppe. Verworfen: verschachtelte Gruppen (nicht mehr durchschaubar), gemeinsame Adressliste (Vorgabe).
+- **Löst nach dem Ja ab:** die eigene Mail für Vorgemerkte und die Bestätigung je Liste samt „von allen abmelden“
+  (Einträge vom 10.12. und 17.12.). Bis dahin gelten diese weiter.
+- **Bis zum Ja nicht gebaut:** neue Funktionen rund um „Kunde“; Tags als Empfänger-Filter laufen weiter.
+
+## 2026-12-20 – Formulare und Adressen: Nachtrag zum Newsletter-Konzept (Karte 0192E472)
+
+Vorgabe (Lino, 20:10): Formular auch ohne Tag; je Eintragung sichtbar, über welches Formular sie kam; je Newsletter nur
+eine Bestätigung, nie eine für einen Tag; Notizen je Adresse. Gebaut wird auf Karte 2C527233.
+
+- **Vorschlag:** Keine zweite Mail, solange der Bestätigungslink gilt (7 Tage); nach Ablauf schickt eine neue Anmeldung
+  wieder eine. **Verworfen:** nie wieder eine Mail, weil eine verlorene Mail die Adresse dauerhaft aussperren würde.
+- **Vorschlag:** Anmeldeverlauf behält den Formularnamen, auch wenn das Formular gelöscht wird; Notizen gehören zum
+  Eintrag im Newsletter, nicht zur Adresse über alle Newsletter.
+- **Lino (Review 0FA3476B, 20.12. 20:23):** Das „Vormerken“ war nie in Verwendung. Es entfällt mit dem Umbau, ohne
+  Übergang; `preregister` entfällt. Die Umstellung bricht ab, falls doch jemand nur vorgemerkt ist. Fragen 1–4 und 6–9
+  sind offen.
+- **Lino (Review 6193FF62, 20.12. 20:28):** Mail-Vorlagen angenommen; Bau getrennt, je Newsletter und Tag, ohne
+  Kunden-Ebene und ohne Vormerk-Mail. Frage 8 des Newsletter-Konzepts gilt damit nicht als beantwortet.
+
+## 2026-12-20 – Konzept Newsletter angenommen (Review 3971B71F, Lino 20:36)
+
+Angenommen ohne Kommentar, also alle Empfehlungen (Fragen 1–4 und 6–9; Frage 5: Vormerken war nie in Verwendung).
+Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Einträge oben zum Konzept gelten damit.
