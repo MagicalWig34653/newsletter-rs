@@ -244,6 +244,10 @@
 .audience-toggle {
   display: none;
 }
+/* Stacked, the sentence on who gets the mail follows the choice; side by side it and the button stay above it. */
+.audience-said {
+  order: 1;
+}
 
 /* Side by side (draft, campaign): every column is as high as the rest of the window and scrolls on its own, so the
    preview and the actions stay where they are. */
@@ -340,6 +344,9 @@
   /* The tags to choose from open on request; who gets the mail is always said. */
   .page-columns .audience-toggle {
     display: inline-flex;
+  }
+  .page-columns .audience-said {
+    order: 0;
   }
   .page-columns .audience-choice:not(.open) {
     display: none;

@@ -190,6 +190,9 @@ if (!LAYOUT_REPORT_ONLY) {
     const tag = audience.getByRole('checkbox', { name: /Sommerfest/ });
     assert.equal(await tag.isVisible(), false, `tag choice open before it was asked for ${at}`);
     await audience.getByRole('button', { name: 'Tags wählen' }).click();
+    // The tags open below the button: it and the sentence on who gets the mail stay where they were.
+    await onScreen(audience.getByRole('button', { name: 'Auswahl schließen' }), `close the tag choice ${at}`);
+    await onScreen(audience.getByText('Alle, die den Newsletter abonniert haben.'), `audience with the choice open ${at}`);
     await tag.scrollIntoViewIfNeeded();
     await onScreen(tag, `tag to choose ${at}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls with the tag choice open ${at}`);
