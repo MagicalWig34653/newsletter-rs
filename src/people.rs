@@ -201,7 +201,8 @@ pub struct Page {
     pub may: May,
 }
 
-const OWN: &str = "Das ist Ihr eigener Zugang. Name, Adresse und Geräte ändern Sie unter „Mein Konto“.";
+const OWN: &str =
+    "Das ist Ihr eigener Zugang. Name, Adresse und Geräte ändern Sie unter „Mein Konto“.";
 const ONLY_MANAGER: &str = "Einzige Person, die Benutzer verwalten darf.";
 
 /// The page as `actor` may see it; `None`: a local test or the operator, who sees everything. Without the
@@ -274,9 +275,13 @@ pub async fn page(
             }
         }
     }
-    if !everything && !own && !person.removed && let Some(a) = actor {
-        may.remove = benutzer::check_person(st, a, id).await.is_ok()
-            && verwalter_ids(st).await? != [id];
+    if !everything
+        && !own
+        && !person.removed
+        && let Some(a) = actor
+    {
+        may.remove =
+            benutzer::check_person(st, a, id).await.is_ok() && verwalter_ids(st).await? != [id];
     }
     may.account = account;
 
@@ -497,11 +502,12 @@ pub async fn check_email(
             "Das ist schon die Adresse dieser Person.".into(),
         ));
     }
-    let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email_norm = ? AND id <> ?")
-        .bind(crate::store::norm_key(&email))
-        .bind(id)
-        .fetch_one(st.pool())
-        .await?;
+    let taken: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email_norm = ? AND id <> ?")
+            .bind(crate::store::norm_key(&email))
+            .bind(id)
+            .fetch_one(st.pool())
+            .await?;
     if taken > 0 {
         return Err(StoreError::State(SCHON_DA.into()));
     }
@@ -595,7 +601,15 @@ pub async fn set_manages_all(
         sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
     }
     let details = if on { "erteilt" } else { "entzogen" };
-    finish(tx, &account, id, (by, way), ("user.manages_all", details), now).await
+    finish(
+        tx,
+        &account,
+        id,
+        (by, way),
+        ("user.manages_all", details),
+        now,
+    )
+    .await
 }
 
 #[derive(Debug, Clone)]

@@ -105,9 +105,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let id = self.user_by_email(text(a, "email")?).await?;
         let now = chrono::Utc::now();
-        let before = benutzer::benutzer(&self.store, id)
-            .await
-            .map_err(message)?;
+        let before = benutzer::benutzer(&self.store, id).await.map_err(message)?;
         let name = a["name"].as_str().filter(|n| n.trim() != before.name);
         let new_email = a["new_email"].as_str();
         let manages_all = a["manages_all"]
