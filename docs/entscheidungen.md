@@ -1964,6 +1964,17 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   zu X“ daneben. **Verworfen:** die Mitgliedschaft löschen, denn „Entsperren“ soll den Zugang wie vorher zurückgeben.
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
+
+## 2026-12-20 – Seitenleiste einklappbar, Entwurf ohne Breitendeckel (Karte 9C68877E)
+
+- **Entscheidung:** Ab 1024 px klappt die Seitenleiste auf einen Streifen mit Symbolen ein (64 px): Knopf oben
+  links oder ⌘B bzw. Strg+B, gemerkt je Browser. Vorbild ist die Sidebar von shadcn-svelte (Zustand, Symbolleiste,
+  Tooltip, Tastenkürzel), gebaut in der vorhandenen Hülle. Die erzeugten Bausteine wurden nicht übernommen: Sie
+  brächten eine zweite Handy-Schublade mit und rund 25 Dateien. Die Kundenauswahl gibt es nur ausgeklappt; der
+  Symbolknopf klappt auf und setzt den Fokus darauf. Der aktive Kunde steht dann in der Kopfleiste.
+- **Entwurf und Versand** (`.page-columns`, ab 1280 px) haben keinen Breitendeckel mehr; Listen und Formulare
+  behalten ihn, damit Zeilen lesbar bleiben.
+- **Grund:** Lino 20.12.: „Seitenleiste soll einklappbar sein“, „Breite wird zu wenig genutzt“.
 ## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
 
 Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
@@ -2010,3 +2021,9 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   (Oberfläche, zweiter Reiter); der Assistent bekommt wie bei allen Werkzeugen „gibt es nicht“ und es wird nichts gelöscht.
 - **Die Leiste klebt bei 68 px,** unter der 60 px hohen Kopfzeile (vorher 8 px: sie rutschte dahinter).
 - **Bilder** liegen an der Karte, nicht im Repo (`make draft-selection-images`).
+
+## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
+- **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
+  grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
+- **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
+  führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
