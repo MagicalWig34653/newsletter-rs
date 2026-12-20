@@ -155,9 +155,17 @@ pub(super) async fn publish(State(a): St, headers: HeaderMap, Path(id): Path<u64
 
 pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
-    match a.o.store.fuer(s.mandant).way_delete(id).await {
+    let st = a.o.store.fuer(s.mandant);
+    // The log keeps the name, the row is gone afterwards.
+    let name = st
+        .ways()
+        .await
+        .ok()
+        .and_then(|l| l.into_iter().find(|w| w.id == id));
+    match st.way_delete(id).await {
         Ok(()) => {
-            log(&a, &s, "form.delete", ("form", Some(id)), "").await;
+            let name = name.map(|w| w.name).unwrap_or_default();
+            log(&a, &s, "form.delete", ("form", Some(id)), &name).await;
             ok(json!({"ergebnis": "geloescht"}))
         }
         Err(e) => way_error("Delete opt-in form", e),

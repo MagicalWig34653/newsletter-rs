@@ -127,7 +127,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_servers"
         | "media_list"
         | "media_get"
-        | "mail_server_check" => Some("assistent.lesen"),
+        | "mail_server_check"
+        | "audit_log" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -200,6 +201,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_copy"
         | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
@@ -239,6 +241,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod audit;
 mod contacts;
 mod customers;
 mod groups;
@@ -596,6 +599,7 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "audit_log",
             "draft_delete",
         ];
         let customer = if english.contains(&name)
@@ -613,6 +617,7 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
@@ -1439,6 +1444,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());
