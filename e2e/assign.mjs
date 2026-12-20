@@ -135,6 +135,7 @@ await message('Mia Muster ist entsperrt.');
 // ---------------------------------------------------------------- Recipients, from the list
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await h1('Empfänger');
+await button('Empfänger auswählen').click();
 await p.getByRole('checkbox', { name: 'anna.beispiel@example.test auswählen' }).filter({ visible: true }).check();
 await images('recipients-selected');
 await openFor(assignButton(), NORTH);
