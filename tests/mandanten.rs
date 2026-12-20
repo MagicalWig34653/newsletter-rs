@@ -1012,12 +1012,24 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     e.mailserver(&zwei, "verein@example.test", "Beispielverein")
         .await;
     let schluessel = "v".repeat(40);
+    newsletter::mandanten::angaben_setzen(
+        &e.st.fuer(m2),
+        &newsletter::mandanten::Angaben {
+            website_schluessel: Some(schluessel.clone()),
+            ..Default::default()
+        },
+        &test_schluessel(),
+        None,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
     e.post(
         Some(&zwei),
         "/verwaltung/api/einstellungen",
         json!({"akzentfarbe": "#aa3300", "ueberschrift": "Vereinspost", "einleitung": "Einmal im Monat.",
                "knopf": "Mitlesen", "thema": "Neues aus dem Verein",
-               "website_schluessel": schluessel, "turnstile_secret": "geheim-verein"}),
+               "turnstile_secret": "geheim-verein"}),
     )
     .await
     .ok();
@@ -1040,7 +1052,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     // Ungültiges wird abgelehnt.
     for (feld, wert) in [
         ("akzentfarbe", "rot"),
-        ("website_schluessel", "zu-kurz"),
+        ("website_schluessel", &"t".repeat(40)),
         ("ueberschrift", "Zeile\nzwei"),
     ] {
         let r = e
