@@ -1719,6 +1719,22 @@ Nachtrag nach der Abnahme (20.12.2026):
   jeweilige Werkzeug, bis das Häkchen gesetzt ist.
 Damit entfällt auch der Nachtrag „Wer beim Sperren der letzten Betreiberperson deren Rechte erbt“ zur Anmeldung.
 
+## 2026-12-20 – Abmelden: eine Funktion auch für den Eintrag der Person (Karte 344A1204)
+
+- **Entscheidung:** Neben `unsubscribe_abos` setzt nur `unsubscribe_contact` (`src/abos.rs`) die Person selbst auf
+  „abgemeldet“; Abmelde-Link und Verwaltung rufen beide, offene Anfragen samt Adresswechsel werden gleich geräumt.
+  Ersetzt für das Abmelden die Nennung von `mark_unsubscribed` (19.12.), das mit Stufe C entfallen ist.
+- **Grund:** Die zwei Abfragen waren auseinandergelaufen: Über den Link blieb eine offene Anfrage stehen.
+
+## 2026-12-19 – Nachtrag aus der Abnahme: Umgebung nur in `config.rs`, Bild-Regel liest `src`, eine Meldung (Karte B30C77D5)
+
+- **Entscheidung:** Berichtsadresse, Testadressen, Foto-Quellen und Import-Ordner liest nur `config.rs` (auch die Liste der
+  veralteten Variablen). `fotos::images_allowed` liest die Attribute eines `<img>` einzeln und wertet das erste `src` aus.
+  Alle drei Eingänge melden `fotos::IMAGE_RULE_MESSAGE`; der Assistent hängt nur seinen nächsten Schritt an.
+- **Grund:** K11 gehört zu dieser Karte (ersetzt „später“ im Eintrag „Eine Regel, eine Stelle“ vom 19.12.). Die Textsuche nach „src“ lehnte gültige
+  Bilder ab (`srcset` vor `src`) und ließ `data:`-Bilder mit `data-src` durch. Ein HTML-Parser als neue Abhängigkeit lohnt
+  für diese eine Prüfung nicht.
+
 ## 2026-12-19 – Tags zuordnen mit oder ohne Bestätigung, Gruppen (Karte BD23868F, Teil 1)
 
 - **Entscheidung:** Der Newsletter-Tag ist keine Zeile in `tags`, sondern das Abo selbst (`contacts.status`, in

@@ -3219,7 +3219,12 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
                 r.body
             );
             assert_eq!(r.json()["feld"], "html", "{}", r.body);
-            assert!(r.json()["fehler"].as_str().unwrap().contains("https://"));
+            assert!(
+                r.json()["fehler"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Jedes Bild braucht eine Adresse, die mit https:// beginnt")
+            );
         }
     }
     let saved: Vec<String> = sqlx::query_scalar("SELECT body_html FROM campaigns")
