@@ -8,7 +8,8 @@
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
 
-  type Values = Record<string, string>;
+  import { kindKeys, kindSentence, options, tagBuckets as buckets, type Values } from './filter-kinds';
+
   type Option = { id: number; name: string; anzahl?: number; count?: number };
   type Preview = { sentence: string; gesamt: number };
   let {
@@ -17,38 +18,15 @@
     apply,
     onTags,
   }: { values: Values; search: string; onTags: (ids: string[]) => void; apply: (next: Values) => void } = $props();
-  const buckets = [
-    ['tags_all', 'Muss alle haben'],
-    ['tags_any', 'Muss mindestens einen haben'],
-    ['tags_none', 'Darf keinen haben'],
-  ];
   const kinds = [
-    { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags, keys: buckets.map((b) => b[0]) },
-    { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users, keys: ['groups'] },
-    { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin, keys: ['sources'] },
-    { name: 'Status', hint: 'Zum Beispiel angemeldet oder unbestätigt', icon: CircleCheck, keys: ['statuses'] },
-    { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays, keys: ['signed_up_from', 'signed_up_to'] },
-    { name: 'Zustellbarkeit', hint: 'Ob die letzte Zustellung fehlgeschlagen ist', icon: Mail, keys: ['deliverable'] },
-  ];
-  const options: Record<string, string[][]> = {
-    statuses: [
-      ['subscribed', 'Angemeldet'],
-      ['pending', 'Unbestätigt'],
-      ['unsubscribed', 'Abgemeldet'],
-      ['cleaned', 'Dauerhaft ausgeschlossen'],
-      ['none', 'Kein Newsletter'],
-      ['undeliverable', 'Unzustellbar'],
-    ],
-    sources: [
-      ['form', 'Anmeldeseite'],
-      ['staff', 'Verwaltung'],
-      ['import', 'Import'],
-    ],
-    deliverable: [
-      ['true', 'Zustellbar'],
-      ['false', 'Unzustellbar'],
-    ],
-  };
+    { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags },
+    { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users },
+    { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
+    { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
+    { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
+    // Only reachable through old links: "Unzustellbar" is chosen under Status.
+    { name: 'Zustellbarkeit', hint: '', icon: Mail },
+  ].map((kind) => ({ ...kind, keys: kindKeys[kind.name] }));
   let tags = $state<Option[]>([]);
   let groups = $state<Option[]>([]);
   let loadError = $state('');
@@ -92,6 +70,10 @@
   }
   function selected(key: string) {
     return draft[key]?.split(',').filter(Boolean) ?? [];
+  }
+  // After a pick or a removal the person keeps working in the same bucket.
+  function stay(key: string) {
+    document.getElementById(key)?.focus();
   }
   function toggle(key: string, id: string) {
     const current = selected(key);
@@ -160,7 +142,7 @@
           ondragstart={(e) => e.dataTransfer?.setData('application/x-tag-id', id)}
           class="flex min-h-8 max-w-full items-center gap-1 rounded-md bg-accent px-2 text-accent-foreground [overflow-wrap:anywhere]"
           aria-label={name + ' entfernen'}
-          onclick={() => toggle(key, id)}>{name}<X size={14} class="shrink-0" /></button
+          onclick={() => { toggle(key, id); stay(key); }}>{name}<X size={14} class="shrink-0" /></button
         >
       {/each}
       <input
@@ -187,7 +169,7 @@
             type="button"
             class="flex min-h-10 w-full items-center justify-between gap-2 px-3 text-left hover:bg-accent [overflow-wrap:anywhere]"
             aria-label={tag.name + ' hinzufügen'}
-            onclick={() => toggle(key, String(tag.id))}>{tag.name}<span class="text-muted-foreground">{zahl(tag.anzahl ?? 0)}</span></button
+            onclick={() => { toggle(key, String(tag.id)); stay(key); }}>{tag.name}<span class="text-muted-foreground">{zahl(tag.anzahl ?? 0)}</span></button
           >
         {:else}
           <p class="m-2 text-muted-foreground">Kein weiterer passender Tag.</p>
@@ -199,7 +181,7 @@
 
 <Dialog.Root bind:open>
   <Dialog.Content
-    class="max-h-[94dvh] overflow-y-auto sm:max-w-lg max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
+    class="max-h-[94dvh] overflow-y-auto sm:top-[8dvh] sm:max-h-[88dvh] sm:max-w-lg sm:translate-y-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
   >
     <Dialog.Header>
       <Dialog.Title>{kind?.name ?? 'Filter hinzufügen'}</Dialog.Title>
@@ -216,7 +198,7 @@
     {#if !kind}
       <div class="grid gap-1">
         {#each kinds as item (item.name)}
-          {#if (item.name !== 'Gruppe' || groups.length) && (item.name !== 'Herkunft' || app.sitzung?.all_contacts)}
+          {#if item.name !== 'Zustellbarkeit' && (item.name !== 'Gruppe' || groups.length) && (item.name !== 'Herkunft' || app.sitzung?.all_contacts)}
             <Button
               class="h-auto min-h-12 justify-start gap-3 whitespace-normal py-2 text-left"
               aria-label={item.name}
@@ -279,13 +261,12 @@
   <div class="flex w-full flex-wrap gap-2">
     {#each kinds as item (item.name)}
       {#if item.keys.some((k) => values[k])}
-        {@const count = item.keys.reduce((n, k) => n + (values[k]?.split(',').length ?? 0), 0)}
-        <span class="inline-flex items-center rounded-full border bg-muted/50 text-sm">
-          <button class="min-h-9 rounded-l-full pl-3 pr-2 font-medium hover:underline" onclick={() => edit(item)}
-            >{item.name}{item.name !== 'Zeitraum' ? ' · ' + count : ''}</button
+        <span class="inline-flex max-w-full items-stretch rounded-2xl border bg-muted/50 text-sm">
+          <button class="min-h-9 min-w-0 rounded-l-2xl py-1.5 pl-3 pr-2 text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => edit(item)}
+            >{kindSentence(item.name, values, tags, groups)}</button
           >
           <button
-            class="grid size-9 place-items-center rounded-full hover:bg-accent"
+            class="grid w-9 shrink-0 place-items-center rounded-r-2xl hover:bg-accent"
             aria-label={item.name + ' entfernen'}
             onclick={() => remove(item.keys)}><X size={15} /></button
           >
