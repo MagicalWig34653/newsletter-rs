@@ -1016,7 +1016,7 @@ async fn mcp_werkzeuge_mit_rechten() {
     let (_, d, _) = e.mcp(None, "tags", json!({})).await;
     assert_eq!(
         d["tags"][0],
-        json!({"name": "Karten", "kennung": "kartenverkauf", "anzahl": 1, "bestaetigungsmail": true})
+        json!({"id": 1, "name": "Karten", "kennung": "kartenverkauf", "anzahl": 1, "bestaetigungsmail": true})
     );
     let (_, d, _) = e
         .mcp(None, "interessenten", json!({"tag": "kartenverkauf"}))
