@@ -10,6 +10,7 @@
   import { withTags, type AudienceTag, type TagChoice, type TagMatch } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
+  import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import DraftRecipients from '../DraftRecipients.svelte';
   import DraftRelease from '../DraftRelease.svelte';
   import Feld from '../Feld.svelte';
@@ -70,6 +71,13 @@
   // The server refuses every change to a tag draft without rights for all newsletters, so none is offered.
   const locked = $derived(savedTags.length > 0 && mayChoose === false);
   const editable = $derived(bearbeitbar && !locked);
+
+  // The list shows what became of it: this page has nothing left to show, and nothing is saved any more.
+  function deleted(result: Deletion) {
+    autosave.reset();
+    app.meldung = deletionMessage(result);
+    geheZu('/drafts');
+  }
   const key = (ids: number[], word: TagMatch) => `${[...ids].sort((x, y) => x - y)}:${ids.length > 1 ? word : ''}`;
   const audienceChanged = $derived(!resume && !!mayChoose && key(picked, match) !== key(base.tags, base.match));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
@@ -383,8 +391,9 @@
           {/if}
         </div>
         {#if !neu}{@render fullscreenButton()}{/if}
-        {#if d && !resume && !fullscreen && app.darf('superadmin')}
-          <Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />
+        {#if d && !neu && !resume && !fullscreen}
+          {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />{/if}
+          {#if editable}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
         {/if}
       </div>
       {#if resume && d}

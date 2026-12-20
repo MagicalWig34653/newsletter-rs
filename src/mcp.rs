@@ -144,11 +144,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_customers"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "customer_assign"
         | "customer_rename"
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -166,9 +168,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
-        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy" => {
-            Some("versand.bearbeiten")
-        }
+        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy"
+        | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -522,6 +523,7 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
@@ -541,6 +543,7 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "draft_delete",
         ];
         let customer = if english.contains(&name) || name.starts_with("mail_server") {
             args["customer"].as_str().or(args["kunde"].as_str())
@@ -559,6 +562,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,

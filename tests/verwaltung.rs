@@ -451,6 +451,10 @@ async fn jede_route_genau_ein_recht() {
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
             .unwrap();
+    let throwaway =
+        e.st.create_campaign("Delete me", "Text", None, e.t())
+            .await
+            .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
     let gid = benutzer::gruppen(&e.st)
@@ -552,6 +556,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
         ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
@@ -568,6 +573,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/verwaltung/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
@@ -2528,8 +2534,9 @@ async fn link_schicken_fragt_erst_zurueck() {
     let uri = format!("/verwaltung/api/benutzer/{id}/link");
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "pflege@example.test");
+    // Never set up: the invitation again, not a reset.
     assert!(
-        m["betreff"].as_str().unwrap().contains("Neuer Zugangslink"),
+        m["betreff"].as_str().unwrap().contains("Ihr Zugang zur"),
         "{m}"
     );
     assert_eq!(m["gueltig"], "48 Stunden");

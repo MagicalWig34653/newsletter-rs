@@ -325,7 +325,106 @@ fn short(e: &str) -> String {
     e.chars().take(1000).collect()
 }
 
+/// A draft as [`Store::delete_drafts`] names it.
+#[derive(Debug, serde::Serialize)]
+pub struct DraftRef {
+    pub id: u64,
+    pub subject: String,
+}
+
+/// What deleting a choice of drafts did.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct DraftDeletion {
+    /// Deleted; without confirmation the ones that would be deleted.
+    pub drafts: Vec<DraftRef>,
+    /// Released, running or sent in the meantime or before: never deleted.
+    pub skipped: Vec<DraftRef>,
+    /// Drafts to a tag without the right for all newsletters. If there is one, nothing is deleted.
+    pub forbidden: Vec<DraftRef>,
+    /// Gone already, or not within the person's reach.
+    pub missing: usize,
+}
+
+impl DraftDeletion {
+    /// Why nothing happened, if a draft to a tag is among them.
+    pub fn refusal(&self) -> Option<String> {
+        let subject = &self.forbidden.first()?.subject;
+        Some(format!(
+            "„{subject}“ geht an einen Tag. Löschen darf den Entwurf nur, wer das Recht zum Bearbeiten für alle \
+             Newsletter hat. Es wurde nichts gelöscht."
+        ))
+    }
+}
+
 impl Store {
+    /// The one place that deletes drafts, for one or several, from the administration and the assistant. Only drafts
+    /// go; `umfang` is where the person may edit. Without `confirm` nothing happens. `actor` is who and which way, for
+    /// the audit log, which keeps the subject because the draft is gone afterwards.
+    pub async fn delete_drafts(
+        &self,
+        ids: &[u64],
+        umfang: &Umfang,
+        confirm: bool,
+        actor: (Option<u64>, &str),
+        now: DateTime<Utc>,
+    ) -> Result<DraftDeletion, StoreError> {
+        let mut out = DraftDeletion::default();
+        let mut found = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for &id in ids.iter().filter(|&&id| seen.insert(id)) {
+            if !crate::rechte::versand_im_umfang(self, id, umfang).await? {
+                out.missing += 1;
+                continue;
+            }
+            let c = self.campaign(id).await?;
+            let draft = DraftRef {
+                id,
+                subject: c.subject,
+            };
+            if c.status != "draft" {
+                out.skipped.push(draft);
+            } else if c.tag_id.is_some() && *umfang != Umfang::Alle {
+                out.forbidden.push(draft);
+            } else {
+                found.push(draft);
+            }
+        }
+        if !confirm || !out.forbidden.is_empty() {
+            out.drafts = found;
+            return Ok(out);
+        }
+        let mut tx = self.pool().begin().await?;
+        for draft in found {
+            // nl-frei: checked above against `Umfang::versaende` (versand_im_umfang)
+            let gone = sqlx::query(
+                "DELETE FROM campaigns WHERE id = ? AND mandant_id = ? AND status = 'draft'",
+            )
+            .bind(draft.id)
+            .bind(self.mandant())
+            .execute(&mut *tx)
+            .await?;
+            // Released between reading and deleting.
+            if gone.rows_affected() == 0 {
+                out.skipped.push(draft);
+                continue;
+            }
+            crate::benutzer::protokollieren(
+                &mut *tx,
+                self.mandant(),
+                actor.0,
+                actor.1,
+                "campaign.delete",
+                ("campaign", Some(draft.id)),
+                &format!("„{}“", draft.subject),
+                now,
+            )
+            .await?;
+            out.drafts.push(draft);
+        }
+        tx.commit().await?;
+        Ok(out)
+    }
+
     /// Legt einen Entwurf im Standard-Newsletter des Kunden an (Kommandozeile) und liefert seine ID.
     pub async fn create_campaign(
         &self,

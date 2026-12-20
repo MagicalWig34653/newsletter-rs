@@ -41,6 +41,8 @@
 - `make draft-editor-images` – draft view, all states (`docs/bilder/draft-editor/`), also a browser test
 - `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
   also a browser test
+- `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
+  (`docs/bilder/draft-selection/`, not committed), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
