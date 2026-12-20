@@ -83,19 +83,20 @@
     busy = true;
     message = null;
     const r = await anfrage<{ mail?: boolean }>('POST', path, body, false, false, customer);
-    busy = false;
     confirm = null;
     // Cancelled: the fields must show the saved state again.
-    if (r.abgebrochen) return void load();
-    const ok = r.status === 200;
-    if (ok) {
-      editing = null;
-      adding = false;
+    if (!r.abgebrochen) {
+      const ok = r.status === 200;
+      if (ok) {
+        editing = null;
+        adding = false;
+      }
+      const text = ok ? done(r.daten) : (r.fehler ?? '');
+      message = text ? { art: ok ? 'ok' : 'fehler', text } : null;
     }
-    const text = ok ? done(r.daten) : (r.fehler ?? '');
-    message = text ? { art: ok ? 'ok' : 'fehler', text } : null;
-    // One's own customers also show in the switcher.
+    // Buttons stay disabled until the page shows the new state. One's own customers also show in the switcher.
     await Promise.all([load(), page?.own ? sitzungLaden() : null]);
+    busy = false;
   }
 
   const people = (tail: string) => `people/${encodeURIComponent(id)}/${tail}`;
@@ -213,7 +214,12 @@
 
 {#snippet value(label: string, field: 'name' | 'email', text: string)}
   <div>
-    <dt class="text-xs text-muted-foreground">{label}</dt>
+    <dt class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      {label}
+      {#if editing !== field && !page!.may.account}
+        <button type="button" class="cursor-pointer rounded-sm px-1 text-sm font-medium text-brand hover:underline" onclick={() => edit(field)} aria-label="{label} ändern">Ändern</button>
+      {/if}
+    </dt>
     <dd class="m-0">
       {#if editing === field}
         <form class="grid gap-2" onsubmit={save}>
@@ -227,12 +233,7 @@
           </div>
         </form>
       {:else}
-        <div class="flex items-center justify-between gap-2">
-          <span class="min-w-0 break-words [overflow-wrap:anywhere]">{text}</span>
-          {#if !page!.may.account}
-            <Button size="sm" variant="ghost" class="shrink-0 text-brand" onclick={() => edit(field)} aria-label="{label} ändern">Ändern</Button>
-          {/if}
-        </div>
+        <span class="break-words [overflow-wrap:anywhere]">{text}</span>
       {/if}
     </dd>
   </div>
@@ -284,46 +285,29 @@
       <p class="m-0 mb-3 text-sm text-muted-foreground">{page.may.account}</p>
     {/if}
 
-    <div class="grid items-start gap-3 lg:grid-cols-3">
-      <div class="grid min-w-0 gap-3">
-        <section class="rounded-xl border p-4" aria-label="Profil">
-          <h2 class="m-0 mb-2 text-base">Profil</h2>
-          <dl class="m-0 grid gap-2 text-sm">
-            {@render value('Name', 'name', person.name)}
-            {@render value('E-Mail-Adresse', 'email', person.email)}
-            <div>
-              <dt class="text-xs text-muted-foreground">Angelegt</dt>
-              <dd class="m-0">{datum(person.created_at)}{page.created_by ? ` von ${page.created_by}` : ''}</dd>
-            </div>
-            <div>
-              <dt class="text-xs text-muted-foreground">Letzte Anmeldung</dt>
-              <dd class="m-0">{person.last_login_at ? zeit(person.last_login_at) : 'noch nie'}</dd>
-            </div>
-          </dl>
-          {#if page.may.manages_all}
-            <label class="mt-3 flex items-start gap-2 text-sm">
-              <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" disabled={busy} checked={person.manages_all} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = person!.manages_all; askManagesAll(on); }} />
-              <span>Verwaltet alle Kunden<span class="block text-xs text-muted-foreground">Darf bei jedem Kunden alles, auch ohne Gruppe.</span></span>
-            </label>
-          {/if}
-        </section>
-
-        <section class="rounded-xl border p-4" aria-label="Verlauf">
-          <h2 class="m-0 mb-2 text-base">Verlauf</h2>
-          {#if page.activity.length}
-            <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
-              {#each page.activity as a, i (i)}
-                <li>
-                  {AUDIT_LABELS[a.action] ?? 'Sonstige Änderung'}
-                  <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="m-0 text-sm text-muted-foreground">Noch keine Einträge.</p>
-          {/if}
-        </section>
-      </div>
+    <!-- Four columns on a desktop window, so that nothing needs vertical scrolling. -->
+    <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+      <section class="min-w-0 rounded-xl border p-4" aria-label="Profil">
+        <h2 class="m-0 mb-2 text-base">Profil</h2>
+        <dl class="m-0 grid gap-2 text-sm">
+          {@render value('Name', 'name', person.name)}
+          {@render value('E-Mail-Adresse', 'email', person.email)}
+          <div>
+            <dt class="text-xs text-muted-foreground">Angelegt</dt>
+            <dd class="m-0">{datum(person.created_at)}{page.created_by ? ` von ${page.created_by}` : ''}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-muted-foreground">Letzte Anmeldung</dt>
+            <dd class="m-0">{person.last_login_at ? zeit(person.last_login_at) : 'noch nie'}</dd>
+          </div>
+        </dl>
+        {#if page.may.manages_all}
+          <label class="mt-3 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" disabled={busy} checked={person.manages_all} onchange={(e) => { const on = e.currentTarget.checked; e.currentTarget.checked = person!.manages_all; askManagesAll(on); }} />
+            <span>Verwaltet alle Kunden<span class="block text-xs text-muted-foreground">Darf bei jedem Kunden alles, auch ohne Gruppe.</span></span>
+          </label>
+        {/if}
+      </section>
 
       <section class="min-w-0 rounded-xl border p-4" aria-label="Anmeldung und Geräte">
         <h2 class="m-0 mb-2 text-base">Anmeldung und Geräte</h2>
@@ -364,9 +348,9 @@
         {#if !page.own}
           <div class="mt-3 grid gap-2">
             {#if !page.may.account}
-              <Button variant="outline" size="sm" disabled={busy} onclick={askSignOut}>Von allen Geräten abmelden</Button>
+              <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={askSignOut}>Von allen Geräten abmelden</Button>
               {#if !person.blocked}
-                <Button variant="outline" size="sm" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).`)}>{person.set_up ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).`)}>{person.set_up ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
               {/if}
             {/if}
             {#if person.blocked}
@@ -416,6 +400,22 @@
           Gruppen gelten sofort. Sie bestimmen, was die Person darf.
           {#if !superadmin && page.may.remove}„Entfernen“ heißt: Die Person gehört nicht mehr zu {app.sitzung?.mandant.name}.{/if}
         </p>
+      </section>
+
+      <section class="min-w-0 rounded-xl border p-4" aria-label="Verlauf">
+        <h2 class="m-0 mb-2 text-base">Verlauf</h2>
+        {#if page.activity.length}
+          <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
+            {#each page.activity as a, i (i)}
+              <li>
+                {AUDIT_LABELS[a.action] ?? 'Sonstige Änderung'}
+                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">Noch keine Einträge.</p>
+        {/if}
       </section>
     </div>
   {/if}

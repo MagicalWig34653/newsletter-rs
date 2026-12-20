@@ -109,7 +109,7 @@ await p.goto(`${BASE}/verwaltung/personen`);
 await h1('Personen & Rechte');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
-assert.equal(await p.getByRole('button', { name: /ändern|sperren|entfernen|Einrichtungslink|Einladung erneut/ }).count(), 0, 'second way to change a person');
+assert.deepEqual(await p.locator('main').getByRole('button', { name: /ändern|sperren|entfernen|Einrichtungslink|Einladung erneut/ }).allTextContents(), [], 'second way to change a person');
 await images('people-list');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().click();
 await h1('Mia Muster');
@@ -202,6 +202,7 @@ await p.getByRole('link', { name: 'Clara Chef bearbeiten' }).filter({ visible: t
 await h1('Clara Chef');
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByRole('button', { name: /^(Sperren|Name ändern|Von allen Geräten abmelden)$/ }).count(), 0, 'account actions on the own page');
+await fits('own page, set up and signed in');
 await images('person-own');
 
 // ---------------------------------------------------------------- Recipients, from the list
@@ -329,6 +330,13 @@ await h1('Tags');
 await button('„Kartenverkauf“ bearbeiten').waitFor();
 assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'button without the right');
 await images('without-right');
+await p.unroute(session);
+const withoutPeople = async (route) => {
+  const answer = await route.fetch();
+  const body = await answer.json();
+  await route.fulfill({ response: answer, json: { ...body, superadmin: false, rechte: body.rechte.filter((r) => r !== 'benutzer.verwalten') } });
+};
+await p.route(session, withoutPeople);
 await p.goto(BASE + address);
 await h1('Nicht freigegeben');
 await p.unroute(session);
