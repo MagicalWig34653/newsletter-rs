@@ -6949,4 +6949,13 @@ async fn z_rights_limits_for_granting_and_removing() {
         .unwrap();
     assert_eq!(gone["removed"], true, "{gone}");
     assert_eq!(gone["removable"], false, "{gone}");
+    let (status, v) = app
+        .v_post(
+            &lead,
+            "benutzer",
+            json!({"email": reader.email, "name": "Again", "gruppen": ["Reader"]}),
+        )
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert!(v.to_string().contains("wurde entfernt"), "{v}");
 }
