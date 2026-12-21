@@ -27,6 +27,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    ownPreview = false,
   }: {
     blocks: Block[] | null;
     html: string;
@@ -49,6 +50,8 @@
     htmlError?: string | null;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
     emptyNote?: string | null;
+    /** True where the page has no preview column of its own (the draft with blocks): the "Vorschau" tab stays on wide screens. */
+    ownPreview?: boolean;
   } = $props();
 
   type Mode = 'design' | 'text' | 'html' | 'preview';
@@ -274,7 +277,7 @@
   <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
-        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+        <button type="button" class="{tab} {m.id === 'preview' && editable && !ownPreview ? 'xl:hidden' : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
       {/each}
     </div>
     {#if editable}
