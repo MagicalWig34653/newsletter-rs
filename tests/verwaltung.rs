@@ -621,6 +621,15 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/gruppen/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "beschreibung": "Neu"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
+        ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/preview", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
@@ -685,7 +694,14 @@ async fn jede_route_genau_ein_recht() {
     let mut falsch = vec![];
     let mut ohne_zeile: Vec<String> = vec![];
     for (i, (m, p, id, recht, body, soll)) in routen.into_iter().enumerate() {
-        let pfad = p.replace("{id}", &id.to_string());
+        let kind = if p.ends_with("/enabled") {
+            "welcome"
+        } else {
+            "confirm"
+        };
+        let pfad = p
+            .replace("{id}", &id.to_string())
+            .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
@@ -897,6 +913,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/signup-mails/{key}/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
