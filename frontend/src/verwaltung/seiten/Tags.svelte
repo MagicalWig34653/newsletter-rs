@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, href, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -180,6 +181,7 @@
         <Dialog.Header>
           <Dialog.Title>{schritt === 'neu' ? 'Neuer Tag' : 'Tag bearbeiten'}</Dialog.Title>
         </Dialog.Header>
+        {#if schritt === 'bearbeiten' && gewaehlt}<p class="m-0 text-sm"><ObjectHistory type="tag" id={gewaehlt.id} back="/tags" backLabel="zu den Tags" /></p>{/if}
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>

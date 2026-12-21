@@ -2079,6 +2079,8 @@ pub fn spawn(
     tokio::spawn(async move {
         // The same background run tidies the media once an hour.
         let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
+        // Das Protokoll behält zwei Jahre; einmal am Tag werden ältere Einträge gelöscht.
+        let mut protokoll_bereinigt = DateTime::<Utc>::MIN_UTC;
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
@@ -2091,6 +2093,16 @@ pub fn spawn(
                 }
                 if let Err(e) = store.purge_previous_media(jetzt).await {
                     tracing::error!("dropping previous media versions: {e}");
+                }
+            }
+            if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {
+                protokoll_bereinigt = jetzt;
+                match crate::audit::purge(store.pool(), jetzt).await {
+                    Ok(n) if n > 0 => {
+                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;
