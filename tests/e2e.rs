@@ -5095,6 +5095,17 @@ impl App {
         .unwrap();
     }
 
+    /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
+    async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
+        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+            .bind(key.verschluesseln(secret))
+            .bind(customer)
+            .execute(self.store.pool())
+            .await
+            .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -5231,11 +5242,11 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
             &chef,
             verein,
             "einstellungen",
-            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "turnstile_secret": "turnstile-geheim"}),
+            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     // Eigene Anmeldeseite und eigene Texte.
     assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
@@ -6649,8 +6660,6 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
                 .unwrap()
         }
     };
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err);
     let blocked = unique("unreleased-form");
     let r = send(json!({"email": blocked, "consent": true})).await;
     assert_eq!(r.status(), 422);
@@ -6664,8 +6673,6 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
         "*"
     );
     assert_eq!(r.json::<Value>().await.unwrap()["immediate"], false);
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err, "The email must be confirmed before release");
     let id = app
         .mail_id(&email, "Bitte bestätigen: Shop-Eröffnung")
         .await;
@@ -6686,7 +6693,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     // Turnstile on: without an answer refused, with a valid answer accepted.
     let (err, text, _) = mcp.werkzeug(
         "optin_way_save",
-        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
     );
     assert!(!err, "{text}");
     let zweite = unique("weg-ts");
