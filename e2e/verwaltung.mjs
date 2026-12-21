@@ -893,7 +893,7 @@ await ohneKontaktLinks(p);
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/kunden', 'mandanten', 'Kunden', 'liste'],
+    ['/kunden', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
     ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
     ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
@@ -1722,23 +1722,23 @@ assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht übe
 // Mit nur einem Kunden gibt es keinen Umschalter.
 const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
-await nav(p, 'Kunden');
-await h1(p, 'Kunden');
+await nav(p, 'Newsletter');
+await h1(p, 'Newsletter');
 // Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
 for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
   await p.getByRole('button', { name: `${alt} umbenennen` }).click();
   await p.getByRole('dialog').getByLabel('Name').fill(neu);
   bestaetigungAltern();
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
-  await confirmWithPasskey('Sie benennen einen Kunden um.');
+  await confirmWithPasskey('Sie benennen einen Newsletter um.');
   await p.getByText(`Umbenannt in ${neu}.`).waitFor();
   await kopf(p).filter({ hasText: neu === 'Standard' ? 'Newsletter' : neu }).waitFor();
 }
-await p.getByRole('button', { name: 'Neuer Kunde' }).click();
+await p.getByRole('button', { name: 'Neuer Newsletter' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-await confirmWithPasskey('Sie legen einen Kunden an.', 'confirm-customer');
+await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
 await p.getByText('Beispielverein ist angelegt.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
@@ -1803,7 +1803,7 @@ await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
 await p.getByLabel('Akzentfarbe').fill('gruen');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Akzentfarbe: bitte in der Form').first().waitFor();
 assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Feld');
 // Farbe auch per Auswahlfeld; der Code daneben zieht mit.
@@ -1821,7 +1821,7 @@ await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
 const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
@@ -1907,7 +1907,7 @@ assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
-  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
   await p.getByText('Gespeichert.').waitFor();
   const s = await neueSeite();
   await s.goto(anmeldeseite);
@@ -1941,7 +1941,7 @@ await geraet(vp);
 await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'));
 await h1(vp, 'Übersicht');
 assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
-assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Kunden' }).count(), 0);
+assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Newsletter', exact: true }).count(), 0);
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
