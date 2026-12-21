@@ -412,7 +412,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“; Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich über ein Formular erneut einträgt; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();
@@ -444,7 +444,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
-                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image); Pflicht für Seiten", "items": {"type": "object"}},
+                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten", "items": {"type": "object"}},
                 "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
             })), "required": ["subject"]},
             "annotations": change(false)}),

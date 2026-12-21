@@ -91,6 +91,20 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
                         },
                         ctx,
                     ),
+                    Block::Columns {
+                        media,
+                        text,
+                        image_right,
+                        ..
+                    } => mail_blocks::render_part(
+                        &Block::Columns {
+                            media: *media,
+                            embed: false,
+                            text: text.clone(),
+                            image_right: *image_right,
+                        },
+                        ctx,
+                    ),
                     _ => mail_blocks::render_part(b, ctx),
                 },
                 Err(_) => String::new(),
@@ -107,5 +121,27 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
         // Nothing to send while a block is broken: no HTML that could carry its link.
         Err(text) => json!({"html": null, "text": null, "parts": parts,
                             "error": {"index": broken, "text": text}}),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConvertBody {
+    html: String,
+}
+
+/// Converting pasted HTML into blocks for the mail editor. Nothing is saved: the editor shows before and after,
+/// and "Übernehmen" puts the blocks into the mail, which is then saved like any other change.
+pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    let b: ConvertBody = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let ctx = match st.convert_context().await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Newsletter lesen", e),
+    };
+    match crate::mail_convert::convert(&b.html, &ctx) {
+        Ok(c) => ok(crate::mail_convert::answer(&c, &ctx)),
+        Err(text) => api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": text})),
     }
 }

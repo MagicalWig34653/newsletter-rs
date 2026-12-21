@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
+  import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, fassung, geheZu, href, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
@@ -35,6 +36,7 @@
     unzustellbar: boolean;
     neue_adresse: string | null;
     neue_adresse_abgelaufen: boolean;
+    notiz: string;
   };
   type Eintrag = { art: string; text: string; zeit: string; ip?: string | null; status?: string };
   type KontaktTag = { id: number; name: string; seit: string; herkunft: string };
@@ -68,6 +70,23 @@
   let frage = $state(false);
   let laeuft = $state(false);
   let ok = $state<string | null>(null);
+  let notiz = $state('');
+  let notizFehler = $state<string | null>(null);
+  let notizGespeichert = $state(false);
+  const darfNotiz = $derived(app.darf('kontakte.aendern'));
+
+  async function notizSpeichern() {
+    laeuft = true;
+    notizFehler = null;
+    notizGespeichert = false;
+    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/notiz`, { notiz });
+    laeuft = false;
+    if (r.abgebrochen) return;
+    if (r.status === 200) {
+      await laden();
+      notizGespeichert = true;
+    } else notizFehler = r.fehler;
+  }
 
   /** Gone for good: back to the list, which says what happened. */
   function removed(d: ContactDeletion) {
@@ -84,6 +103,7 @@
     const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
+      notiz = k.notiz ?? '';
       app.detail = k.email;
       verlauf = r.daten.verlauf;
       tags = r.daten.tags ?? [];
@@ -273,6 +293,25 @@
             </li>
           {/each}
         </ul>
+      {/if}
+    </section>
+    <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="notiz">
+      <h2 id="notiz" class="text-base">Notiz</h2>
+      {#if darfNotiz}
+        <form onsubmit={(e) => { e.preventDefault(); void notizSpeichern(); }} class="grid gap-3">
+          <Feld id="notiz-text" titel="Notiz zu dieser Adresse" hinweis="Nur für Sie und Ihr Team. Die Person sieht die Notiz nie." fehler={notizFehler}>
+            <Textarea id="notiz-text" rows={3} maxlength={2000} bind:value={notiz} oninput={() => { notizGespeichert = false; notizFehler = null; }} aria-describedby={notizFehler ? 'notiz-text-hinweis notiz-text-fehler' : 'notiz-text-hinweis'} />
+          </Feld>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" class="justify-self-start" disabled={laeuft || notiz.trim() === (k.notiz ?? '').trim()}>{laeuft ? 'Wird gespeichert …' : 'Notiz speichern'}</Button>
+            {#if notizGespeichert}<span class="text-sm text-muted-foreground" role="status">Notiz gespeichert.</span>{/if}
+          </div>
+        </form>
+      {:else if k.notiz}
+        <p class="m-0 text-sm whitespace-pre-line [overflow-wrap:anywhere]">{k.notiz}</p>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Sie dürfen die Notiz ansehen, aber nicht ändern.</p>
+      {:else}
+        <p class="m-0 text-sm text-muted-foreground">Keine Notiz an dieser Adresse.</p>
       {/if}
     </section>
   </div>

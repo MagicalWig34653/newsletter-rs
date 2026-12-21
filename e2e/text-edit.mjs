@@ -1,0 +1,207 @@
+// Browser E2E: "Text ändern" (card 51A9F673). A mail pasted from another program: click into a text, type, change a
+// link; the test mail in Mailpit shows the new text and the rest of the HTML as it was. Typed markup stays text,
+// a script address is refused, each change can be taken back, the mail's own script never runs.
+// Run through scripts/e2e.sh (fresh database, own instance; sets BASE, MAILPIT_API, VERWALTER_LINK).
+// With TEXT_EDIT_IMAGES=<dir> it also writes the pictures of every state, light and dark, computer and phone.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { mailJa, warte } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, TEXT_EDIT_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && API && VERWALTER_LINK, 'BASE, MAILPIT_API or VERWALTER_LINK missing');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const EDITOR = 'redaktion@example.test';
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+// As another program writes it: table layout, styles, an Outlook comment, entities, and a script that must not run.
+const FOREIGN = `<!DOCTYPE html>
+<html><head><style>body{margin:0;background:#f4f1ea}td{font-family:Georgia,serif}</style></head>
+<body><!--[if mso]><table><tr><td><![endif]-->
+<table role="presentation" width="100%" style="max-width:600px;margin:0 auto;background:#ffffff"><tr><td style="padding:32px;color:#1f2937">
+    <h1 style="margin:0 0 16px;font-size:26px;color:#0054a3">Sprechstunde im Winter</h1>
+    <p style="font-size:16px;line-height:1.6">Liebe Patientinnen &amp; Patienten,
+    ab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.</p>
+    <p style="font-size:16px;line-height:1.6">Ihr Team der Beispielpraxis</p>
+    <p><a href="https://example.test/zeiten?jahr=2027&amp;ort=1" style="display:inline-block;padding:10px 18px;background:#0054a3;color:#ffffff;text-decoration:none;border-radius:4px">Alle Zeiten ansehen</a></p>
+</td></tr></table><!--[if mso]></td></tr></table><![endif]--><script>document.title = 'script ran'</script></body></html>`;
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
+const p = await context.newPage();
+p.on('console', (m) => {
+  if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+  // The mail's own script is blocked on purpose (no allow-scripts, policy without scripts).
+  if (/Blocked script execution|Content Security Policy/.test(m.text())) return;
+  errors.push(m.text());
+});
+p.on('pageerror', (e) => errors.push(String(e)));
+const cdp = await context.newCDPSession(p);
+await cdp.send('WebAuthn.enable');
+await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+});
+await p.goto(VERWALTER_LINK);
+await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+
+const state = p.getByTestId('save-state');
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const editRegion = p.getByRole('region', { name: 'Text ändern' });
+const frame = p.frameLocator('iframe[title="Mail zum Ändern"]');
+const place = (text) => frame.locator('[data-edit-text]').filter({ hasText: text });
+const changes = p.getByTestId('text-edit-changes');
+
+async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], show = null, block = 'center') {
+  if (!IMAGES) return;
+  const before = p.viewportSize();
+  for (const [device, size] of sizes) {
+    await p.setViewportSize(size);
+    await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+    await frame.locator('[data-edit-text]').first().waitFor();
+    // The part the picture is about in the middle of the screen.
+    if (show) await show.evaluate((e, block) => e.scrollIntoView({ block }), block);
+    for (const scheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: scheme });
+      await warte(300);
+      await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(before);
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Rechner' }).click();
+}
+
+// ---------------------------------------------------------------- A draft with HTML from another program
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Sprechzeiten im Winter');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Liebe Patientinnen und Patienten,\n\nab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.\n\nIhr Team der Beispielpraxis');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+const mode = (name) => p.getByTestId('mail-editor').getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+assert.equal(await mode('Text ändern').count(), 0, 'no "Text ändern" before the mail has HTML');
+await mode('HTML').click();
+await p.getByLabel('HTML der Mail').fill(FOREIGN);
+await saved();
+
+// ---------------------------------------------------------------- Switch to "Text ändern": only texts and links are marked
+await mode('Text ändern').click();
+await editRegion.waitFor();
+// Lino 21.12.: no bold or italics here; the page says where they are before anyone looks for them.
+await editRegion.getByText('Fett und Kursiv gehen unter „HTML“.').waitFor();
+await place('Sprechstunde im Winter').waitFor();
+assert.equal(await frame.locator('[data-edit-text]').count(), 4, 'heading, two paragraphs and the link label');
+assert.equal(await frame.locator('[data-edit-text]').first().getAttribute('contenteditable'), 'true');
+assert.equal(await frame.locator('h1').evaluate((h) => getComputedStyle(h).color), 'rgb(0, 84, 163)', 'mail styles apply');
+assert.equal(await place('ab Montag gelten').evaluate((e) => getComputedStyle(e).whiteSpace), 'normal', 'source line breaks stay invisible');
+assert.notEqual(await frame.locator('html').evaluate((d) => d.ownerDocument.title), 'script ran', 'the mail script never runs');
+// The picture starts at the hint above the mail, so the mail itself is in view on the phone too.
+await image('text-aendern-offen', undefined, editRegion, 'start');
+// The mode switch on the phone: every label on one line.
+await image('text-aendern-umschalter', [['handy', PHONE]], p.getByRole('toolbar', { name: 'Mail bearbeiten' }));
+
+// ---------------------------------------------------------------- Type into a text; markup typed in stays text
+const paragraph = place('ab Montag gelten');
+await paragraph.click();
+await p.keyboard.press('ControlOrMeta+A');
+await p.keyboard.press('ControlOrMeta+B'); // no bold: the text stays plain text, and the page says why
+const blocked = p.getByTestId('text-edit-blocked');
+await blocked.filter({ hasText: 'Fett und Kursiv gehen unter „HTML“' }).waitFor();
+await p.keyboard.press('ControlOrMeta+I');
+await blocked.filter({ hasText: 'Fett und Kursiv gehen unter „HTML“' }).waitFor();
+assert.equal(await blocked.getAttribute('role'), 'status', 'the reason is read out');
+await p.keyboard.type('Liebe Patientinnen & Patienten, ab Dienstag gelten <b>neue</b> Zeiten: vormittags 8 bis 12 Uhr.');
+await p.keyboard.press('Enter'); // one text stays one text
+await blocked.filter({ hasText: 'Ein Text bleibt ein Absatz' }).waitFor();
+assert.equal(await frame.locator('[data-edit-text] :is(br, div, b, strong, span)').count(), 0, 'neither Enter nor bold adds markup');
+await changes.getByText('Geändert: 1 Text').waitFor();
+await saved();
+// The text version does not have this passage word for word: the page says so.
+await editRegion.getByText('so nicht in der Textfassung').waitFor();
+await image('text-aendern-gesperrt', undefined, editRegion, 'start');
+if (IMAGES) await place('ab Dienstag gelten').click();
+// Typing again clears the reason for the blocked key.
+await p.keyboard.type(' ');
+await p.keyboard.press('Backspace');
+await blocked.filter({ hasText: /^$/ }).waitFor();
+// The hint leads to the field it names.
+assert.equal(await editRegion.getByText('Feld „Text“').count(), 0, 'the field is called "Textfassung"');
+await editRegion.getByRole('button', { name: 'Zur Textfassung' }).click();
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'text', 'the text version has the focus');
+
+// ---------------------------------------------------------------- Change a heading and take it back
+await place('Sprechstunde im Winter').click();
+// Caret to the end of the heading (End does not move the caret on macOS).
+await place('Sprechstunde im Winter').evaluate((e) => e.ownerDocument.getSelection().collapse(e, e.childNodes.length));
+await p.keyboard.type(' 2027');
+await changes.getByText('Geändert: 2 Texte').waitFor();
+await changes.getByRole('listitem').filter({ hasText: 'Sprechstunde im Winter 2027' }).getByRole('button', { name: 'Zurücknehmen' }).click();
+await changes.getByText('Geändert: 1 Text').waitFor();
+assert.equal(await frame.locator('h1').innerText(), 'Sprechstunde im Winter');
+await saved();
+
+// ---------------------------------------------------------------- Change a link: a script address is refused
+await frame.getByRole('link', { name: 'Alle Zeiten ansehen' }).click();
+const linkField = p.getByLabel('Link-Adresse von „Alle Zeiten ansehen“');
+await linkField.waitFor();
+assert.equal(await linkField.inputValue(), 'https://example.test/zeiten?jahr=2027&ort=1');
+await linkField.fill('javascript:alert(1)');
+await p.getByRole('alert').filter({ hasText: 'keine Link-Adresse' }).waitFor();
+await image('text-aendern-link-fehler', [['rechner', DESKTOP]]);
+await linkField.fill('https://example.test/winter');
+await changes.getByText('Geändert: 1 Text, 1 Link').waitFor();
+await p.getByRole('alert').filter({ hasText: 'keine Link-Adresse' }).waitFor({ state: 'detached' });
+await saved();
+// A long address breaks at the edge only, never in the middle of "https".
+assert.equal(
+  await changes.getByRole('listitem').filter({ hasText: 'Link' }).locator('span').first().evaluate((e) => getComputedStyle(e).wordBreak),
+  'normal',
+);
+// The list with its whole hint about the text version in view.
+await image('text-aendern-geaendert', undefined, editRegion.getByRole('button', { name: 'Zur Textfassung' }));
+await p.getByRole('button', { name: 'Fertig' }).click();
+
+// ---------------------------------------------------------------- The test mail shows the new text, the rest unchanged
+await mode('HTML').click();
+const html = await p.getByLabel('HTML der Mail').inputValue();
+const expected = FOREIGN.replace(
+  'Liebe Patientinnen &amp; Patienten,\n    ab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.',
+  'Liebe Patientinnen &amp; Patienten, ab Dienstag gelten &lt;b&gt;neue&lt;/b&gt; Zeiten: vormittags 8 bis 12 Uhr.',
+).replace('https://example.test/zeiten?jahr=2027&amp;ort=1', 'https://example.test/winter');
+assert.equal(html, expected, 'only the typed text and the link changed');
+await mode('Text ändern').click();
+await place('ab Dienstag gelten').waitFor();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+let mailHtml = '';
+for (let i = 0; i < 200 && !mailHtml; i++) {
+  const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+  const m = (sr.messages ?? []).find((x) => x.Subject.includes('Neue Sprechzeiten im Winter'));
+  if (m) mailHtml = (await (await fetch(`${API}/api/v1/message/${m.ID}`)).json()).HTML.replaceAll('\r\n', '\n');
+  else await warte(100);
+}
+assert.ok(mailHtml, 'test mail in Mailpit');
+const body = expected.slice(expected.indexOf('<!--[if mso]><table>'), expected.indexOf('<!--[if mso]></td>'));
+assert.ok(mailHtml.includes(body), `test mail has the changed mail byte for byte:\n${mailHtml}`);
+
+// ---------------------------------------------------------------- Phone: the same mode, the mail at phone width
+await p.setViewportSize(PHONE);
+await mode('Text ändern').scrollIntoViewIfNeeded();
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Handy' }).click();
+await place('ab Dienstag gelten').waitFor();
+// The frame is as tall as the mail: nothing to scroll inside it.
+const scrollsInside = () =>
+  p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => f.contentDocument.documentElement.scrollHeight - f.clientHeight);
+let inner = await scrollsInside();
+for (let i = 0; i < 20 && inner > 1; i++) inner = (await warte(100), await scrollsInside());
+assert.ok(inner <= 1, `the mail scrolls inside its frame by ${inner} px`);
+const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+assert.ok(overflow <= 0, `the page is wider than the phone by ${overflow} px`);
+
+assert.deepEqual(errors, [], 'no errors in the browser console');
+await browser.close();
+console.log('Text edit browser test green.');

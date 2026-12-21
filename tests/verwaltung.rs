@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/text-edit/{token}"),
     ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
@@ -524,7 +525,7 @@ async fn jede_route_genau_ein_recht() {
     // Two opt-in ways on the first tag: one to change, one to delete.
     let neuer_weg = |name: &str| newsletter::ways::WayInput {
         name: name.into(),
-        tag_id: tag,
+        tag_id: Some(tag),
         ..Default::default()
     };
     let weg = e.st.way_create(&neuer_weg("Formular")).await.unwrap();
@@ -580,10 +581,11 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/ways", 0, "newsletter.verwalten", json!({"name": "Neu", "tag_id": tag}), OK),
         ("POST", "/verwaltung/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
         ("POST", "/verwaltung/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
-        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), ZUSTAND),
+        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/notiz", k2, "kontakte.aendern", json!({"notiz": "Hinweis"}), OK),
         ("GET", "/verwaltung/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
         ("POST", "/verwaltung/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
@@ -597,8 +599,11 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
@@ -967,8 +972,12 @@ async fn audit_zeilen(e: &Env) -> i64 {
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
+    // "Text ändern" only computes; the draft page saves the result like any change (logged there).
+    "/verwaltung/api/versaende/text-edit",
+    "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/mail-blocks/render",
+    "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
 ];
@@ -987,10 +996,6 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
-    ),
-    (
-        "/verwaltung/api/ways/{id}/publish",
-        "optin_way_snippet_signup_sets_tag_after_confirmation",
     ),
     (
         "/verwaltung/api/tag-assignments/retry",
@@ -4177,5 +4182,19 @@ async fn overview_series_sends_need_the_send_right() {
     assert_eq!(
         e.get(None, "/verwaltung/api/overview/series").await.status,
         StatusCode::UNAUTHORIZED
+    );
+}
+
+/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
+/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+#[tokio::test]
+async fn administration_shows_images_of_a_pasted_mail() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let csp = r.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
+    assert_eq!(
+        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        newsletter::web::CSP,
     );
 }

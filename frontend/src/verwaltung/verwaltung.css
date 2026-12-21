@@ -304,6 +304,10 @@
     max-height: none;
     overflow: auto;
   }
+  /* The mail editor scrolls up and down only; scrolling a chosen block into view never shifts it sideways. */
+  .app-main:has(.page-scroll) .page-columns > .draft-edit {
+    overflow-x: hidden;
+  }
 
   /* The preview fills its column; the mail scrolls inside its frame. */
   .page-columns .preview {

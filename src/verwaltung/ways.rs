@@ -16,19 +16,27 @@ use serde_json::{Value, json};
 #[serde(default)]
 struct Body {
     name: String,
-    tag_id: u64,
+    tag_id: Option<u64>,
     turnstile: bool,
     turnstile_site_key: Option<String>,
+    /// Pasted secret key; empty or missing keeps the saved one.
+    turnstile_secret_key: Option<String>,
     integration: Option<Integration>,
     confirmation_mail: Option<bool>,
+    /// Free the new form for everyone right away, without the test.
+    publish: bool,
 }
 
-fn input(b: Body) -> Result<WayInput, Response> {
+fn input(a: &crate::web::App, b: Body) -> Result<WayInput, Response> {
     let e = WayInput {
         name: b.name,
         tag_id: b.tag_id,
         turnstile: b.turnstile,
         turnstile_site_key: b.turnstile_site_key,
+        turnstile_secret: crate::ways::seal_secret(
+            &a.o.schluessel,
+            b.turnstile_secret_key.as_deref(),
+        ),
         integration: b.integration,
         confirmation_mail: b.confirmation_mail,
     };
@@ -46,11 +54,19 @@ fn field_error((field, text): (&str, &str)) -> Response {
 fn way_error(what: &str, e: StoreError) -> Response {
     match e {
         StoreError::State(t) => {
-            let field = if t.contains("Tag") { "tag_id" } else { "name" };
-            api(
-                StatusCode::CONFLICT,
-                json!({"fehler": t, "feld": field, "field": field}),
-            )
+            let field = if t.contains("Tag") {
+                "tag_id"
+            } else if t.contains("Secret Key") {
+                "turnstile_secret"
+            } else {
+                "name"
+            };
+            let status = if field == "turnstile_secret" {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                StatusCode::CONFLICT
+            };
+            api(status, json!({"fehler": t, "feld": field, "field": field}))
         }
         e => store_fehler(what, e),
     }
@@ -61,7 +77,7 @@ fn way_error(what: &str, e: StoreError) -> Response {
 pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&str>) -> Value {
     let mut v = json!(w);
     v["snippet"] = json!(crate::ways::snippet(public_url, w, protection));
-    v["install_instructions"] = json!(crate::ways::install_instructions(w.integration));
+    v["install_instructions"] = json!(crate::ways::install_instructions(w, protection.is_some()));
     v["status"] = json!(w.status());
     v
 }
@@ -83,13 +99,20 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
 pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     let b: Body = koerper!(body);
-    let e = match input(b) {
+    let publish = b.publish;
+    let e = match input(&a, b) {
         Ok(e) => e,
         Err(r) => return r,
     };
     match a.o.store.fuer(s.mandant).way_create(&e).await {
         Ok(id) => {
             log(&a, &s, "form.create", ("form", Some(id)), &e.name).await;
+            if publish {
+                if let Err(error) = a.o.store.fuer(s.mandant).way_publish(id).await {
+                    return way_error("Publish opt-in form", error);
+                }
+                log(&a, &s, "form.publish", ("form", Some(id)), "").await;
+            }
             ok(json!({"id": id}))
         }
         Err(e) => way_error("Create opt-in form", e),
@@ -104,7 +127,7 @@ pub(super) async fn update(
 ) -> Response {
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     let b: Body = koerper!(body);
-    let e = match input(b) {
+    let e = match input(&a, b) {
         Ok(e) => e,
         Err(r) => return r,
     };

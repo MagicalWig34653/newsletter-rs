@@ -342,6 +342,18 @@ assert.match(await mail('chef@example.test', `[Test] ${systemSubject}`), /test-m
 await publish.click();
 await p.getByText(/Neue Anfragen bekommen Ihren eigenen Text/).waitFor();
 
+// ---------------------------------------------------------------- system mail "Schon angemeldet": for a known address entering a form
+await open('Schon angemeldet');
+await h1(p, 'Schon angemeldet');
+assert.match(await textField.inputValue(), /Sie sind bereits angemeldet/);
+await p.getByText(/Geht raus, wenn sich jemand über ein Formular einträgt/).waitFor();
+const knownSubject = `Schon dabei ${run}`;
+await subjectField.fill(knownSubject);
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+assert.match(await mail('chef@example.test', `[Test] ${knownSubject}`), /Sie sind bereits angemeldet/);
+await nav(p, 'Mails an Leser');
+
 await changePage('Abgemeldet', `Schade ${run}`, 'Sie bekommen keine Mails mehr von uns.');
 await reader.goto(`${BASE}/abmelden`);
 await reader.fill('#email', email);

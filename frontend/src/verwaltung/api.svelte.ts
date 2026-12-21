@@ -167,6 +167,8 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
   if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
   if (f === 'sitzung') return 'Bitte neu anmelden.';
+  // The server refuses an oversized upload before reading it, so no message of its own comes with it.
+  if (status === 413 && !f) return 'Die Datei ist zu groß. Bitte in kleinere Dateien aufteilen.';
   // Bei 5xx nur dann der allgemeine Text, wenn der Server keinen verständlichen mitschickt (z. B. Mailserver nicht erreichbar).
   if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
   return f || 'Das hat nicht geklappt.';
