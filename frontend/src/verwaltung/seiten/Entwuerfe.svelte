@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Checkbox } from '$lib/components/ui/checkbox';
@@ -22,6 +22,8 @@
   let notice = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(app.meldung);
   app.meldung = null;
 
+  let noticeBox = $state<HTMLElement | null>(null);
+
   const selection = new Selection();
   // Only drafts this person may edit have a tick.
   const editable = $derived((liste ?? []).filter((v) => v.editable).map((v) => v.id));
@@ -36,13 +38,26 @@
   }
   onMount(laden);
 
+  // A result belongs to the action that made it: a new tick or action ends it.
+  const toggle = (id: number, on: boolean) => { notice = null; selection.toggle(id, on); };
+  const toggleAll = (on: boolean) => { notice = null; selection.toggleAll(editable, on); };
+  const clear = () => { notice = null; selection.clear(); };
+
   async function reload() {
     selection.clear();
     await laden();
   }
+  // The button that was used is gone with the selection: keyboard focus goes to the result, or to the page.
   async function deleted(result: Deletion) {
-    notice = deletionMessage(result);
     await reload();
+    notice = deletionMessage(result);
+    await tick();
+    noticeBox?.focus({ preventScroll: true });
+  }
+  async function assigned() {
+    notice = null;
+    await reload();
+    document.getElementById('inhalt')?.focus({ preventScroll: true });
   }
 </script>
 
@@ -54,7 +69,7 @@
   {/snippet}
 </Kopf>
 
-{#if notice}<div class="mb-4"><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
+{#if notice}<div class="mb-4 outline-none" tabindex="-1" bind:this={noticeBox}><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
 
 <div class="page-fill">
   {#if fehler}
@@ -69,23 +84,15 @@
     {#if editable.length}
       <label class="mb-2 flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
         <span class="flex w-11 shrink-0 justify-center">
-          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => selection.toggleAll(editable, on)} />
+          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
         </span>
         Alle auswählen
       </label>
     {/if}
-    <SelectionBar count={chosen.length} onclear={selection.clear}>
-      {#snippet actions()}
-        {#if app.darf('superadmin')}
-          <Assign type="campaign" size="default" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={reload} />
-        {/if}
-        <DeleteDrafts choice={chosen.map((v) => ({ id: v.id, subject: v.betreff }))} ondone={deleted} />
-      {/snippet}
-    </SelectionBar>
     <div class="page-scroll">
       <ul class="m-0 flex list-none flex-col gap-2 p-0">
         {#each liste as v (v.id)}
-          <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => selection.toggle(v.id, on)}>
+          <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
             <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
               <span class="min-w-0">
                 <span class="block truncate font-medium">{v.betreff}</span>
@@ -97,5 +104,13 @@
         {/each}
       </ul>
     </div>
+    <SelectionBar count={chosen.length} onclear={clear}>
+      {#snippet actions()}
+        {#if app.darf('superadmin')}
+          <Assign type="campaign" size="default" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={assigned} />
+        {/if}
+        <DeleteDrafts choice={chosen.map((v) => ({ id: v.id, subject: v.betreff }))} ondone={deleted} />
+      {/snippet}
+    </SelectionBar>
   {/if}
 </div>

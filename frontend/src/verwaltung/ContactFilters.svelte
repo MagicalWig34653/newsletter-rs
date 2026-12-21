@@ -9,7 +9,8 @@
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
 
-  type Values = Record<string, string>;
+  import { kindKeys, kindSentence, options, tagBuckets as buckets, type Values } from './filter-kinds';
+
   type Option = { id: number; name: string; anzahl?: number; count?: number };
   type Preview = { sentence: string; gesamt: number };
   let {
@@ -18,40 +19,17 @@
     apply,
     onTags,
   }: { values: Values; search: string; onTags: (ids: string[]) => void; apply: (next: Values) => void } = $props();
-  const buckets = [
-    ['tags_all', 'Muss alle haben'],
-    ['tags_any', 'Muss mindestens einen haben'],
-    ['tags_none', 'Darf keinen haben'],
-  ];
   const kinds: FilterKind[] = [
-    { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags, keys: buckets.map((b) => b[0]) },
-    { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users, keys: ['groups'] },
-    { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin, keys: ['sources'] },
-    { name: 'Status', hint: 'Zum Beispiel angemeldet oder unbestätigt', icon: CircleCheck, keys: ['statuses'] },
-    { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays, keys: ['signed_up_from', 'signed_up_to'] },
-    { name: 'Zustellbarkeit', hint: 'Ob die letzte Zustellung fehlgeschlagen ist', icon: Mail, keys: ['deliverable'] },
+    { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags },
+    { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users },
+    { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
+    { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
+    { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
     // Set by the draft's send column: a chip that can only be removed.
-    { name: 'Entwurf', hint: 'Wer einen Entwurf bekommt', icon: PencilLine, keys: ['campaign', 'campaign_part'], fixed: true },
-  ];
-  const options: Record<string, string[][]> = {
-    statuses: [
-      ['subscribed', 'Angemeldet'],
-      ['pending', 'Unbestätigt'],
-      ['unsubscribed', 'Abgemeldet'],
-      ['cleaned', 'Dauerhaft ausgeschlossen'],
-      ['none', 'Kein Newsletter'],
-      ['undeliverable', 'Unzustellbar'],
-    ],
-    sources: [
-      ['form', 'Anmeldeseite'],
-      ['staff', 'Verwaltung'],
-      ['import', 'Import'],
-    ],
-    deliverable: [
-      ['true', 'Zustellbar'],
-      ['false', 'Unzustellbar'],
-    ],
-  };
+    { name: 'Entwurf', hint: '', icon: PencilLine, fixed: true },
+    // Only reachable through old links: "Unzustellbar" is chosen under Status.
+    { name: 'Zustellbarkeit', hint: '', icon: Mail, fixed: true },
+  ].map((kind) => ({ ...kind, keys: kindKeys[kind.name] }));
   let tags = $state<Option[]>([]);
   let groups = $state<Option[]>([]);
   let loadError = $state('');
@@ -95,6 +73,10 @@
   }
   function selected(key: string) {
     return draft[key]?.split(',').filter(Boolean) ?? [];
+  }
+  // After a pick or a removal the person keeps working in the same bucket.
+  function stay(key: string) {
+    document.getElementById(key)?.focus();
   }
   function toggle(key: string, id: string) {
     const current = selected(key);
@@ -161,7 +143,7 @@
           ondragstart={(e) => e.dataTransfer?.setData('application/x-tag-id', id)}
           class="flex min-h-8 max-w-full items-center gap-1 rounded-md bg-accent px-2 text-accent-foreground [overflow-wrap:anywhere]"
           aria-label={name + ' entfernen'}
-          onclick={() => toggle(key, id)}>{name}<X size={14} class="shrink-0" /></button
+          onclick={() => { toggle(key, id); stay(key); }}>{name}<X size={14} class="shrink-0" /></button
         >
       {/each}
       <input
@@ -188,7 +170,7 @@
             type="button"
             class="flex min-h-10 w-full items-center justify-between gap-2 px-3 text-left hover:bg-accent [overflow-wrap:anywhere]"
             aria-label={tag.name + ' hinzufügen'}
-            onclick={() => toggle(key, String(tag.id))}>{tag.name}<span class="text-muted-foreground">{zahl(tag.anzahl ?? 0)}</span></button
+            onclick={() => { toggle(key, String(tag.id)); stay(key); }}>{tag.name}<span class="text-muted-foreground">{zahl(tag.anzahl ?? 0)}</span></button
           >
         {:else}
           <p class="m-2 text-muted-foreground">Kein weiterer passender Tag.</p>
@@ -206,7 +188,7 @@
   pick={edit}
   {remove}
   offered={(item) => (item.name !== 'Gruppe' || groups.length > 0) && (item.name !== 'Herkunft' || !!app.sitzung?.all_contacts)}
-  chip={(item) => item.name === 'Entwurf' ? `Entwurf ${values.campaign}: ${values.campaign_part === 'excluded' ? 'nicht dabei' : 'bekommt ihn'}` : item.name + (item.name !== 'Zeitraum' ? ' · ' + item.keys.reduce((n, k) => n + (values[k]?.split(',').length ?? 0), 0) : '')}
+  chip={(item) => kindSentence(item.name, values, tags, groups)}
   description={kind?.name === 'Tags'
     ? 'Wählen Sie für jedes Fach die passenden Tags. Leere Fächer zählen nicht.'
     : kind?.name === 'Zeitraum'

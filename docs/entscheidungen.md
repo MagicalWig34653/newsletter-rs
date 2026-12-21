@@ -2138,3 +2138,29 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **„Liste ansehen“ speichert zuerst** (`autosave.flush`), damit die Liste zur Auswahl auf dem Bildschirm passt.
 - **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
   Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
+
+## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
+
+- **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
+  eine Zeile, außer die Route ändert nichts (Vorschau) oder ihre Aktion hängt an einem eigenen Test, der sie benennt
+  (`OHNE_AENDERUNG_HIER`). Eine neue ändernde Route ohne Zeile fällt damit sofort auf.
+- **Anmeldungen** sind ein eigener Bereich „Anmeldungen“ im Katalog: angemeldet (mit Gerät), abgemeldet, Gerät
+  abgemeldet, alle anderen abgemeldet, Anmeldung fehlgeschlagen (mit Weg: Passkey, Passwort, Code, Bestätigung).
+  Je Kunde der Person eine Zeile.
+- **Keine Adresse des Besuchers** im Protokoll, auch nicht in den Einzelheiten. **Unbekannte Adressen** und unbekannte
+  Passkeys schreiben nichts: sie gehören keinem Kunden, und ein Angreifer könnte sonst das Protokoll füllen.
+- **Fehlversuche** laufen unter dem Handelnden „Nicht angemeldet“ (`actor = visitor`), mit der Person als Objekt, nicht
+  als Handelnde: sie hat sich nicht angemeldet.
+- **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
+
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.
