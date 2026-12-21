@@ -52,6 +52,7 @@ async function nav(p, name) {
 
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
+  'forms-recipient-second-form': 'Hier prüfen: Dieselbe Adresse trägt sich über ein zweites Formular ein; beide Wege stehen untereinander im Verlauf.',
   'forms-recipient-history': 'Hier prüfen: Im Verlauf steht, über welches Formular die Adresse kam, samt Tag.',
   'recipient-note': 'Hier prüfen: Die Notiz steht in einem eigenen Feld; darunter sagt der Hinweis, dass die Person sie nie sieht.',
   'forms-no-tag-setup': 'Hier prüfen: Ohne Tag bleibt „Kein Tag“ gewählt; der Hinweis sagt, dass die Person zum Newsletter angemeldet wird.',
@@ -708,6 +709,7 @@ try {
   await bilder(p, 'forms-recipient-tag');
   // The way of every entry stays in the history (card 2C527233).
   await p.getByText(`Eingetragen über das Formular „${domainName}“ · Tag „Kartenverkauf“`).waitFor();
+  await p.getByText('Verlauf', { exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await bilder(p, 'forms-recipient-history');
   // A note for staff on the address, saved and still there after reloading.
   const note = p.getByLabel('Notiz zu dieser Adresse');
@@ -770,6 +772,28 @@ try {
     await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
     await editor.getByRole('button', { name: 'Für alle freischalten' }).click();
     await formRow(plainName).getByText('Für alle frei', { exact: true }).waitFor();
+    // The same address comes in again through a second form: its way is a second line of the history, not a replacement.
+    const knownEmail = 'kartenverkauf-leser@example.test';
+    // The entries of one address count per minute (429 in the same window): wait for a fresh window.
+    await p.waitForTimeout(61_000);
+    const second = await neueSeite();
+    await second.goto(`http://127.0.0.1:${plainSite.address().port}/`);
+    await second.getByLabel('E-Mail-Adresse').fill(knownEmail);
+    await second.getByRole('checkbox').check();
+    await second.getByRole('button', { name: 'Eintragen' }).click();
+    await second.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach|Danke/ }).first().waitFor();
+    await second.context().close();
+    await p.keyboard.press('Escape');
+    await editor.waitFor({ state: 'hidden' });
+    await nav(p, 'Empfänger');
+    await p.getByRole('link', { name: knownEmail }).first().click();
+    await h1(p, knownEmail);
+    await p.getByText(`Eingetragen über das Formular „${plainName}“`).waitFor();
+    await p.getByText(`Eingetragen über das Formular „${domainName}“ · Tag „Kartenverkauf“`).waitFor();
+    await p.getByText('Verlauf', { exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await bilder(p, 'forms-recipient-second-form');
+    await nav(p, 'Formulare');
+    await h1(p, 'Formulare');
   } finally {
     plainSite.closeAllConnections();
     await new Promise((resolve) => plainSite.close(resolve));
