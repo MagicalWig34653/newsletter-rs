@@ -7,7 +7,7 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum, geheZu as navigate, href } from '../api.svelte';
+  import { anfrage, app, datum, geheZu as navigate, href, zeit } from '../api.svelte';
   import { encodeFile, MAX_DESCRIPTION, size, type MediaUse, type MediumDetail } from '../media';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
@@ -229,6 +229,36 @@
             {/if}
           {/if}
           {#if notice?.where === 'file'}<Meldung art={notice.art}>{notice.text}</Meldung>{/if}
+        </section>
+
+        <section class="rounded-xl border p-4" aria-labelledby="fetches-title">
+          <h2 id="fetches-title" class="mt-0 mb-2 text-base">Abrufe</h2>
+          {#if !medium.fetches.total}
+            <p class="m-0 text-sm text-muted-foreground">Keine Abrufe. Sobald jemand ein Bild in einer Mail anzeigen lässt, steht hier die Zahl.</p>
+          {:else}
+            {@const days = medium.fetches.per_day}
+            {@const top = Math.max(...days.map((d) => d.count))}
+            <p class="m-0 text-sm">
+              <strong>{medium.fetches.total.toLocaleString('de-DE')}</strong> {medium.fetches.total === 1 ? 'Abruf' : 'Abrufe'} insgesamt, zuletzt am {zeit(medium.fetches.last_at)}
+            </p>
+            <div
+              class="mt-3 flex h-16 items-end gap-0.5"
+              role="img"
+              aria-label={`Abrufe je Tag in den letzten 30 Tagen, am meisten ${top} an einem Tag`}
+            >
+              {#each days as day (day.day)}
+                <div
+                  class="min-h-px flex-1 rounded-t-sm {day.count ? 'bg-primary' : 'bg-muted'}"
+                  style="height: {day.count ? Math.max(6, (day.count / top) * 100) : 1}%"
+                  title="{datum(day.day)}: {day.count}"
+                ></div>
+              {/each}
+            </div>
+            <div class="mt-1 flex justify-between text-xs text-muted-foreground"><span>vor 30 Tagen</span><span>heute</span></div>
+          {/if}
+          <p class="mt-3 mb-0 text-xs text-muted-foreground">
+            Ein Abruf ist kein Öffnen: Mail-Programme laden Bilder auch vorab oder gar nicht, und dieselbe Person kann mehrfach zählen. Wer ein Bild abgerufen hat, sehen Sie nicht.
+          </p>
         </section>
 
         <section class="rounded-xl border p-4" aria-labelledby="uses-title">
