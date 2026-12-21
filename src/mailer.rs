@@ -16,6 +16,17 @@ pub struct Mail {
     pub headers: Vec<(String, String)>,
     /// HTML-Fassung; gesetzt ergibt das eine multipart/alternative-Mail.
     pub html: Option<String>,
+    /// Images sent inside the mail, referenced in the HTML as `cid:` (multipart/related).
+    pub inline: Vec<InlineImage>,
+}
+
+/// An image inside the mail (image block "einbetten").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineImage {
+    /// Content-ID without angle brackets, as in `cid:` of the HTML.
+    pub cid: String,
+    pub mime: String,
+    pub data: Vec<u8>,
 }
 
 /// Fehler beim Versand: vorübergehend (erneut versuchen) oder endgültig.
@@ -52,49 +63,6 @@ pub fn abmelde_text(liste: Option<&str>) -> String {
     match liste {
         Some(name) => format!("Von „{name}“ abmelden"),
         None => "Vom Newsletter abmelden".into(),
-    }
-}
-
-/// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen. `abos` (Name, Token) ist nur bei mehreren
-/// Newslettern gefüllt: dann je angemeldetem Newsletter ein Link und keine Ein-Klick-Kopfzeilen (welchen auch?).
-pub fn unsubscribe_link_mail(
-    sender_name: &str,
-    contact: &Contact,
-    public_url: &str,
-    abos: &[(String, String)],
-) -> Mail {
-    let (link, mut headers) = crate::links::unsubscribe(
-        public_url,
-        contact.unsubscribe_token.as_deref().unwrap_or_default(),
-    );
-    let text = if abos.is_empty() {
-        format!(
-            "Sie haben einen neuen Abmelde-Link für unseren Newsletter angefordert.\n\n\
-             Hier können Sie sich abmelden:\n\
-             {link}\n\n\
-             Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun."
-        )
-    } else {
-        headers.clear();
-        let links: Vec<String> = abos
-            .iter()
-            .map(|(name, token)| {
-                let link = crate::links::unsubscribe(public_url, token).0;
-                format!("{}:\n{link}", abmelde_text(Some(name)))
-            })
-            .collect();
-        format!(
-            "Sie haben neue Abmelde-Links angefordert.\n\n{}\n\n\
-             Wenn Sie die Newsletter weiter erhalten möchten, müssen Sie nichts tun.",
-            links.join("\n\n")
-        )
-    };
-    Mail {
-        to: contact.email.clone(),
-        subject: "Vom Newsletter abmelden".into(),
-        body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
-        headers,
-        html: None,
     }
 }
 
@@ -235,6 +203,7 @@ pub fn campaign_mail(
         body,
         headers,
         html,
+        inline: vec![],
     }
 }
 
@@ -307,8 +276,25 @@ pub fn build(
             HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
         b = b.raw_header(HeaderValue::new(name, v.clone()));
     }
+    use lettre::message::{Attachment, MultiPart, SinglePart};
     match &mail.html {
-        Some(html) => b.multipart(lettre::message::MultiPart::alternative_plain_html(
+        Some(html) if !mail.inline.is_empty() => {
+            // Embedded images: text | (HTML + images); the HTML refers to them by `cid:`.
+            let mut related = MultiPart::related().singlepart(SinglePart::html(html.clone()));
+            for img in &mail.inline {
+                let mime = ContentType::parse(&img.mime)
+                    .map_err(|e| format!("Bildtyp {:?}: {e}", img.mime))?;
+                related = related.singlepart(
+                    Attachment::new_inline(img.cid.clone()).body(img.data.clone(), mime),
+                );
+            }
+            b.multipart(
+                MultiPart::alternative()
+                    .singlepart(SinglePart::plain(mail.body.clone()))
+                    .multipart(related),
+            )
+        }
+        Some(html) => b.multipart(MultiPart::alternative_plain_html(
             mail.body.clone(),
             html.clone(),
         )),
@@ -477,7 +463,6 @@ mod tests {
     /// Der Weg heißt überall gleich („abmelden“): Mail-Fuß, Betreff, Abmeldeseite, Knopf und Ergebnis.
     #[test]
     fn der_abmeldeweg_nutzt_nur_ein_wort() {
-        let abos = [("Rezepte".to_string(), "def".to_string())];
         let mut texte = vec![
             (
                 "App.svelte",
@@ -486,7 +471,7 @@ mod tests {
             ("web.rs", include_str!("web.rs").to_string()),
             ("Abmelde-Link im Fuß", abmelde_text(None)),
         ];
-        for (liste, abos) in [(None, &[][..]), (Some("Rezepte"), &abos[..])] {
+        for liste in [None, Some("Rezepte")] {
             let url = "https://n.example.test";
             let w = crate::signup_mails::render(
                 &crate::signup_mails::default_template(
@@ -501,7 +486,17 @@ mod tests {
                 },
                 "t@example.test",
             );
-            let l = unsubscribe_link_mail("Beispielpraxis", &kontakt(), url, abos);
+            let l = crate::signup_mails::default_template(
+                crate::signup_mails::Kind::UnsubscribeLink,
+                liste.is_some(),
+                false,
+            );
+            let l = crate::signup_mails::render(
+                &l,
+                &crate::signup_mails::Values::default(),
+                &crate::signup_mails::Footer::default(),
+                "t@example.test",
+            );
             texte.push(("Willkommen", w.body));
             texte.push(("Abmeldelink-Mail", format!("{}\n{}", l.subject, l.body)));
         }
@@ -541,6 +536,7 @@ mod tests {
             body: "Hallo Welt äöü\n".into(),
             headers,
             html: None,
+            inline: vec![],
         });
         assert!(
             r.contains("From: Beispielpraxis <newsletter@example.test>"),
@@ -684,6 +680,34 @@ mod tests {
     }
 
     #[test]
+    fn embedded_images_make_a_related_part() {
+        let m = Mail {
+            to: "a@example.test".into(),
+            subject: "Bild".into(),
+            body: "Text".into(),
+            headers: vec![],
+            html: Some("<p><img src=\"cid:media-tok@newsletter\" alt=\"Logo\"></p>".into()),
+            inline: vec![InlineImage {
+                cid: "media-tok@newsletter".into(),
+                mime: "image/png".into(),
+                data: vec![137, 80, 78, 71],
+            }],
+        };
+        let r = raw(&m);
+        assert!(r.contains("multipart/alternative"), "{r}");
+        assert!(r.contains("multipart/related"), "{r}");
+        assert!(r.contains("Content-ID: <media-tok@newsletter>"), "{r}");
+        assert!(r.contains("Content-Disposition: inline"), "{r}");
+        assert!(r.contains("Content-Type: image/png"), "{r}");
+        // Without embedded images nothing changes.
+        let plain = raw(&Mail {
+            inline: vec![],
+            ..m
+        });
+        assert!(!plain.contains("multipart/related"), "{plain}");
+    }
+
+    #[test]
     fn newsletter_mit_html_ist_multipart_alternative() {
         let k = kampagne(Some(
             "<html><body><p>Hallo &amp; willkommen</p></body></html>",
@@ -743,6 +767,7 @@ mod tests {
             body: "b".into(),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         let cases = [
             Mail {

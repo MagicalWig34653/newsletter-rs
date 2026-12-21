@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
     ("POST", "/verwaltung/api/anmelden/passwort"),
@@ -583,6 +584,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
+        ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
@@ -952,6 +954,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/signup-mails/{key}/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2747,6 +2750,70 @@ async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_al
 // Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
 
 /// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
+/// The block builder asks the server for the HTML: the same function the mail is built with, with the
+/// customer's accent colour, one piece per block for the canvas and a message naming a broken block.
+#[tokio::test]
+async fn mail_blocks_render_like_the_mail() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let blocks = json!([
+        {"type": "heading", "text": "Sommerfest"},
+        {"type": "button", "label": "Anmelden", "url": "https://example.test/fest"}
+    ]);
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": blocks}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    let parsed = newsletter::mail_blocks::parse(&blocks.to_string()).unwrap();
+    assert_eq!(
+        v["html"],
+        newsletter::mail_blocks::render_html(
+            &parsed,
+            &newsletter::mail_blocks::Context::new("#0054a3")
+        )
+    );
+    assert_eq!(v["text"], newsletter::mail_blocks::render_text(&parsed));
+    assert_eq!(v["parts"].as_array().unwrap().len(), 2);
+    assert!(v["parts"][1].as_str().unwrap().contains(">Anmelden</a>"));
+    assert!(v["error"].is_null(), "{v}");
+
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": [{"type": "divider"}, {"type": "button", "label": "x", "url": "javascript:alert(1)"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    assert_eq!(v["error"]["index"], 1, "{v}");
+    assert!(
+        v["error"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Baustein 2 (Knopf)")
+    );
+    // A broken link never reaches the canvas.
+    assert!(
+        !v["parts"][1].as_str().unwrap().contains("javascript:"),
+        "{v}"
+    );
+
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": [{"type": "video"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
 async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
     let r = e.post_roh(Some(w), uri, body).await;
     assert_eq!(r.status.as_u16(), 428, "{}: {}", uri, r.body);
