@@ -4426,11 +4426,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("Newsletter anlegen", e),
     }
 }
 
@@ -4444,12 +4444,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("Newsletter umbenennen", e),
     }
 }
 

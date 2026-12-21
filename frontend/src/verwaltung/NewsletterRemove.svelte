@@ -17,7 +17,7 @@
     onclose,
     ondone,
   }: {
-    target: { id: number; name: string } | null;
+    target: { id: number; name: string; archived_at?: string | null } | null;
     onclose: () => void;
     ondone: (kind: 'deleted' | 'archived', name: string) => void;
   } = $props();
@@ -29,6 +29,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let downloadNote = $state<string | null>(null);
+  // An already deactivated newsletter cannot be deactivated again: only the delete is left.
+  const paused = $derived(!!target?.archived_at);
 
   $effect(() => {
     // Every time the dialog opens for a newsletter: start clean and read the numbers.
@@ -47,7 +49,8 @@
     });
   });
 
-  const ready = $derived(!!preview && typed.trim() === preview.name && understood && !busy);
+  // While mails are still going out nothing can be deleted: the button waits, the note above says why.
+  const ready = $derived(!!preview && preview.mails_in_flight === 0 && typed.trim() === preview.name && understood && !busy);
 
   async function download() {
     if (!target) return;
@@ -143,16 +146,24 @@
           <Checkbox bind:checked={understood} aria-label="Ich weiß: Das lässt sich nicht rückgängig machen." class="mt-0.5" />
           <span>Ich weiß: Das lässt sich nicht rückgängig machen.</span>
         </label>
-        <p class="m-0 text-sm text-muted-foreground">
-          Nur vorübergehend aufhören? „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben.
-        </p>
+        {#if paused}
+          <p class="m-0 text-sm text-muted-foreground">
+            Dieser Newsletter ist schon stillgelegt: Anmeldung und Versand stehen still. Mit „Wieder einschalten“ auf der Seite geht er zurück.
+          </p>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">
+            Nur vorübergehend aufhören? „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben.
+          </p>
+        {/if}
       {/if}
 
       {#if error}<Meldung>{error}</Meldung>{/if}
 
       <Dialog.Footer class="gap-2">
         <Button type="button" variant="outline" onclick={onclose}>Abbrechen</Button>
-        <Button type="button" variant="outline" disabled={busy || !preview} onclick={archive}>Stilllegen</Button>
+        {#if !paused}
+          <Button type="button" variant="outline" disabled={busy || !preview} onclick={archive}>Stilllegen</Button>
+        {/if}
         <Button type="submit" variant="destructive" disabled={!ready}>Endgültig löschen</Button>
       </Dialog.Footer>
     </form>
