@@ -1578,8 +1578,8 @@ async fn website_signup(
     store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
 }
 
-/// Vormerkung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Sie setzt
-/// nach der Bestätigung nur den Tag.
+/// Eintragung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Nach der
+/// Bestätigung setzt sie den Tag und meldet die Person beim Newsletter an (außer sie hat sich abgemeldet).
 async fn website_preregister(
     State(a): St,
     uri: axum::http::Uri,

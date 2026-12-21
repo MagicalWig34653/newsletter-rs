@@ -4416,7 +4416,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
             json!({"ergebnis": "bestaetigt"})
         );
     }
-    assert_eq!(app.contact(&neu).await.status, "ohne");
+    // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
+    assert_eq!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(app.contact(&hand).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 2);
 
@@ -4466,14 +4467,15 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         assert!(!err && text.contains(&neu), "{format}: {text}");
     }
 
-    // Ein Newsletter an alle erreicht die nur vorgemerkte Adresse nicht.
+    // Ein Newsletter an alle erreicht auch die, die sich über das Formular eingetragen haben.
     let betreff = format!("Neuigkeiten {}", unique("interesse"));
     let nl = app.newsletter(&betreff);
-    assert_eq!(app.freigeben(&nl).await, "1");
+    assert_eq!(app.freigeben(&nl).await, "2");
     app.warte_auf_bericht(&nl, |b| b["status"] == "done").await;
     app.mail_id(&hand, &betreff).await;
+    app.mail_id(&neu, &betreff).await;
     let an_neu = app.mails_an(&neu).await;
-    assert_eq!(an_neu.len(), 1, "nur die Vormerk-Mail: {an_neu:?}");
+    assert_eq!(an_neu.len(), 2, "Bestätigung und Newsletter: {an_neu:?}");
 
     // Austragen über den Link derselben Mail.
     let l = link(&mail, "/vormerkung/abmelden");

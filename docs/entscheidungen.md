@@ -2469,3 +2469,23 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
+
+## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
+- **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
+  sofort eingetragen wird), ist Abonnent des Newsletters und hat den Tag. Eine Person, die vorher nur vorgemerkt war
+  (Status „ohne“), wird dabei Abonnent; die Einwilligung der Eintragung (`tag_anmeldungen`) ist der Nachweis. Wer sich
+  abgemeldet hat, bereinigt oder noch unbestätigt ist, wird dadurch nicht wieder angemeldet. **Grund:** Tag-Personen sind
+  keine eigene Gruppe neben den Abonnenten (HITL 19:06, 19:18, 20:10); die Oberfläche zeigte sie als „kein Newsletter“.
+- **Wer eine Sendung bekommt:** nur Abonnenten, die die gewählten Tags haben (`reached` in `src/versand.rs`). Der
+  frühere Sonderweg „eigene Eintragung ohne Abo“ entfällt; auch der Versandlauf prüft das Abo vor jeder Mail. Wer sich
+  vom Newsletter abmeldet, bekommt keine Sendung mehr, auch keine an einen Tag.
+- **Das Austragen aus einer Tag-Mail** nimmt weiter die Tags der Mail weg und lässt das Abo; bei Abonnenten gehören
+  auch von Hand gesetzte Tags der Mail dazu (so war es schon für Abonnenten).
+- **Migration 0061:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
+  eingetragen) hat, den Eintrag nicht zurückgenommen hat und noch „ohne“ ist, wird Abonnent (Abo des Standard-Newsletters,
+  Nachweis aus dem Eintrag, `ohne_bestaetigung` falls ohne Mail). Nicht angefasst: Unbestätigte, Abgemeldete, Bereinigte,
+  von Mitarbeitern Zugewiesene (`staff`), Zurückgenommene. **Zahl** der betroffenen Adressen je Installation:
+  `SELECT COUNT(DISTINCT c.id) FROM contacts c JOIN tag_anmeldungen a ON a.contact_id = c.id JOIN contact_tags ct ON
+  ct.contact_id = c.id AND ct.tag_id = a.tag_id WHERE c.status = 'ohne' AND a.einwilligung_version <> 'staff' AND
+  a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1)` (vor dem Update zählbar).
+

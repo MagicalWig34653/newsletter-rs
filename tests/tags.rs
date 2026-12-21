@@ -256,6 +256,24 @@ impl Env {
         t
     }
 
+    /// A person who is only noted with the tag, without the newsletter (status „ohne“): as the import, the
+    /// assignment by staff and the versions before 0.17 made them. A form signup with a tag no longer does.
+    async fn noted_only(&self, email: &str, tag: &str) -> u64 {
+        self.eingetragen(email, tag).await;
+        for sql in [
+            "UPDATE contacts SET status = 'ohne', confirmed_at = NULL, confirm_ip = NULL, unsubscribe_token = NULL WHERE email = ?",
+            "UPDATE abos a JOIN contacts c ON c.id = a.contact_id SET a.status = 'ohne', a.confirmed_at = NULL, \
+             a.confirm_ip = NULL, a.unsubscribe_token = NULL WHERE c.email = ?",
+        ] {
+            sqlx::query(sql)
+                .bind(email)
+                .execute(self.st.pool())
+                .await
+                .unwrap();
+        }
+        self.id(email).await
+    }
+
     async fn mcp(&self, user: Option<u64>, werkzeug: &str, args: Value) -> (bool, Value, String) {
         let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                          "params": {"name": werkzeug, "arguments": args}});
@@ -577,10 +595,12 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         match vorher {
             Some(v) => assert_eq!(v, nachher, "{x}: Kontakt unverändert"),
             None => {
-                assert_eq!(nachher.status, "ohne");
+                // The signup through a form with a tag is a signup for the newsletter.
+                assert_eq!(nachher.status, "subscribed");
                 assert_eq!(nachher.source, "shop-seite");
                 assert_eq!(nachher.signup_ip.as_deref(), Some("198.51.100.7"));
-                assert!(nachher.signup_at.is_some() && nachher.confirmed_at.is_none());
+                assert!(nachher.signup_at.is_some() && nachher.confirmed_at.is_some());
+                assert!(nachher.unsubscribe_token.is_some(), "leaving must work");
             }
         }
     }
@@ -593,7 +613,8 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'ohne'")
             .await,
-        1
+        0,
+        "ein Tag-Formular meldet beim Newsletter an"
     );
     // Wer den Tag schon nachweislich hat, bekommt keine Mail.
     let n = e.sent().await.len();
@@ -715,7 +736,7 @@ async fn status_ohne_im_bestand() {
     let e = env().await;
     let w = e.verwalter().await;
     e.tag(&w, "Kartenverkauf").await;
-    e.eingetragen("nur@example.test", "kartenverkauf").await;
+    e.noted_only("nur@example.test", "kartenverkauf").await;
     let c = e.st.contact_by_email("nur@example.test").await.unwrap();
     assert_eq!(c.status, "ohne");
 
@@ -839,13 +860,19 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
         .ok();
     assert_eq!(l["gesamt"], 1);
     assert_eq!(l["empfaenger"][0]["email"], "nur@example.test");
-    assert_eq!(l["empfaenger"][0]["status"], "ohne");
+    assert_eq!(l["empfaenger"][0]["status"], "subscribed");
     assert_eq!(
         l["empfaenger"][0]["tags"],
-        json!([{"id": karten, "name": "Kartenverkauf", "newsletter": false, "state": "active"}])
+        json!([
+            {"id": null, "name": "Newsletter", "newsletter": true, "state": "active", "without_confirmation": false},
+            {"id": karten, "name": "Kartenverkauf", "newsletter": false, "state": "active"}
+        ])
     );
     let l = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?status=ohne")
+        .get(
+            Some(&w),
+            &format!("/verwaltung/api/empfaenger?status=subscribed&tag={karten}"),
+        )
         .await
         .ok();
     assert_eq!(l["gesamt"], 1);
@@ -876,7 +903,7 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
     let csv = e
         .get(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger.csv?tag={karten}&status=ohne"),
+            &format!("/verwaltung/api/empfaenger.csv?tag={karten}&status=subscribed"),
         )
         .await;
     assert_eq!(
@@ -1297,7 +1324,17 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     }
     assert_eq!(e.sent().await.len(), 0);
     let c = e.st.contact_by_email("a@example.test").await.unwrap();
-    assert_eq!(c.status, "ohne", "kein Newsletter");
+    assert_eq!(
+        c.status, "subscribed",
+        "ein Tag-Formular meldet beim Newsletter an"
+    );
+    assert_eq!(c.confirmed_at, None, "nicht als bestätigt ausgeben");
+    assert!(c.unsubscribe_token.is_some(), "Abmelden muss gehen");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'subscribed' AND ohne_bestaetigung = 1")
+            .await,
+        1
+    );
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE ohne_bestaetigung = 1 AND confirmed_at IS NULL AND offen IS NULL AND contact_id IS NOT NULL AND tag_name = 'Kurs' AND einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND signup_ip = '198.51.100.7' AND signup_at IS NOT NULL AND quelle = 'shop-seite'")
@@ -2054,7 +2091,8 @@ async fn send_to_a_tag_through_the_assistant() {
 }
 
 /// Two tags: who has which. Returns (shop, course).
-/// a: entered both; b: entered Shop; c: entered Kurs; d: entered Shop, Kurs set by hand; e: Shop set by hand only.
+/// a: entered both; b: entered Shop; c: entered Kurs; d: entered Shop, Kurs set by hand; e: Shop set by hand, left the
+/// newsletter.
 async fn two_tags(e: &Env, w: &Wer) -> (u64, u64) {
     let shop = e.tag(w, "Shop").await;
     let course = e.tag(w, "Kurs").await;
@@ -2076,8 +2114,11 @@ async fn two_tags(e: &Env, w: &Wer) -> (u64, u64) {
             e.st.contact_by_email(&format!("{who}@example.test"))
                 .await
                 .unwrap();
-        if let Some(token) = c.unsubscribe_token.as_deref() {
-            e.st.unsubscribe(token, e.t()).await.unwrap();
+        // e left the newsletter; d (who entered Shop) stays a subscriber.
+        if who == "e" {
+            e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
+                .await
+                .unwrap();
         }
         e.legacy_hand_tag(c.id, tag).await;
     }
@@ -2096,7 +2137,7 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     let both = json!([{"id": course, "name": "Kurs"}, {"id": shop, "name": "Shop"}]);
 
     // The draft shows the number for a not yet saved choice.
-    for (mode, recipients, without_proof) in [("any", 4, 1), ("all", 1, 1)] {
+    for (mode, recipients, without_proof) in [("any", 4, 1), ("all", 2, 0)] {
         let r = e
             .get(
                 Some(&w),
@@ -2165,13 +2206,13 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
         .await;
     assert_ne!(r.status, StatusCode::OK, "{}", r.body);
     let d = e.get(Some(&w), &one).await.ok();
-    assert_eq!(d["empfaenger_bei_freigabe"], 1);
+    assert_eq!(d["empfaenger_bei_freigabe"], 2);
 
     let (code, test_mail) = test_and_code(&e, &w, id).await;
     assert!(
         test_mail
             .body
-            .contains("an 1 Person mit den Tags „Kurs“ und „Shop“"),
+            .contains("an 2 Personen mit den Tags „Kurs“ und „Shop“"),
         "{}",
         test_mail.body
     );
@@ -2179,10 +2220,13 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
         .post(Some(&w), &format!("{one}/freigeben"), json!({"code": code}))
         .await
         .ok();
-    assert_eq!(n["sendungen"], 1);
+    assert_eq!(n["sendungen"], 2);
     let mails = run_delivery(&e).await;
-    assert_eq!(recipients_of(&mails), ["a@example.test"]);
-    let m = mails.iter().find(|m| m.subject == "Shop offen").unwrap();
+    assert_eq!(recipients_of(&mails), ["a@example.test", "d@example.test"]);
+    let m = mails
+        .iter()
+        .find(|m| m.subject == "Shop offen" && m.to == "a@example.test")
+        .unwrap();
     assert!(
         m.body.contains("für „Kurs“ und „Shop“ eingetragen"),
         "{}",
@@ -2283,7 +2327,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     }
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'a@example.test'").await, 0);
 
-    // The page names exactly what the click removes: a tag set by hand is neither named nor taken away.
+    // The page names exactly what the click removes.
     let hand = mails
         .iter()
         .find(|m| m.subject == "Shop offen" && m.to.starts_with("d@"))
@@ -2300,7 +2344,8 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
         .get(None, &format!("/api/interesse/abmelden?token={link}"))
         .await
         .ok();
-    assert_eq!(page["tag"], "Shop");
+    // d is a subscriber, so the tag set by hand would bring the mail again: named and taken away too.
+    assert_eq!(page["tag"], "Kurs und Shop");
     e.post(None, "/api/interesse/abmelden", json!({"token": link}))
         .await
         .ok();
@@ -2310,7 +2355,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     .fetch_all(e.st.pool())
     .await
     .unwrap();
-    assert_eq!(left, [course]);
+    assert!(left.is_empty(), "{left:?}");
 
     // With "and", a deleted tag leaves nobody.
     let id = e
@@ -2403,7 +2448,7 @@ async fn several_tags_through_the_assistant() {
         .await;
     assert!(!err, "{text}");
     assert!(
-        text.contains("1 Person mit den Tags „Kurs“ und „Shop“"),
+        text.contains("2 Personen mit den Tags „Kurs“ und „Shop“"),
         "{text}"
     );
     let id = d["id"].as_u64().unwrap();
@@ -2484,7 +2529,7 @@ impl Env {
             .await
             .unwrap();
         if let Err(e) = self.st.approve_campaign(id, self.t()).await {
-            assert!(e.to_string().contains("selbst dafür eingetragen"), "{e}");
+            assert!(e.to_string().contains("den Newsletter abonniert"), "{e}");
             return Vec::new();
         }
         let _ = w;
@@ -2694,9 +2739,8 @@ async fn newsletter_tag_is_the_subscription_itself() {
     let e = env().await;
     let w = e.verwalter().await;
     let shop = e.tag(&w, "Shop").await;
-    // A person who only entered a tag: confirmed themselves, but no newsletter.
-    e.eingetragen("interested@example.test", "shop").await;
-    let interested = e.id("interested@example.test").await;
+    // A person who is only noted with a tag, without the newsletter.
+    let interested = e.noted_only("interested@example.test", "shop").await;
     let left = e.subscriber("left@example.test").await;
     e.st.abmelden_im_umfang(left, &newsletter::rechte::Umfang::Alle, e.t())
         .await
@@ -3071,7 +3115,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     e.eingetragen("self@example.test", "kurse").await;
     e.eingetragen("interested@example.test", "kurse").await;
     e.subscriber("untagged@example.test").await;
-    // Only preregistered (for another tag): the hand-set tag gives no consent.
+    // Signed up through a form for another tag: a subscriber, so the tag set by hand counts.
     e.eingetragen("other-only@example.test", "sonstiges").await;
     let only = e.id("other-only@example.test").await;
     e.legacy_hand_tag(only, tag).await;
@@ -3084,7 +3128,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
     assert_eq!(
         choices["tags"][0],
-        json!({"id": tag, "name": "Kurse", "recipients": 4, "without_proof": 3})
+        json!({"id": tag, "name": "Kurse", "recipients": 5, "without_proof": 2})
     );
 
     let draft = json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tags": [tag]});
@@ -3100,7 +3144,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
         .ok();
     assert_eq!(
         (&d["empfaenger_bei_freigabe"], &d["without_proof"]),
-        (&json!(4), &json!(3))
+        (&json!(5), &json!(2))
     );
 
     // Preview and test mail show the footer a subscriber gets: the tag is only a filter.
@@ -3113,7 +3157,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     assert!(!text.contains("eingetragen"), "{text}");
     let (code, test_mail) = test_and_code(&e, &w, id).await;
     assert!(
-        test_mail.body.contains("an 4 Personen mit dem Tag „Kurse“"),
+        test_mail.body.contains("an 5 Personen mit dem Tag „Kurse“"),
         "{}",
         test_mail.body
     );
@@ -3133,8 +3177,8 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
         )
         .await;
     assert!(!err, "{text}");
-    assert!(text.contains("4 Personen mit dem Tag „Kurse“"), "{text}");
-    assert!(text.contains("3 weitere Personen"), "{text}");
+    assert!(text.contains("5 Personen mit dem Tag „Kurse“"), "{text}");
+    assert!(text.contains("2 weitere Personen"), "{text}");
 
     let released = e
         .post(
@@ -3144,7 +3188,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
         )
         .await
         .ok();
-    assert_eq!(released["sendungen"], 4);
+    assert_eq!(released["sendungen"], 5);
     let mails = run_delivery(&e).await;
     assert_eq!(
         recipients_of(&mails),
@@ -3152,11 +3196,16 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
             "hand@example.test",
             "imported@example.test",
             "interested@example.test",
+            "other-only@example.test",
             "self@example.test"
         ]
     );
     let mail_to = |who: &str| mails.iter().find(|m| m.to == who).unwrap();
-    for who in ["imported@example.test", "hand@example.test"] {
+    for who in [
+        "imported@example.test",
+        "hand@example.test",
+        "other-only@example.test",
+    ] {
         let m = mail_to(who);
         assert!(m.body.contains("abonniert haben"), "{}", m.body);
         assert!(!m.body.contains("/vormerkung/"), "{}", m.body);
@@ -3178,6 +3227,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
         [
             "hand@example.test",
             "interested@example.test",
+            "other-only@example.test",
             "self@example.test"
         ]
     );
@@ -3212,7 +3262,8 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
     let w = e.verwalter().await;
     let shop = e.tag(&w, "Shop").await;
     let courses = e.tag(&w, "Kurse").await;
-    // A subscriber and a preregistered person, both entered themselves for the shop and carry a hand-set tag.
+    // Two subscribers (one signed up through the shop form only), both entered themselves for the shop and carry a
+    // hand-set tag.
     e.subscriber("self@example.test").await;
     e.eingetragen("self@example.test", "shop").await;
     e.eingetragen("interested@example.test", "shop").await;
@@ -3257,14 +3308,14 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         async move { e.st.contact_by_email(who).await.unwrap().status }
     };
     assert_eq!(status("self@example.test").await, "subscribed");
-    // Without a subscription the hand-set tag never causes a mail, so it stays with the person.
+    // A person who signed up through a form is a subscriber: every tag that would bring the mail again goes.
     assert_eq!(
         e.zahl(
             "SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
              WHERE c.email = 'interested@example.test'"
         )
         .await,
-        1
+        0
     );
 }
 
@@ -3287,5 +3338,155 @@ async fn a_tag_send_reaches_only_subscribers_of_its_newsletter() {
     assert_eq!(
         e.send_to_tag(&w, tag, "Nur der erste").await,
         ["first@example.test"]
+    );
+}
+
+/// A signup through a form with a tag is a signup for the newsletter (HITL 20.12.): the person is a subscriber with the
+/// tag, a send to everybody reaches them, and leaving the newsletter ends every send, tag sends included.
+#[tokio::test]
+async fn a_form_signup_with_a_tag_is_a_subscriber_and_leaving_ends_every_send() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    e.eingetragen("form@example.test", "shop").await;
+    e.eingetragen("other@example.test", "shop").await;
+
+    let c = e.st.contact_by_email("form@example.test").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+    assert!(c.confirmed_at.is_some());
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'subscribed'")
+            .await,
+        2
+    );
+    let list = e
+        .get(Some(&w), "/verwaltung/api/empfaenger?status=subscribed")
+        .await
+        .ok();
+    assert_eq!(list["empfaenger"].as_array().unwrap().len(), 2, "{list}");
+
+    // A send to the tag reaches both.
+    assert_eq!(
+        e.send_to_tag(&w, tag, "Mit Tag").await,
+        ["form@example.test", "other@example.test"]
+    );
+
+    // Leaving the newsletter: nothing reaches this person any more, also not a send to the tag.
+    e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    assert_eq!(
+        e.send_to_tag(&w, tag, "Nach dem Abmelden").await,
+        ["other@example.test"]
+    );
+    // Signing up through a form with a tag again does not sign them up for the newsletter again.
+    e.tag(&w, "Kurs").await;
+    e.eingetragen("form@example.test", "kurs").await;
+    assert_eq!(
+        e.st.contact_by_email("form@example.test")
+            .await
+            .unwrap()
+            .status,
+        "unsubscribed"
+    );
+}
+
+/// The rows before this version: whoever entered a tag through a form and confirmed it, but stayed „ohne“, becomes a
+/// subscriber. Not touched: the unconfirmed, who left, were cleaned, a staff member noted or took the entry back.
+#[tokio::test]
+async fn the_update_makes_confirmed_tag_entries_subscribers_and_leaves_everybody_else_alone() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Shop").await;
+    let mut sql = vec![];
+    for (mail, status, version, confirmed, withdrawn) in [
+        ("confirmed", "ohne", "v-7", true, false),
+        ("unconfirmed", "ohne", "v-7", false, false),
+        ("staff", "ohne", "staff", false, false),
+        ("withdrawn", "ohne", "v-7", true, true),
+        ("left", "unsubscribed", "v-7", true, false),
+        ("cleaned", "cleaned", "v-7", true, false),
+    ] {
+        sql.push(format!(
+            "INSERT INTO contacts (mandant_id, email, status, source) VALUES (1, '{mail}@example.test', '{status}', 'x')"
+        ));
+        sql.push(format!(
+            "INSERT INTO abos (contact_id, newsletter_id, status) SELECT c.id, n.id, IF(c.status = 'cleaned', 'unsubscribed', c.status) \
+             FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id WHERE c.email = '{mail}@example.test'"
+        ));
+        sql.push(format!(
+            "INSERT INTO contact_tags (contact_id, tag_id, seit, herkunft) SELECT c.id, t.id, '2026-12-01 10:00:00', 'formular' \
+             FROM contacts c JOIN tags t ON t.mandant_id = c.mandant_id WHERE c.email = '{mail}@example.test'"
+        ));
+        sql.push(format!(
+            "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, contact_id, email, token, einwilligung_version, quelle, \
+             signup_at, expires_at, confirmed_at, confirm_ip, widerrufen_at, ohne_bestaetigung) \
+             SELECT 1, t.id, t.name, c.id, c.email, SUBSTR(CONCAT('{mail}', REPEAT('x', 43)), 1, 43), '{version}', 'shop', \
+             '2026-12-01 10:00:00', '2026-12-08 10:00:00', {}, '192.0.2.1', {}, 0 \
+             FROM contacts c JOIN tags t ON t.mandant_id = c.mandant_id WHERE c.email = '{mail}@example.test'",
+            if confirmed { "'2026-12-01 10:05:00'" } else { "NULL" },
+            if withdrawn { "'2026-12-02 10:00:00'" } else { "NULL" },
+        ));
+    }
+    for q in sql {
+        sqlx::query(sqlx::AssertSqlSafe(q))
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+    }
+    // The temporary table of the migration lives on one connection.
+    let mut conn = e.st.pool().acquire().await.unwrap();
+    for statement in include_str!("../migrations/0061_tag_signups_subscribe.sql")
+        .split(';')
+        .filter(|s| {
+            s.lines()
+                .any(|l| !l.trim().is_empty() && !l.trim().starts_with("--"))
+        })
+    {
+        sqlx::query(sqlx::AssertSqlSafe(statement.to_string()))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    drop(conn);
+    let status = |mail: &'static str| {
+        let e = &e;
+        async move {
+            let c =
+                e.st.contact_by_email(&format!("{mail}@example.test"))
+                    .await
+                    .unwrap();
+            let abo: String = sqlx::query_scalar(
+                "SELECT a.status FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+            )
+            .bind(&c.email)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+            (
+                c.status,
+                abo,
+                c.confirmed_at.is_some(),
+                c.unsubscribe_token.map(|t| t.len()),
+            )
+        }
+    };
+    assert_eq!(
+        status("confirmed").await,
+        ("subscribed".into(), "subscribed".into(), true, Some(43))
+    );
+    for (mail, now) in [
+        ("unconfirmed", "ohne"),
+        ("staff", "ohne"),
+        ("withdrawn", "ohne"),
+        ("left", "unsubscribed"),
+        ("cleaned", "cleaned"),
+    ] {
+        assert_eq!(status(mail).await.0, now, "{mail} is not touched");
+    }
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
+            .await,
+        1
     );
 }

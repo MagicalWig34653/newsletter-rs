@@ -387,7 +387,7 @@ impl Store {
             signup_at: now,
             signup_ip: Some(&v.ip),
         };
-        let person = add_person_with_tag(&mut tx, new, tag.id, now).await?;
+        let person = add_person_with_tag(&mut tx, new, tag.id, now, None).await?;
         let schon: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND contact_id = ? AND widerrufen_at IS NULL \
              AND (confirmed_at IS NOT NULL OR ohne_bestaetigung = 1) FOR UPDATE",
@@ -487,7 +487,8 @@ impl Store {
             signup_at: a.signup_at,
             signup_ip: a.signup_ip.as_deref(),
         };
-        let person = add_person_with_tag(&mut tx, new, tag, millis(now)).await?;
+        let person =
+            add_person_with_tag(&mut tx, new, tag, millis(now), Some((millis(now), ip))).await?;
         sqlx::query(
             "UPDATE tag_anmeldungen SET confirmed_at = ?, confirm_ip = ?, contact_id = ?, offen = NULL WHERE id = ?",
         )
@@ -593,6 +594,7 @@ async fn add_person_with_tag(
     person: NewPerson<'_>,
     tag_id: u64,
     since: NaiveDateTime,
+    confirmed: Option<(NaiveDateTime, &str)>,
 ) -> Result<u64, sqlx::Error> {
     // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
     sqlx::query(
@@ -623,7 +625,41 @@ async fn add_person_with_tag(
     .bind(since)
     .execute(&mut *connection)
     .await?;
-    crate::newsletter::abo_abgleichen(connection, id).await?;
+    // A tag signup is a signup for the newsletter: whoever was only noted becomes a subscriber, with the entry as
+    // proof. Subscribers stay as they are; people who left, were cleaned or wait for their own confirmation are not
+    // signed up again by it.
+    let (confirmed_at, confirm_ip) = confirmed.unzip();
+    // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+    let subscribed = sqlx::query(
+        "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = ?, confirmed_at = ?, confirm_ip = ?, \
+         unsubscribed_at = NULL, signup_at = COALESCE(signup_at, ?), \
+         unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ? AND status = 'ohne'",
+    )
+    .bind(confirmed.is_none())
+    .bind(confirmed_at)
+    .bind(confirm_ip)
+    .bind(since)
+    .bind(crate::links::new_token())
+    .bind(id)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    if subscribed > 0 {
+        // With several lists the signup counts for the standard list.
+        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+        let standard: Option<u64> = sqlx::query_scalar(
+            "SELECT n.id FROM newsletters n JOIN contacts c ON c.mandant_id = n.mandant_id \
+             WHERE c.id = ? AND n.standard = 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await?;
+        if let Some(list) = standard {
+            crate::newsletter::abo_anlegen(connection, id, list).await?;
+        }
+    } else {
+        crate::newsletter::abo_abgleichen(connection, id).await?;
+    }
     Ok(id)
 }
 
