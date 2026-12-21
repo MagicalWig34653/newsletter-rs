@@ -1,8 +1,8 @@
 <script lang="ts">
   // "Empfänger" in the column "Versand": how many get the mail and why, and the choice by tag.
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, zahl } from './api.svelte';
-  import { withTags, type AudienceTag, type TagChoice, type TagMatch } from './audience';
+  import { anfrage, app, geheZu, zahl } from './api.svelte';
+  import { withTags, type AudienceCount, type AudienceTag, type Excluded, type TagChoice, type TagMatch } from './audience';
   import Laden from './Laden.svelte';
   import Ladefehler from './Ladefehler.svelte';
 
@@ -17,6 +17,8 @@
     retry,
     saved,
     savedCount,
+    savedExcluded,
+    beforeList,
     changed,
     editable,
     isNew,
@@ -32,6 +34,10 @@
     saved: AudienceTag[];
     /** Recipients of the saved audience; null before the draft exists. */
     savedCount: number | null;
+    /** Who of the saved audience is left out, with the reasons. */
+    savedExcluded: Excluded[];
+    /** Stores what was typed before the list opens; false if that did not work. */
+    beforeList: () => Promise<boolean>;
     /** The choice differs from the saved one. */
     changed: boolean;
     /** False for a paused send: its recipients stay. */
@@ -43,10 +49,11 @@
   } = $props();
 
   // Numbers for the current (possibly unsaved) selection.
-  let selection = $state<{ recipients: number; without_proof: number } | null>(null);
+  let selection = $state<AudienceCount | null>(null);
   let countFailed = $state(false);
   let recount = $state(0);
   let opened = $state(false);
+  let showExcluded = $state(false);
 
   $effect(() => {
     void recount;
@@ -55,7 +62,7 @@
     countFailed = false;
     if (!query) return;
     let current = true;
-    void anfrage<{ selection: { recipients: number; without_proof: number } }>('GET', `versaende/tags?${query}`).then((r) => {
+    void anfrage<{ selection: AudienceCount }>('GET', `versaende/tags?${query}`).then((r) => {
       if (!current) return;
       if (r.status === 200) selection = r.daten.selection;
       else countFailed = true;
@@ -78,6 +85,19 @@
   // A new draft chooses first; a deleted tag has to be fixed, so the choice is open for it too.
   const open = $derived(offered && (isNew || opened || gone.length > 0));
   const count = $derived(changed ? (picked.length ? (selection?.recipients ?? null) : null) : savedCount);
+  const excluded = $derived<Excluded[]>(changed ? (picked.length ? (selection?.excluded ?? []) : []) : savedExcluded);
+  const excludedTotal = $derived(excluded.reduce((n, e) => n + e.count, 0));
+  const canList = $derived(app.darf('kontakte.lesen'));
+  let listBusy = $state(false);
+  // The list is the page "Empfänger" with the draft as filter; what was typed is stored first.
+  async function showList(part: 'included' | 'excluded') {
+    if (draftId === null || listBusy) return;
+    listBusy = true;
+    const stored = await beforeList();
+    listBusy = false;
+    if (stored) geheZu(`/empfaenger?campaign=${draftId}&campaign_part=${part}`);
+  }
+  const linkClass = 'cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4 disabled:opacity-60';
   const rule = $derived.by(() => {
     const tags = mayChoose ? pickedTags : saved;
     if (!tags.length) return 'Alle, die den Newsletter abonniert haben.';
@@ -110,7 +130,36 @@
       <button type="button" class="cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4" aria-expanded={open} onclick={() => (opened = !opened)}>{open ? 'Fertig' : 'Ändern'}</button>
     {/if}
   </div>
-  {#if count !== null}<p class="m-0 text-xl font-semibold leading-tight">{people(count)}</p>{/if}
+  {#if count !== null}
+    <p class="m-0 text-xl font-semibold leading-tight">{people(count)}</p>
+    <div class="flex flex-wrap items-baseline gap-x-4">
+      {#if draftId !== null && canList && count > 0}
+        <button type="button" class={linkClass} disabled={listBusy} onclick={() => showList('included')}>Liste ansehen</button>
+      {/if}
+      {#if excludedTotal > 0 && count === 0}
+        <p class="m-0 py-1 text-sm font-medium">Warum niemand dabei ist</p>
+      {:else if excludedTotal > 0}
+        <button type="button" class={linkClass} aria-expanded={showExcluded} onclick={() => (showExcluded = !showExcluded)}>Nicht dabei: {zahl(excludedTotal)}</button>
+      {/if}
+    </div>
+    {#if excludedTotal > 0}
+      {#if showExcluded || count === 0}
+        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm" aria-label="Nicht dabei">
+          {#each excluded as e (e.reason)}
+            <li><span class="font-medium">{zahl(e.count)}</span> {e.label}</li>
+          {/each}
+        </ul>
+        {#if draftId !== null && canList}
+          <button type="button" class="{linkClass} self-start" disabled={listBusy} onclick={() => showList('excluded')}>Wer nicht dabei ist, ansehen</button>
+        {:else if draftId !== null}
+          <p class="m-0 text-sm text-muted-foreground">Die Liste der Personen sehen nur, wem die Verwaltung das Lesen der Empfänger erlaubt hat.</p>
+        {/if}
+      {/if}
+    {/if}
+    {#if changed && draftId !== null && canList}
+      <p class="m-0 text-xs text-muted-foreground">Die Zahl gilt für Ihre Auswahl; sie wird beim Öffnen der Liste gespeichert.</p>
+    {/if}
+  {/if}
 
   {#if open}
     <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={busy} aria-describedby="audience-hinweis">

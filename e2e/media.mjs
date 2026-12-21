@@ -23,6 +23,15 @@ const PHONE = { width: 390, height: 844 };
 async function picture(body, width, height, transparent = false) {
   const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
   await page.setContent(`<body style="margin:0;font:600 64px system-ui,sans-serif">${body}</body>`);
+  // Grain over the picture makes it as large as a photo, so the reduction is visible.
+  await page.evaluate(() => {
+    const canvas = document.getElementById('grain');
+    if (!canvas) return;
+    const c = canvas.getContext('2d');
+    const d = c.createImageData(canvas.width, canvas.height);
+    for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 6; }
+    c.putImageData(d, 0, 0);
+  });
   const png = await page.screenshot({ omitBackground: transparent });
   await page.context().close();
   return png;
@@ -31,12 +40,48 @@ const room = (wall, sofa, title) => `<div style="position:relative;width:1600px;
   <div style="position:absolute;left:0;right:0;bottom:0;height:330px;background:#c9b18c"></div>
   <div style="position:absolute;left:180px;top:140px;width:520px;height:420px;background:#eaf6ff;border:24px solid #fff"></div>
   <div style="position:absolute;left:760px;top:600px;width:640px;height:300px;border-radius:60px;background:${sofa}"></div>
-  <div style="position:absolute;left:820px;top:220px;width:520px">${title}<br><span style="font-size:36px;font-weight:400">Beispielpraxis</span></div></div>`;
+  <div style="position:absolute;left:820px;top:220px;width:520px">${title}<br><span style="font-size:36px;font-weight:400">Beispielpraxis</span></div>
+  <canvas id="grain" width="1600" height="1200" style="position:absolute;left:0;top:0"></canvas></div>`;
+/** A colourful two-frame GIF written without compression (a clear code often enough keeps the code size at 9 bits). */
+function bigGif(width, height) {
+  const out = [];
+  const u16 = (n) => out.push(n & 255, n >> 8);
+  out.push(...Buffer.from('GIF89a'));
+  u16(width); u16(height); out.push(0xf7, 0, 0);
+  for (let i = 0; i < 256; i++) out.push(i, (i * 3) & 255, 255 - i);
+  out.push(0x21, 0xff, 0x0b, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0);
+  for (let frame = 0; frame < 2; frame++) {
+    out.push(0x21, 0xf9, 4, 0, 50, 0, 0, 0, 0x2c, 0, 0, 0, 0);
+    u16(width); u16(height); out.push(0, 8);
+    const bytes = [];
+    let bits = 0, count = 0;
+    const put = (code) => {
+      bits |= code << count; count += 9;
+      while (count >= 8) { bytes.push(bits & 255); bits >>= 8; count -= 8; }
+    };
+    put(256);
+    let run = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (run === 250) { put(256); run = 0; }
+        put(((x >> 2) ^ (y >> 2)) * 3 + frame * 90 & 255); run++;
+      }
+    }
+    put(257);
+    if (count) bytes.push(bits & 255);
+    for (let i = 0; i < bytes.length; i += 255) { const part = bytes.slice(i, i + 255); out.push(part.length, ...part); }
+    out.push(0);
+  }
+  out.push(0x3b);
+  return Buffer.from(out);
+}
+
 const files = {
+  gif: { name: 'Praxis-Rundgang.gif', mimeType: 'image/gif', buffer: bigGif(1000, 1000) },
   room: { name: 'Wartezimmer neu.png', mimeType: 'image/png', buffer: await picture(room('#dbe8f5', '#0054a3', 'Neues Wartezimmer'), 1600, 1200) },
   logo: {
     name: 'logo-beispielpraxis.png', mimeType: 'image/png',
-    buffer: await picture('<div style="width:600px;height:600px;border-radius:300px;background:#0054a3;color:#fff;display:flex;align-items:center;justify-content:center;font-size:220px">BP</div>', 600, 600, true),
+    buffer: await picture('<div style="width:1600px;height:1600px;border-radius:800px;background:#0054a3;color:#fff;display:flex;align-items:center;justify-content:center;font-size:580px">BP</div>', 1600, 1600, true),
   },
   newRoom: { name: 'wartezimmer-herbst.png', mimeType: 'image/png', buffer: await picture(room('#f6e3cd', '#a4501f', 'Herbst im Wartezimmer'), 1600, 1200) },
   heic: { name: 'IMG_0815.HEIC', mimeType: 'image/heic', buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(64)]) },
@@ -94,13 +139,49 @@ await p.getByRole('button', { name: 'Erneut versuchen' }).click();
 await p.getByText('Noch keine Medien.').waitFor();
 await p.getByText('Die Links laufen über die Adresse dieses Systems.').waitFor();
 
-// ---------------------------------------------------------------- upload: two images and one HEIC
+// ---------------------------------------------------------------- upload: drop one image, choose two more (one is a HEIC)
 await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
 const dialog = p.getByRole('dialog');
-await dialog.locator('input[type=file]').setInputFiles([files.room, files.logo, files.heic]);
+const dropArea = dialog.getByTestId('drop-area');
+await dropArea.getByText('Bilder hierher ziehen oder auswählen').waitFor();
+await shoot('media-upload-start');
+await dropArea.dispatchEvent('dragover', { dataTransfer: await p.evaluateHandle(() => new DataTransfer()) });
+await dropArea.getByText('Zum Hochladen loslassen').waitFor();
+await shoot('media-upload-drag');
+// The server answers only when released, so the progress of every file can be seen.
+let releaseUpload;
+const heldUpload = new Promise((done) => (releaseUpload = done));
+await p.route('**/verwaltung/api/media', async (r) => {
+  if (r.request().method() === 'POST') await heldUpload;
+  await r.continue();
+});
+const dropped = await p.evaluateHandle(({ data, name, type }) => {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type }));
+  return transfer;
+}, { data: files.room.buffer.toString('base64'), name: files.room.name, type: files.room.mimeType });
+await dropArea.dispatchEvent('drop', { dataTransfer: dropped });
+await dialog.locator('input[type=file]').setInputFiles([files.logo, files.heic]);
+await dialog.getByText('Wird hochgeladen …').waitFor();
+await dialog.getByText('Wartet', { exact: false }).first().waitFor();
+assert.equal(await dropArea.getByText('Bilder hierher ziehen oder auswählen').count(), 1, 'the drop area is back after the drop');
+await shoot('media-upload-running');
+releaseUpload();
 await dialog.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
+await dialog.getByLabel('Beschreibung für logo-beispielpraxis.png').waitFor();
+await p.unroute('**/verwaltung/api/media');
 await dialog.getByLabel('Beschreibung für Wartezimmer neu.png').fill('Unser neues Wartezimmer mit blauem Sofa');
 await dialog.getByLabel('Beschreibung für logo-beispielpraxis.png').waitFor();
+// Before and after, what changed, and the name in the link.
+const roomItem = dialog.getByRole('listitem').filter({ hasText: 'Wartezimmer neu.png' });
+const roomText = await roomItem.innerText();
+assert.match(roomText, /Hochgeladen: [\d,.]+ (MB|KB) → [\d,.]+ KB · JPEG, 1200 px breit/, roomText);
+assert.ok(roomText.includes('Umgewandelt von PNG in JPEG.') && roomText.includes('Verkleinert von 1600 × 1200 auf 1200 × 900 Pixel.'), roomText);
+assert.ok(roomText.includes('Im Link heißt die Datei „wartezimmer-neu.jpg“'), roomText);
+const logoText = await dialog.getByRole('listitem').filter({ hasText: 'logo-beispielpraxis.png' }).innerText();
+assert.match(logoText, /→ .* · PNG, 1200 px breit/, logoText);
+assert.ok(logoText.includes('Verkleinert von 1600 × 1600 auf 1200 × 1200 Pixel.'), logoText);
+assert.ok(logoText.includes('Transparenz bleibt erhalten.') && !logoText.includes('Im Link heißt'), logoText);
 // The failed file is on top; „Fertig“ stays on screen, also on the phone.
 assert.ok((await dialog.getByRole('listitem').first().innerText()).includes('IMG_0815.HEIC'));
 await p.setViewportSize(PHONE);
@@ -211,6 +292,17 @@ await shoot('media-deleted');
 await p.goto(logo);
 await p.getByText('Dieses Bild gibt es nicht (mehr).').waitFor();
 await shoot('media-missing');
+
+// ---------------------------------------------------------------- a large animation keeps only its first picture
+assert.ok(files.gif.buffer.length > 1024 * 1024, `the GIF is ${files.gif.buffer.length} bytes`);
+await p.goto(`${BASE}/verwaltung/media`);
+await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
+await dialog.locator('input[type=file]').setInputFiles(files.gif);
+await dialog.getByText('übernommen ist nur das erste Bild', { exact: false }).waitFor();
+assert.match(await dialog.innerText(), /Hochgeladen: [\d,.]+ MB → [\d,.]+ KB · JPEG, 1000 px breit/);
+assert.ok(!/Umgewandelt|Unverändert/.test(await dialog.innerText()), 'the animation note is the one that counts');
+await shoot('media-upload-gif');
+await dialog.getByRole('button', { name: 'Fertig' }).click();
 
 assert.deepEqual(errors, []);
 await browser.close();

@@ -647,7 +647,7 @@ impl Server {
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
-            "check_draft" => s.check_draft(args, &u).await,
+            "check_draft" => s.check_draft(args, &u, &z).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args, user).await,
@@ -661,7 +661,7 @@ impl Server {
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
-            "contacts" => s.contacts(args, &u).await,
+            "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
@@ -959,19 +959,38 @@ impl Server {
         ))
     }
 
-    async fn check_draft(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn check_draft(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let r = crate::spam_check::assess(&self.store, &c)
             .await
             .map_err(|e| meldung(e, id))?;
+        let n = self.store.audience(&c).await.map_err(|e| e.to_string())?;
+        let mut audience = format!("Geht an {}.", versand::audience_phrase(&c, n.recipients));
+        for e in &n.excluded {
+            audience.push_str(&format!("\nNicht dabei: {} {}", e.count, e.label));
+        }
+        // A few addresses as a sample, only for who may read people.
+        let sample = if may_use(z, "contacts") {
+            let scope = tool_scope(z, "contacts").kontakte("c");
+            self.store
+                .audience_sample(&c, &scope, 5)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            vec![]
+        };
+        let mut data = json!(r);
+        data["audience"] = json!({
+            "recipients": n.recipients, "excluded": n.excluded, "sample": sample,
+        });
         Ok((
             format!(
-                "{}\nNur eine Warnung: Freigeben geht trotzdem, und sie ist keine Garantie, dass eine Mail ankommt.",
+                "{audience}\n{}\nNur eine Warnung: Freigeben geht trotzdem, und sie ist keine Garantie, dass eine Mail ankommt.",
                 r.summary()
             ),
-            json!(r),
+            data,
         ))
     }
 
@@ -1402,8 +1421,10 @@ fn werkzeuge() -> Value {
         },
         {
             "name": "check_draft",
-            "title": "Spam-Einschätzung zum Entwurf",
-            "description": "Prüft den gespeicherten Entwurf mit eigenen Regeln im Programm auf Merkmale, die nach \
+            "title": "Entwurf prüfen: Empfänger und Spam-Einschätzung",
+            "description": "Nennt, an wie viele Adressen der gespeicherte Entwurf bei Freigabe geht (dieselbe Zahl wie beim \
+                            Versand), wer nicht dabei ist und warum, und bei Leserecht für Empfänger eine kleine \
+                            Stichprobe (audience). Prüft den Entwurf außerdem mit eigenen Regeln im Programm auf Merkmale, die nach \
                             Werbemüll aussehen (Links, Betreff, Bilder, Absender), und nennt je Hinweis die Stelle. \
                             Verschickt nichts, ruft keine Links auf und gibt nichts an fremde Dienste.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
