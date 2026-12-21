@@ -40,8 +40,9 @@ fi
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts.
 # E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_SIGNUP_MAILS=1: only the page "Anmelde-Mails".
+# E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
-NUR="${E2E_ONLY_GROUPS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}"
+NUR="${E2E_ONLY_GROUPS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -155,20 +156,25 @@ signup_mails_browser() {
     { tail -40 "$TMP/signup-mails.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SIGNUP_MAILS:-}" ]]; then signup_mails_browser; echo "E2E (signup mails only) green."; exit 0; fi
+filters_browser() {
+  neue_db "$DB_CONTAINER" browser_filters
+  app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
+    INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+    ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
+    ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID()),
+    ('emil@example.test','pending','website',NOW(),UUID());
+    INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
+    SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
+      (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%' AND c.email NOT LIKE 'emil%')
+      OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
+  VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+  BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+}
+if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
 if [[ -z "$NUR" ]]; then
-neue_db "$DB_CONTAINER" browser_filters
-app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
-docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
-  INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
-  INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
-  ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
-  ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID());
-  INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
-  SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
-    (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%')
-    OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
-VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
-BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+filters_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
