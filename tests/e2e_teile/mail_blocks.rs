@@ -167,11 +167,12 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
 async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
     let token = newsletter::links::new_token();
     let r = sqlx::query(
-        "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, alt_text, data, \
-         created_at) VALUES (1, ?, ?, 'image/png', 800, 400, ?, ?, ?, UTC_TIMESTAMP(3))",
+        "INSERT INTO media (customer_id, token, filename, mime, width, height, bytes, original_bytes, alt_text, \
+         data, created_at) VALUES (1, ?, ?, 'image/png', 800, 400, ?, ?, ?, ?, UTC_TIMESTAMP(3))",
     )
     .bind(&token)
     .bind(filename)
+    .bind(data.len() as u32)
     .bind(data.len() as u32)
     .bind(alt)
     .bind(data)
