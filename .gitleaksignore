@@ -15,5 +15,6 @@ f9149a99bd057a555c287a665e93e5f52a322ad1:docs/bilder/deploy/setup-swarm-mitschni
 # Erfundener Bildname („k3x9wartezimmer“) in einem Test von mail_convert.rs (Branch der Karte 06C0B994), kein Geheimnis.
 59c1cf456b712037b0a50a733587ee2605c23b64:src/mail_convert.rs:generic-api-key:573
 f1a1b31ba97183a65a6137a377446c135ff053d7:src/mail_convert.rs:generic-api-key:573
+# Erfundener Testschlüssel („0123456789abcdef“ ×2, base64) im Test der Geheimnisse aus Dateien, kein Geheimnis (Karte 6126F783).
 # Erfundener Testschlüssel („0123456789abcdef“ ×2, base64) im Test der Geheimnisse aus Dateien, kein Geheimnis (Branch der Karte 6126F783; gitleaks scannt alle Branches).
 25bf5c0cf41b62164cebafa43be6d12ce89e3e26:src/config.rs:generic-api-key:331
