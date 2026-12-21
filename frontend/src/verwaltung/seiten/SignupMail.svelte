@@ -332,14 +332,18 @@
           <!-- The page's title stands where readers see it: above the content, in the page's own heading style. -->
           <div class="mb-4 flex flex-col gap-1">
             <label for="signup-subject" class="text-xs font-medium text-[#4b5563]">Titel der Seite</label>
-            <input
+            <!-- A title wraps like on the page; it stays one line (Enter does nothing). -->
+            <textarea
               id="signup-subject"
+              rows="1"
               bind:value={subject}
               maxlength={200}
-              class="w-full min-w-0 rounded-md border border-dashed border-[#d1d5db] bg-white px-2 py-1 text-2xl font-bold text-[#111827] hover:border-[#9ca3af] focus:border-[#0054a3] focus:outline-none"
+              onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}
+              oninput={(e) => (subject = e.currentTarget.value.replace(/\s*\n\s*/g, ' '))}
+              class="w-full min-w-0 resize-none rounded-md border border-dashed border-[#d1d5db] bg-white px-2 py-1 text-2xl leading-tight font-bold text-[#111827] [field-sizing:content] hover:border-[#9ca3af] focus:border-[#0054a3] focus:outline-none"
               aria-invalid={fieldErrors.subject ? 'true' : undefined}
               aria-describedby={fieldErrors.subject ? 'signup-subject-fehler' : undefined}
-            />
+            ></textarea>
             {#if fieldErrors.subject}<p id="signup-subject-fehler" class="m-0 text-sm text-[#b91c1c]" role="alert">{fieldErrors.subject}</p>{/if}
           </div>
         {/snippet}

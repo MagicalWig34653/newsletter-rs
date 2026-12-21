@@ -275,7 +275,7 @@ async function changePage(name, title, firstText, image) {
   await pageFrame().getByText(firstText).waitFor();
   await pageFrame().getByRole('heading', { name: title }).waitFor();
   // The preview frame is as tall as the page, not a fixed window with empty space below.
-  const frameHeight = await p.locator('iframe[title="Vorschau der Seite"]').last().evaluate((f) => f.getBoundingClientRect().height);
+  const frameHeight = await p.locator('iframe[title="Vorschau der Seite"]').last().evaluate((f) => f.offsetHeight);
   assert.ok(frameHeight >= 300 && frameHeight < 1000, `preview frame ${frameHeight} px high`);
   if (image) await shoot(p, image, { show: p.locator('h1') });
   await publish.click();

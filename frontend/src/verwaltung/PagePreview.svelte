@@ -16,6 +16,10 @@
   /** Height of the page in the frame; until it is known, a modest one. */
   let height = $state(480);
   let observer: ResizeObserver | undefined;
+  /** Room for the frame; a desktop-wide page is shown smaller to fit, never cut off. */
+  let room = $state(0);
+  const frameWidth = $derived(width === 'phone' ? 390 : 1024);
+  const scale = $derived(room > 0 ? Math.min(1, room / frameWidth) : 1);
 
   /** The preview runs on the program's own address, so its height can be read and followed when it changes. */
   function onLoad(e: Event) {
@@ -74,20 +78,24 @@
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
     <p class="m-0 text-xs text-muted-foreground" role="status">
-      {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : 'So sieht die Seite am Rechner aus'}, im Browser der Leser mit Ihrem
+      {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : `So sieht die Seite am Rechner aus${scale < 1 ? ', verkleinert' : ''}`}, im Browser der Leser mit Ihrem
       Absender und Ihren Farben.
     </p>
-    <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2">
-      <iframe
-        title="Vorschau der Seite"
-        src={url}
-        referrerpolicy="no-referrer"
-        class="mx-auto block border-0 bg-background"
-        onload={onLoad}
-        style:height="{height}px"
-        style:width={width === 'phone' ? '390px' : '1024px'}
-        style:max-width={width === 'phone' ? '100%' : 'none'}
-      ></iframe>
+    <div class="preview-frame rounded-lg border bg-muted/40 p-2">
+      <div bind:clientWidth={room}>
+        <div class="mx-auto overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
+          <iframe
+            title="Vorschau der Seite"
+            src={url}
+            referrerpolicy="no-referrer"
+            class="block origin-top-left border-0 bg-background"
+            onload={onLoad}
+            style:width="{frameWidth}px"
+            style:height="{height}px"
+            style:transform={scale < 1 ? `scale(${scale})` : undefined}
+          ></iframe>
+        </div>
+      </div>
     </div>
   {/if}
   <p class="m-0 text-xs text-muted-foreground">Rahmen, Absender und die Links zu Impressum und Datenschutz setzt das Programm selbst. Die Werte der Platzhalter sind Beispiele.</p>
