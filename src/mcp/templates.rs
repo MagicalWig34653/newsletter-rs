@@ -24,12 +24,8 @@ impl Server {
     pub(super) async fn draft_read(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
-        let c = self.store.campaign(id).await.map_err(|e| message(e))?;
-        let (blocks, text_manual) = self
-            .store
-            .campaign_blocks(id)
-            .await
-            .map_err(|e| message(e))?;
+        let c = self.store.campaign(id).await.map_err(message)?;
+        let (blocks, text_manual) = self.store.campaign_blocks(id).await.map_err(message)?;
         Ok((
             format!("Newsletter {id} „{}“.", c.subject),
             json!({

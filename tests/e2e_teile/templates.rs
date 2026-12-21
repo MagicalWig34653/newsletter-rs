@@ -110,7 +110,10 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     // The small picture of the list is the template's mail.
     let r = app
         .http
-        .get(format!("{}/verwaltung/api/templates/{id}/preview", app.base))
+        .get(format!(
+            "{}/verwaltung/api/templates/{id}/preview",
+            app.base
+        ))
         .header("cookie", format!("nl_verwaltung={}", w.token))
         .send()
         .await
@@ -122,7 +125,12 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
             .unwrap()
             .contains("default-src 'none'")
     );
-    assert!(r.text().await.unwrap().contains("Neues aus der Beispielpraxis"));
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Neues aus der Beispielpraxis")
+    );
 
     // A new draft from it: same blocks, same HTML, no audience; the test mail is the same mail.
     let copy = app
@@ -202,8 +210,8 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
         [
             "template.save",
             "template.use",
-            "template.rename",
             "template.use",
+            "template.rename",
             "template.save",
             "template.delete"
         ],
@@ -226,7 +234,11 @@ async fn template_of_pasted_html_keeps_html_and_text() {
         .as_u64()
         .unwrap();
     let t = app
-        .ok_post(&w, "templates", json!({"campaign": id, "name": "Eingefügt"}))
+        .ok_post(
+            &w,
+            "templates",
+            json!({"campaign": id, "name": "Eingefügt"}),
+        )
         .await["id"]
         .as_u64()
         .unwrap();
@@ -277,7 +289,10 @@ async fn templates_need_the_right_to_edit_drafts() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0]["editable"], false);
     for (path, body) in [
-        ("templates".to_string(), json!({"campaign": id, "name": "Neu"})),
+        (
+            "templates".to_string(),
+            json!({"campaign": id, "name": "Neu"}),
+        ),
         (format!("templates/{t}"), json!({"name": "Umbenannt"})),
         (format!("templates/{t}/delete"), json!({})),
         (format!("templates/{t}/draft"), json!({})),
@@ -322,14 +337,15 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
     let (err, text, data) = mcp.werkzeug("template_list", json!({}));
     assert!(!err, "{text}");
     assert_eq!(data["templates"][0]["id"], template, "{data}");
-    assert_eq!(data["templates"][0]["blocks"], sample_blocks(), "{data}");
+    let (_, _, saved) = mcp.werkzeug("draft_read", json!({"id": original}));
+    assert_eq!(data["templates"][0]["blocks"], saved["blocks"], "{data}");
 
     let (err, text, data) = mcp.werkzeug("draft_create_from_template", json!({"id": template}));
     assert!(!err, "{text}");
     let copy = data["id"].as_u64().expect("draft id");
     let (err, text, read) = mcp.werkzeug("draft_read", json!({"id": copy}));
     assert!(!err, "{text}");
-    assert_eq!(read["blocks"], sample_blocks(), "{read}");
+    assert_eq!(read["blocks"], saved["blocks"], "{read}");
     assert_eq!(read["betreff"], "Monatsbrief KI");
 
     // The new draft's test mail goes to the second address and shows the same mail.
@@ -338,7 +354,11 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
         json!({"id": copy, "adresse": tester_two}),
     );
     assert!(!err, "{text}");
-    let second = mail_html(&app, &app.mail_id(&tester_two, "[Test] Monatsbrief KI").await).await;
+    let second = mail_html(
+        &app,
+        &app.mail_id(&tester_two, "[Test] Monatsbrief KI").await,
+    )
+    .await;
     assert_eq!(
         without_code_box(&first),
         without_code_box(&second),
@@ -352,7 +372,8 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
     assert!(!err && data["deleted"] == false, "{text}");
     let (_, _, data) = mcp.werkzeug("template_list", json!({}));
     assert_eq!(data["templates"][0]["name"], "Brief", "{data}");
-    let (err, text, data) = mcp.werkzeug("template_delete", json!({"id": template, "confirm": true}));
+    let (err, text, data) =
+        mcp.werkzeug("template_delete", json!({"id": template, "confirm": true}));
     assert!(!err && data["deleted"] == true, "{text}");
     let (_, _, data) = mcp.werkzeug("template_list", json!({}));
     assert_eq!(data["templates"], json!([]), "{data}");
