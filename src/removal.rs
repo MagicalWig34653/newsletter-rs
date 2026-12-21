@@ -117,6 +117,10 @@ pub(crate) async fn wipe_customer(
             "UPDATE fotos f SET f.mandant_id = COALESCE((SELECT MIN(s.mandant_id) FROM campaigns s \
                WHERE s.mandant_id <> ? AND LOCATE(f.token, COALESCE(s.body_html, '')) > 0), f.mandant_id) \
              WHERE f.mandant_id = ?",
+            // The same for media (and their fetch counts, which go with the medium).
+            "UPDATE media m SET m.customer_id = COALESCE((SELECT MIN(s.mandant_id) FROM campaigns s \
+               WHERE s.mandant_id <> ? AND LOCATE(m.token, COALESCE(s.body_html, '')) > 0), m.customer_id) \
+             WHERE m.customer_id = ?",
             "DELETE FROM campaigns WHERE mandant_id = ?",
             "DELETE FROM confirmation_queue WHERE mandant_id = ?",
             "DELETE FROM tag_anmeldungen WHERE mandant_id = ?",
@@ -133,6 +137,7 @@ pub(crate) async fn wipe_customer(
             "DELETE FROM newsletters WHERE mandant_id = ?",
             "DELETE FROM mailserver WHERE mandant_id = ?",
             "DELETE FROM fotos WHERE mandant_id = ?",
+            "DELETE FROM media WHERE customer_id = ?",
             "DELETE FROM user_groups WHERE mandant_id = ?",
             "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
             "DELETE FROM audit_log WHERE mandant_id = ?",

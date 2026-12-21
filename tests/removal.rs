@@ -257,9 +257,23 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
         .await
         .unwrap();
     }
+    // The same for media: one of them is shown by a send of the first customer, one has fetch counts.
+    for token in ["own-media", "shared-media"] {
+        sqlx::query(
+            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, data, created_at) \
+             VALUES (?, ?, 'a.jpg', 'image/jpeg', 1, 1, 1, 'x', ?)",
+        )
+        .bind(other)
+        .bind(token)
+        .bind(now.naive_utc())
+        .execute(st.pool())
+        .await
+        .unwrap();
+    }
     run(
         &st,
-        "UPDATE campaigns SET body_html = '<img src=\"/fotos/shared-photo.jpg\">' WHERE id = ?",
+        "UPDATE campaigns SET body_html = '<img src=\"/fotos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
+         WHERE id = ?",
         &[first_campaign],
     )
     .await;
@@ -336,4 +350,10 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
             .await
             .unwrap();
     assert_eq!(photos, vec![("shared-photo".to_string(), 1)]);
+    let media: Vec<(String, u64)> =
+        sqlx::query_as("SELECT CAST(token AS CHAR), customer_id FROM media ORDER BY token")
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(media, vec![("shared-media".to_string(), 1)]);
 }

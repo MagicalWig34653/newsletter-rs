@@ -267,7 +267,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/benutzer/{id}/gruppen",
             post(benutzer_gruppen),
         )
-        .route("/verwaltung/api/protokoll", get(protokoll))
+        .route("/verwaltung/api/audit-log", get(audit_log))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -382,6 +382,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}/mailserver",
             post(versand_mailserver),
         )
+        .route(
+            "/verwaltung/api/media",
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}", get(media::detail))
+        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route(
+            "/verwaltung/api/media/{id}/replace",
+            post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
+        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -639,6 +653,7 @@ mod assignments;
 mod contact_groups;
 mod customers;
 mod link_address;
+mod media;
 mod people;
 mod signup_mails;
 mod tags;
@@ -3180,11 +3195,11 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
         ));
     }
     if let Some(h) = &b.html
-        && !crate::fotos::images_allowed(h, public_url)
+        && !crate::media::images_allowed(h, public_url)
     {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": crate::fotos::IMAGE_RULE_MESSAGE, "feld": "html"}),
+            json!({"fehler": crate::media::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
     Ok(())
@@ -3977,11 +3992,37 @@ async fn benutzer_gruppen(
     }
 }
 
-async fn protokoll(State(a): St, h: HeaderMap) -> Response {
+/// The audit log of the chosen customer, filtered and in pages.
+async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Query>) -> Response {
     let s = tor!(a, h, false, Some("benutzer.verwalten"));
-    match benutzer::protokoll(&a.o.store.fuer(s.mandant), 200).await {
-        Ok(z) => ok(json!({"zeilen": z})),
-        Err(e) => failure("Protokoll lesen", e),
+    let st = a.o.store.fuer(s.mandant);
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => return fehler(StatusCode::BAD_REQUEST, "Diese Person gibt es nicht."),
+        },
+        None => None,
+    };
+    let mut filter = match q.filter() {
+        Ok(f) => f,
+        Err(e) => return fehler(StatusCode::BAD_REQUEST, &e),
+    };
+    filter.person = person;
+    let object = filter.object.clone();
+    let page = crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await;
+    let object_label = match &object {
+        Some((kind, id)) => crate::audit::object_label(&st, kind, *id).await.map(Some),
+        None => Ok(None),
+    };
+    match (page, crate::audit::choices(&st).await, object_label) {
+        (Ok(page), Ok(filters), Ok(object_label)) => ok(json!({
+            "entries": page.entries,
+            "more": page.more,
+            "total": page.total,
+            "filters": filters,
+            "object_label": object_label,
+        })),
+        (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => failure("Protokoll lesen", e),
     }
 }
 
