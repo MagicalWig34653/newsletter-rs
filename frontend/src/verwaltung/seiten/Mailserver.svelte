@@ -69,7 +69,7 @@
   let liste = $state<Mailserver[] | null>(null);
   let operator = $state(false);
   /** The server assigned to the chosen newsletter; `null` = it follows the default. */
-  let zuweisung = $state<number | null>(null);
+  let assignment = $state<number | null>(null);
   let fehler = $state<string | null>(null);
   /** Rückmeldung; mit `bei` steht sie an der Karte dieses Mailservers, sonst über der Liste. */
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; bei?: number } | null>(null);
@@ -100,7 +100,7 @@
       return;
     }
     operator = r.daten.operator;
-    zuweisung = r.daten.assignment;
+    assignment = r.daten.assignment;
     liste = r.daten.mailserver;
   }
   onMount(laden);
@@ -207,9 +207,9 @@
   }
 
   /** Which server the chosen newsletter sends over; the default is stored as „no assignment“. */
-  async function zuweisen(e: Event) {
-    const wert = (e.currentTarget as HTMLSelectElement).value;
-    const id = wert === 'standard' ? null : Number(wert);
+  async function assign(e: Event) {
+    const chosen = (e.currentTarget as HTMLSelectElement).value;
+    const id = chosen === 'standard' ? null : Number(chosen);
     laeuft = true;
     meldung = null;
     const r = await anfrage('POST', 'mailserver/assignment', { mailserver: id });
@@ -233,12 +233,12 @@
     meldung = r.status === 200 ? { art: 'ok', text: `„${m.bezeichnung}“ ist gelöscht.` } : { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  const newsletterNamen = (namen: string[]) => namen.map((n) => `„${n}“`).join(', ');
+  const newsletterNames = (names: string[]) => names.map((n) => `„${n}“`).join(', ');
 
   /** Warum ein Mailserver nicht gelöscht werden kann, oder null. */
   function loeschSperre(m: Mailserver): string | null {
     if (m.standard) return 'Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.';
-    if (m.assigned_to?.length) return `Er ist zugewiesen: ${newsletterNamen(m.assigned_to)}. Weisen Sie dort zuerst einen anderen zu.`;
+    if (m.assigned_to?.length) return `Er ist zugewiesen: ${newsletterNames(m.assigned_to)}. Weisen Sie dort zuerst einen anderen zu.`;
     if (m.in_benutzung > 0) return `Er ist für ${m.in_benutzung === 1 ? 'einen Versand' : `${zahl(m.in_benutzung)} Versände`} eingeplant, der noch nicht fertig ist.`;
     return null;
   }
@@ -273,7 +273,7 @@
   );
 
   /** A server in use: a change goes live only after a test mail with the new data. */
-  const inBenutzung = $derived(!!bearbeitet && (bearbeitet.standard || !!bearbeitet.assigned_to?.length || bearbeitet.in_benutzung > 0));
+  const inUse = $derived(!!bearbeitet && (bearbeitet.standard || !!bearbeitet.assigned_to?.length || bearbeitet.in_benutzung > 0));
 
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 </script>
@@ -305,12 +305,12 @@
   {:else}
     {#if liste.length > 1}
       <section class="mb-3 grid gap-2 rounded-xl border bg-card p-4">
-        <label for="zuweisung" class="text-sm font-semibold">Dieser Newsletter versendet über</label>
-        <select id="zuweisung" class="h-9 max-w-md rounded-md border bg-background px-3 text-sm" value={zuweisung === null ? 'standard' : String(zuweisung)} disabled={laeuft} onchange={zuweisen} aria-describedby="zuweisung-hinweis">
+        <label for="assignment" class="text-sm font-semibold">Dieser Newsletter versendet über</label>
+        <select id="assignment" class="h-9 max-w-md rounded-md border bg-background px-3 text-sm" value={assignment === null ? 'standard' : String(assignment)} disabled={laeuft} onchange={assign} aria-describedby="assignment-hint">
           <option value="standard">Standard{standardServer ? ` („${standardServer.bezeichnung}“)` : ''}</option>
           {#each liste.filter((m) => !m.standard) as m (m.id)}<option value={String(m.id)}>{m.bezeichnung}</option>{/each}
         </select>
-        <p id="zuweisung-hinweis" class="m-0 text-xs text-muted-foreground">Newsletter, Bestätigungs-Mails und Willkommens-Mails dieses Newsletters gehen darüber hinaus. Wechselt der Standard, folgt ein Newsletter mit „Standard“ automatisch.</p>
+        <p id="assignment-hint" class="m-0 text-xs text-muted-foreground">Newsletter, Bestätigungs-Mails und Willkommens-Mails dieses Newsletters gehen darüber hinaus. Wechselt der Standard, folgt ein Newsletter mit „Standard“ automatisch.</p>
       </section>
     {/if}
     <ul class="m-0 grid list-none gap-3 p-0 2xl:grid-cols-2">
@@ -341,7 +341,7 @@
             {#if m.antwort_an}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{m.antwort_an}</dd>{/if}
             <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
             {#if operator}
-              <dt class="text-muted-foreground">Versendet</dt><dd class="m-0 min-w-0 break-words">{m.standard ? 'alle Newsletter ohne eigene Zuweisung' : m.assigned_to?.length ? newsletterNamen(m.assigned_to) : 'noch keinen Newsletter'}</dd>
+              <dt class="text-muted-foreground">Versendet</dt><dd class="m-0 min-w-0 break-words">{m.standard ? 'alle Newsletter ohne eigene Zuweisung' : m.assigned_to?.length ? newsletterNames(m.assigned_to) : 'noch keinen Newsletter'}</dd>
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
@@ -448,7 +448,7 @@
           Standard: alle Newsletter ohne eigene Zuweisung versenden hierüber
         </label>
       {/if}
-      {#if inBenutzung}
+      {#if inUse}
         <Meldung art="warnung">Dieser Mailserver ist in Benutzung. Ändern Sie Postausgang, Passwort oder Absender, geht beim Speichern zuerst eine Test-Mail mit den neuen Angaben an Sie. Nur wenn sie rausgeht, wird umgestellt. Ändern sich Server, Port, Verschlüsselung oder Benutzer, werden freigegebene Versände angehalten, bis sie jemand fortsetzt.</Meldung>
       {/if}
       {#if formFehler}<div use:zeigen><Meldung>{formFehler}</Meldung></div>{/if}
