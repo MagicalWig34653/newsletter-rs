@@ -522,7 +522,7 @@ impl Server {
                     Some(tag) => format!("Es setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
-                crate::ways::install_instructions(w.integration),
+                crate::ways::install_instructions(&w, protection.is_some()),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
