@@ -2779,6 +2779,31 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
 
+## 2026-12-21 – Lists: whole entry grey on hover, short sideways page transitions (card FCE7E435)
+
+- **Decision:** Every list entry carries the shared class `list-row` (`verwaltung.css`): the whole entry, tick area and
+  rounded corners included, turns grey (`--muted`) under the pointer, with a 150 ms fade. Only on devices that can hover.
+  The link inside an entry has no background of its own any more (that was the grey box that left out the tick area).
+  Used by: Entwürfe, Versände, Empfänger (table row and phone card), Tags, Mails an Leser, Medien.
+- **Decision:** Page changes use View Transitions (`navigation-transition.ts`, called from `geheZu` and `popstate`):
+  only the content slides, 28 px sideways, old page out in 120 ms, new page in in 200 ms. Redirects (`ersetzen`) and
+  query-only changes do not animate. With `prefers-reduced-motion` or without browser support the page just changes.
+  A browser swipe-back (`hasUAVisualTransition`) is left to the browser.
+- **Why the name is set only while sliding:** `view-transition-name` makes a stacking context; permanently on `.app-main`
+  it would trap the fullscreen draft and the selection bar below the top bar.
+- **Overview of the transitions:**
+
+  | Where | Direction |
+  | --- | --- |
+  | Open an entry of any list (draft, mailing, recipient, image, mail to readers) | from the right |
+  | Back (button or browser) to the list | from the left |
+  | Menu entry further down than the current one | from the right |
+  | Menu entry further up | from the left |
+  | Same page, other filter or tab with only a query change | none |
+  | Redirects, saving into the new address | none |
+  | Reduced motion | none |
+- **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
+
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
 
 - **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus

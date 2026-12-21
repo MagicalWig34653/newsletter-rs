@@ -15,7 +15,7 @@
   } = $props();
 </script>
 
-<li class="flex items-stretch rounded-xl border" class:bg-muted={checked}>
+<li class="list-row flex items-stretch rounded-xl border" class:bg-muted={checked}>
   {#if column && selectable}
     <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
       <Checkbox aria-label={label} {checked} onCheckedChange={onchange} />
