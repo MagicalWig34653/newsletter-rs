@@ -26,6 +26,10 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
     ("kontakte.abmelden", "Empfänger abmelden"),
     (
+        "kontakte.loeschen",
+        "Empfänger endgültig löschen (mit Verlauf und Einwilligungsnachweis)",
+    ),
+    (
         "kontakte.export",
         "Empfängerliste als Tabelle herunterladen",
     ),

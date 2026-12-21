@@ -1,15 +1,14 @@
 <script lang="ts">
   // "Empfänger" in the column "Versand": how many get the mail and why, and the choice by tag.
   import { Button } from '$lib/components/ui/button';
-  import { anfrage, app, zahl } from './api.svelte';
-  import { withTags, type AudienceTag, type TagChoice, type TagMatch } from './audience';
+  import { anfrage, app, geheZu, zahl } from './api.svelte';
+  import { allIds, buckets, wantedIds, type AudienceCount, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from './audience';
   import Laden from './Laden.svelte';
   import Ladefehler from './Ladefehler.svelte';
 
 
   let {
     picked = $bindable(),
-    match = $bindable(),
     choices,
     // Null until the list has loaded: unknown is not the same as "not allowed".
     mayChoose,
@@ -17,21 +16,29 @@
     retry,
     saved,
     savedCount,
+    savedExcluded,
+    savedSentence,
+    beforeList,
     changed,
     editable,
     isNew,
     draftId,
     busy,
   }: {
-    picked: number[];
-    match: TagMatch;
+    picked: Picked;
     choices: TagChoice[];
     mayChoose: boolean | null;
     failed: boolean;
     retry: () => void;
     saved: AudienceTag[];
+    /** The saved audience in words (`mit dem Tag „A“ …`); null without a tag. */
+    savedSentence: string | null;
     /** Recipients of the saved audience; null before the draft exists. */
     savedCount: number | null;
+    /** Who of the saved audience is left out, with the reasons. */
+    savedExcluded: Excluded[];
+    /** Stores what was typed before the list opens; false if that did not work. */
+    beforeList: () => Promise<boolean>;
     /** The choice differs from the saved one. */
     changed: boolean;
     /** False for a paused send: its recipients stay. */
@@ -43,19 +50,20 @@
   } = $props();
 
   // Numbers for the current (possibly unsaved) selection.
-  let selection = $state<{ recipients: number; without_proof: number } | null>(null);
+  let selection = $state<AudienceCount | null>(null);
   let countFailed = $state(false);
   let recount = $state(0);
   let opened = $state(false);
+  let showExcluded = $state(false);
 
   $effect(() => {
     void recount;
-    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}${draftId === null ? '' : `&versand=${draftId}`}` : '';
+    const query = chosen.length && mayChoose ? `all=${picked.all.join(',')}&any=${picked.any.join(',')}&none=${picked.none.join(',')}${draftId === null ? '' : `&versand=${draftId}`}` : '';
     selection = null;
     countFailed = false;
     if (!query) return;
     let current = true;
-    void anfrage<{ selection: { recipients: number; without_proof: number } }>('GET', `versaende/tags?${query}`).then((r) => {
+    void anfrage<{ selection: AudienceCount }>('GET', `versaende/tags?${query}`).then((r) => {
       if (!current) return;
       if (r.status === 200) selection = r.daten.selection;
       else countFailed = true;
@@ -63,43 +71,55 @@
     return () => (current = false);
   });
 
-  function toggle(tag: number, on: boolean) {
-    picked = on ? [...picked, tag] : picked.filter((t) => t !== tag);
+  // A tag sits in one bucket only: moving it takes it out of the others.
+  function move(tag: number, to: Bucket | null) {
+    const next: Picked = { all: picked.all.filter((t) => t !== tag), any: picked.any.filter((t) => t !== tag), none: picked.none.filter((t) => t !== tag) };
+    if (to) next[to] = [...next[to], tag];
+    picked = next;
   }
+  const bucketOf = (tag: number) => buckets.find(([b]) => picked[b].includes(tag))?.[0] ?? null;
+  const chosen = $derived(allIds(picked));
 
   const people = (n: number) => (n === 1 ? '1 Person' : `${zahl(n)} Personen`);
   // Chosen tags in the order of the list, a deleted one last: the words then match the server's.
-  const pickedTags = $derived<AudienceTag[]>([
-    ...choices.filter((t) => picked.includes(t.id)),
-    ...picked.filter((id) => !choices.some((t) => t.id === id)).map((id) => ({ id, name: null })),
-  ]);
-  const gone = $derived(mayChoose ? pickedTags.filter((t) => t.name === null) : []);
-  const offered = $derived(editable && !!mayChoose && (choices.length > 0 || picked.length > 0));
+  const gone = $derived<AudienceTag[]>(mayChoose ? chosen.filter((id) => !choices.some((t) => t.id === id)).map((id) => ({ id, name: null })) : []);
+  const offered = $derived(editable && !!mayChoose && (choices.length > 0 || chosen.length > 0));
   // A new draft chooses first; a deleted tag has to be fixed, so the choice is open for it too.
   const open = $derived(offered && (isNew || opened || gone.length > 0));
-  const count = $derived(changed ? (picked.length ? (selection?.recipients ?? null) : null) : savedCount);
-  const rule = $derived.by(() => {
-    const tags = mayChoose ? pickedTags : saved;
-    if (!tags.length) return 'Alle, die den Newsletter abonniert haben.';
-    return `Personen ${withTags(tags, mayChoose ? match : null)}.`;
-  });
+  const count = $derived(changed ? (chosen.length ? (selection?.recipients ?? null) : null) : savedCount);
+  const excluded = $derived<Excluded[]>(changed ? (chosen.length ? (selection?.excluded ?? []) : []) : savedExcluded);
+  const excludedTotal = $derived(excluded.reduce((n, e) => n + e.count, 0));
+  const canList = $derived(app.darf('kontakte.lesen'));
+  let listBusy = $state(false);
+  // The list is the page "Empfänger" with the draft as filter; what was typed is stored first.
+  async function showList(part: 'included' | 'excluded') {
+    if (draftId === null || listBusy) return;
+    listBusy = true;
+    const stored = await beforeList();
+    listBusy = false;
+    if (stored) geheZu(`/empfaenger?campaign=${draftId}&campaign_part=${part}`);
+  }
+  const linkClass = 'cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4 disabled:opacity-60';
+  const rule = $derived(savedSentence ? `Personen ${savedSentence}.` : 'Alle, die den Newsletter abonniert haben.');
 
   // Who has the tag and still gets nothing: neither subscribed nor entered themselves.
   function leftOut(n: number) {
     if (n === 0) return '';
-    const has = picked.length > 1 ? 'passende Tags' : 'den Tag';
+    const has = wantedIds(picked).length > 1 ? 'passende Tags' : 'den Tag';
     const why = 'aber weder den Newsletter abonniert noch sich selbst dafür eingetragen';
     return n === 1 ? ` 1 weitere Person hat ${has}, ${why}, und erhält die Mail nicht.` : ` ${zahl(n)} weitere Personen haben ${has}, ${why}, und erhalten die Mail nicht.`;
   }
 
   function hint() {
     if (gone.length) return 'Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.';
-    if (!picked.length) return 'Alle, die den Newsletter abonniert haben.';
+    if (!chosen.length) return 'Alle, die den Newsletter abonniert haben.';
     if (countFailed) return 'Die Empfänger konnten nicht gezählt werden.';
     if (!selection) return 'Empfänger werden gezählt …';
-    const word = picked.length > 1 ? 'diese Tags' : 'diesen Tag';
+    const wanted = wantedIds(picked).length;
     const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
-    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
+    if (!wanted) return `Geht an ${people(selection.recipients)}: alle, die den Newsletter abonniert haben, ${selection.sentence}; jede Mail hat einen Link zum Abmelden.${none}`;
+    const word = wanted > 1 ? 'diese Tags' : 'diesen Tag';
+    return `Geht an ${people(selection.recipients)} ${selection.sentence}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 </script>
 
@@ -110,39 +130,63 @@
       <button type="button" class="cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4" aria-expanded={open} onclick={() => (opened = !opened)}>{open ? 'Fertig' : 'Ändern'}</button>
     {/if}
   </div>
-  {#if count !== null}<p class="m-0 text-xl font-semibold leading-tight">{people(count)}</p>{/if}
+  {#if count !== null}
+    <p class="m-0 text-xl font-semibold leading-tight">{people(count)}</p>
+    <div class="flex flex-wrap items-baseline gap-x-4">
+      {#if draftId !== null && canList && count > 0}
+        <button type="button" class={linkClass} disabled={listBusy} onclick={() => showList('included')}>Liste ansehen</button>
+      {/if}
+      {#if excludedTotal > 0 && count === 0}
+        <p class="m-0 py-1 text-sm font-medium">Warum niemand dabei ist</p>
+      {:else if excludedTotal > 0}
+        <button type="button" class={linkClass} aria-expanded={showExcluded} onclick={() => (showExcluded = !showExcluded)}>Nicht dabei: {zahl(excludedTotal)}</button>
+      {/if}
+    </div>
+    {#if excludedTotal > 0}
+      {#if showExcluded || count === 0}
+        <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm" aria-label="Nicht dabei">
+          {#each excluded as e (e.reason)}
+            <li><span class="font-medium">{zahl(e.count)}</span> {e.label}</li>
+          {/each}
+        </ul>
+        {#if draftId !== null && canList}
+          <button type="button" class="{linkClass} self-start" disabled={listBusy} onclick={() => showList('excluded')}>Wer nicht dabei ist, ansehen</button>
+        {:else if draftId !== null}
+          <p class="m-0 text-sm text-muted-foreground">Die Liste der Personen sehen nur, wem die Verwaltung das Lesen der Empfänger erlaubt hat.</p>
+        {/if}
+      {/if}
+    {/if}
+    {#if changed && draftId !== null && canList}
+      <p class="m-0 text-xs text-muted-foreground">Die Zahl gilt für Ihre Auswahl; sie wird beim Öffnen der Liste gespeichert.</p>
+    {/if}
+  {/if}
 
   {#if open}
     <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" disabled={busy} aria-describedby="audience-hinweis">
       <legend class="sr-only">Empfänger</legend>
-      <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags.</p>
+      <p class="m-0 text-sm text-muted-foreground">Ohne Haken geht der Newsletter an alle Abonnenten. Mit Haken nur an Personen mit diesen Tags; im Fach legen Sie fest, ob sie alle, mindestens einen oder keinen davon haben müssen.</p>
       <div class="flex flex-col gap-2">
         {#each choices as t (t.id)}
-          <label class="flex items-start gap-2 text-sm">
-            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked={picked.includes(t.id)} onchange={(e) => toggle(t.id, e.currentTarget.checked)} />
-            <span class="min-w-0 break-words">Tag „{t.name}“ <span class="text-muted-foreground">({people(t.recipients)})</span></span>
-          </label>
+          {@const bucket = bucketOf(t.id)}
+          <div class="flex flex-col gap-1">
+            <label class="flex items-start gap-2 text-sm">
+              <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked={bucket !== null} onchange={(e) => move(t.id, e.currentTarget.checked ? 'any' : null)} />
+              <span class="min-w-0 break-words">Tag „{t.name}“ <span class="text-muted-foreground">({people(t.recipients)})</span></span>
+            </label>
+            {#if bucket}
+              <select class="ml-6 h-9 min-w-0 rounded-md border bg-background px-2 text-sm" aria-label="Fach für Tag „{t.name}“" value={bucket} onchange={(e) => move(t.id, e.currentTarget.value as Bucket)}>
+                {#each buckets as [value, label] (value)}<option {value}>{label}</option>{/each}
+              </select>
+            {/if}
+          </div>
         {/each}
         {#each gone as t (t.id)}
           <label class="flex items-start gap-2 text-sm">
-            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked onchange={() => toggle(t.id, false)} />
+            <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" checked onchange={() => move(t.id, null)} />
             <span>Gelöschter Tag</span>
           </label>
         {/each}
       </div>
-      {#if picked.length > 1}
-        <div class="mt-1 flex flex-col gap-2 rounded-md border p-3" role="radiogroup" aria-labelledby="match-title">
-          <span id="match-title" class="text-sm font-medium">Wer bekommt die Mail?</span>
-          <label class="flex items-start gap-2 text-sm">
-            <input type="radio" name="tag-match" value="any" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:group={match} />
-            <span><strong>oder</strong>: wer mindestens einen dieser Tags hat</span>
-          </label>
-          <label class="flex items-start gap-2 text-sm">
-            <input type="radio" name="tag-match" value="all" class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" bind:group={match} />
-            <span><strong>und</strong>: nur wer alle diese Tags hat</span>
-          </label>
-        </div>
-      {/if}
       <p id="audience-hinweis" class="m-0 text-sm" aria-live="polite">{hint()}</p>
       {#if countFailed}<Button type="button" variant="outline" size="sm" class="self-start" onclick={() => recount++}>Erneut zählen</Button>{/if}
     </fieldset>

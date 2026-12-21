@@ -127,6 +127,12 @@ async fn md_upload_is_reduced_and_served_over_the_customer_subdomain() {
         (Some(1200), Some(1800))
     );
     assert_eq!(m["original_bytes"].as_u64(), Some(photo.len() as u64));
+    // What the upload did, as the dialog shows it: before (turned by Exif) and after.
+    assert_eq!(
+        m["original"],
+        serde_json::json!({"bytes": photo.len(), "width": 1600, "height": 2400, "format": "JPEG"}),
+        "{m}"
+    );
     assert!(m["bytes"].as_u64().unwrap() < photo.len() as u64 * 2);
     assert_eq!(m["alt_text"], "");
     let link = m["link"].as_str().unwrap();
@@ -178,6 +184,15 @@ async fn md_upload_is_reduced_and_served_over_the_customer_subdomain() {
         let (s, m) = app.upload(&chef, name, &data, WARTEZIMMER).await;
         assert_eq!(s, 200, "{name}: {m}");
         assert_eq!(m["mime"], mime, "{name}");
+        assert_eq!(
+            m["original"]["format"],
+            name.rsplit('.')
+                .next()
+                .unwrap()
+                .to_uppercase()
+                .replace("WEBP", "WebP"),
+            "{name}: {m}"
+        );
         assert!(m["filename"].as_str().unwrap().ends_with(ext), "{m}");
         assert_eq!(m["alt_text"], WARTEZIMMER);
     }
@@ -187,6 +202,7 @@ async fn md_upload_is_reduced_and_served_over_the_customer_subdomain() {
     let (s, m) = app.upload(&chef, "winken.gif", &small, "").await;
     assert_eq!(s, 200, "{m}");
     assert_eq!(m["mime"], "image/gif");
+    assert_eq!(m["original"]["format"], "GIF");
     assert_eq!(m["first_frame_only"], false);
     let (_, kind, data) = app
         .fetch(&format!("{}{}", app.base, m["preview"].as_str().unwrap()))
