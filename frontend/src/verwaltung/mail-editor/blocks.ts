@@ -11,11 +11,13 @@ export type Block =
   | { type: 'note'; text: string }
   | { type: 'divider' }
   | { type: 'spacer'; size?: SpacerSize }
-  | { type: 'image'; media: number; embed?: boolean; link?: string; align?: Align };
+  | { type: 'image'; media: number; embed?: boolean; link?: string; align?: Align }
+  /** A part of a pasted mail kept as it was; only converting a mail makes one. */
+  | { type: 'html'; html: string };
 
 export type BlockType = Block['type'];
 
-export const blockKinds: { type: BlockType; label: string; hint: string }[] = [
+export const blockKinds: { type: Exclude<BlockType, 'html'>; label: string; hint: string }[] = [
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
   { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
@@ -25,7 +27,7 @@ export const blockKinds: { type: BlockType; label: string; hint: string }[] = [
   { type: 'spacer', label: 'Abstand', hint: 'Leerer Raum, klein, mittel oder groß' },
 ];
 
-export const blockLabel = (t: BlockType) => blockKinds.find((k) => k.type === t)?.label ?? t;
+export const blockLabel = (t: BlockType) => (t === 'html' ? 'HTML-Stück' : (blockKinds.find((k) => k.type === t)?.label ?? t));
 
 export function newBlock(type: BlockType): Block {
   switch (type) {
@@ -43,6 +45,8 @@ export function newBlock(type: BlockType): Block {
       return { type, size: 'medium' };
     case 'image':
       return { type, media: 0, embed: false, link: '', align: 'center' };
+    case 'html':
+      return { type, html: '' };
   }
 }
 
