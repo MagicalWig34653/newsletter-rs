@@ -63,6 +63,8 @@ pub struct Mandant {
     pub contact_phone: Option<String>,
     pub contact_email: Option<String>,
     pub contact_website: Option<String>,
+    /// The medium shown as logo in system mails and reader pages.
+    pub logo_media_id: Option<u64>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -73,7 +75,7 @@ macro_rules! select_mandant {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
-            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, ",
+            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -185,6 +187,8 @@ pub struct Angaben {
     pub contact_phone: Option<String>,
     pub contact_email: Option<String>,
     pub contact_website: Option<String>,
+    /// Id of a medium; empty removes the logo.
+    pub logo_media_id: Option<String>,
 }
 
 /// Contact details of a newsletter as readers see them; only what is filled in.
@@ -246,6 +250,12 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
         && !webadresse(v)
     {
         return Err("Kontakt-Website: bitte die ganze Adresse mit https:// am Anfang.".into());
+    }
+    if let Some(v) = &mut a.logo_media_id {
+        *v = v.trim().to_string();
+        if !v.is_empty() && v.parse::<u64>().is_err() {
+            return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+        }
     }
     Ok(())
 }
@@ -551,7 +561,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 16] = [
+    let spalten: [(&str, &str, Option<String>); 17] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -576,7 +586,22 @@ pub async fn angaben_setzen_via(
         ("contact_phone", "Kontakt: Telefon", a.contact_phone.clone()),
         ("contact_email", "Kontakt: E-Mail", a.contact_email.clone()),
         ("contact_website", "Kontakt: Website", a.contact_website.clone()),
+        ("logo_media_id", "Logo", a.logo_media_id.clone()),
     ];
+    // Only an image of this newsletter's own "Medien".
+    if let Some(id) = a.logo_media_id.as_deref().filter(|v| !v.is_empty()) {
+        let own: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
+                .bind(id)
+                .bind(st.mandant())
+                .fetch_optional(st.pool())
+                .await?;
+        if own.is_none() {
+            return Err(StoreError::State(
+                "Logo: Dieses Bild gibt es unter „Medien“ nicht.".into(),
+            ));
+        }
+    }
     let mut tx = st.pool().begin().await?;
     let mut geaendert = Vec::new();
     for (spalte, name, wert) in spalten {

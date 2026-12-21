@@ -15,7 +15,7 @@
   import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
   type Daten = {
@@ -40,6 +40,7 @@
     link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
+    logo_choices?: { id: number; name: string; src: string }[];
   };
   // Contact details in the footer of system mails and reader pages (API keys `contact_*`).
   const CONTACT = [
@@ -83,6 +84,7 @@
     contact_phone: '',
     contact_email: '',
     contact_website: '',
+    logo_media_id: '',
     rueckmeldung_an: '',
     pruefadressen: '',
   });
@@ -109,7 +111,7 @@
     }
     d = r.daten;
     if (keepForm) return;
-    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = String(r.daten.eigene?.[k] ?? '');
     mailAn = r.daten.bestaetigungsmail;
     signupPage = r.daten.kunde.signup_page;
   }
@@ -248,6 +250,22 @@
           </Feld>
         </section>
 
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="logo">
+          <div>
+            <h2 id="logo" class="text-base">Logo</h2>
+            <p class="m-0 text-sm text-muted-foreground">Steht oben in den E-Mails zum Anmelden und Abmelden und auf den Seiten dazu. Die Bilder kommen aus <a class="underline underline-offset-2" href={href('/media')}>Medien</a>.</p>
+          </div>
+          <Feld id="logo-image" titel="Bild" fehler={feldfehler('Logo')}>
+            <select id="logo-image" class="h-10 w-full rounded-md border bg-background px-3 text-base" bind:value={f.logo_media_id}>
+              <option value="">Ohne Logo</option>
+              {#each d.logo_choices ?? [] as m (m.id)}<option value={String(m.id)}>{m.name}</option>{/each}
+            </select>
+          </Feld>
+          {#each (d.logo_choices ?? []).filter((m) => String(m.id) === f.logo_media_id) as m (m.id)}
+            <img class="max-h-24 max-w-full justify-self-start rounded border bg-white p-2" src={m.src} alt="Gewähltes Logo" />
+          {/each}
+        </section>
+
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="contact">
           <div>
             <h2 id="contact" class="text-base">Kontaktdaten</h2>
@@ -288,7 +306,7 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
