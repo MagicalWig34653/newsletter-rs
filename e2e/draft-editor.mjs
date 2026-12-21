@@ -136,6 +136,36 @@ await subject.waitFor();
 await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
 await image('entwurf-leer');
+
+// Leaving a new draft asks only once something was typed (card 3200D68D).
+const asked = [];
+const stay = async (d) => {
+  asked.push(d.message());
+  await d.dismiss();
+};
+p.on('dialog', stay);
+const menuLink = p.getByRole('link', { name: 'Übersicht', exact: true });
+const closingAsks = () =>
+  p.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+assert.equal(await closingAsks(), false, 'closing an untouched new draft asks');
+await menuLink.click();
+await p.waitForURL(/\/verwaltung\/?$/);
+assert.deepEqual(asked, [], 'leaving an untouched new draft asks');
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await subject.fill('Halb geschrieben');
+assert.equal(await closingAsks(), true, 'closing a typed new draft does not ask');
+await menuLink.click();
+assert.equal(asked.length, 1, 'leaving a typed new draft does not ask');
+assert.match(asked[0], /noch nicht angelegt/);
+assert.match(p.url(), /\/drafts\/neu$/);
+assert.equal(await subject.inputValue(), 'Halb geschrieben');
+await subject.fill('');
+assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
+p.off('dialog', stay);
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
 await body.fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();

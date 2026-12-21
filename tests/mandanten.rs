@@ -999,8 +999,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         Some(&zwei),
         "/verwaltung/api/einstellungen",
         json!({"akzentfarbe": "#aa3300", "ueberschrift": "Vereinspost", "einleitung": "Einmal im Monat.",
-               "knopf": "Mitlesen", "thema": "Neues aus dem Verein",
-               "turnstile_secret": "geheim-verein"}),
+               "knopf": "Mitlesen", "thema": "Neues aus dem Verein"}),
     )
     .await
     .ok();
@@ -1008,10 +1007,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     let v = r.ok();
     assert_eq!(v["kunde"]["akzentfarbe"], "#aa3300", "{v}");
     assert_eq!(v["kunde"]["website"], true);
-    assert!(
-        !r.body.contains(&schluessel) && !r.body.contains("geheim-verein"),
-        "Geheimnis in der Antwort"
-    );
+    assert!(!r.body.contains(&schluessel), "Geheimnis in der Antwort");
     let gespeichert: String =
         sqlx::query_scalar("SELECT website_schluessel FROM mandanten WHERE id = ?")
             .bind(m2)
@@ -1109,6 +1105,13 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         .unwrap();
     assert_eq!(m_id, m2);
 
+    // The customer-wide Turnstile secret of the earlier setup (not editable any more; forms have their own).
+    sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+        .bind(test_schluessel().verschluesseln("geheim-verein"))
+        .bind(m2)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     // Website-Server: der Schlüssel bestimmt den Kunden.
     let body =
         json!({"email": "web@example.test", "einwilligung": true, "leser_ip": "198.51.100.4",
@@ -1593,10 +1596,25 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .execute(st.pool())
         .await
         .unwrap();
+    // The secret key of a form.
+    sqlx::query(
+        "INSERT INTO optin_ways (mandant_id, public_id, name, turnstile, turnstile_site_key, turnstile_secret)
+         VALUES (1, 'AAAAAAAAAAAAAAAAAAAAAA', 'Shop', 1, '0x4AAAA-beispiel', ?)",
+    )
+    .bind(alt.verschluesseln("form-turn-key"))
+    .execute(st.pool())
+    .await
+    .unwrap();
     let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
         .await
         .unwrap();
-    assert_eq!(n, 6);
+    assert_eq!(n, 7);
+    let form_secret: String =
+        sqlx::query_scalar("SELECT turnstile_secret FROM optin_ways WHERE name = 'Shop'")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(neu.entschluesseln(&form_secret).unwrap(), "form-turn-key");
     let (nw, nt): (String, String) = sqlx::query_as(
         "SELECT website_schluessel, turnstile_secret FROM newsletters WHERE mandant_id = 1",
     )

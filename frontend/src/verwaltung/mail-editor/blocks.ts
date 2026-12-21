@@ -12,6 +12,8 @@ export type Block =
   | { type: 'divider' }
   | { type: 'spacer'; size?: SpacerSize }
   | { type: 'image'; media: number; embed?: boolean; link?: string; align?: Align }
+  /** An image from "Medien" beside a text; the image on the left unless `image_right`. */
+  | { type: 'columns'; media: number; embed?: boolean; text: string; image_right?: boolean }
   /** A part of a pasted mail kept as it was; only converting a mail makes one. */
   | { type: 'html'; html: string };
 
@@ -21,6 +23,7 @@ export const blockKinds: { type: Exclude<BlockType, 'html'>; label: string; hint
   { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
   { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
   { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
+  { type: 'columns', label: 'Zwei Spalten', hint: 'Bild und Text nebeneinander' },
   { type: 'button', label: 'Knopf', hint: 'Auffälliger Link, z. B. „Termin buchen“' },
   { type: 'note', label: 'Hinweis-Kasten', hint: 'Hervorgehobener Absatz mit farbigem Rand' },
   { type: 'divider', label: 'Trennlinie', hint: 'Feine Linie zwischen Abschnitten' },
@@ -34,7 +37,7 @@ export function newBlock(type: BlockType): Block {
     case 'heading':
       return { type, text: 'Neue Überschrift', align: 'left' };
     case 'text':
-      return { type, text: 'Ihr Text. Ein Klick hier, dann links ändern.', align: 'left' };
+      return { type, text: 'Ihr Text. Ein Klick hier, dann bei den Einstellungen ändern.', align: 'left' };
     case 'button':
       return { type, label: 'Mehr erfahren', url: 'https://', align: 'center' };
     case 'note':
@@ -45,6 +48,8 @@ export function newBlock(type: BlockType): Block {
       return { type, size: 'medium' };
     case 'image':
       return { type, media: 0, embed: false, link: '', align: 'center' };
+    case 'columns':
+      return { type, media: 0, embed: false, text: 'Text neben dem Bild.', image_right: false };
     case 'html':
       return { type, html: '' };
   }

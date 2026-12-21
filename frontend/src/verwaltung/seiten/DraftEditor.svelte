@@ -50,6 +50,7 @@
   let html = $state('');
   // Blocks of the mail builder; null for pasted HTML or text only. The server builds HTML and text from them.
   let blocks = $state<Block[] | null>(null);
+  let blocksIncomplete = $state(false);
   let textManual = $state(false);
   let versionsOpen = $state(false);
   let picked = $state<Picked>(noTags());
@@ -318,10 +319,10 @@
     const clock = setInterval(() => (now = Date.now()), 30000);
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (!neu && d && editable && pending) e.preventDefault();
+      if (editable && (neu ? dirty() : d && pending)) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
-    leave.ask = () => !(!neu && editable && unsaved) || confirm('Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
+    leave.ask = () => !(editable && (neu ? dirty() : unsaved)) || confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
     return () => {
       // Leaving within the pause after typing still saves.
       if (automatic && d && autosave.state === 'pending') void autosave.flush();
@@ -444,11 +445,12 @@
         {/if}
       {/snippet}
       {#if editable}
-        <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
-          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+        <!-- Focus coming back from a dialog may scroll the column sideways by a few pixels; it never should. -->
+        <div class="draft-edit order-2 flex min-w-0 flex-col gap-3 xl:order-1" onscroll={(e) => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0; }}>
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
-          {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
+          {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
         </div>
       {:else}
         <div class="min-w-0">{@render preview()}</div>
@@ -481,7 +483,7 @@
                 </div>
               {/if}
             </div>
-            {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
+            {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
             {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
           {#if d}

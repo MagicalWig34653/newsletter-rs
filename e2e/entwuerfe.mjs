@@ -400,7 +400,9 @@ await p.getByRole('button', { name: / bearbeiten$/ }).first().click();
 await p.getByLabel('pro Stunde').fill('1');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await p.getByRole('dialog').waitFor({ state: 'detached' });
-sql(`UPDATE deliveries SET status = 'sent' WHERE campaign_id = ${entwurfNr}`);
+// Counts as sent within this hour, so the limit holds the next mail back. Set here, not left to the sending
+// worker: it runs every few seconds, and on a slow machine the second send would otherwise go out before „Anhalten“.
+sql(`UPDATE deliveries SET status = 'sent', sent_at = UTC_TIMESTAMP(3) WHERE campaign_id = ${entwurfNr}`);
 await p.goto(`${BASE}/verwaltung/drafts/${zweiterNr}`);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const code2 = (await mail(REDAKTION, `Zweiter Entwurf ${tag}`)).match(/\b(\d{6})\b/)?.[1];
@@ -408,7 +410,14 @@ await p.getByLabel('Code aus der Test-Mail').fill(code2);
 await p.getByRole('button', { name: /freigeben und versenden/i }).click();
 await p.waitForURL(new RegExp(`/verwaltung/campaigns/${zweiterNr}$`));
 await p.getByRole('button', { name: 'Anhalten' }).click();
-await p.getByRole('button', { name: 'Fortsetzen' }).waitFor();
+// If this ever times out, say what the page, the send and the database look like.
+await p.getByRole('button', { name: 'Fortsetzen' }).waitFor().catch(async (e) => {
+  const page = await p.locator('main').innerText().catch(() => '(no page text)');
+  const send = await p.evaluate(async (id) => (await fetch(`/verwaltung/api/versaende/${id}`)).text(), zweiterNr).catch((x) => String(x));
+  const rows = execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
+    `SELECT id, campaign_id, status, sent_at FROM deliveries ORDER BY id; SELECT id, status, release_pending FROM campaigns`]).toString();
+  throw new Error(`${e.message}\n--- page ---\n${page}\n--- send ---\n${send.slice(0, 3000)}\n--- database ---\n${rows}`);
+});
 await nav(p, 'Versände');
 await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByText('noch 1 offen').waitFor();
 

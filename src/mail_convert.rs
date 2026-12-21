@@ -552,7 +552,7 @@ fn count(blocks: &[Block]) -> Found {
         match b {
             Block::Heading { .. } => f.headings += 1,
             Block::Text { .. } | Block::Note { .. } => f.texts += 1,
-            Block::Image { .. } => f.images += 1,
+            Block::Image { .. } | Block::Columns { .. } => f.images += 1,
             Block::Button { .. } => f.buttons += 1,
             Block::Divider => f.dividers += 1,
             Block::Html { .. } => f.pieces += 1,

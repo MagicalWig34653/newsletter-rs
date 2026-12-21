@@ -49,6 +49,8 @@ export function link(text, path) {
 
 /** Virtueller Authenticator (CDP WebAuthn) für eine Seite, wie ein Gerät mit Fingerabdruck. */
 export async function authenticator(p, schluessel = [], geprueft = true) {
+  // The virtual authenticator would pick an offered passkey at once, so these scripts use the button.
+  await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
   const cdp = await p.context().newCDPSession(p);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -137,11 +139,12 @@ export async function useWideFont(page) {
   }, WIDE_FONT);
 }
 
-/** Bildschirmfoto ohne Fokus und Hover. `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
-export async function foto(p, file, { voll, handy, caption }) {
-  await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+/** Bildschirmfoto ohne Fokus und Hover (außer `behalten`). `voll`: ganze Seite, sonst nur das Fenster; `caption`: Zeile darunter. */
+export async function foto(p, file, { voll, handy, caption, behalten }) {
+  // `behalten`: Fokus und Maus bleiben, wo sie sind (ein Tooltip soll im Bild stehen).
+  if (!behalten) await p.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   // Maus aus dem Bild: sonst zeigt der zuletzt geklickte Knopf seinen Hover-Zustand (wirkt im Dunkeln grau).
-  if (!handy) { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
+  if (!handy && !behalten) { const v = p.viewportSize(); await p.mouse.move(v.width - 2, v.height - 2); }
   const vp = p.viewportSize();
   if (voll) {
     // Ganze Seite: Fenster so hoch wie der Inhalt, damit feste Teile (Seitenleiste) bis unten reichen.
