@@ -12,6 +12,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
+### Sicherheit
+- Die Grenze für Bestätigungs- und Link-Mails gilt je Kunde (200 je Stunde) und je Absenderadresse (30 je Stunde).
+  Wer darüber liegt, sieht einen Hinweis; kein Eintrag geht mehr unbemerkt verloren.
+- Ohne Bestätigungs-Mail nehmen Anmeldeseite und Formulare nur noch Einträge mit bestandener Sicherheitsprüfung
+  (Cloudflare Turnstile) an. **Vor dem Update prüfen:** Wo die Bestätigungs-Mail aus ist, in den Einstellungen
+  Websiteschlüssel und Geheimnis eintragen bzw. beim Formular die Sicherheitsprüfung einschalten, sonst werden
+  Anmeldungen abgewiesen. Der Assistent fragt vor dem Abschalten der Mail nach.
+
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).

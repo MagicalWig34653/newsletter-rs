@@ -6619,7 +6619,11 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     );
     app.mail_id(&vorher, "Bitte bestätigen Sie").await;
 
-    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    let mut off = json!({"bestaetigungsmail": false});
+    let (err, text, d) = mcp.werkzeug("newsletter_aendern", off.clone());
+    assert!(!err && d["changed"] == false, "{text}");
+    off["confirmation_code"] = d["confirmation_code"].clone();
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
     let (err, text, _) = mcp.werkzeug(
         "tag_speichern",
@@ -6789,13 +6793,15 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
 
 #[tokio::test]
 async fn x_optin_way_php_snippet_submits_the_selected_form() {
+    let (turnstile, _) = turnstile_attrappe().await;
     let key = "e2e-website-schluessel-0123456789abcdef";
     let app = start_with(
         None,
         None,
         &[
             ("NEWSLETTER_WEBSITE_KEY", key),
-            ("NEWSLETTER_TURNSTILE_SECRET", "test-turnstile-secret"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
         ],
     )
     .await;
@@ -6804,7 +6810,8 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     let (err, text, way) = mcp.werkzeug(
         "optin_way_save",
-        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false}),
+        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false,
+               "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
     );
     assert!(!err, "{text}");
     assert_eq!(way["status"], "test");
@@ -6841,7 +6848,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             r#"
             $_SERVER['REQUEST_METHOD'] = 'POST';
             $_SERVER['REMOTE_ADDR'] = '198.51.100.27';
-            $_POST = ['email' => $argv[2], 'consent' => 'on'];
+            $_POST = ['email' => $argv[2], 'consent' => 'on', 'cf-turnstile-response' => 'gut'];
             require $argv[1];
         "#,
         )

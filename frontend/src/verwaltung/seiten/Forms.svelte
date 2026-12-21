@@ -92,6 +92,8 @@
   let confirmationMail = $state(true);
   let turnstile = $state(false);
   let siteKey = $state('');
+  // Without the confirmation mail the bot check is mandatory.
+  const botCheck = $derived(turnstile || !confirmationMail);
   let email = $state('');
   let addressMode = $state<AddressMode>('default');
   let linkHost = $state('');
@@ -189,7 +191,7 @@
     event.preventDefault();
     const payload = {
       name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null,
+      turnstile: botCheck, turnstile_site_key: siteKey.trim() || null,
     };
     const withAddress = canSetAddress && confirmationMail;
     if (step === 'create') {
@@ -292,7 +294,7 @@
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
-              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : way.confirmation_mail ? '' : ' · nimmt keine Einträge an: Sicherheitsprüfung fehlt'}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
@@ -424,21 +426,23 @@
             <span class="flex items-center gap-2">
               <Switch.Root
                 id="form-turnstile"
-                bind:checked={turnstile}
+                checked={botCheck}
+                disabled={!confirmationMail}
+                onCheckedChange={(value) => (turnstile = value)}
                 aria-labelledby="form-turnstile-label"
                 aria-describedby="form-turnstile-hint"
-                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-disabled:cursor-default data-[state=checked]:bg-primary data-disabled:opacity-70"
               >
                 <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
               </Switch.Root>
-              <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
+              <span class="w-8 text-sm" aria-hidden="true">{botCheck ? 'An' : 'Aus'}</span>
             </span>
           </div>
           <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
-            {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Das Geheimnis dazu steht in den Einstellungen.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
+            {!confirmationMail ? 'Ohne Bestätigungs-Mail Pflicht: Sonst könnte jedes Programm fremde Adressen eintragen. Das Geheimnis dazu steht in den Einstellungen; ohne beide Schlüssel nimmt das Formular keine Einträge an.' : botCheck ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Das Geheimnis dazu steht in den Einstellungen.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
           </p>
         </div>
-        {#if turnstile}
+        {#if botCheck}
           <Field id="form-site-key" label="Websiteschlüssel von Turnstile" hint="Steht in Cloudflare unter Turnstile bei Ihrer Website." error={fieldErrors.turnstile_site_key}>
             <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
           </Field>

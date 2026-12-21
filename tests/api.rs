@@ -277,8 +277,15 @@ async fn seiten_der_oberflaeche_und_sicherheits_kopfzeilen() {
         );
         assert!(r.body.contains("id=\"app\""), "{p}: {}", r.body);
     }
+    // Reader pages may load the Turnstile widget, nothing else.
+    let csp = e.get("/anmelden").await.headers["content-security-policy"].clone();
+    assert_eq!(
+        csp.to_str()
+            .unwrap()
+            .replace(" https://challenges.cloudflare.com", ""),
+        CSP
+    );
     for p in [
-        "/anmelden",
         "/healthz",
         "/api/einstellungen",
         "/thema.css",
@@ -1195,7 +1202,7 @@ fn mails_an(sent: &[newsletter::mailer::Mail], to: &str) -> usize {
 async fn f3_mailgrenze_je_empfaenger() {
     let e = env().await;
     let ziel = "f3-ziel@example.test";
-    for _ in 0..40 {
+    for _ in 0..20 {
         let r = e.post_json("/api/anmelden", form(ziel)).await;
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(r.json()["ergebnis"], "danke");
@@ -1259,9 +1266,9 @@ async fn f3_drossel_ipv6_je_64() {
     assert_eq!(r.status, StatusCode::OK, "anderes /64");
 }
 
-/// F3: Gesamtgrenze für Bestätigungs- und Link-Mails je Stunde (bei unveränderter Antwort).
+/// F3: the hourly budget of a customer for confirmation and link mails; beyond it the reader sees an error.
 #[tokio::test]
-async fn f3_gesamtgrenze_je_stunde() {
+async fn f3_hourly_limit_per_customer() {
     let e = env_full("", 1000, Texts::default(), 3).await;
     for i in 0..5 {
         let r = e
@@ -1270,7 +1277,7 @@ async fn f3_gesamtgrenze_je_stunde() {
                 form(&format!("f3-gesamt-{i}@example.test")),
             )
             .await;
-        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.status.as_u16(), if i < 3 { 200 } else { 429 });
     }
     assert_eq!(e.sent().await.len(), 3);
     e.advance(Duration::minutes(61));
@@ -1585,6 +1592,7 @@ async fn a_full_customer_limit_is_a_visible_error_and_spares_other_customers() {
     let r = signup_from(&e, "198.51.100.7", "late@example.test", "").await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
     assert_eq!(r.json()["fehler"], "zuviele");
+    assert_eq!(r.json()["retry"], "hour");
     let r = signup_from(&e, "198.51.100.7", "other@example.test", "zweitkunde").await;
     assert_eq!(r.status, 200, "{}", r.body);
     e.advance(Duration::hours(1));

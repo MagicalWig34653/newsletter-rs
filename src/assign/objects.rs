@@ -832,14 +832,16 @@ pub(super) async fn website_connection(
     let replaced = has(r.target).fetch_one(&mut *c).await? > 0;
     sqlx::query(
         "UPDATE mandanten t JOIN mandanten s ON s.id = ? SET t.website_schluessel = s.website_schluessel, \
-         t.turnstile_secret = s.turnstile_secret WHERE t.id = ?",
+         t.turnstile_secret = s.turnstile_secret, \
+         t.turnstile_site_key = s.turnstile_site_key WHERE t.id = ?",
     )
     .bind(r.source)
     .bind(r.target)
     .execute(&mut *c)
     .await?;
     sqlx::query(
-        "UPDATE mandanten SET website_schluessel = NULL, turnstile_secret = NULL WHERE id = ?",
+        "UPDATE mandanten SET website_schluessel = NULL, turnstile_secret = NULL, turnstile_site_key = NULL \
+         WHERE id = ?",
     )
     .bind(r.source)
     .execute(c)

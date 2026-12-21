@@ -2137,3 +2137,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+
+## 2026-12-21 – Mail-Grenze je Kunde und je Absenderadresse (Karte A1CBBC55)
+
+- **Entscheidung:** Statt einer gemeinsamen Stundengrenze: 200 je Kunde und 30 je Absenderadresse (IPv6 je /64), im
+  Speicher gezählt. Darüber antwortet der Server mit 429 und sichtbarem Text, nie mit „danke“.
+- **Grund:** Eine gemeinsame Grenze trifft alle Kunden; still verworfene Einträge merkt niemand.
+
+## 2026-12-21 – Ohne Bestätigungs-Mail nur mit Sicherheitsprüfung (Karte 95C253B5)
+
+- **Entscheidung:** Ergänzt den Eintrag vom 18.12. (Karte 07198739): Das Abschalten bleibt möglich, dann braucht aber
+  jede Anmeldung eine bestandene Turnstile-Prüfung. Die eigene Anmeldeseite bekommt dafür den Websiteschlüssel je Kunde
+  (`mandanten.turnstile_site_key`, Migration 0049), Formulare haben die Prüfung dann verpflichtend. Fehlt ein Schlüssel,
+  wird sichtbar abgewiesen. Der Assistent schaltet die Mail nur mit Rückfrage ab.
+- **Grund:** Die Bestätigungs-Mail war der einzige Schutz vor automatischen Einträgen.

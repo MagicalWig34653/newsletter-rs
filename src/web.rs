@@ -36,7 +36,7 @@ pub struct Options {
     pub installation: Arc<crate::installation::Installation>,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
-    /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
+    /// Confirmation and link mails per customer and hour (protects the outgoing mail).
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
     /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth; antwortet 404, solange der Schalter der Installation aus ist.
@@ -57,6 +57,12 @@ impl Options {
 }
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
+/// Reader pages may also load the Turnstile widget (only used while the confirmation mail is off).
+const READER_CSP: &str = "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; \
+                          style-src 'self'; img-src 'self' data:; connect-src 'self'; \
+                          frame-src 'self' https://challenges.cloudflare.com; manifest-src 'self'; \
+                          form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
                        connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
@@ -124,7 +130,6 @@ pub(crate) struct App {
     /// Sperren nach gescheiterten Anmeldungen.
     pub(crate) sperren: crate::sperre::Sperren,
     /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
-    mail_window: Mutex<(DateTime<Utc>, u32)>,
     /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
     pub(crate) mail_klicks: crate::mailfrage::Klicks,
 }
@@ -203,7 +208,6 @@ pub fn router(o: Options) -> Router {
         outbox,
         limiter: Mutex::new(HashMap::new()),
         sperren: Default::default(),
-        mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
         mail_klicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
@@ -529,6 +533,10 @@ async fn spa() -> Response {
             let mut r = Html(f.data.into_owned()).into_response();
             r.headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            r.headers_mut().insert(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(READER_CSP),
+            );
             r
         }
         None => (
@@ -667,6 +675,8 @@ async fn not_found(uri: axum::http::Uri) -> Response {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     }
     let mut r = spa().await;
+    // The unknown page has no form, so no third party either.
+    r.headers_mut().remove(header::CONTENT_SECURITY_POLICY);
     if r.status() == StatusCode::OK {
         *r.status_mut() = StatusCode::NOT_FOUND;
     }
@@ -829,6 +839,16 @@ async fn settings(
     if m.archived_at.is_some() {
         v["paused"] = json!(true);
     }
+    // Without the confirmation mail the sign-up page has to show the bot check.
+    match crate::newsletter::bestaetigungsmail(&a.o.store.fuer(m.id)).await {
+        Ok(false) => {
+            if let Some(key) = &m.turnstile_site_key {
+                v["turnstile_site_key"] = json!(key);
+            }
+        }
+        Ok(true) => {}
+        Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
+    }
     // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
     // die leere Liste heißt „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
@@ -852,6 +872,7 @@ struct SignupBody {
     kunde: String,
     /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
     newsletters: Option<Vec<String>>,
+    turnstile: String,
 }
 
 fn clean_source(s: &str) -> String {
@@ -955,23 +976,39 @@ impl App {
         e.1 <= limit
     }
 
-    /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).
-    /// Gezählt wird jede gültige Anfrage, ob daraus eine Mail wird oder nicht; so bleibt die Antwort
-    /// für bekannte und unbekannte Adressen gleich.
-    pub(crate) fn allow_mail(&self, now: DateTime<Utc>) -> bool {
-        let mut w = self.mail_window.lock().unwrap_or_else(|e| e.into_inner());
-        if now - w.0 >= chrono::Duration::hours(1) {
-            *w = (now, 0);
+    /// Hourly budget for confirmation and link mails: per source (one visitor cannot use up a customer's budget)
+    /// and per customer (one customer cannot use up another's). Every valid request counts, mail or not, so known
+    /// and unknown addresses get the same answer. `false` must reach the person as a visible error.
+    pub(crate) fn allow_mails(
+        &self,
+        customer: Option<u64>,
+        source: &str,
+        count: usize,
+        now: DateTime<Utc>,
+    ) -> bool {
+        let hour = chrono::Duration::hours(1);
+        let from = format!("mails-from {source}");
+        let to = format!("mails-for {customer:?}");
+        let allowed = (0..count).all(|_| {
+            self.allow_n(&from, MAILS_PER_SOURCE_PER_HOUR, hour, now)
+                && self.allow_n(&to, self.o.mail_limit_per_hour, hour, now)
+        });
+        if !allowed {
+            tracing::warn!("Hourly mail limit reached (customer {customer:?}), request refused");
         }
-        w.1 += 1;
-        if w.1 == self.o.mail_limit_per_hour + 1 {
-            tracing::warn!(
-                "Gesamtgrenze von {} Bestätigungs-/Link-Mails je Stunde erreicht",
-                self.o.mail_limit_per_hour
-            );
-        }
-        w.1 <= self.o.mail_limit_per_hour
+        allowed
     }
+}
+
+/// See [`App::allow_mails`].
+const MAILS_PER_SOURCE_PER_HOUR: u32 = 30;
+
+fn mails_exhausted() -> Response {
+    // `retry` lets the page name the right waiting time (the per-minute throttle has none).
+    api(
+        StatusCode::TOO_MANY_REQUESTS,
+        json!({"fehler": "zuviele", "retry": "hour"}),
+    )
 }
 
 async fn signup(
@@ -1011,9 +1048,52 @@ async fn signup(
         Ok(w) => w,
         Err(r) => return r,
     };
-    match check_einwilligung(&b) {
-        Ok(source) => store_signup(&a, &kunde, wahl, email, source, ip, now).await,
-        Err(r) => r,
+    let source = match check_einwilligung(&b) {
+        Ok(source) => source,
+        Err(r) => return r,
+    };
+    if let Err(r) = bot_check_without_mail(&a, &kunde, &b.turnstile, &ip).await {
+        return r;
+    }
+    store_signup(&a, &kunde, wahl, email, source, ip, now).await
+}
+
+/// Without the confirmation mail nothing else stands between a program and the list, so the hosted page needs
+/// a passed Turnstile check. Not set up: the sign-up is refused visibly.
+async fn bot_check_without_mail(
+    a: &App,
+    kunde: &Mandant,
+    answer: &str,
+    ip: &str,
+) -> Result<(), Response> {
+    match crate::newsletter::bestaetigungsmail(&a.o.store.fuer(kunde.id)).await {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(e) => return Err(failure("Einstellung der Bestätigungs-Mail lesen", e)),
+    }
+    let access = turnstile_access(a, kunde);
+    if kunde.turnstile_site_key.is_none() || access.turnstile_secret.is_empty() {
+        tracing::warn!(
+            "Sign-up refused: confirmation mail is off and Turnstile is not set up (customer {})",
+            kunde.id
+        );
+        return Err(api(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"fehler": ANMELDUNG_GESTOERT}),
+        ));
+    }
+    turnstile_tor(&access, answer, ip, ANMELDUNG_GESTOERT).await
+}
+
+fn turnstile_access(a: &App, customer: &Mandant) -> crate::website::Zugang {
+    crate::website::Zugang {
+        schluessel: String::new(),
+        turnstile_secret: customer
+            .turnstile_secret
+            .as_deref()
+            .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+            .unwrap_or_default(),
+        turnstile_url: a.o.turnstile_url.clone(),
     }
 }
 
@@ -1113,7 +1193,7 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
-    mut wahl: Vec<Newsletter>,
+    wahl: Vec<Newsletter>,
     email: String,
     source: String,
     ip: String,
@@ -1124,10 +1204,9 @@ async fn store_signup(
         Ok(mail) => !mail,
         Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
     };
-    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
-    wahl.retain(|_| a.allow_mail(now));
-    if wahl.is_empty() {
-        return danke(sofort);
+    // Counted per mail.
+    if !a.allow_mails(Some(kunde.id), &limit_key(&ip), wahl.len(), now) {
+        return mails_exhausted();
     }
     let input = SignupInput {
         email,
@@ -1406,6 +1485,9 @@ async fn website_preregister(
         ip,
         now,
     };
+    if !a.allow_mails(Some(kunde.id), &limit_key(&v.ip), 1, now) {
+        return mails_exhausted();
+    }
     match store_interest(&a, &kunde, &tag, v, None).await {
         Ok(immediate) => danke(immediate),
         Err(error) => failure("Vormerkung speichern", error),
@@ -1420,9 +1502,6 @@ async fn store_interest(
     v: crate::tags::Vormerkung,
     form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
-    if !a.allow_mail(v.now) {
-        return Ok(!tag.bestaetigungsmail);
-    }
     let st = a.o.store.fuer(kunde.id);
     let email = v.email.clone();
     let token = st.vormerken(tag, &v).await?;
@@ -1622,16 +1701,9 @@ async fn submit_way(
             "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
         );
     }
-    if way.turnstile {
-        let access = crate::website::Zugang {
-            schluessel: String::new(),
-            turnstile_secret: customer
-                .turnstile_secret
-                .as_deref()
-                .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
-                .unwrap_or_default(),
-            turnstile_url: a.o.turnstile_url.clone(),
-        };
+    // Without the confirmation mail the check is mandatory, whatever the form says.
+    if way.turnstile || !way.confirmation_mail {
+        let access = turnstile_access(a, customer);
         match crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await {
             crate::website::Turnstile::Bestanden => {}
             crate::website::Turnstile::NichtBestanden => {
@@ -1660,6 +1732,12 @@ async fn submit_way(
         ip,
         now,
     };
+    if !a.allow_mails(Some(customer.id), &limit_key(&record.ip), 1, now) {
+        return form_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Zurzeit gehen zu viele Anmeldungen ein. Bitte versuchen Sie es in einer Stunde noch einmal.",
+        );
+    }
     match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
         Ok(immediate) => form_thanks(immediate),
         Err(error) => failure("Save opt-in form entry", error),
@@ -1736,10 +1814,8 @@ async fn unsubscribe_link(
 ) -> Response {
     // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
     let now = (a.o.clock)();
-    let key = format!(
-        "abmeldelink {}",
-        limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()))
-    );
+    let source = limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()));
+    let key = format!("abmeldelink {source}");
     if !a.allow(&key, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
@@ -1754,13 +1830,13 @@ async fn unsubscribe_link(
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
     };
-    if !a.allow_mail(now) {
-        return sent();
-    }
     let kunde = match a.customer_of(&host, &b.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
+    if !a.allow_mails(Some(kunde.id), &source, 1, now) {
+        return mails_exhausted();
+    }
     match a
         .o
         .store

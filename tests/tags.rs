@@ -1187,6 +1187,14 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
+    // The hosted sign-up page further down needs the bot check set up.
+    e.post(
+        Some(&w),
+        "/verwaltung/api/einstellungen",
+        json!({"turnstile_site_key": "0x4AAAA-beispiel"}),
+    )
+    .await
+    .ok();
     // Neu, noch unbestätigt und nur vorgemerkt: alle sofort angemeldet, keine Mail.
     for adresse in ["neu@example.test", "vor@example.test"] {
         e.weiter(Duration::minutes(16));
@@ -1222,7 +1230,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
         .post(
             None,
             "/api/anmelden",
-            json!({"email": "seite@example.test", "einwilligung": true, "website": ""}),
+            json!({"email": "seite@example.test", "einwilligung": true, "website": "", "turnstile": "gut"}),
         )
         .await;
     assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
@@ -1348,13 +1356,11 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
     let (_, d, _) = e.mcp(None, "tags", json!({})).await;
     assert_eq!(d["tags"][0]["bestaetigungsmail"], json!(false));
 
-    let (err, d, text) = e
-        .mcp(
-            None,
-            "newsletter_aendern",
-            json!({"bestaetigungsmail": false}),
-        )
-        .await;
+    let mut off = json!({"bestaetigungsmail": false});
+    let (_, d, text) = e.mcp(None, "newsletter_aendern", off.clone()).await;
+    assert_eq!(d["changed"], false, "{text}");
+    off["confirmation_code"] = d["confirmation_code"].clone();
+    let (err, d, text) = e.mcp(None, "newsletter_aendern", off).await;
     assert!(!err, "{text}");
     assert_eq!(d["bestaetigungsmail"], json!(false));
     assert_eq!(
@@ -3335,8 +3341,18 @@ async fn optin_way_without_confirmation_mail_needs_turnstile() {
                    "confirmation_mail": false, "turnstile": false}),
         )
         .await;
-    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.body);
-    assert_eq!(refused.json()["feld"], "turnstile_site_key", "{}", refused.body);
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        refused.json()["feld"],
+        "turnstile_site_key",
+        "{}",
+        refused.body
+    );
 
     // A form saved like this before the rule refuses entries with a visible error.
     e.post(
@@ -3383,7 +3399,10 @@ async fn assistant_asks_before_switching_off_the_confirmation_mail() {
         let (err, d, text) = e.mcp(None, tool, args.clone()).await;
         assert!(!err, "{tool}: {text}");
         assert_eq!(d["changed"], false, "{tool}: {text}");
-        assert!(text.contains("Bot-Schutz") || text.contains("Sicherheitsprüfung"), "{text}");
+        assert!(
+            text.contains("Bot-Schutz") || text.contains("Sicherheitsprüfung"),
+            "{text}"
+        );
         assert_eq!(e.zahl(state).await, 1, "{tool}");
         args["confirmation_code"] = d["confirmation_code"].clone();
         let (err, _, text) = e.mcp(None, tool, args).await;

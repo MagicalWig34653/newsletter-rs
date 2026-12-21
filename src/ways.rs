@@ -94,6 +94,12 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
         return Err(("tag_id", "Bitte wählen Sie einen Tag."));
     }
     let key = e.turnstile_site_key.as_deref().unwrap_or_default().trim();
+    if e.confirmation_mail == Some(false) && !e.turnstile {
+        return Err((
+            "turnstile_site_key",
+            "Ohne Bestätigungs-Mail braucht das Formular die Sicherheitsprüfung. Bitte schalten Sie sie ein.",
+        ));
+    }
     if e.turnstile && key.is_empty() {
         return Err((
             "turnstile_site_key",

@@ -33,6 +33,7 @@
       impressum_url: string | null;
       website: boolean;
       turnstile: boolean;
+      turnstile_site_key: string | null;
     };
     link_address: LinkAddress;
     /** Those this person may rename. */
@@ -50,7 +51,7 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false, turnstile_site_key: null },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
     newsletters: [],
   };
@@ -71,6 +72,9 @@
   });
   let mailAn = $state(true);
   let turnstile = $state('');
+  let siteKey = $state('');
+  // The bot check needs both halves; without them the sign-up page refuses entries while the mail is off.
+  const botCheckReady = $derived(!!siteKey.trim() && (!!turnstile.trim() || !!d?.kunde.turnstile));
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
@@ -92,6 +96,7 @@
     if (keepForm) return;
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
     turnstile = '';
+    siteKey = r.daten.kunde.turnstile_site_key ?? '';
     mailAn = r.daten.bestaetigungsmail;
   }
   onMount(() => void laden());
@@ -112,7 +117,7 @@
     // Das Geheimnis nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
     const geheim: Record<string, string> = {};
     if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
-    void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
+    void senden({ ...f, ...geheim, turnstile_site_key: siteKey.trim(), bestaetigungsmail: mailAn }, 'Gespeichert.');
   }
 </script>
 
@@ -190,6 +195,12 @@
             wenn_an="Wer sich anmeldet, bekommt eine E-Mail und ist erst nach dem Klick darin angemeldet. Gilt für die Anmeldeseite und das Formular der Website."
             wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
           />
+          {#if !mailAn}
+            <Meldung art="warnung">
+              Ohne Bestätigungs-Mail kann jeder fremde Adressen eintragen. Deshalb braucht die Anmeldeseite dann die Sicherheitsprüfung von Cloudflare Turnstile.
+              {#if !botCheckReady}<strong>Sie ist noch nicht eingerichtet: Die Anmeldeseite nimmt so keine Anmeldungen an.</strong> Tragen Sie weiter unten bei „Sicherheitsprüfung“ beide Schlüssel ein.{/if}
+            </Meldung>
+          {/if}
           <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
             <div class="flex items-center gap-2">
               <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={wahlfarbe} oninput={(e) => (f.akzentfarbe = e.currentTarget.value)} />
@@ -230,12 +241,15 @@
 
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="website">
           <div>
-            <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>
-            <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Den Schlüssel dafür gibt es als Datei: unten unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“, Knopf „Schlüsseldatei erzeugen“.</p>
+            <h2 id="website" class="text-base">Website und Sicherheitsprüfung</h2>
+            <p class="m-0 text-sm text-muted-foreground">Den Schlüssel für die PHP-Bibliothek braucht nur eine Website, die sie benutzt. Die Sicherheitsprüfung (Cloudflare Turnstile) gilt auch für die Anmeldeseite, wenn die Bestätigungs-Mail aus ist. Den Schlüssel dafür gibt es als Datei: unten unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“, Knopf „Schlüsseldatei erzeugen“.</p>
           </div>
           <p class="m-0 text-sm">{d.kunde.website ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</p>
-          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Nur für den Spamschutz (Cloudflare Turnstile) in Ihrem Formular. Wird verschlüsselt gespeichert und nie wieder angezeigt.">
+          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Der geheime Schlüssel aus Cloudflare Turnstile. Wird verschlüsselt gespeichert und nie wieder angezeigt.">
             <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
+          </Feld>
+          <Feld id="turnstile-site-key" titel="Turnstile-Websiteschlüssel" hinweis="Der öffentliche Schlüssel aus Cloudflare Turnstile. Gebraucht für die Anmeldeseite ohne Bestätigungs-Mail.">
+            <Input id="turnstile-site-key" autocomplete="off" maxlength={100} bind:value={siteKey} />
           </Feld>
           {#if d.kunde.website || d.kunde.turnstile}
             <div class="flex flex-wrap items-start gap-2">

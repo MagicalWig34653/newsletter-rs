@@ -129,7 +129,7 @@ impl Env {
     async fn anmelden(&self, email: &str, newsletter: &[&str]) -> (StatusCode, Value) {
         self.post(
             "/api/anmelden",
-            json!({"email": email, "einwilligung": true, "newsletters": newsletter}),
+            json!({"email": email, "einwilligung": true, "newsletters": newsletter, "turnstile": "gut"}),
         )
         .await
     }
@@ -669,6 +669,11 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
     sql(
         &e.st,
         "UPDATE newsletters SET bestaetigungsmail = 0 WHERE mandant_id = 1 AND standard = 1",
+    )
+    .await;
+    sql(
+        &e.st,
+        "UPDATE mandanten SET turnstile_site_key = '0x4AAAA-beispiel' WHERE id = 1",
     )
     .await;
     let email = "sofort@example.test";

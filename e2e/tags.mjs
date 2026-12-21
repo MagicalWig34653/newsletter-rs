@@ -484,6 +484,13 @@ await ausschnitt(p, form, 'mail-newsletter-an');
 await schalter(form).focus();
 await p.keyboard.press('Space');
 await form.getByText(/Wer sich anmeldet, ist sofort angemeldet/).waitFor();
+// Without the mail the sign-up page needs the bot check; the warning says so and names what is missing.
+await p.getByText(/jeder fremde Adressen eintragen/).waitFor();
+await p.getByText(/nimmt so keine Anmeldungen an/).waitFor();
+await ausschnitt(p, form, 'mail-newsletter-warning');
+await p.getByLabel('Turnstile-Geheimnis').fill('turnstile-geheim');
+await p.getByLabel('Turnstile-Websiteschlüssel').fill('0x4AAAA-beispiel');
+assert.equal(await p.getByText(/nimmt so keine Anmeldungen an/).count(), 0);
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 await p.reload();
@@ -493,7 +500,14 @@ await ausschnitt(p, form, 'mail-newsletter-aus');
 
 // Die Anmeldeseite sagt, dass nichts zu bestätigen ist, und es kommt keine Mail.
 const gast = await neueSeite();
+// Stand-in for the Cloudflare widget: it answers "gut" right away (the server side asks the stand-in above).
+await gast.route('https://challenges.cloudflare.com/**', (route) => route.fulfill({
+  contentType: 'text/javascript',
+  body: "window.turnstile={render(el,o){el.textContent='Sicherheitsprüfung bestanden';setTimeout(()=>o.callback('gut'));return 'w';},reset(){}};",
+}));
 await gast.goto(`${BASE}/anmelden`);
+await gast.getByText('Sicherheitsprüfung bestanden').waitFor();
+await bilder(gast, 'signup-bot-check');
 const direkt = `tags-direkt-${lauf}@example.test`;
 await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
 await gast.getByRole('checkbox').click();
@@ -553,6 +567,11 @@ assert.equal(await mailSwitch.getAttribute('aria-checked'), 'true');
 await mailSwitch.focus();
 await p.keyboard.press('Space');
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+// Without the mail the bot check is on and cannot be switched off.
+const forced = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
+assert.equal(await forced.getAttribute('aria-checked'), 'true');
+assert.equal(await forced.isDisabled(), true);
+await editor.getByLabel('Websiteschlüssel von Turnstile').fill('0x4AAAA-beispiel');
 await bilder(p, 'forms-php-setup');
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${phpName}“`).waitFor();
