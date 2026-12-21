@@ -11,18 +11,28 @@ use std::time::Duration;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/access.rs"]
+mod access;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/audit_log.rs"]
+mod audit_log;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
+#[path = "e2e_teile/customer_lifecycle.rs"]
+mod customer_lifecycle;
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
+#[path = "e2e_teile/draft_editor.rs"]
+mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
+#[path = "e2e_teile/media.rs"]
+mod media;
 #[path = "e2e_teile/people.rs"]
 mod people;
 
@@ -3834,6 +3844,16 @@ fn handyfoto() -> Vec<u8> {
 /// Kleiner Webserver als Ablage eines Chats: liefert Anhänge unter kurzlebigen Links aus.
 async fn chat_ablage() -> String {
     let foto = std::sync::Arc::new(handyfoto());
+    // A second, smaller image for replacing a medium.
+    let mut newer = std::io::Cursor::new(vec![]);
+    image::DynamicImage::from(image::RgbImage::from_pixel(
+        640,
+        320,
+        image::Rgb([200, 120, 40]),
+    ))
+    .write_to(&mut newer, image::ImageFormat::Jpeg)
+    .unwrap();
+    let newer = std::sync::Arc::new(newer.into_inner());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", l.local_addr().unwrap());
     tokio::spawn(async move {
@@ -3842,7 +3862,7 @@ async fn chat_ablage() -> String {
             let Ok((mut s, _)) = l.accept().await else {
                 return;
             };
-            let foto = foto.clone();
+            let (foto, newer) = (foto.clone(), newer.clone());
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 4096];
                 let n = s.read(&mut buf).await.unwrap_or(0);
@@ -3850,6 +3870,7 @@ async fn chat_ablage() -> String {
                 let pfad = anfrage.split_whitespace().nth(1).unwrap_or("/").to_string();
                 let (kopf, inhalt): (&str, Vec<u8>) = match pfad.split('?').next().unwrap() {
                     "/anhang/foto.jpg" => ("200 OK\r\nContent-Type: image/jpeg", foto.to_vec()),
+                    "/anhang/neu.jpg" => ("200 OK\r\nContent-Type: image/jpeg", newer.to_vec()),
                     "/anhang/notiz.txt" => {
                         ("200 OK\r\nContent-Type: text/plain", b"kein Bild".to_vec())
                     }
@@ -3876,8 +3897,8 @@ async fn chat_ablage() -> String {
 
 /// Stufe 2: Ein Foto aus dem Chat übernimmt der Assistent über den Download-Link des Anhangs. Das
 /// Programm lädt es nur von eingetragenen Quellen, dreht es richtig, verkleinert es auf Mailbreite,
-/// entfernt Exif-Daten (Ort) und legt es unter einem öffentlichen Link ab; die Test-Mail zeigt es.
-/// Nicht verwendete Fotos verschwinden nach 7 Tagen, Fotos in Newslettern bleiben.
+/// entfernt Exif-Daten (Ort) und legt es unter einem öffentlichen Link in „Medien“ ab; die Test-Mail zeigt es.
+/// The old tool stays as an alias; nothing is deleted on its own any more.
 #[tokio::test(flavor = "multi_thread")]
 async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     let app = start().await;
@@ -3925,7 +3946,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
         ),
         (
             json!({"link": format!("{ablage}/anhang/notiz.txt"), "beschreibung": "x"}),
-            "JPEG, PNG oder WebP",
+            "JPEG, PNG, GIF oder WebP",
         ),
         (
             json!({"link": format!("{ablage}/anhang/alt.jpg"), "beschreibung": "x"}),
@@ -3943,7 +3964,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     );
     assert!(!err, "{text}");
     let url = d["url"].as_str().unwrap().to_string();
-    assert!(url.starts_with(&format!("{}/fotos/", app.base)), "{d}");
+    assert!(url.starts_with(&format!("{}/media/", app.base)), "{d}");
     assert!(url.ends_with(".jpg"), "{d}");
     // Hochkant (Exif-Drehung angewendet) und auf 1200 Pixel Breite verkleinert.
     assert_eq!(
@@ -4001,26 +4022,23 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
     assert!(mail_html.contains(&url), "{mail_html}");
     assert!(mail_html.contains(beschreibung), "{mail_html}");
 
-    // Löschfrist: ein zweites, nicht verwendetes Foto; beide 8 Tage alt. Beim nächsten Foto wird
-    // aufgeräumt: das Foto im Newsletter bleibt, das unbenutzte ist weg.
+    // A second, unused photo stays too, however old it is.
     let (err, text, d) = mcp.werkzeug(
         "foto_uebernehmen",
         json!({"link": link, "beschreibung": "Nicht verwendet"}),
     );
     assert!(!err, "{text}");
-    let unbenutzt = d["url"].as_str().unwrap().to_string();
-    assert_ne!(unbenutzt, url);
-    sqlx::query("UPDATE fotos SET created_at = created_at - INTERVAL 8 DAY")
+    let unused = d["url"].as_str().unwrap().to_string();
+    assert_ne!(unused, url);
+    sqlx::query("UPDATE media SET created_at = created_at - INTERVAL 8 DAY")
         .execute(app.store.pool())
         .await
         .unwrap();
-    let (err, text, _) = mcp.werkzeug(
-        "foto_uebernehmen",
-        json!({"link": link, "beschreibung": "Noch eins"}),
-    );
-    assert!(!err, "{text}");
-    assert_eq!(app.http.get(&url).send().await.unwrap().status(), 200);
-    assert_eq!(app.http.get(&unbenutzt).send().await.unwrap().status(), 404);
+    let again = start_with(Some(app.db.clone()), None, &[]).await;
+    for stored in [&url, &unused] {
+        let path = url::Url::parse(stored).unwrap().path().to_string();
+        assert_eq!(again.get(&path).await.status(), 200, "{path}");
+    }
     assert_eq!(app.get("/fotos/gibtesnicht.jpg").await.status(), 404);
 }
 

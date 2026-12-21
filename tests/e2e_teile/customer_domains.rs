@@ -36,7 +36,12 @@ impl App {
             .unwrap()
     }
 
-    async fn customer_get(&self, w: &Verwalter, customer: u64, path: &str) -> (u16, Value) {
+    pub(super) async fn customer_get(
+        &self,
+        w: &Verwalter,
+        customer: u64,
+        path: &str,
+    ) -> (u16, Value) {
         let r = self
             .http
             .get(format!("{}/verwaltung/api/{path}", self.base))
@@ -954,7 +959,8 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
     let token = "B".repeat(43);
     let jpeg = b"\xff\xd8\xff\xe0 not a real photo \xff\xd9".to_vec();
     sqlx::query(
-        "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) VALUES (1, ?, 1, 1, ?, UTC_TIMESTAMP(3))",
+        "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, data, created_at) \
+         VALUES (1, ?, 'foto.jpg', 'image/jpeg', 1, 1, 1, ?, UTC_TIMESTAMP(3))",
     )
     .bind(&token)
     .bind(&jpeg)
@@ -970,6 +976,15 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["content-type"], "image/jpeg");
     assert_eq!(r.bytes().await.unwrap().to_vec(), jpeg);
+    // The page of the website counts as a fetch of the medium.
+    let fetched: i64 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(SUM(f.fetches), 0) AS SIGNED) FROM media_fetches f JOIN media m ON m.id = f.media_id WHERE m.token = ?",
+    )
+    .bind(&token)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(fetched, 1);
     for id in ["C".repeat(43), "kurz".to_string()] {
         let r = app
             .http
@@ -978,6 +993,23 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
             .await
             .unwrap();
         assert_eq!(r.status(), 404, "{id}");
+    }
+    // Other file types keep their content type, under `photo` (mails) and `media`.
+    sqlx::query("UPDATE media SET mime = 'image/png', data = ? WHERE token = ?")
+        .bind(b"\x89PNG\r\n\x1a\n not a real image".to_vec())
+        .bind(&token)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    for action in ["photo", "media"] {
+        let r = app
+            .http
+            .get(format!("{}?action={action}&id={token}", site.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{action}");
+        assert_eq!(r.headers()["content-type"], "image/png", "{action}");
     }
 }
 

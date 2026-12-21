@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail } from '@lucide/svelte';
+  import { X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
+  import FilterBar, { type FilterKind } from './FilterBar.svelte';
   import { anfrage, app, zahl } from './api.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
@@ -18,14 +19,14 @@
     apply,
     onTags,
   }: { values: Values; search: string; onTags: (ids: string[]) => void; apply: (next: Values) => void } = $props();
-  const kinds = [
+  const kinds: FilterKind[] = [
     { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags },
     { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users },
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
     { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
     // Only reachable through old links: "Unzustellbar" is chosen under Status.
-    { name: 'Zustellbarkeit', hint: '', icon: Mail },
+    { name: 'Zustellbarkeit', hint: '', icon: Mail, fixed: true },
   ].map((kind) => ({ ...kind, keys: kindKeys[kind.name] }));
   let tags = $state<Option[]>([]);
   let groups = $state<Option[]>([]);
@@ -48,14 +49,14 @@
   }
   onMount(load);
   let open = $state(false);
-  let kind = $state<(typeof kinds)[number] | null>(null);
+  let kind = $state<FilterKind | null>(null);
   let draft = $state<Values>({});
   let terms = $state<Values>({});
   let active = $state('');
   let preview = $state<Preview | null>(null);
   let error = $state('');
   let retry = $state(0);
-  function edit(item: typeof kind) {
+  function edit(item: FilterKind | null) {
     kind = item;
     draft = { ...values };
     terms = {};
@@ -113,8 +114,6 @@
     };
   });
 </script>
-
-<Button id="add-filter" variant="outline" class="h-10" onclick={() => edit(null)}><Plus aria-hidden="true" size={16} />Filter</Button>
 
 {#snippet chips(key: string, label: string)}
   {@const matches = tags.filter(
@@ -179,39 +178,22 @@
   </div>
 {/snippet}
 
-<Dialog.Root bind:open>
-  <Dialog.Content
-    class="max-h-[94dvh] overflow-y-auto sm:top-[8dvh] sm:max-h-[88dvh] sm:max-w-lg sm:translate-y-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
-  >
-    <Dialog.Header>
-      <Dialog.Title>{kind?.name ?? 'Filter hinzufügen'}</Dialog.Title>
-      <Dialog.Description
-        >{!kind
-          ? 'Wonach möchten Sie filtern?'
-          : kind.name === 'Tags'
-            ? 'Wählen Sie für jedes Fach die passenden Tags. Leere Fächer zählen nicht.'
-            : kind.name === 'Zeitraum'
-              ? 'Wann wurde die Adresse eingetragen? Beide Tage zählen mit.'
-              : 'Wählen Sie die passenden Werte.'}</Dialog.Description
-      >
-    </Dialog.Header>
-    {#if !kind}
-      <div class="grid gap-1">
-        {#each kinds as item (item.name)}
-          {#if item.name !== 'Zustellbarkeit' && (item.name !== 'Gruppe' || groups.length) && (item.name !== 'Herkunft' || app.sitzung?.all_contacts)}
-            <Button
-              class="h-auto min-h-12 justify-start gap-3 whitespace-normal py-2 text-left"
-              aria-label={item.name}
-              variant="ghost"
-              onclick={() => edit(item)}
-              ><item.icon aria-hidden="true" size={18} /><span
-                >{item.name}<span class="block text-xs font-normal text-muted-foreground">{item.hint}</span></span
-              ></Button
-            >
-          {/if}
-        {/each}
-      </div>
-    {:else}
+<FilterBar
+  {kinds}
+  {values}
+  {kind}
+  bind:open
+  pick={edit}
+  {remove}
+  offered={(item) => (item.name !== 'Gruppe' || groups.length > 0) && (item.name !== 'Herkunft' || !!app.sitzung?.all_contacts)}
+  chip={(item) => kindSentence(item.name, values, tags, groups)}
+  description={kind?.name === 'Tags'
+    ? 'Wählen Sie für jedes Fach die passenden Tags. Leere Fächer zählen nicht.'
+    : kind?.name === 'Zeitraum'
+      ? 'Wann wurde die Adresse eingetragen? Beide Tage zählen mit.'
+      : 'Wählen Sie die passenden Werte.'}
+>
+    {#if kind}
       {#if kind.name === 'Tags'}
         {#if !ready && !loadError}<Laden form="formular" />
         {:else if !tags.length}<p>Noch keine Tags vorhanden.</p>
@@ -253,25 +235,6 @@
       </Dialog.Footer>
     {/if}
     {#if loadError}<Ladefehler message={loadError} retry={load} />{/if}
-  </Dialog.Content>
-</Dialog.Root>
+</FilterBar>
 
 {#if loadError && !open}<div class="w-full"><Ladefehler message={loadError} retry={load} /></div>{/if}
-{#if Object.keys(values).length}
-  <div class="flex w-full flex-wrap gap-2">
-    {#each kinds as item (item.name)}
-      {#if item.keys.some((k) => values[k])}
-        <span class="inline-flex max-w-full items-stretch rounded-2xl border bg-muted/50 text-sm">
-          <button class="min-h-9 min-w-0 rounded-l-2xl py-1.5 pl-3 pr-2 text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => edit(item)}
-            >{kindSentence(item.name, values, tags, groups)}</button
-          >
-          <button
-            class="grid w-9 shrink-0 place-items-center rounded-r-2xl hover:bg-accent"
-            aria-label={item.name + ' entfernen'}
-            onclick={() => remove(item.keys)}><X size={15} /></button
-          >
-        </span>
-      {/if}
-    {/each}
-  </div>
-{/if}

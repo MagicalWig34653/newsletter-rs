@@ -50,8 +50,8 @@ async function nav(p, name) {
 const FORM_HINTS = {
   'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
-  'send-draft': 'Hier prüfen: Oben ist der Tag als Empfänger angehakt, darunter steht, wer die Mail bekommt.',
-  'send-unsaved': 'Hier prüfen: Nach dem Umstellen steht unten keine alte Empfängerzahl mehr.',
+  'send-draft': 'Hier prüfen: In der Spalte „Versand“ stehen Zahl und Tag der Empfänger.',
+  'send-audience-changed': 'Hier prüfen: Nach dem Umstellen der Empfänger stimmen Zahl und Satz, ohne Speichern-Knopf.',
   'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
   'send-load-error-draft': 'Hier prüfen: Beim Ladefehler wird niemandem ein fehlendes Recht vorgeworfen.',
   'send-release': 'Hier prüfen: Vor dem Freigeben steht, an wie viele Personen mit welchem Tag es geht.',
@@ -784,11 +784,12 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
-/** Side by side the tag choice stays closed until asked for. */
+/** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
-  const open = audience.getByRole('button', { name: 'Tags wählen' });
-  await open.or(audience.getByRole('button', { name: 'Auswahl schließen' })).waitFor();
-  if (await open.isVisible()) await open.click();
+  const change = p.getByRole('button', { name: 'Ändern', exact: true });
+  const close = p.getByRole('button', { name: 'Fertig', exact: true });
+  await change.or(close).or(audience.getByRole('checkbox').first()).waitFor();
+  if (await change.isVisible()) await change.click();
 }
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
@@ -798,13 +799,14 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
-// A changed, unsaved audience: no number of the saved one next to it.
+// Changing the audience saves by itself; the number of the old choice does not stay.
 await openChoice();
 await box('Shop-Eröffnung').uncheck();
-await p.getByText('Die Zahl steht hier nach dem Speichern.', { exact: false }).waitFor({ timeout: 10000 });
-assert.equal(await p.getByText(/Danach geht der Newsletter an [\d.]+ /).count(), 0);
-assert.equal(await p.getByRole('button', { name: /An [\d.]+ Empfänger/ }).count(), 0);
-await bilder(p, 'send-unsaved');
+await p.getByText(/Danach geht der Newsletter an [\d.]+ angemeldete/).waitFor({ timeout: 10000 });
+assert.equal(await p.getByText('mit dem Tag „Shop-Eröffnung“.', { exact: false }).count(), 0);
+await bilder(p, 'send-audience-changed');
+await box('Shop-Eröffnung').check();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor({ timeout: 10000 });
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
@@ -861,6 +863,7 @@ assert.equal(await p.getByText(rightsSentence).count(), 0);
 await bilder(p, 'send-load-error-draft');
 await p.unroute(audienceTags);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await openChoice();
 await audience.waitFor();
 // Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
 await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
@@ -878,7 +881,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(draftUrl);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByText('Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.').waitFor();
+await p.getByText('Freigeben geht erst, wenn neue Empfänger gewählt sind.').waitFor();
 await bilder(p, 'send-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
