@@ -399,6 +399,7 @@ impl Store {
         &self,
         campaign: u64,
     ) -> Result<Option<String>, StoreError> {
+        // nl-frei: callers gate the campaign first (`versand_gate`, `versand_pruefen`); only its sender id is read
         let id: Option<Option<u64>> = sqlx::query_scalar(
             "SELECT cm.sender_id FROM campaigns c \
              JOIN customer_mailservers cm ON cm.id = c.mailserver_id AND cm.customer_id = c.mandant_id \

@@ -115,7 +115,7 @@ const [host, port] = SMTP_ADDR.split(':');
 const dialog = p.getByRole('dialog');
 async function addServer(name) {
   await mailServers(p);
-  await button(p, (await p.getByRole('button', { name: 'Ersten Mailserver anlegen' }).count()) ? 'Ersten Mailserver anlegen' : 'Mailserver anlegen').click();
+  await p.getByRole('button', { name: /^(Ersten )?Mailserver anlegen$/ }).filter({ visible: true }).first().click();
   await dialog.getByLabel('Bezeichnung').fill(name);
   await dialog.locator('#ms-host').fill(host);
   await dialog.locator('#ms-port').fill(port);
@@ -135,7 +135,7 @@ async function addServer(name) {
 /** A sender over `server`; `own`: the program signs with its own key, else the provider's selector. */
 async function createSender(name, address, server, own, selector = '') {
   await senders(p);
-  await button(p, (await p.getByRole('button', { name: 'Ersten Absender anlegen' }).count()) ? 'Ersten Absender anlegen' : 'Absender anlegen').click();
+  await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ visible: true }).first().click();
   await dialog.locator('#sender-name').fill(name);
   await dialog.locator('#sender-address').fill(address);
   await dialog.getByText(`Domain: ${address.split('@')[1]}`).waitFor();
@@ -278,7 +278,7 @@ await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
 await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
-await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielpraxis <nord@example.test>').waitFor();
+await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielverein <nord@example.test>').waitFor();
 await images(p, '16-draft-sends-over-assigned');
 // The test mail names what is still missing at the sender's domain; sending still works (card CE415332).
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();

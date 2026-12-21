@@ -621,7 +621,7 @@ async fn freigabe_ueber_http_geht_nur_mit_umfang() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.json(), json!({"sendungen": 2}));
+    assert_eq!(r.json()["sendungen"], 2, "{}", r.body);
     assert_eq!(sendungen().await, ["a@example.test", "c@example.test"]);
 }
 

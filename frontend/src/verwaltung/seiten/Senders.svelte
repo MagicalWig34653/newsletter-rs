@@ -170,9 +170,9 @@
     </section>
   {:else}
     {#if list.length > 1}
-      <section class="mb-3 grid gap-2 rounded-xl border bg-card p-4">
+      <section class="mb-3 grid min-w-0 gap-2 rounded-xl border bg-card p-4">
         <label for="sender-assignment" class="text-sm font-semibold">Dieser Newsletter versendet als</label>
-        <select id="sender-assignment" class="h-9 max-w-md rounded-md border bg-background px-3 text-sm" value={assignment === null ? 'standard' : String(assignment)} disabled={busy} onchange={assign} aria-describedby="sender-assignment-hint">
+        <select id="sender-assignment" class="h-9 w-full max-w-md min-w-0 rounded-md border bg-background px-3 text-sm" value={assignment === null ? 'standard' : String(assignment)} disabled={busy} onchange={assign} aria-describedby="sender-assignment-hint">
           <option value="standard">Standard{defaultSender ? ` („${defaultSender.name}“ <${defaultSender.address}>)` : ''}</option>
           {#each list.filter((s) => !s.standard) as s (s.id)}<option value={String(s.id)}>{s.name} &lt;{s.address}&gt;</option>{/each}
         </select>

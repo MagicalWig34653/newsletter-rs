@@ -76,7 +76,8 @@
     <p class="m-0 text-xs text-muted-foreground">Geht nur an {app.sitzung?.benutzer.email}. Darin steht der Code für {resume ? 'das Fortsetzen' : 'die Freigabe'}.</p>
   {/if}
 
-  {#if tested && senderWarning}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
+  <!-- An error (e.g. a wrong code) comes first; the warning returns with the next test mail. -->
+  {#if tested && senderWarning && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
 
   {#if app.darf('versand.freigeben')}
     <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>

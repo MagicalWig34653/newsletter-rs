@@ -55,7 +55,7 @@ const shots = [
   ['liste', '/senders', null],
   ['anlegen', '/senders', async (page) => { await page.getByRole('button', { name: 'Absender anlegen' }).click(); await page.locator('#sender-name').fill('Beispielverein'); await page.locator('#sender-address').fill('post@verein.example.test'); await page.locator('#sender-server').selectOption('2'); }],
   ['dns', '/senders/2', null],
-  ['anbieter', '/senders', async (page) => { await page.getByRole('button', { name: 'Absender anlegen' }).click(); await page.locator('#sender-name').fill('Sommerfest-Team'); await page.locator('#sender-address').fill('fest@praxis.example.test'); await page.getByText('Schlüssel vom Mail-Anbieter').click(); await page.locator('#sender-selector').fill('selector1'); await page.locator('#sender-selector').focus(); }],
+  ['anbieter', '/senders', async (page) => { await page.getByRole('button', { name: 'Absender anlegen' }).first().click(); await page.locator('#sender-name').waitFor(); await page.locator('#sender-name').fill('Sommerfest-Team'); await page.locator('#sender-address').fill('fest@praxis.example.test'); await page.getByRole('radio', { name: /Mail-Anbieter/ }).check(); await page.locator('#sender-selector').fill('selector1'); await page.locator('#sender-selector').focus(); }],
   ['leer', '/senders', null],
 ];
 for (const [name, path, act] of shots) {

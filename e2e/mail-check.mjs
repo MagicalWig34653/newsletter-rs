@@ -232,6 +232,8 @@ await images('05-sender-all-good');
 // the sender is not tried. A wrong password cannot be saved in the form: this server is in use, so saving sends a test
 // mail over the new details first and refuses (covered with Mailpit in e2e/mailservers.mjs).
 accepted = 'gesperrt';
+await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.locator('h1').filter({ hasText: 'Mailserver' }).first().waitFor();
 await button(p, `Verbindung testen (${NAME})`).click();
 await dialog.locator('[data-testid="check-step-login"][data-status="failed"]').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'skipped');
