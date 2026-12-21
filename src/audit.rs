@@ -179,6 +179,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Mailserver als Standard gewählt",
     ),
     (
+        "mailserver.assign",
+        Area::MailServers,
+        "Mailserver des Newsletters gewählt",
+    ),
+    (
         "mailserver.check",
         Area::MailServers,
         "Verbindung und DNS geprüft",
