@@ -204,7 +204,7 @@ index 00000000..20071ccd
 +            <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
 +            <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
 +              <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th><th scope="col">häufigster Grund</th></tr></thead>
-+              <tbody>{#each [...shown.days].reverse() as day (day.day)}<tr class="border-t align-top"><td>{dayLabel(day.day)}</td><td>{count(day.passed)}</td><td>{count(day.rejected)}</td><td>{day.rejected === 0 ? '–' : REASONS[day.rejected > 50 ? 'rate_limited' : shown.reasons[0][0]]}</td></tr>{/each}</tbody>
++              <tbody>{#each [...shown.days].reverse() as day (day.day)}<tr class="border-t align-top"><td>{dayLabel(day.day)}</td><td>{count(day.passed)}</td><td>{count(day.rejected)}</td><td>{day.rejected === 0 ? '–' : REASONS[day.rejected > 50 ? 'rate_limited' : 'no_solution']}</td></tr>{/each}</tbody>
 +            </table>
 +          </details>
 +        </section>
