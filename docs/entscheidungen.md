@@ -2846,3 +2846,6 @@ habe.“
 - **Testhaken:** `NEWSLETTER_CLAUDE_API_URL` und `NEWSLETTER_CLAUDE_TIMEOUT_MS` gelten nur im E2E-Bau; Tests und CI
   sprechen mit einer Fälschung, nie mit der echten API.
 - **Migration** 0067 (`ai_usage`).
+- **Assistent-Zugang (OAuth):** `ai_assist` braucht den Scope „Im Chat arbeiten“ (`assistent.versenden`), nicht nur
+  „ansehen“: Es ruft eine kostenpflichtige fremde API und verbraucht das Tageslimit, und ein Vorschlag ist nur zum Speichern
+  nützlich. Grund: ein Token, das nur lesen darf, soll nichts verbrauchen.
