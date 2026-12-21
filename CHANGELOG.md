@@ -18,6 +18,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ablegen aufnehmen. Die Seite eines Bildes nennt immer, wie es hochgeladen wurde.
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
+- Intern: Die Bytes der Medien laufen über eine Speicherschicht (Schnittstelle mit der Umsetzung „Datenbank“, Migration
+  0051). Für Nutzer ändert sich nichts; eine zweite Umsetzung (Datei-Ablage, S3) ist nicht gebaut.
 
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
