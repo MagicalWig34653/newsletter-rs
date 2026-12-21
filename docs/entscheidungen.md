@@ -2819,3 +2819,12 @@ habe.“
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
+
+## 2026-12-21 – Vorschlag: Seite „Schutz vor Bots“, je Formular ein Bot-Schutz (Karte 93BCF6BA, wartet auf Lino)
+
+- **Vorschlag** (`docs/konzept/bot-protection.md`, noch nicht gebaut): Eigene Verwaltungsseite; die Karte in den
+  Einstellungen entfällt. Je Formular genau eines: kein Schutz, Torwache oder Turnstile (ein Feld, der Server prüft genau
+  dieses). Gewählt wird im Formular, die Seite zeigt alle und führt dorthin. Die Formulare teilen sich weiter eine
+  Torwache-Einbindung.
+- **Grund:** Linos Wunsch vom 21.12. (11:46, Punkte 5 und 8). Ersetzt nach Linos Ja den Punkt vom 20.12. „Ist der Schutz
+  für Formulare an, ersetzt er Turnstile“. Eine gemeinsame Einbindung hält bereits eingebauten Code gültig.

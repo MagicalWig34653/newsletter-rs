@@ -1,0 +1,441 @@
+diff --git a/frontend/src/verwaltung/App.svelte b/frontend/src/verwaltung/App.svelte
+index a61788ee..fd77e33c 100644
+--- a/frontend/src/verwaltung/App.svelte
++++ b/frontend/src/verwaltung/App.svelte
+@@ -30,6 +30,7 @@
+   import Import from './seiten/Import.svelte';
+   import Personen from './seiten/Personen.svelte';
+   import Person from './seiten/Person.svelte';
++  import BotProtection from './seiten/BotProtection.svelte';
+   import Einstellungen from './seiten/Einstellungen.svelte';
+   import Mailserver from './seiten/Mailserver.svelte';
+   import Konto from './seiten/Konto.svelte';
+@@ -115,6 +116,8 @@
+         <Newsletters />
+       {:else if bereich.id === 'server'}
+         <ServerSeite />
++      {:else if bereich.id === 'bot-protection'}
++        <BotProtection />
+       {:else if bereich.id === 'einstellungen'}
+         <Einstellungen />
+       {/if}
+diff --git a/frontend/src/verwaltung/navigation.ts b/frontend/src/verwaltung/navigation.ts
+index f136c199..e0fbd88a 100644
+--- a/frontend/src/verwaltung/navigation.ts
++++ b/frontend/src/verwaltung/navigation.ts
+@@ -1,4 +1,4 @@
+-import { BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
++import { BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, ShieldCheck, Tag, Upload, UsersRound } from '@lucide/svelte';
+ 
+ export type Bereich = {
+   id: string;
+@@ -27,6 +27,7 @@ export const BEREICHE: Bereich[] = [
+   { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Newsletter anlegen, stilllegen und löschen', gruppe: 'Verwaltung', recht: 'superadmin', icon: Building2 },
+   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', gruppe: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
+   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },
++  { id: 'bot-protection', pfad: '/bot-protection', titel: 'Schutz vor Bots', beschreibung: 'Bots abweisen: Formulare, Grenzen, Zahlen', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: ShieldCheck },
+   { id: 'einstellungen', pfad: '/einstellungen', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
+ ];
+ 
+diff --git a/frontend/src/verwaltung/seiten/BotProtection.svelte b/frontend/src/verwaltung/seiten/BotProtection.svelte
+new file mode 100644
+index 00000000..440e26ff
+--- /dev/null
++++ b/frontend/src/verwaltung/seiten/BotProtection.svelte
+@@ -0,0 +1,285 @@
++<script lang="ts">
++  // Concept mockup only (card 93BCF6BA): not wired to a server.
++  import { onMount } from 'svelte';
++  import { Switch } from 'bits-ui';
++  import { Button } from '$lib/components/ui/button';
++  import { Input } from '$lib/components/ui/input';
++  import { Textarea } from '$lib/components/ui/textarea';
++  import { adminRequest as request, app, href } from '../api.svelte';
++  import PageHeader from '../Kopf.svelte';
++  import Field from '../Feld.svelte';
++  import Alert from '../Meldung.svelte';
++
++  type Protection = 'none' | 'torwache' | 'turnstile';
++  type Day = { day: string; passed: number; rejected: number };
++  type Way = { key: string; label: string; passed: number; rejected: number; days: Day[]; reasons: { key: string; count: number }[] };
++  type Data = {
++    ways: Way[];
++    forms: { id: number; name: string; protection: Protection; confirmation_mail: boolean; integration: 'domain' | 'php' }[];
++    php_direct: Protection;
++    system_page: boolean;
++    domain_page: boolean;
++    has_domain: boolean;
++    system_url: string;
++    form_hosts: string[];
++    sensitivity: Record<string, 'relaxed' | 'normal' | 'strict' | 'custom'>;
++    exempt: string[];
++    blocked: string[];
++    lists: { tor: boolean; spamhaus: boolean; datacenter: boolean };
++  };
++
++  const TABS = [
++    ['overview', 'Überblick'],
++    ['forms', 'Formulare und Seiten'],
++    ['sensitivity', 'Empfindlichkeit'],
++    ['addresses', 'IP-Adressen'],
++  ] as const;
++  const REASONS: Record<string, string> = {
++    no_solution: 'Ohne gelöste Aufgabe abgeschickt',
++    rate_limited: 'Zu viele Versuche von einer Adresse',
++    too_early: 'Zu schnell abgeschickt',
++    used: 'Aufgabe schon einmal benutzt',
++    expired: 'Aufgabe abgelaufen',
++    bad_origin: 'Von einer fremden Website',
++    blocked: 'Adresse steht auf der Sperrliste',
++    turnstile: 'Turnstile-Prüfung nicht bestanden',
++  };
++  const CHOICE: Record<Protection, string> = { none: 'Kein Bot-Schutz', torwache: 'Torwache', turnstile: 'Cloudflare Turnstile' };
++  const PRESETS = [
++    ['relaxed', 'Locker', 'Kurze Aufgabe, ab 80 Versuchen in 5 Minuten schwerer, ab 256 abweisen.'],
++    ['normal', 'Normal (empfohlen)', 'Ab 40 Versuchen in 5 Minuten schwerer, ab 128 abweisen. Mindestens 1,5 Sekunden vor dem Absenden.'],
++    ['strict', 'Streng', 'Längere Aufgabe, ab 15 Versuchen in 5 Minuten schwerer, ab 40 abweisen. Mindestens 3 Sekunden.'],
++    ['custom', 'Eigene Werte', 'Sie legen die Zahlen selbst fest.'],
++  ] as const;
++
++  let d = $state<Data | null>(null);
++  let tab = $state(new URLSearchParams(location.search).get('tab') ?? 'overview');
++  let filter = $state('all');
++  const editable = $derived(app.darf('kunde.verwalten'));
++
++  let failed = $state(false);
++  async function load() {
++    failed = false;
++    const r = await request<Data>('GET', 'bot-protection');
++    if (r.status === 200) d = r.data;
++    else failed = true;
++  }
++  onMount(load);
++
++  const shown = $derived.by(() => {
++    const ways = d ? d.ways.filter((w) => filter === 'all' || w.key === filter) : [];
++    const days = (ways[0]?.days ?? []).map((x, i) => ({
++      day: x.day,
++      passed: ways.reduce((s, w) => s + w.days[i].passed, 0),
++      rejected: ways.reduce((s, w) => s + w.days[i].rejected, 0),
++    }));
++    const reasons = new Map<string, number>();
++    for (const w of ways) for (const r of w.reasons) reasons.set(r.key, (reasons.get(r.key) ?? 0) + r.count);
++    return {
++      passed: ways.reduce((s, w) => s + w.passed, 0),
++      rejected: ways.reduce((s, w) => s + w.rejected, 0),
++      days,
++      reasons: [...reasons].sort((a, b) => b[1] - a[1]),
++    };
++  });
++  const peak = $derived(Math.max(1, ...shown.days.map((x) => x.passed + x.rejected)));
++  const count = (n: number) => n.toLocaleString('de-DE');
++  const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
++  const selectClass = 'field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30';
++</script>
++
++{#snippet toggle(id: string, title: string, hint: string, checked: boolean, disabled: boolean, stateText: string, change: (v: boolean) => void)}
++  <div class="flex flex-col gap-1.5">
++    <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
++      <span id="{id}-title" class="text-sm font-medium">{title}</span>
++      <span class="flex items-center gap-2">
++        <Switch.Root {id} {checked} {disabled} onCheckedChange={change} aria-labelledby="{id}-title" class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary">
++          <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
++        </Switch.Root>
++        <span class="text-sm {stateText ? 'text-muted-foreground' : 'w-8'}">{stateText || (checked ? 'An' : 'Aus')}</span>
++      </span>
++    </div>
++    <p class="m-0 text-xs text-muted-foreground">{hint}</p>
++  </div>
++{/snippet}
++
++<PageHeader title="Schutz vor Bots" description="Programme, die massenhaft Adressen eintragen, werden abgewiesen. Menschen merken davon kaum etwas." />
++
++<div class="mb-5 flex flex-wrap gap-1 border-b" role="tablist" aria-label="Bereiche">
++  {#each TABS as [key, label] (key)}
++    <button type="button" role="tab" aria-selected={tab === key} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => (tab = key)}>{label}</button>
++  {/each}
++</div>
++
++{#if failed}
++  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="underline" onclick={load}>Erneut versuchen</button></Alert>
++{:else if !d}
++  <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
++    <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
++    <div class="h-80 animate-pulse rounded-xl bg-muted"></div>
++  </div>
++{:else if !editable && tab !== 'overview'}
++  <p class="mt-0 mb-4 text-sm text-muted-foreground">Sie können alles ansehen. Ändern darf, wer die Einstellungen des Newsletters verwalten darf.</p>
++  {@render body()}
++{:else}
++  {@render body()}
++{/if}
++
++{#snippet body()}
++{#if !d}{:else if tab === 'overview'}
++  <div class="grid gap-5" data-testid="overview">
++    <div class="flex flex-wrap items-end justify-between gap-3">
++      <h2 class="text-base">Letzte 30 Tage</h2>
++      <label class="grid w-full gap-1 text-xs text-muted-foreground sm:w-72">Eingang
++        <select class={selectClass} bind:value={filter}>
++          <option value="all">Alle Eingänge zusammen</option>
++          {#each d.ways as w (w.key)}<option value={w.key}>{w.label}</option>{/each}
++        </select>
++      </label>
++    </div>
++    {#if shown.passed + shown.rejected === 0}
++      <p class="m-0 rounded-xl border p-5 text-sm text-muted-foreground">Noch keine Zahlen. Gezählt wird, sobald bei einem Formular oder einer Anmeldeseite ein Schutz eingeschaltet ist.</p>
++    {:else}
++      <div class="grid gap-4 lg:grid-cols-3">
++        <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2">
++          <p class="m-0 flex flex-wrap items-baseline gap-x-6 gap-y-1">
++            <span><strong class="text-2xl">{count(shown.passed)}</strong> <span class="swatch passed-bg"></span> angenommen</span>
++            <span><strong class="text-2xl">{count(shown.rejected)}</strong> <span class="swatch rejected-bg"></span> abgewiesen</span>
++          </p>
++          <svg viewBox="0 0 300 100" class="block h-40 w-full" preserveAspectRatio="none" role="img" aria-label="Verlauf der letzten 30 Tage">
++            {#each shown.days as day, i (day.day)}
++              {@const hp = (day.passed / peak) * 96}
++              {@const hr = (day.rejected / peak) * 96}
++              <rect x={i * 10 + 1.5} y={100 - hp} width="7" height={hp} rx="1.5" class="passed" />
++              <rect x={i * 10 + 1.5} y={100 - hp - hr - 1} width="7" height={hr} rx="1.5" class="rejected" />
++            {/each}
++          </svg>
++          <div class="flex justify-between text-xs text-muted-foreground"><span>{dayLabel(shown.days[0].day)}</span><span>heute</span></div>
++          <details class="text-xs">
++            <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
++            <table class="mt-2 w-full text-left">
++              <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th></tr></thead>
++              <tbody>{#each shown.days as day (day.day)}<tr><td>{dayLabel(day.day)}</td><td>{count(day.passed)}</td><td>{count(day.rejected)}</td></tr>{/each}</tbody>
++            </table>
++          </details>
++        </section>
++        <section class="grid content-start gap-3 rounded-xl border p-5">
++          <h3 class="m-0 text-sm font-semibold">Warum abgewiesen</h3>
++          {#each shown.reasons as [key, n] (key)}
++            <div class="grid gap-1">
++              <div class="flex justify-between gap-3 text-sm"><span>{REASONS[key]}</span><strong>{count(n)}</strong></div>
++              <div class="h-1.5 rounded-full bg-muted"><div class="h-1.5 rounded-full rejected-bg" style="width: {(n / shown.reasons[0][1]) * 100}%"></div></div>
++            </div>
++          {/each}
++          <p class="m-0 text-xs text-muted-foreground">Gezählt werden nur Zahlen, keine Mail- oder IP-Adressen.</p>
++        </section>
++      </div>
++    {/if}
++  </div>
++{:else if tab === 'forms'}
++  <div class="grid gap-5 lg:grid-cols-2" data-testid="forms-and-pages">
++    <section class="grid content-start gap-3 rounded-xl border p-5">
++      <h2 class="text-base">Formulare auf Ihrer Website</h2>
++      <p class="m-0 text-sm text-muted-foreground">Jedes Formular hat genau einen Schutz oder keinen.</p>
++      <ul class="m-0 grid list-none divide-y p-0">
++        {#each d.forms as form (form.id)}
++          <li class="flex flex-wrap items-center justify-between gap-2 py-3">
++            <div class="min-w-0">
++              <div class="text-sm font-medium">{form.name}</div>
++              <div class="text-xs text-muted-foreground">{form.integration === 'php' ? 'PHP-Bibliothek' : 'HTML-Code'} · {form.confirmation_mail ? 'mit' : 'ohne'} Bestätigungs-Mail</div>
++            </div>
++            <div class="flex items-center gap-3">
++              <span class="rounded-full border px-2.5 py-0.5 text-xs {form.protection === 'none' ? 'text-muted-foreground' : 'font-medium'}">{CHOICE[form.protection]}</span>
++              {#if editable}<a class="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`${href('/formulare')}?protection=${form.id}`}>Ändern</a>{/if}
++            </div>
++          </li>
++        {/each}
++        <li class="flex flex-wrap items-center justify-between gap-2 py-3">
++          <div class="min-w-0">
++            <div class="text-sm font-medium">PHP-Bibliothek ohne Formular</div>
++            <div class="text-xs text-muted-foreground">Anmeldungen, die Ihre Website selbst schickt.</div>
++          </div>
++          <select class="{selectClass} !w-auto" aria-label="Schutz für die PHP-Bibliothek ohne Formular" value={d.php_direct} disabled={!editable}>
++            <option value="none">{CHOICE.none}</option>
++            <option value="torwache">{CHOICE.torwache}</option>
++          </select>
++        </li>
++      </ul>
++      <Field id="hosts" titel="Adressen Ihrer Website" hinweis="Eine Adresse je Zeile. Nur von dort nimmt Torwache Formulare an.">
++        <Textarea id="hosts" rows={2} value={d.form_hosts.join('\n')} disabled={!editable} />
++      </Field>
++      {#if editable}<div><Button>Speichern</Button></div>{/if}
++    </section>
++    <section class="grid content-start gap-4 rounded-xl border p-5">
++      <h2 class="text-base">Anmeldeseiten</h2>
++      {@render toggle('system', 'Anmeldeseite unter der Systemadresse', `Schutz durch Torwache. ${d.system_url}`, d.system_page, !editable, '', (v) => (d!.system_page = v))}
++      {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Schutz durch Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter Einstellungen, „Adresse in E-Mails“.', d.has_domain && d.domain_page, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (d!.domain_page = v))}
++      {#if editable}<div><Button>Speichern</Button></div>{/if}
++    </section>
++  </div>
++{:else if tab === 'sensitivity'}
++  <div class="grid gap-4" data-testid="sensitivity">
++    <p class="m-0 text-sm text-muted-foreground">Gilt für Torwache. Die Grenzen von Cloudflare Turnstile stellen Sie bei Cloudflare ein.</p>
++    <div class="grid gap-4 lg:grid-cols-3">
++      {#each [['system', 'Anmeldeseite, Systemadresse'], ['domain', 'Anmeldeseite, eigene Domain'], ['forms', 'Formulare auf Ihrer Website']] as [key, label] (key)}
++        <section class="grid content-start gap-3 rounded-xl border p-5">
++          <h2 class="text-sm font-semibold">{label}</h2>
++          <select class={selectClass} aria-label="Empfindlichkeit: {label}" bind:value={d.sensitivity[key]} disabled={!editable}>
++            {#each PRESETS as [value, name] (value)}<option {value}>{name}</option>{/each}
++          </select>
++          <p class="m-0 text-xs text-muted-foreground">{PRESETS.find((p) => p[0] === d!.sensitivity[key])?.[2]}</p>
++          {#if d.sensitivity[key] === 'custom'}
++            <Field id="{key}-task" titel="Rechenaufgabe" hinweis="Schwerer heißt: Der Browser rechnet länger."><select id="{key}-task" class={selectClass}><option>leicht</option><option selected>mittel</option><option>schwer</option></select></Field>
++            <Field id="{key}-age" titel="Mindestzeit (Sekunden)" hinweis="Zwischen Öffnen und Absenden, 0,5 bis 5."><Input id="{key}-age" class="h-10" inputmode="decimal" value="2" /></Field>
++            <Field id="{key}-raise" titel="Schwerer ab (Versuche in 5 Minuten)" hinweis="Je IP-Adresse."><Input id="{key}-raise" class="h-10" inputmode="numeric" value="25" /></Field>
++            <Field id="{key}-reject" titel="Abweisen ab (Versuche in 5 Minuten)" hinweis="Muss mindestens so groß sein wie oben."><Input id="{key}-reject" class="h-10" inputmode="numeric" value="80" /></Field>
++          {/if}
++        </section>
++      {/each}
++    </div>
++    <p class="m-0 text-xs text-muted-foreground">Unabhängig davon verschickt ein Newsletter höchstens 200 Bestätigungs-Mails je Stunde, davon höchstens 30 auf Anfragen von derselben IP-Adresse.</p>
++    {#if editable}<div><Button>Speichern</Button></div>{/if}
++  </div>
++{:else}
++  <div class="grid gap-4 lg:grid-cols-2" data-testid="addresses">
++    <section class="grid content-start gap-4 rounded-xl border p-5">
++      <h2 class="text-base">Eigene Listen</h2>
++      <Field id="blocked" titel="Gesperrte Adressen" hinweis="Von hier wird nichts angenommen. Eine Adresse oder ein Netz je Zeile, zum Beispiel 198.51.100.0/24.">
++        <Textarea id="blocked" rows={4} value={d.blocked.join('\n')} disabled={!editable} />
++      </Field>
++      <Field id="exempt" titel="Ausnahmen" hinweis="Zum Beispiel der Anschluss Ihrer Praxis: wird nicht gebremst. Die Aufgabe löst der Browser trotzdem.">
++        <Textarea id="exempt" rows={3} value={d.exempt.join('\n')} disabled={!editable} />
++      </Field>
++    </section>
++    <section class="grid content-start gap-4 rounded-xl border p-5">
++      <h2 class="text-base">Öffentliche Listen</h2>
++      <p class="m-0 text-sm text-muted-foreground">Besucher aus diesen Netzen werden nicht abgewiesen, sie bekommen eine schwerere Aufgabe. Die Listen lädt das Programm täglich.</p>
++      {@render toggle('tor', 'Tor-Netzwerk', 'Anonyme Ausgänge.', d.lists.tor, !editable, '', (v) => (d!.lists.tor = v))}
++      {@render toggle('spamhaus', 'Bekannte Spam-Netze', 'Liste „DROP“ von Spamhaus.', d.lists.spamhaus, !editable, '', (v) => (d!.lists.spamhaus = v))}
++      {@render toggle('datacenter', 'Rechenzentren', 'Kommt von einem Server statt von einem Anschluss.', d.lists.datacenter, !editable, '', (v) => (d!.lists.datacenter = v))}
++    </section>
++    {#if editable}<div class="lg:col-span-2"><Button>Speichern</Button></div>{/if}
++  </div>
++{/if}
++{/snippet}
++
++<style>
++  .passed {
++    fill: #257de0;
++  }
++  .rejected {
++    fill: #f47230;
++  }
++  .swatch {
++    display: inline-block;
++    width: 0.75rem;
++    height: 0.75rem;
++    border-radius: 3px;
++  }
++  .passed-bg {
++    background: #257de0;
++  }
++  .rejected-bg {
++    background: #f47230;
++  }
++</style>
+diff --git a/frontend/src/verwaltung/seiten/Einstellungen.svelte b/frontend/src/verwaltung/seiten/Einstellungen.svelte
+index 5e0c00df..f8dafd72 100644
+--- a/frontend/src/verwaltung/seiten/Einstellungen.svelte
++++ b/frontend/src/verwaltung/seiten/Einstellungen.svelte
+@@ -13,7 +13,6 @@
+   import MailSchalter from '../MailSchalter.svelte';
+   import Meldung from '../Meldung.svelte';
+   import NewsletterNames from '../NewsletterNames.svelte';
+-  import SignupProtectionCard from '../SignupProtectionCard.svelte';
+ 
+   type Eigene = Record<
+     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
+@@ -256,7 +255,6 @@
+       </form>
+     {/if}
+     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
+-    <SignupProtectionCard systemUrl={d.kunde.anmeldeseite} />
+     {#if app.darf('superadmin')}
+       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
+         <div>
+diff --git a/frontend/src/verwaltung/seiten/Forms.svelte b/frontend/src/verwaltung/seiten/Forms.svelte
+index ff93c4e8..45848250 100644
+--- a/frontend/src/verwaltung/seiten/Forms.svelte
++++ b/frontend/src/verwaltung/seiten/Forms.svelte
+@@ -83,7 +83,12 @@
+     loadError = true;
+     return false;
+   }
+-  onMount(load);
++  onMount(async () => {
++    await load();
++    const wanted = Number(new URLSearchParams(location.search).get('protection'));
++    const way = ways?.find((w) => w.id === wanted);
++    if (way) show(way, 'edit');
++  });
+ 
+   let open = $state(false);
+   let step = $state<Step>('create');
+@@ -93,6 +98,7 @@
+   let integration = $state<Integration>('domain');
+   let confirmationMail = $state(true);
+   let turnstile = $state(false);
++  let protection = $state<'none' | 'torwache' | 'turnstile'>('none');
+   // New forms go live for everyone at once; the test stays a voluntary step.
+   let publishNow = $state(true);
+   let siteKey = $state('');
+@@ -115,6 +121,7 @@
+     integration = way?.integration ?? 'domain';
+     confirmationMail = way?.confirmation_mail ?? true;
+     turnstile = way?.turnstile ?? false;
++    protection = (way as unknown as { protection?: typeof protection })?.protection ?? 'none';
+     publishNow = true;
+     siteKey = way?.turnstile_site_key ?? '';
+     secretKey = '';
+@@ -435,35 +442,19 @@
+           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
+           disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
+         />
+-        {#if !confirmationMail}
+-          <Alert art="warnung">
+-            Ohne Bestätigungs-Mail braucht das Formular eine bestandene Sicherheitsprüfung.
+-            Aktivieren Sie in den Einstellungen den Schutz für „Formulare auf Ihrer Website“
+-            und übernehmen Sie den neuen Code in Ihre Website.
+-            {#if integration === 'php'}Wenn Sie Cloudflare Turnstile für dieses Formular verwenden, kann es die Prüfung übernehmen.{/if}
+-          </Alert>
+-        {/if}
+-        {#if confirmationMail || integration === 'php'}
+-          <div class="flex flex-col gap-1.5">
+-            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+-              <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
+-              <span class="flex items-center gap-2">
+-                <Switch.Root
+-                  id="form-turnstile"
+-                  bind:checked={turnstile}
+-                  aria-labelledby="form-turnstile-label"
+-                  aria-describedby="form-turnstile-hint"
+-                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+-                >
+-                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
+-                </Switch.Root>
+-                <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
+-              </span>
+-            </div>
+-            <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
+-              {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Cloudflare Turnstile ist für dieses Formular ausgeschaltet.'}
+-            </p>
+-          </div>
++        <fieldset id="form-protection" class="m-0 grid gap-2 border-0 p-0">
++          <legend class="mb-2 text-sm font-medium">Bot-Schutz</legend>
++          {#each [
++            ['none', 'Kein Bot-Schutz', confirmationMail ? 'Nur die Bestätigungs-Mail schützt vor fremden Adressen.' : 'Ohne Bestätigungs-Mail braucht das Formular einen Schutz.', !confirmationMail],
++            ['torwache', 'Torwache', 'Eigener Schutz: Der Browser löst kurz eine Aufgabe. Keine Daten an Dritte.', false],
++            ['turnstile', 'Cloudflare Turnstile', !confirmationMail && integration === 'domain' ? 'Nicht möglich bei HTML-Code ohne Bestätigungs-Mail.' : 'Cloudflare prüft, ob ein Mensch ausfüllt. Site Key und Secret Key nötig.', !confirmationMail && integration === 'domain'],
++          ] as [value, label, hint, off] (value)}
++            <label class="flex min-h-11 items-start gap-3 rounded-lg border p-3 {protection === value ? 'border-primary' : ''} {off ? 'opacity-60' : 'cursor-pointer'}">
++              <input type="radio" class="mt-1 accent-primary" name="protection" {value} bind:group={protection} disabled={off as boolean} onchange={() => (turnstile = protection === 'turnstile')} />
++              <span class="grid"><span class="text-sm font-medium">{label}</span><span class="text-xs text-muted-foreground">{hint}</span></span>
++            </label>
++          {/each}
++        </fieldset>
+           {#if turnstile}
+             <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
+               <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
+@@ -472,7 +463,6 @@
+               <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
+             </Field>
+           {/if}
+-        {/if}
+         {#if step === 'create'}
+           <div class="flex flex-col gap-1.5">
+             <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
