@@ -33,6 +33,8 @@ mod draft_delete;
 mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/mail_blocks.rs"]
+mod mail_blocks;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
 #[path = "e2e_teile/media.rs"]
@@ -45,6 +47,8 @@ mod reader_pages;
 mod signup_mails;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
+#[path = "e2e_teile/templates.rs"]
+mod templates;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);

@@ -2392,8 +2392,30 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
   einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung (dritte Abnahme, f-fdc5cc99):** „Keine Treffer“ nennt die Ursache wieder, diesmal aus den gezählten
+  Schritten statt aus einem festen Text: haben die Pflicht-Tags allein 0 Treffer, steht „Niemand hat „A“ und „B“
+  zugleich.“; sonst heißen die Einschränkungen, deren Wegfall wieder Empfänger bringt („Der Filter „Status“ schließt alle
+  aus, die die übrigen Filter durchlassen.“ bzw. „Die Filter „Tags“ und „Status“ passen nicht zusammen.“). Schritte mit
+  gleichen Empfängern erscheinen einmal (der erste bleibt). **Hauptaktion:** bei Tags ohne gemeinsame Person „Ein passender
+  Tag reicht“, sonst der Schritt mit den meisten Empfängern; ohne Schritt das Zurücksetzen. Das Zurücksetzen ist sonst ein
+  ruhiger Link und heißt ohne Suche „Alle Filter zurücksetzen“. **Grund:** Befunde 1–3 der Abnahme f-fdc5cc99.
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
+
+## 2026-12-21 – Entwurf als Vorlage speichern (Karte 40418E4C)
+- **Vorlagen gehören zu einem Newsletter** (`mail_templates`, Name je Newsletter einmalig, Löschen des Newsletters oder
+  Kunden nimmt sie mit). Eine Vorlage hat Bausteine (oder eingefügtes HTML) und Text, einen Betreff als Vorschlag, aber
+  keine Empfänger und keinen Versandstand.
+- **Anlegen nur an einer Stelle:** „Als Vorlage speichern“ im Entwurf; „Aus Vorlage“ nur unter „Entwürfe“. Der Menüpunkt
+  „Vorlagen“ verwaltet (ansehen, umbenennen, löschen), er legt nichts an: kein zweiter Weg.
+- **Rechte:** ansehen mit „Versand ansehen“, alles andere mit „Versand bearbeiten“, je Newsletter im Umfang der Person.
+  Protokoll: `template.save`, `template.rename`, `template.delete`, `template.use`.
+- **Bausteine werden mit dem Entwurf gespeichert** (`campaigns.blocks`, `text_manual`), über Oberfläche und Assistent
+  gleich; „Entwurf kopieren“ nimmt sie mit. Der Entwurf mit Bausteinen zeigt die Vorschau im Editor selbst, nicht in
+  einer zweiten Spalte.
+- **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
+  Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
+- **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
 
 
 ## 2026-12-20 – Formular ohne Tag, Herkunft je Eintragung, eine Bestätigung je Newsletter, Notizen (Karte 2C527233)

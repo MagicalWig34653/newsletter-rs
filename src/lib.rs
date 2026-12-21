@@ -20,6 +20,7 @@ pub mod link_address;
 pub mod links;
 pub mod mail_blocks;
 pub mod mail_check;
+pub mod mail_templates;
 pub mod mailer;
 pub mod mailfrage;
 pub mod mailserver;
