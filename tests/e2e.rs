@@ -41,6 +41,8 @@ mod media;
 mod newsletter_groups;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/reader_pages.rs"]
+mod reader_pages;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/tag_buckets.rs"]
@@ -415,9 +417,13 @@ async fn d_ungueltiger_link() {
     assert_eq!(page.status(), 200, "Die Oberfläche zeigt die Meldung");
     let r = app.get("/api/bestaetigen?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
+    let v = r.json::<Value>().await.unwrap();
+    assert_eq!(v["fehler"], "link-ungueltig", "{v}");
+    assert_eq!(v["art"], "bestaetigen", "{v}");
+    // The page "Link abgelaufen" from "Mails an Leser" comes along (card 336C5489).
     assert_eq!(
-        r.json::<Value>().await.unwrap(),
-        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
+        v["page"]["title"], "Dieser Link ist nicht mehr gültig",
+        "{v}"
     );
     let r = app.get("/api/abmelden?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);

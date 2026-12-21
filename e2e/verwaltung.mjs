@@ -1917,8 +1917,9 @@ for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]
   assert.equal(await rechtliches(s).count(), erwartet.length ? 1 : 0, 'leere Zeile');
   await s.context().close();
 }
+// The page "Abgemeldet" comes from "Mails an Leser" with the customer's address (card 336C5489).
 assert.equal(
-  await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'),
+  new URL(await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'), BASE).pathname,
   '/k/beispielverein/anmelden',
 );
 await leserin.context().close();

@@ -2216,6 +2216,50 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
+
+- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
+  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
+  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
+- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
+  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
+- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
+  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
+- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
+  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
+- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
+  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
+
+- **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
+  „Abgemeldet“, „Link abgelaufen“) sind weitere Arten (`kind`) in `signup_mails`, mit denselben Schritten
+  (Entwurf, Prüfen, Übernehmen, Zurück auf Standard, Versionen). Mails und Seiten entstehen im selben Mail-Editor
+  aus Bausteinen (`mail_blocks`). Die Seite „Anmelde-Mails“ heißt jetzt „Mails an Leser“ (`/mails-an-leser`) mit den
+  Abschnitten Anmeldung, Systemmails und Seiten.
+- **Seiten haben kein HTML:** Sie laufen im Rahmen der Leserseite (Absender, Farben, Impressum, Datenschutz) unter
+  einer CSP ohne Inline-Stile. `mail_blocks::render_page` erzeugt deshalb HTML nur mit Klassen; Bilder laden über
+  ihren Link. Die Überschrift einer Seite steht im Feld „Überschrift“ (Spalte `subject`).
+- **Prüfschritt bei Seiten ist die Vorschau** statt einer Test-Mail: Die Vorschau zeigt die echte Leserseite im
+  Rahmen (Handy und Rechner). „Übernehmen“ speichert, markiert geprüft und übernimmt in einem Schritt.
+- **Pflicht-Links sperren:** Fehlt der Bestätigungs- oder Abmeldelink, sind Test-Mail und Übernehmen gesperrt; die
+  Meldung sagt, was fehlt. Der Server lehnt solche Stände zusätzlich ab.
+- **„Bitte bestätigen“ ist die Seite direkt nach dem Eintragen.** Wählt jemand mehrere Newsletter auf einmal, gilt ein
+  fester Text, weil die Seite dann zu keinem einzelnen Newsletter gehört.
+- **Neuer Abmelde-Link:** Bei mehreren Newslettern eines Kunden nimmt die Mail den Text des ersten Newsletters.
+- **„Zur Anmeldung“ auf „Link abgelaufen“** zeigt mit `{{signup_link}}` auf die Anmeldeseite des Kunden (absolute
+  Adresse). „Sie sind jetzt auch von allen anderen Newslettern abgemeldet“ bleibt ein fester Satz.
+- **Weg A (Website-SDK)** bleibt unberührt: Dort zeigt die Website des Kunden ihre eigenen Seiten.
+- **Migrationen** 0047 (Anmelde-Mails, PR #181) und 0051 (Bausteine je Mail und Seite, Abstand zu den Nummern der parallelen Zweige) wegen gleicher Nummern auf parallelen
+  Zweigen neu nummeriert. `frist_tage` fällt aus `/api/einstellungen` weg, die Seiten bringen die Gültigkeit selbst.
+- **„Sie sind angemeldet“ ohne Satz zur Willkommens-Mail:** Die Willkommens-Mail lässt sich abschalten; ein fester
+  Satz „Zur Begrüßung haben wir Ihnen eine E-Mail geschickt“ wäre dann falsch. Wer ihn will, schreibt ihn in die Seite.
+- **Frühere Fassungen auch für Systemmail und Seiten:** Eine Fassung behält ihre Bausteine; „Zurückholen“ setzt sie
+  wieder in den Editor. Bei Seiten gibt es keine Test-Mail, die Hinweise sagen dort nur „Übernehmen“.
+- **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
+  „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
+- **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,

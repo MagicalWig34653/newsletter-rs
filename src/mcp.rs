@@ -189,9 +189,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_ways"
         | "newsletter_link_check"
         | "mail_servers"
+        | "mail_server_check"
         | "media_list"
         | "media_get"
-        | "mail_server_check"
         | "audit_log"
         | "signup_mails"
         | "signup_mail_read" => Some("assistent.lesen"),
