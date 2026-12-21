@@ -563,7 +563,7 @@ await gast.goto(`${BASE}/anmelden`);
 const direkt = `tags-direkt-${lauf}@example.test`;
 await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
 await gast.getByRole('checkbox').click();
-await gast.getByTestId('schutz').getByText('Sicherheitsprüfung abgeschlossen.').waitFor({ timeout: 30000 });
+await gast.getByTestId('schutz').locator('.torwache-status[data-state=done]').waitFor({ state: 'attached', timeout: 30000 });
 await gast.locator('form button[type=submit]').click();
 await h1(gast, 'Vielen Dank!');
 await gast.getByText('Ihre Anmeldung ist eingegangen.', { exact: false }).waitFor();
@@ -700,7 +700,7 @@ try {
     await guest.getByRole('button', { name: 'Eintragen' }).click();
   };
   await enter('blocked-before-release@example.test');
-  await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
+  await guest.getByRole('alert').filter({ hasText: /noch im Test/ }).waitFor();
   await enter(testEmail);
   await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await bilder(guest, 'forms-website-confirmation');

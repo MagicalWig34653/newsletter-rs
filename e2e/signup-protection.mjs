@@ -91,7 +91,7 @@ await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
-assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup"><\/div>/, 'the widget of the protection');
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" data-status="screen-reader"><\/div>/, 'the widget of the protection');
 assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
 // Lino: "mit Torwache nur Torwache-Teile" – nothing named after Turnstile or Cloudflare.
 assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
@@ -141,6 +141,21 @@ await editor.waitFor({ state: 'hidden' });
   assert.ok(await site.evaluate(() => window.isSecureContext), 'the customer page is a secure context');
   await site.getByLabel('E-Mail-Adresse').fill('fusszeile@example.test');
   await site.getByRole('checkbox').check();
+  // The embed code keeps one message line under the button: it exists (and has room) before anything is said, and an
+  // error of the server comes into it as an alert without moving the form (card 762A1AFE).
+  const line = site.locator('.nl-status');
+  const formBox = () => site.locator('form.nl-form').boundingBox();
+  const embedHeight = (await formBox()).height;
+  assert.ok((await line.boundingBox()).y >= (await site.locator('.nl-submit').boundingBox()).y, 'the line is under the button');
+  await site.route('**/api/ways/*', (route, request) => request.method() === 'POST'
+    ? route.fulfill({ status: 422, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
+      body: JSON.stringify({ message: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.' }) })
+    : route.fallback(), { times: 1 });
+  await site.getByRole('button', { name: 'Eintragen' }).click();
+  await site.getByRole('alert').filter({ hasText: 'gültige E-Mail-Adresse' }).waitFor();
+  assert.equal(await site.locator('[role=alert]').count(), 1, 'one error element in the embed');
+  assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height with an error');
+  assert.equal(await site.locator('.torwache-status').evaluate((e) => e.getBoundingClientRect().width <= 1), true, 'the check shows nothing');
   await site.getByRole('button', { name: 'Eintragen' }).click();
   await site.getByRole('status').filter({ hasText: 'Danke! Bitte schauen Sie in Ihr Postfach.' }).waitFor({ timeout: 30000 });
   await siteBrowser.close();
@@ -154,9 +169,29 @@ await card.waitFor();
 const [, reader] = await newPage();
 await reader.goto(`${BASE}/anmelden`);
 await reader.getByTestId('schutz').waitFor();
+const formHeight = () => reader.locator('form').evaluate((f) => f.getBoundingClientRect().height);
+const pageHeight = () => reader.evaluate(() => document.documentElement.scrollHeight);
+const height0 = [await formHeight(), await pageHeight()];
+// One reserved error element under the button, empty while all is well (card 762A1AFE).
+const errorBox = reader.locator('form [role=alert]');
+assert.equal(await reader.locator('[role=alert]').count(), 1, 'exactly one error element on the signup page');
+assert.ok((await errorBox.boundingBox()).y >= (await reader.locator('button[type=submit]').boundingBox()).y, 'the error element is under the button');
+assert.equal((await errorBox.innerText()).trim(), '');
 await reader.fill('#email', 'erika.muster@example.test');
+// The success of the check is announced to screen readers only, nothing shows (card 762A1AFE).
+const checkLine = reader.getByTestId('schutz').locator('.torwache-status');
+await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attached', timeout: 30000 });
+assert.equal((await checkLine.textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
+assert.equal(await checkLine.getAttribute('aria-live'), 'polite');
+assert.ok((await checkLine.boundingBox()).width <= 1, 'the success line is not visible');
+// A message of the page (consent missing) goes into the same element, the form keeps its height.
+await reader.click('button[type=submit]');
+await errorBox.getByText('Häkchen', { exact: false }).waitFor();
+assert.equal(await reader.locator('[role=alert]').count(), 1);
+assert.deepEqual([await formHeight(), await pageHeight()], height0, 'the form keeps its height with an error');
+await images(reader, 'signup-page-error', null, true);
 await reader.click('#einwilligung');
-await reader.getByTestId('schutz').getByText('Sicherheitsprüfung abgeschlossen.').waitFor({ timeout: 30000 });
+await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attached', timeout: 30000 });
 await images(reader, 'signup-page-solved', null, true);
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
