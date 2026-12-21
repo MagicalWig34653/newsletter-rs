@@ -196,7 +196,7 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
     let known = placeholders(kind);
     let allowed = known.iter().map(|p| p.label).collect::<Vec<_>>().join(", ");
     let (title, where_) = if kind.is_page() {
-        ("Die Überschrift", "Seite")
+        ("Der Titel", "Seite")
     } else {
         ("Der Betreff", "Mail")
     };
