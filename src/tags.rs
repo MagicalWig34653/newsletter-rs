@@ -32,7 +32,7 @@ pub struct TagEingabe {
     pub bestaetigungsmail: Option<bool>,
 }
 
-/// The confirmation mail of a tag is edited on the page "Anmelde-Mails" (`signup_mails`), not with the tag.
+/// The confirmation mail of a tag is edited on the page "Mails an Leser" (`signup_mails`), not with the tag.
 pub fn eingabe(name: &str) -> Result<TagEingabe, Feldfehler> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {

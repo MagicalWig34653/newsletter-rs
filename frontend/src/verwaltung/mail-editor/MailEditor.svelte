@@ -1,0 +1,510 @@
+<script lang="ts">
+  import { untrack, type Snippet } from 'svelte';
+  import { ArrowDown, ArrowUp, Copy, Monitor, Plus, Redo2, Smartphone, Trash2, Undo2 } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
+  import { anfrage } from '../api.svelte';
+  import Meldung from '../Meldung.svelte';
+  import BlockSettings from './BlockSettings.svelte';
+  import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
+
+  // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
+  // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail, given by the page as
+  // `textEdit`) and "HTML". The server builds the HTML of blocks (`/mail-blocks/render`, same function as saving),
+  // so the canvas shows the blocks as they go out. `blocks` is null for pasted HTML.
+  let {
+    blocks = $bindable(),
+    html = $bindable(),
+    text = $bindable(),
+    textManual = $bindable(),
+    editable = true,
+    allowHtml = true,
+    target = 'mail',
+    preview,
+    textEdit,
+    footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
+    htmlError = null,
+    emptyNote = null,
+  }: {
+    blocks: Block[] | null;
+    html: string;
+    text: string;
+    textManual: boolean;
+    editable?: boolean;
+    /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
+    allowHtml?: boolean;
+    /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
+    target?: 'mail' | 'page';
+    /** The mail as it goes out, with sender and footer (the page's preview). */
+    preview: Snippet;
+    /** "Text ändern": edit texts right in the mail, for any HTML. */
+    textEdit?: Snippet;
+    footerNote?: string;
+    htmlError?: string | null;
+    /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    emptyNote?: string | null;
+  } = $props();
+
+  type Mode = 'design' | 'text' | 'html' | 'preview';
+  // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
+  let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
+  let width = $state<'phone' | 'desktop'>('desktop');
+  let selected = $state<number | null>(null);
+  let keys = $state<number[]>([]);
+  let nextKey = 0;
+  const key = () => ++nextKey;
+  $effect.pre(() => {
+    const n = blocks?.length ?? 0;
+    if (keys.length !== n) keys = Array.from({ length: n }, (_, i) => keys[i] ?? key());
+  });
+
+  // Undo and redo over blocks and HTML. Typing in one field merges into one step.
+  type Snap = { blocks: Block[] | null; html: string };
+  let undoStack = $state<Snap[]>([]);
+  let redoStack = $state<Snap[]>([]);
+  let lastPush = { at: 0, tag: '' };
+  const snap = (): Snap => ({ blocks: blocks ? structuredClone($state.snapshot(blocks)) as Block[] : null, html });
+  function remember(tag: string) {
+    const now = Date.now();
+    if (tag && tag === lastPush.tag && now - lastPush.at < 1500) {
+      lastPush.at = now;
+      return;
+    }
+    undoStack = [...undoStack.slice(-99), snap()];
+    redoStack = [];
+    lastPush = { at: now, tag };
+  }
+  function restore(s: Snap) {
+    blocks = s.blocks;
+    html = s.html;
+    keys = (s.blocks ?? []).map(() => key());
+    if (selected !== null && selected >= (s.blocks?.length ?? 0)) selected = null;
+  }
+  function undo() {
+    const s = undoStack.at(-1);
+    if (!s) return;
+    redoStack = [...redoStack, snap()];
+    undoStack = undoStack.slice(0, -1);
+    lastPush = { at: 0, tag: '' };
+    restore(s);
+  }
+  function redo() {
+    const s = redoStack.at(-1);
+    if (!s) return;
+    undoStack = [...undoStack, snap()];
+    redoStack = redoStack.slice(0, -1);
+    lastPush = { at: 0, tag: '' };
+    restore(s);
+  }
+  function onkeydown(e: KeyboardEvent) {
+    if (!editable || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, [contenteditable="true"]')) return; // the field's own undo
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+  }
+
+  // Block operations.
+  function setBlocks(next: Block[], nextKeys: number[], tag = '') {
+    remember(tag);
+    // The first blocks of a mail without text: the text version follows the mail.
+    if (!blocks && !text.trim()) textManual = false;
+    blocks = next;
+    keys = nextKeys;
+  }
+  function insert(type: BlockType, at: number) {
+    const list = blocks ?? [];
+    setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
+    selected = at;
+    adding = null;
+  }
+  function add(type: BlockType) {
+    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1);
+  }
+  function startWith() {
+    const list = starter();
+    setBlocks(list, list.map(() => key()));
+    selected = 0;
+  }
+  function move(from: number, to: number) {
+    if (!blocks || to < 0 || to >= blocks.length || from === to) return;
+    const list = [...blocks];
+    const k = [...keys];
+    const [b] = list.splice(from, 1);
+    const [kk] = k.splice(from, 1);
+    list.splice(to, 0, b);
+    k.splice(to, 0, kk);
+    setBlocks(list, k);
+    selected = to;
+  }
+  function copy(i: number) {
+    if (!blocks) return;
+    setBlocks([...blocks.slice(0, i + 1), structuredClone($state.snapshot(blocks[i])) as Block, ...blocks.slice(i + 1)], [...keys.slice(0, i + 1), key(), ...keys.slice(i + 1)]);
+    selected = i + 1;
+  }
+  function remove(i: number) {
+    if (!blocks) return;
+    setBlocks(blocks.filter((_, j) => j !== i), keys.filter((_, j) => j !== i));
+    selected = blocks.length ? Math.min(i, blocks.length - 1) : null;
+  }
+  function change(i: number, b: Block) {
+    if (!blocks) return;
+    const list = [...blocks];
+    list[i] = b;
+    remember(`edit-${keys[i]}`);
+    blocks = list;
+  }
+
+  // Drag and drop: from the palette (new block) or within the mail (move).
+  let dropAt = $state<number | null>(null);
+  function dragNew(e: DragEvent, type: BlockType) {
+    e.dataTransfer?.setData('application/x-mail-block', type);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+  }
+  function dragMove(e: DragEvent, i: number) {
+    e.dataTransfer?.setData('application/x-mail-block-move', String(i));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  }
+  function over(e: DragEvent, at: number) {
+    const types = e.dataTransfer?.types ?? [];
+    if (!types.includes('application/x-mail-block') && !types.includes('application/x-mail-block-move')) return;
+    e.preventDefault();
+    dropAt = at;
+  }
+  function drop(e: DragEvent, at: number) {
+    e.preventDefault();
+    dropAt = null;
+    const type = e.dataTransfer?.getData('application/x-mail-block') as BlockType | '';
+    if (type) return insert(type, at);
+    const from = Number(e.dataTransfer?.getData('application/x-mail-block-move'));
+    if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
+  }
+
+  /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
+   *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
+  function mailPart(node: HTMLElement, part: string) {
+    const put = (h: string) => {
+      const doc = new DOMParser().parseFromString(h, 'text/html');
+      const styled = [...doc.body.querySelectorAll<HTMLElement>('[style]')].map((el) => {
+        const css = el.getAttribute('style') ?? '';
+        el.removeAttribute('style');
+        return [el, css] as const;
+      });
+      node.replaceChildren(...doc.body.childNodes);
+      for (const [el, css] of styled) el.style.cssText = css;
+    };
+    put(part);
+    return { update: put };
+  }
+
+  // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
+  let parts = $state<string[]>([]);
+  let blockError = $state<{ index: number | null; text: string } | null>(null);
+  let renderFailed = $state<string | null>(null);
+  let counter = 0;
+  const blocksJson = $derived(blocks ? JSON.stringify(blocks) : null);
+  // A changed image description changes the mail without changing the blocks.
+  let refreshed = $state(0);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void refreshed;
+    const json = blocksJson;
+    clearTimeout(timer);
+    if (json === null) return;
+    timer = setTimeout(() => void render(json), parts.length ? 250 : 0);
+    return () => clearTimeout(timer);
+  });
+  async function render(json: string) {
+    const mine = ++counter;
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json) });
+    if (mine !== counter) return;
+    if (r.status !== 200) {
+      renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
+      return;
+    }
+    renderFailed = null;
+    parts = r.daten.parts;
+    blockError = r.daten.error;
+    if (r.daten.html !== null && blocks) {
+      html = r.daten.html;
+      if (!textManual && r.daten.text !== null) text = r.daten.text;
+    }
+  }
+
+  // HTML: a mail with blocks is shown as code; changing it turns the mail into pasted HTML after asking.
+  let askConvert = $state(false);
+  function toHtml() {
+    remember('');
+    blocks = null;
+    keys = [];
+    selected = null;
+    askConvert = false;
+    textManual = true;
+  }
+  function onHtmlInput(v: string) {
+    remember('html');
+    html = v;
+  }
+
+  // "+ Baustein" between two blocks opens the list of kinds at that place.
+  let adding = $state<number | null>(null);
+  const modes = $derived<{ id: Mode; label: string }[]>([
+    ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
+    ...(editable && textEdit ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
+    ...(editable && allowHtml ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
+    { id: 'preview', label: 'Vorschau' },
+  ]);
+  $effect(() => {
+    if (!modes.some((m) => m.id === mode)) mode = modes[0].id;
+  });
+  const tab = 'inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
+  const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40';
+  const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="mail-editor flex min-w-0 flex-col gap-3" data-testid="mail-editor">
+  <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
+    <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
+      {#each modes as m (m.id)}
+        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+      {/each}
+    </div>
+    {#if editable}
+      <div class="flex gap-1" role="group" aria-label="Rückgängig">
+        <button type="button" class={iconButton} aria-label="Rückgängig" title="Rückgängig (⌘Z)" disabled={!undoStack.length} onclick={undo}><Undo2 size={16} aria-hidden="true" /></button>
+        <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
+      </div>
+    {/if}
+    {#if mode === 'design' || (!editable && mode === 'preview')}
+      <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
+        <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
+        <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
+      </div>
+    {/if}
+  </div>
+
+  {#if mode === 'design' && editable}
+    <div class="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4" aria-label="Bausteine">
+        <section class="flex flex-col gap-2" aria-labelledby="palette-title">
+          <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
+          <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
+          <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 lg:grid-cols-1" data-testid="block-palette">
+            {#each blockKinds as k (k.type)}
+              <li>
+                <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
+                  <span class="text-sm font-medium">{k.label}</span>
+                  <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+        {#if blocks && selected !== null && blocks[selected]}
+          <div class="border-t pt-4">
+            {#key keys[selected]}
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+            {/key}
+          </div>
+        {:else if blocks?.length}
+          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
+        {/if}
+      </aside>
+
+      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
+        {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
+        {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
+          {#if !blocks?.length}
+            <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
+              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
+              <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
+              <div class="flex flex-wrap justify-center gap-2">
+                <Button type="button" onclick={startWith}>Überschrift und Text</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
+              </div>
+            </div>
+          {:else}
+            {#each blocks as b, i (keys[i])}
+              <div role="listitem" class="mail-slot">
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="drop-line {dropAt === i ? 'active' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
+                  {#if adding === i}
+                    <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
+                      {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => insert(k.type, i)}>{k.label}</button>{/each}
+                      <button type="button" class="cursor-pointer rounded border-0 bg-transparent px-2 py-1 text-[#6b7280] underline" onclick={() => (adding = null)}>Abbrechen</button>
+                    </div>
+                  {:else if i > 0}
+                    <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+                  {/if}
+                </div>
+                <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); selected = i; }} onkeydown={(e) => e.key === 'Enter' && (selected = i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+                  {#if parts[i]}
+                    <div class="contents" use:mailPart={parts[i]}></div>
+                  {:else}
+                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+                  {/if}
+                  {#if selected === i}
+                    <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
+                      <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
+                      <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === 0} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
+                      <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
+                      <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
+                      <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+                    </div>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+            <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
+              {#if adding === blocks.length}
+                <div class="flex flex-wrap gap-1 rounded-md border bg-white p-2 text-sm shadow-sm">
+                  {#each blockKinds as k (k.type)}<button type="button" class="cursor-pointer rounded border bg-white px-2 py-1 text-[#1f2937] hover:bg-[#f3f4f6]" onclick={() => blocks && insert(k.type, blocks.length)}>{k.label}</button>{/each}
+                </div>
+              {:else}
+                <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+              {/if}
+            </div>
+          {/if}
+          <p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>
+        </div>
+      </div>
+    </div>
+  {:else if mode === 'text' && textEdit}
+    {@render textEdit()}
+  {:else if mode === 'html' && editable}
+    <div class="grid min-w-0 gap-4 xl:grid-cols-2">
+      <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <label for="mail-html" class="text-sm font-semibold">HTML der Mail</label>
+          <span class="text-xs text-muted-foreground">Für Fachleute. Die Mail rechts zeigt jede Änderung sofort.</span>
+        </div>
+        {#if blocks}
+          <Meldung art="warnung">
+            Diese Mail ist mit Bausteinen gestaltet. Wer das HTML ändert, macht daraus eingefügtes HTML; Bausteine gibt es dann
+            nicht mehr (Rückgängig holt sie zurück).
+            <span class="mt-2 flex"><Button type="button" variant="outline" size="sm" onclick={() => (askConvert = true)}>HTML bearbeiten …</Button></span>
+          </Meldung>
+        {/if}
+        <textarea id="mail-html" class="min-h-[24rem] w-full min-w-0 flex-1 rounded-md border bg-background px-3 py-2 font-mono text-xs" spellcheck="false" readonly={!!blocks} value={html} oninput={(e) => onHtmlInput(e.currentTarget.value)} placeholder="<!DOCTYPE html> …" aria-invalid={htmlError ? 'true' : undefined} aria-describedby={htmlError ? 'mail-html-fehler' : undefined}></textarea>
+        {#if htmlError}<p id="mail-html-fehler" class="m-0 text-sm text-destructive" role="alert">{htmlError}</p>{/if}
+      </div>
+      <div class="min-w-0">{@render preview()}</div>
+    </div>
+  {:else}
+    <div class="min-w-0">{@render preview()}</div>
+  {/if}
+</div>
+
+<Dialog.Root bind:open={askConvert}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>In HTML umwandeln?</Dialog.Title>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML oder mit „Text ändern“; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>
+      <Button type="button" onclick={toHtml}>In HTML umwandeln</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
+<style>
+  /* The canvas shows the server's mail HTML; the admin's base styles must not reset it. */
+  .mail-card :global(ul) {
+    list-style: disc;
+  }
+  .mail-card :global(a) {
+    pointer-events: none;
+  }
+  .mail-block {
+    position: relative;
+    border-radius: 4px;
+    outline: 2px solid transparent;
+    outline-offset: 4px;
+    cursor: pointer;
+  }
+  .mail-block:hover {
+    outline-color: #93c5fd;
+  }
+  .mail-block.selected {
+    outline-color: #0054a3;
+  }
+  .mail-block.broken {
+    outline-color: #b91c1c;
+  }
+  .mail-block:focus-visible {
+    outline-color: #0054a3;
+  }
+  .block-bar {
+    position: absolute;
+    top: -2.1rem;
+    right: -4px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 6px;
+    background: #0054a3;
+    color: #ffffff;
+  }
+  .block-bar button {
+    display: inline-flex;
+    width: 1.75rem;
+    height: 1.75rem;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .block-bar button:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.2);
+  }
+  .block-bar button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .drop-line {
+    display: flex;
+    min-height: 1.75rem;
+    align-items: center;
+    justify-content: center;
+    margin: 2px 0;
+    border-radius: 4px;
+  }
+  /* Same height when active: a growing line would push the mail away under the pointer. */
+  .drop-line.active {
+    background: #eef4fb;
+    box-shadow: inset 0 0 0 2px #0054a3;
+  }
+  .add-between {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 1px dashed #9ca3af;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #4b5563;
+    font-size: 12px;
+    cursor: pointer;
+    opacity: 0;
+  }
+  .mail-slot:hover .add-between,
+  .drop-line.end .add-between,
+  .add-between:focus-visible {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .add-between {
+      opacity: 1;
+    }
+  }
+</style>

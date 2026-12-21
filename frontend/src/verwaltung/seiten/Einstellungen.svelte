@@ -78,7 +78,7 @@
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
   // Der Server nennt das Feld am Anfang der Meldung; so steht sie auch dort.
   /** Address of the confirmation mail's text, for people who may change it. */
-  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/anmelde-mails/${x.confirm_mail}`) : null);
+  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/mails-an-leser/${x.confirm_mail}`) : null);
   const feldfehler = (name: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(name) ? meldung.text : null);
   const farbfehler = $derived(feldfehler('Akzentfarbe'));
   const datenschutzfehler = $derived(feldfehler('Datenschutz'));

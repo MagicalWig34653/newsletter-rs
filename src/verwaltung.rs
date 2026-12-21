@@ -235,9 +235,17 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(versand_einzeln).post(versand_aendern),
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route(
+            "/verwaltung/api/mail-blocks/render",
+            post(mail_editor::render),
+        )
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
+        .route(
+            "/verwaltung/page-preview/{token}",
+            get(page_preview_document),
+        )
         .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
         .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
         .route(
@@ -672,6 +680,7 @@ mod contact_delete;
 mod contact_groups;
 mod customers;
 mod link_address;
+mod mail_editor;
 mod media;
 mod people;
 mod signup_mails;
@@ -899,6 +908,7 @@ async fn konto_sperre_melden(a: &App, user_id: u64) {
             ),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         a.outbox.send("Meldung Kontosperre", ms.clone(), mail);
     }
@@ -1123,6 +1133,7 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -1481,6 +1492,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 ),
                 headers: vec![],
                 html: None,
+                inline: vec![],
             };
             klick.fertig();
             a.outbox.send("Mail zur neuen Anmelde-Adresse", ms, mail);
@@ -1512,6 +1524,7 @@ pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
@@ -3289,8 +3302,28 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 
 /// Das Mail-HTML als eigenes Dokument für den `iframe`; nur für die Person, die es angefordert hat.
 async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
+    stored_preview(&a, &h, &token, Some(VORSCHAU_CSP)).await
+}
+
+/// Preview of a reader page (card 336C5489): the reader app itself, so it runs under the normal policy of the
+/// program's pages (its own scripts, no inline styles).
+/// Policy of the reader pages, except that the admin may show the preview in a frame next to the editor.
+const PAGE_PREVIEW_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+                                connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; \
+                                base-uri 'none'; frame-ancestors 'self'";
+
+async fn page_preview_document(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
+    stored_preview(&a, &h, &token, Some(PAGE_PREVIEW_CSP)).await
+}
+
+async fn stored_preview(
+    a: &App,
+    h: &HeaderMap,
+    token: &str,
+    csp: Option<&'static str>,
+) -> Response {
     let jetzt = (a.o.clock)();
-    let s = match benutzer::sitzung(&a.o.store, &cookie_token(&h), jetzt).await {
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
         Ok(Some(s)) => s,
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
@@ -3298,7 +3331,7 @@ async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -
     let html: Option<String> = match sqlx::query_scalar(
         "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
     )
-    .bind(&token)
+    .bind(token)
     .bind(s.benutzer.id)
     .bind(jetzt.naive_utc())
     .fetch_optional(a.o.store.pool())
@@ -3312,10 +3345,12 @@ async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -
     };
     let mut r = Html(html).into_response();
     let k = r.headers_mut();
-    k.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(VORSCHAU_CSP),
-    );
+    if let Some(csp) = csp {
+        k.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(csp),
+        );
+    }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
@@ -4149,6 +4184,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 

@@ -18,6 +18,7 @@ pub mod import;
 pub mod installation;
 pub mod link_address;
 pub mod links;
+pub mod mail_blocks;
 pub mod mail_check;
 pub mod mailer;
 pub mod mailfrage;
