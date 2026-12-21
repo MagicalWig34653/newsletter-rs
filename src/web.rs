@@ -1321,7 +1321,7 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
-    mut wahl: Vec<Newsletter>,
+    wahl: Vec<Newsletter>,
     email: String,
     source: String,
     ip: String,
@@ -1333,11 +1333,13 @@ async fn store_signup(
         Ok(mail) => !mail,
         Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
     };
-    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
-    wahl.retain(|_| a.allow_mail(now));
-    if wahl.is_empty() {
-        return danke(sofort, page);
-    }
+    let wahl = wahl
+        .into_iter()
+        .map(|n| {
+            let consent = n.einwilligung();
+            (n, consent)
+        })
+        .collect();
     let input = SignupInput {
         email,
         source,
@@ -1346,18 +1348,50 @@ async fn store_signup(
         ip,
         now,
     };
-    let abos: Vec<(u64, String)> = wahl.iter().map(|n| (n.id, n.einwilligung())).collect();
-    let (stored, tokens) = match st.signup_abos(&input, &abos, sofort).await {
-        Ok(t) => t,
-        Err(e) => return failure("Anmeldung speichern", e),
-    };
+    let address = input.email.clone();
+    let label = input.source.clone();
+    match signup_and_mail(a, kunde, wahl, input, sofort, None).await {
+        Ok(()) => {
+            let entry = crate::entries::Entry {
+                way: crate::entries::EntryWay::Signup,
+                label: &label,
+                form_id: None,
+                tag_name: None,
+                email: &address,
+                at: now,
+            };
+            st.record_entry(&entry).await;
+            danke(sofort, page)
+        }
+        Err(e) => failure("Anmeldung speichern", e),
+    }
+}
+
+/// Stores the signup for the chosen newsletters (each with its consent version) and sends the confirmation mails;
+/// shared by the signup page, the PHP library and forms without tag.
+async fn signup_and_mail(
+    a: &App,
+    kunde: &Mandant,
+    mut wahl: Vec<(Newsletter, String)>,
+    input: SignupInput,
+    immediate: bool,
+    form_base: Option<&str>,
+) -> Result<(), StoreError> {
+    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
+    wahl.retain(|_| a.allow_mail(input.now));
+    if wahl.is_empty() {
+        return Ok(());
+    }
+    let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
+    let st = a.o.store.fuer(kunde.id);
+    let (stored, tokens) = st.signup_abos(&input, &abos, immediate).await?;
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
         && let Some(ms) = a.standard_mailserver("Bestätigungs-Mail", kunde.id).await
     {
         for (id, token) in tokens {
-            let Some(n) = wahl.iter().find(|n| n.id == id) else {
+            let Some((n, _)) = wahl.iter().find(|(n, _)| n.id == id) else {
                 continue;
             };
             let ms = n.absender(&ms);
@@ -1367,13 +1401,13 @@ async fn store_signup(
                 n,
                 &ms.absender_name,
                 &stored,
-                &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
+                &links::confirm_link(&kunde.confirm_basis(&a.o.public_url, form_base), &token),
             )
             .await;
             a.outbox.send("Bestätigungs-Mail", ms, mail);
         }
     }
-    danke(sofort, page)
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -1391,6 +1425,9 @@ struct WebsiteBody {
     turnstile: String,
     /// Newsletter key; without it the default newsletter (existing callers).
     newsletter: String,
+    /// Public id of a form: its Turnstile secret key checks the answer. Without it the secret saved for the
+    /// customer before the keys moved to the forms (existing callers).
+    form: String,
     /// Id of the tag; preregistration only.
     tag: Option<String>,
     #[serde(alias = "einwilligung_version")]
@@ -1482,6 +1519,32 @@ const ANMELDUNG_GESTOERT: &str =
 const VORMERKEN_GESTOERT: &str =
     "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
 
+/// The Turnstile access for a request that names a form: that form's own secret key.
+async fn website_form_access(
+    a: &App,
+    customer: &Mandant,
+    form: &str,
+    mut access: crate::website::Zugang,
+) -> Result<crate::website::Zugang, Response> {
+    let form = form.trim();
+    if form.is_empty() {
+        return Ok(access);
+    }
+    let way = match a.o.store.fuer(customer.id).way_find(form).await {
+        Ok(way) if way.public_id == form => way,
+        Ok(_) | Err(StoreError::NotFound) => {
+            return Err(api(StatusCode::NOT_FOUND, json!({"fehler": "formular"})));
+        }
+        Err(error) => return Err(failure("Read form", error)),
+    };
+    access.turnstile_secret = way
+        .turnstile_secret_enc
+        .as_deref()
+        .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
+        .unwrap_or_default();
+    Ok(access)
+}
+
 /// Signups from the customer's website (embedded forms and the PHP library) follow the switch "Formulare auf Ihrer
 /// Website": on, the answer of the own widget replaces the Turnstile answer; off, the signup is counted and the
 /// website's Turnstile check stays as it was. `Ok(true)`: checked here, `Ok(false)`: the caller checks Turnstile.
@@ -1566,6 +1629,10 @@ async fn website_signup(
     }) else {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
+    let z = match website_form_access(&a, &kunde, &b.form, z).await {
+        Ok(z) => z,
+        Err(r) => return r,
+    };
     match website_protection(&a, kunde.id, &b.turnstile, ANMELDUNG_GESTOERT, now).await {
         Ok(true) => {}
         Ok(false) => {
@@ -1625,6 +1692,10 @@ async fn website_preregister(
     if wortlaut.chars().count() > 1000 {
         return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }
+    let z = match website_form_access(&a, &kunde, &b.form, z).await {
+        Ok(z) => z,
+        Err(r) => return r,
+    };
     match website_protection(&a, kunde.id, &b.turnstile, VORMERKEN_GESTOERT, now).await {
         Ok(true) => {}
         Ok(false) => {
@@ -1652,8 +1723,21 @@ async fn website_preregister(
         ip,
         now,
     };
+    let address = v.email.clone();
+    let label = v.quelle.clone();
     match store_interest(&a, &kunde, &tag, v, None).await {
-        Ok(immediate) => danke(immediate, None),
+        Ok(immediate) => {
+            let entry = crate::entries::Entry {
+                way: crate::entries::EntryWay::Signup,
+                label: &label,
+                form_id: None,
+                tag_name: Some(&tag.name),
+                email: &address,
+                at: now,
+            };
+            st.record_entry(&entry).await;
+            danke(immediate, None)
+        }
         Err(error) => failure("Vormerkung speichern", error),
     }
 }
@@ -1911,8 +1995,9 @@ async fn submit_way(
     if !protected && way.turnstile {
         let access = crate::website::Zugang {
             schluessel: String::new(),
-            turnstile_secret: customer
-                .turnstile_secret
+            // The secret key belongs to the form, next to its site key.
+            turnstile_secret: way
+                .turnstile_secret_enc
                 .as_deref()
                 .and_then(|value| a.o.schluessel.entschluesseln(value).ok())
                 .unwrap_or_default(),
@@ -1932,11 +2017,42 @@ async fn submit_way(
         }
     }
     let store = a.o.store.fuer(customer.id);
-    let mut tag = match store.tag(way.tag_id).await {
+    let Some(tag_id) = way.tag_id else {
+        let newsletters = match store.newsletter_liste().await {
+            Ok(list) => list,
+            Err(error) => return failure("Read newsletters", error),
+        };
+        let wahl = newsletters
+            .into_iter()
+            .filter(|n| n.standard == 1)
+            .map(|n| (n, format!("weg-{}", way.public_id)))
+            .collect();
+        let input = SignupInput {
+            email,
+            source: clean_source(&way.name),
+            consent_version: String::new(),
+            ip,
+            now,
+        };
+        let immediate = !way.confirmation_mail;
+        let base = way.confirm_base();
+        let address = input.email.clone();
+        return match signup_and_mail(a, customer, wahl, input, immediate, base.as_deref()).await {
+            Ok(()) => {
+                store
+                    .record_entry(&form_entry(&way, &address, None, now))
+                    .await;
+                form_thanks(immediate)
+            }
+            Err(error) => failure("Save opt-in form entry", error),
+        };
+    };
+    let mut tag = match store.tag(tag_id).await {
         Ok(tag) => tag,
         Err(error) => return failure("Read opt-in form tag", error),
     };
     tag.bestaetigungsmail = way.confirmation_mail;
+    let address = email.clone();
     let wording: String = entry.consent_text.trim().chars().take(1000).collect();
     let record = crate::tags::Vormerkung {
         email,
@@ -1947,8 +2063,29 @@ async fn submit_way(
         now,
     };
     match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
-        Ok(immediate) => form_thanks(immediate),
+        Ok(immediate) => {
+            let entry = form_entry(&way, &address, Some(&tag.name), now);
+            store.record_entry(&entry).await;
+            form_thanks(immediate)
+        }
         Err(error) => failure("Save opt-in form entry", error),
+    }
+}
+
+/// The history entry for a person who came in through a form.
+fn form_entry<'a>(
+    way: &'a crate::ways::Way,
+    email: &'a str,
+    tag_name: Option<&'a str>,
+    now: DateTime<Utc>,
+) -> crate::entries::Entry<'a> {
+    crate::entries::Entry {
+        way: crate::entries::EntryWay::Form,
+        label: &way.name,
+        form_id: Some(way.id),
+        tag_name,
+        email,
+        at: now,
     }
 }
 

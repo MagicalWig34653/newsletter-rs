@@ -175,6 +175,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "contact"
         | "people"
         | "person"
         | "newsletter_settings"
@@ -207,6 +208,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_delete"
         | "newsletter_aendern"
         | "tag_setzen"
+        | "contact_note_save"
         | "tag_speichern"
         | "tag_loeschen"
         | "group_save"
@@ -265,7 +267,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "contact" | "tags" | "groups" | "interessenten" | "optin_ways" => {
+            Some("kontakte.lesen")
+        }
         "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
@@ -291,7 +295,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
-        "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "tag_setzen" | "contact_note_save" | "group_save" | "group_members" | "group_delete" => {
+            Some("kontakte.aendern")
+        }
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -775,6 +781,8 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "contact" => s.contact(args, &u).await,
+            "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
@@ -1843,6 +1851,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(audit::tool());
         l.extend(media::tools());

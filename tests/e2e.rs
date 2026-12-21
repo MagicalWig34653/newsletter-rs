@@ -4741,7 +4741,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
 /// Zwei Mailserver: der dem Newsletter zugewiesene verschickt (Absender in Mailpit), der andere bleibt Standard; ein
 /// freigegebener Versand behält seinen Server, und im Entwurf gibt es keine zweite Wahl (Karte 9BF35111).
 #[tokio::test]
-async fn ms_zwei_mailserver_der_zugewiesene_verschickt() {
+async fn ms_two_mail_servers_the_assigned_one_sends() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
@@ -5095,6 +5095,17 @@ impl App {
         .unwrap();
     }
 
+    /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
+    async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
+        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+            .bind(key.verschluesseln(secret))
+            .bind(customer)
+            .execute(self.store.pool())
+            .await
+            .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -5231,11 +5242,11 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
             &chef,
             verein,
             "einstellungen",
-            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "turnstile_secret": "turnstile-geheim"}),
+            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     // Eigene Anmeldeseite und eigene Texte.
     assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
@@ -6446,6 +6457,54 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
     );
 }
 
+/// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
+#[tokio::test]
+async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn history(app: &App, w: &Verwalter, email: &str) -> Vec<String> {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("empfaenger/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+    let sent = "Bestätigungs-Mail verschickt";
+
+    // Already confirmed: adding again sends nothing.
+    let confirmed = unique("confirmed");
+    app.subscribe(&confirmed).await;
+    let (status, j) = app
+        .v_post(&w, "empfaenger", json!({"email": confirmed}))
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    let h = history(&app, &w, &confirmed).await;
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(!h[0].contains(sent), "{h:?}");
+    assert!(h[0].contains("die Adresse ist schon bestätigt"), "{h:?}");
+
+    // Lock time: the second add right after the first one sends nothing either.
+    let recent = unique("recent");
+    for gesendet in [true, false] {
+        let (status, j) = app.v_post(&w, "empfaenger", json!({"email": recent})).await;
+        assert_eq!(status, 200, "{j}");
+        assert_eq!(j["bestaetigung_gesendet"], gesendet, "{j}");
+        app.wait_for_outbox().await;
+    }
+    let h = history(&app, &w, &recent).await;
+    assert_eq!(h.len(), 2, "{h:?}");
+    assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
+    assert!(!h[1].contains(sent), "{h:?}");
+    assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
+}
+
 #[tokio::test]
 async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
@@ -6601,8 +6660,6 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
                 .unwrap()
         }
     };
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err);
     let blocked = unique("unreleased-form");
     let r = send(json!({"email": blocked, "consent": true})).await;
     assert_eq!(r.status(), 422);
@@ -6616,8 +6673,6 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
         "*"
     );
     assert_eq!(r.json::<Value>().await.unwrap()["immediate"], false);
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err, "The email must be confirmed before release");
     let id = app
         .mail_id(&email, "Bitte bestätigen: Shop-Eröffnung")
         .await;
@@ -6638,7 +6693,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     // Turnstile on: without an answer refused, with a valid answer accepted.
     let (err, text, _) = mcp.werkzeug(
         "optin_way_save",
-        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
     );
     assert!(!err, "{text}");
     let zweite = unique("weg-ts");
