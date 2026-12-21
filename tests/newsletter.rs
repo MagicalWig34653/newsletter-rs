@@ -119,9 +119,9 @@ async fn migration_uebernimmt_den_bestand_verlustfrei_als_newsletter_1() {
     let p = nl::pruefen(&st).await.unwrap();
     assert!(p.abweichungen.is_empty(), "{:?}", p.abweichungen);
     assert!(
-        p.zeilen
-            .iter()
-            .any(|z| z.contains("Kunde 1") && z.contains("5 Kontakte") && z.contains("5 Abos")),
+        p.zeilen.iter().any(|z| z.contains("Newsletter 1:")
+            && z.contains("5 Kontakte")
+            && z.contains("5 Abos")),
         "{:?}",
         p.zeilen
     );
@@ -206,7 +206,7 @@ async fn pruefzahlen_melden_jede_abweichung_und_migrate_bricht_dann_ab() {
     .await;
     let p = nl::pruefen(&st).await.unwrap();
     let alle = p.abweichungen.join("\n");
-    for erwartet in ["Kunde 1", "Abos", "Status", "Abmelde", "Versand 1"] {
+    for erwartet in ["Newsletter 1:", "Abos", "Status", "Abmelde", "Versand 1"] {
         assert!(alle.contains(erwartet), "{erwartet} fehlt in:\n{alle}");
     }
     // Der Abgleich im Migrationsjob heilt das (contacts bleibt die Quelle), die Prüfung danach ist grün.

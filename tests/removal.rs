@@ -290,7 +290,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
 
     refused(
         removal::delete_customer(&st, 1, "web", Some(chef), now).await,
-        "erste Kunde",
+        "erste Newsletter",
     );
     run(
         &st,
