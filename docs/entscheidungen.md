@@ -1660,6 +1660,20 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
 
+## 2026-12-21 – Entwurfsansicht nach der Abnahme: Kopf, ungültige Test-Mail, Bilder (Karte 75584588)
+
+- **Entscheidung:** Der Kopf der Entwurfsansicht nennt den Speicherstand einmal. Wer zuletzt gespeichert hat, steht in
+  „Gespeichert … von …“; daneben bleibt nur der Link „Im Protokoll ansehen“ (`ObjectHistory` mit `linkOnly`). Ohne
+  Recht zum Bearbeiten (kein Speicherstand) bleibt „Zuletzt geändert von …“ stehen.
+- **Entscheidung:** Ändert jemand den Entwurf nach einer Test-Mail, springt die Leiste zurück auf „Test-Mail“ und ein
+  Satz sagt warum: „Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken
+  Sie sich eine neue Test-Mail.“ Der Satz gilt nur in der Sitzung, in der geändert wurde, nicht nach dem Neuladen.
+- **Entscheidung:** Die Fußnote der Vorschau („Die Test-Mail vor der Freigabe bleibt Pflicht“) steht nicht bei
+  Personen, die weder testen noch freigeben dürfen.
+- **Entscheidung:** Das Vollbild gibt es auf dem Handy nicht (dort ist der Reiter „Vorschau“ die große Ansicht), also
+  gibt es dazu auch kein Handy-Bild.
+- **Grund:** Befunde M1, M2, N1 und N3 der Abnahme von Bau 2.
+
 ## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
 
 - **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
@@ -2312,3 +2326,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   der Zusatzwerte weiter, damit bestehende Tests und offene Zweige unverändert laufen. Smoke und Swarm-Smoke tragen den
   Mailserver per SQL ein, weil das ausgelieferte Abbild den Unterbefehl nicht hat.
 - **`make update-probe`** startet jetzt beim veröffentlichten Abbild v0.12.0 (vorher dem ältesten Stand mit Übernahme).
+
+## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
+
+- **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen
+  Empfänger zurückbringt; die Zahl steht im Satz davor. Das Fach „mindestens einen“ wird nie mit „muss alle haben“
+  zusammengelegt: „Ein passender Tag reicht“ gibt es nur, wenn dieses Fach leer ist. **Grund:** Befund 1 der Abnahme
+  f-5141819a: Der Vorschlag nannte die falsche Ursache, landete wieder bei 0 und warf die Bedingung der Person um.
+  **Verworfen:** eine feste Erklärung „Kein Empfänger hat alle Tags“ ohne Zählung, sie stimmte nicht, wenn der Status
+  die Ursache war.
+- **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
+  einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
+  und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
+  Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
