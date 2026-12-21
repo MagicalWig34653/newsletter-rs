@@ -28,6 +28,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 
 ### Neu
+- Anmeldung: Der Browser bietet den Passkey jetzt direkt im E-Mail-Feld zum Ausfüllen an (etwa in Safari). Der Knopf
+  „Mit Passkey anmelden“ bleibt.
 - Übersicht: drei Diagramme (Angemeldete Empfänger, Anmeldungen und Abmeldungen, Letzte Versände) für 30 Tage oder
   12 Monate. Ein Klick öffnet die Großansicht mit genauen Zahlen, dem Zeitraum „Alles“ und einer Tabelle; jedes
   Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
