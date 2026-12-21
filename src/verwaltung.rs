@@ -924,7 +924,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let mut r = ok(sitzung_json(&a, &s).await);
+    let mut r = ok(sitzung_json(a, &s).await);
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
