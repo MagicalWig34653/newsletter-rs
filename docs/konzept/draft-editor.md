@@ -137,6 +137,9 @@ dass nichts ohne diesen Vergleich gespeichert wird?*
 
 Es gibt nur diesen einen Weg: Der Hinweis „In Bausteine umwandeln …“ in der Art „Text ändern“ öffnet den Vergleich,
 „Übernehmen“ speichert. Auf dem Handy wechselt ein Schalter zwischen Vorher und Nachher.
+Nach dem Umwandeln bleiben Texte und Links gleich; das Aussehen darf leicht abweichen, weil Schrift und Abstände dem
+Baukasten folgen. Ein Angleichen an die alte Gestaltung ist nicht vorgesehen (Lino, 21.12.). Bilder fremder Mails und
+alles, was das Programm nicht sicher erkennt, bleiben als HTML-Stück.
 
 Der Server erkennt übliche Bereiche (Überschrift, Text, Bild, Knopf). Was er nicht sicher erkennt, bleibt ein
 „HTML-Stück“ (Baustein mit festem Inhalt, Text darin weiter direkt änderbar). Nichts geht verloren.
