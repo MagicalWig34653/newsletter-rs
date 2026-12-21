@@ -542,6 +542,10 @@
     margin: 2px 0;
     border-radius: 4px;
   }
+  /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */
+  .mail-slot:has(.mail-block.selected) > .drop-line {
+    justify-content: flex-start;
+  }
   /* Same height when active: a growing line would push the mail away under the pointer. */
   .drop-line.active {
     background: #eef4fb;
