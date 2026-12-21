@@ -35,6 +35,21 @@
   let emitted: string | null = null;
   let frame = $state<HTMLIFrameElement | null>(null);
   let doc: Document | null = null;
+  // The frame is as tall as the mail: no empty area below it and no second scroll bar.
+  let frameHeight = $state(320);
+  function fit() {
+    const root = doc?.documentElement;
+    if (!root || !frame) return;
+    // Measured at the smallest height, so the frame also gets smaller again (e.g. from phone to desktop width).
+    frame.style.height = '0';
+    frameHeight = Math.max(320, root.scrollHeight);
+    frame.style.height = `${frameHeight}px`;
+  }
+  // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
+  $effect(() => {
+    void width;
+    requestAnimationFrame(fit);
+  });
   let texts = $state<string[]>([]);
   let links = $state<string[]>([]);
   let linkPicked = $state<number | null>(null);
@@ -79,6 +94,7 @@
 
   function changed() {
     read();
+    fit();
     clearTimeout(timer);
     timer = setTimeout(() => void apply(), 500);
   }
@@ -141,10 +157,23 @@
       if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
     }
     doc.addEventListener('input', changed);
+    fit();
     // One text stays one text: a line break would only show as a space in most mails.
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') e.preventDefault();
     });
+    // Plain text only, so line breaks and indents of the source stay invisible as in the mail itself
+    // ("plaintext-only" would show them): no bold or italics, pasting and dropping bring only the text.
+    doc.addEventListener('beforeinput', (e) => {
+      if (e.inputType.startsWith('format')) e.preventDefault();
+    });
+    const plain = (e: Event, data: DataTransfer | null) => {
+      e.preventDefault();
+      const t = (data?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
+      if (t) doc?.execCommand('insertText', false, t);
+    };
+    doc.addEventListener('paste', (e) => plain(e, e.clipboardData));
+    doc.addEventListener('drop', (e) => plain(e, e.dataTransfer));
     doc.addEventListener('click', (e) => {
       const a = (e.target as Element | null)?.closest?.('a[data-edit-link]') as HTMLElement | null;
       if (!a) return;
@@ -184,6 +213,8 @@
   );
   const tab = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
+
+<svelte:window onresize={fit} />
 
 <section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
@@ -236,8 +267,9 @@
         sandbox="allow-same-origin"
         referrerpolicy="no-referrer"
         onload={loaded}
-        class="mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
-        style:width={width === 'phone' ? '390px' : '720px'}
+        class="mx-auto block border-0 bg-white"
+        style:height="{frameHeight}px"
+        style:width={width === 'phone' ? '375px' : '640px'}
         style:max-width={width === 'phone' ? '100%' : 'none'}
       ></iframe>
     </div>

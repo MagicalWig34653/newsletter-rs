@@ -21,6 +21,7 @@
   import Vorschau from '../Vorschau.svelte';
   import MailEditor from '../mail-editor/MailEditor.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
+  import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
   import type { Block } from '../mail-editor/blocks';
 
@@ -451,6 +452,10 @@
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
     <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+      <!-- "Text ändern" is for pasted HTML; a mail from blocks is changed in its blocks (built again before sending). -->
+      {#snippet textEdit(width: 'phone' | 'desktop')}
+        <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
+      {/snippet}
       {#snippet preview()}
         {#if neu || d}
           <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
@@ -458,7 +463,7 @@
       {/snippet}
       {#if editable}
         <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
-          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} htmlError={feldFehler.html ?? null} footerNote={picked.length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={picked.length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           {#if neu || resume}
             <form class="draft-save flex flex-wrap gap-2" onsubmit={submit} novalidate>
