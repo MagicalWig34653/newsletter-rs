@@ -106,6 +106,14 @@
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
+  // Signup protection: the page loads the widget only if the customer switched it on for this way.
+  type Schutz = { sitekey: string; action: string; script: string; api: string };
+  let schutz = $state<Schutz | null>(null);
+  let schutzFeld = $state<HTMLElement | null>(null);
+  let schutzToken = '';
+  let schutzWartet: (() => void) | null = null;
+  type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
+  const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
   let fehler = $state('');
   let fehlerFeld = $state('');
   let sendet = $state(false);
@@ -173,6 +181,8 @@
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      const p = r.daten.protection as Schutz | undefined;
+      if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
@@ -205,13 +215,58 @@
     }
   });
 
+  // Loads the widget once the form is shown; it starts on the first input and fills in its answer by itself.
+  $effect(() => {
+    const el = schutzFeld;
+    const s = schutz;
+    if (!el || !s) return;
+    const start = () =>
+      widget()?.render(el, {
+        sitekey: s.sitekey,
+        action: s.action,
+        callback: (t: string) => {
+          schutzToken = t;
+          schutzWartet?.();
+        },
+        'expired-callback': () => (schutzToken = ''),
+      });
+    if (widget()) {
+      start();
+      return;
+    }
+    const tag = document.createElement('script');
+    tag.src = `${s.script}?render=explicit`;
+    tag.dataset.apiBase = s.api;
+    tag.onload = start;
+    document.head.append(tag);
+  });
+
+  /** Waits until the widget has its answer (it is usually ready before the person submits). */
+  function schutzBereit(): Promise<void> {
+    if (!schutz || schutzToken) return Promise.resolve();
+    return new Promise((fertig) => {
+      const ende = setTimeout(fertig, 60000);
+      schutzWartet = () => {
+        clearTimeout(ende);
+        schutzWartet = null;
+        fertig();
+      };
+    });
+  }
+
   async function anmelden(e: SubmitEvent) {
     e.preventDefault();
     if (sendet) return;
     sendet = true;
     fehler = '';
     fehlerFeld = '';
+    await schutzBereit();
+    const antwort = schutzToken;
+    // Each answer counts once: after this attempt the widget computes a new one.
+    schutzToken = '';
+    if (schutz && schutzFeld) widget()?.reset(schutzFeld);
     const r = await api('POST', '/api/anmelden', {
+      protection: antwort,
       email: email.trim(),
       // In der Auswahl sind die Haken selbst die Einwilligung.
       einwilligung: mehrere ? gewaehlt.length > 0 : einwilligung,
@@ -439,6 +494,9 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
+        {#if schutz}
+          <div bind:this={schutzFeld} class="mb-4 min-h-6 text-[0.975rem] text-muted-foreground" data-testid="schutz"></div>
+        {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
       </form>
