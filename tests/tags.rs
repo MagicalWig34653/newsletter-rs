@@ -3269,3 +3269,125 @@ async fn a_tag_send_reaches_only_subscribers_of_its_newsletter() {
         ["first@example.test"]
     );
 }
+
+// ---- Entries without a confirmation mail need the bot check ----
+
+fn signup_body(email: &str, turnstile: &str) -> Value {
+    json!({"email": email, "einwilligung": true, "turnstile": turnstile})
+}
+
+#[tokio::test]
+async fn signup_page_without_confirmation_mail_needs_turnstile() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    mail_aus_newsletter(&e, &w).await;
+    e.post(
+        Some(&w),
+        "/verwaltung/api/einstellungen",
+        json!({"turnstile_site_key": "0x4AAAA-beispiel"}),
+    )
+    .await
+    .ok();
+    let s = e.get(None, "/api/einstellungen").await.ok();
+    assert_eq!(s["turnstile_site_key"], "0x4AAAA-beispiel", "{s}");
+
+    for (i, answer) in ["", "schlecht"].into_iter().enumerate() {
+        let r = e
+            .post(
+                None,
+                "/api/anmelden",
+                signup_body(&format!("bot{i}@example.test"), answer),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert_eq!(r.json()["feld"], "turnstile");
+    }
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 0);
+
+    let r = e
+        .post(None, "/api/anmelden", signup_body("a@example.test", "gut"))
+        .await
+        .ok();
+    assert_eq!(r, json!({"ergebnis": "danke", "sofort": true}));
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
+}
+
+#[tokio::test]
+async fn signup_page_with_confirmation_mail_needs_no_turnstile() {
+    let e = env().await;
+    let s = e.get(None, "/api/einstellungen").await.ok();
+    assert!(s.get("turnstile_site_key").is_none(), "{s}");
+    e.post(None, "/api/anmelden", signup_body("a@example.test", ""))
+        .await
+        .ok();
+}
+
+#[tokio::test]
+async fn optin_way_without_confirmation_mail_needs_turnstile() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let refused = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/ways",
+            json!({"name": "Shop", "tag_id": tag, "integration": "domain",
+                   "confirmation_mail": false, "turnstile": false}),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.body);
+    assert_eq!(refused.json()["feld"], "turnstile_site_key", "{}", refused.body);
+
+    // A form saved like this before the rule refuses entries with a visible error.
+    e.post(
+        Some(&w),
+        "/verwaltung/api/ways",
+        json!({"name": "Shop", "tag_id": tag, "integration": "domain"}),
+    )
+    .await
+    .ok();
+    sqlx::query("UPDATE optin_ways SET confirmation_mail = 0, published = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let (r, _) = way_post(
+        &e,
+        &public_id,
+        json!({"email": "bot@example.test", "consent": true}),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["field"], "turnstile");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 0);
+}
+
+#[tokio::test]
+async fn assistant_asks_before_switching_off_the_confirmation_mail() {
+    let e = env().await;
+    let state = "SELECT CAST(bestaetigungsmail AS SIGNED) FROM newsletters WHERE standard = 1";
+    for (tool, mut args) in [
+        (
+            "customer_settings_save",
+            json!({"customer": "Standard", "confirmation_mail": false}),
+        ),
+        ("newsletter_aendern", json!({"bestaetigungsmail": false})),
+    ] {
+        sqlx::query("UPDATE newsletters SET bestaetigungsmail = 1")
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        let (err, d, text) = e.mcp(None, tool, args.clone()).await;
+        assert!(!err, "{tool}: {text}");
+        assert_eq!(d["changed"], false, "{tool}: {text}");
+        assert!(text.contains("Bot-Schutz") || text.contains("Sicherheitsprüfung"), "{text}");
+        assert_eq!(e.zahl(state).await, 1, "{tool}");
+        args["confirmation_code"] = d["confirmation_code"].clone();
+        let (err, _, text) = e.mcp(None, tool, args).await;
+        assert!(!err, "{tool}: {text}");
+        assert_eq!(e.zahl(state).await, 0, "{tool}");
+    }
+}
