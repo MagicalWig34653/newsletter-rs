@@ -100,13 +100,6 @@ await mia.post('tag-assignments', { target: { tag_id: tags.find((t) => t.name ==
 await post(`versaende/${draft}/test`);
 sql("UPDATE audit_log SET actor = 'mcp' WHERE action = 'versand.test'");
 sql("UPDATE audit_log SET at = at - INTERVAL 1 DAY WHERE action IN ('import.ausfuehren', 'versand.anlegen')");
-// 60 older entries, so that there is something behind "Mehr laden".
-sql(`INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details)
-  SELECT mandant_id, at - INTERVAL 20 DAY, user_id, 'web', 'kontakt.export', 'contact', NULL, CONCAT(seq, ' Adressen')
-  FROM audit_log, seq_1_to_60 WHERE action = 'import.ausfuehren'`);
-// The older ones must also be older by id: the log pages by the order of writing.
-sql('UPDATE audit_log SET id = id + 1000 WHERE at > NOW() - INTERVAL 10 DAY ORDER BY id DESC');
-
 await p.reload();
 await h1('Protokoll');
 await row('Test-Mail verschickt').waitFor();
@@ -116,7 +109,22 @@ assert.match(await row('Ohne Bestätigung zugeordnet').innerText(), /Chor/);
 await p.getByRole('region', { name: 'Heute' }).waitFor();
 await p.getByRole('region', { name: 'Gestern' }).waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes('@example.test'), 'a recipient address in the log');
+// The two main images come first, while there are only a few lines: a phone image of 60 equal lines says nothing.
 await images('log');
+await p.getByRole('button', { name: /^Einzelheiten: Test-Mail verschickt/ }).click();
+await row('Test-Mail verschickt').locator('dl').waitFor();
+await images('entry-open');
+await p.getByRole('button', { name: /^Einzelheiten: Test-Mail verschickt/ }).click();
+
+// 60 older entries, so that there is something behind "Mehr laden".
+sql(`INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details)
+  SELECT mandant_id, at - INTERVAL 20 DAY, user_id, 'web', 'kontakt.export', 'contact', NULL, CONCAT(seq, ' Adressen')
+  FROM audit_log, seq_1_to_60 WHERE action = 'import.ausfuehren'`);
+// The older ones must also be older by id: the log pages by the order of writing.
+sql('UPDATE audit_log SET id = id + 1000 WHERE at > NOW() - INTERVAL 10 DAY ORDER BY id DESC');
+await p.reload();
+await h1('Protokoll');
+await row('Test-Mail verschickt').waitFor();
 assert.equal(await rows().count(), 50);
 await button('Mehr laden').click();
 await p.waitForFunction(() => document.querySelectorAll('.page-scroll li').length > 50);
@@ -127,7 +135,6 @@ await p.getByRole('button', { name: /^Einzelheiten: Test-Mail verschickt/ }).cli
 const details = row('Test-Mail verschickt').locator('dl');
 await details.waitFor();
 assert.match(await details.innerText(), /Bereich\s+Entwürfe und Versände\s+Entwurf\s+Herbstfest/);
-await images('entry-open');
 await button('Alle Einträge dazu').click();
 await message('Entwurf „Herbstfest“');
 await count(2); // draft created and test mail
