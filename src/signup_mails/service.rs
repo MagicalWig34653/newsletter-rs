@@ -329,14 +329,21 @@ pub async fn page_preview(
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     let frame = PageFrame {
         sender: target.sender.clone(),
-        legal: crate::mailer::Legal::of(&target.customer)
-            .links()
-            .into_iter()
-            .map(|(l, u)| (l.to_string(), u.to_string()))
-            .collect(),
+        legal: reader_legal_links(&crate::mailer::Legal::of(&target.customer)),
         customer: target.customer.kennung.clone(),
     };
     Ok((target.sample_page(&t, ctx.public_url), frame))
+}
+
+/// Privacy policy and imprint in the order the reader page shows them (mails list the imprint first).
+fn reader_legal_links(legal: &crate::mailer::Legal) -> Vec<(String, String)> {
+    [
+        ("Datenschutz", &legal.privacy),
+        ("Impressum", &legal.imprint),
+    ]
+    .into_iter()
+    .filter_map(|(l, u)| u.as_ref().map(|u| (l.to_string(), u.clone())))
+    .collect()
 }
 
 /// What the reader frame shows around a page in the preview.
@@ -441,6 +448,19 @@ pub async fn enable(ctx: &Ctx<'_>, newsletter: u64, on: bool) -> Result<Value, E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_preview_lists_the_legal_links_like_the_reader_page() {
+        let legal = crate::mailer::Legal {
+            imprint: Some("https://praxis.example.test/impressum".into()),
+            privacy: Some("https://praxis.example.test/datenschutz".into()),
+        };
+        let names: Vec<String> = reader_legal_links(&legal)
+            .into_iter()
+            .map(|(l, _)| l)
+            .collect();
+        assert_eq!(names, ["Datenschutz", "Impressum"]);
+    }
 
     #[test]
     fn keys_round_trip_and_tags_have_none() {
