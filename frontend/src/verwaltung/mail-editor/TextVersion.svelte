@@ -26,6 +26,6 @@
     {:else if textManual}Ihr eigener Text. Er ändert sich nicht mehr mit der Mail.
     {:else}Entsteht automatisch aus der Mail, für Mailprogramme ohne HTML.{/if}
   </p>
-  <textarea id="text" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} bind:value={text} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
+  <textarea id="text" aria-labelledby="text-version-title" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} bind:value={text} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
   {#if error}<p id="text-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </section>

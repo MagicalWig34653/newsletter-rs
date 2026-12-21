@@ -151,7 +151,7 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
 // The mail is edited on the canvas; without blocks the text is written in „Textfassung“ (card 7B5355B7).
-const textfeld = p.getByLabel('Textfassung', { exact: true });
+const textfeld = p.getByRole('textbox', { name: 'Textfassung', exact: true });
 const leinwand = p.getByTestId('mail-canvas');
 const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 await leinwand.waitFor();
@@ -445,7 +445,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   }));
   await p.goto(`${BASE}/verwaltung/drafts/neu`);
   await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
-  await p.getByLabel('Textfassung', { exact: true }).fill('Die neuen Termine sind da.');
+  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Die neuen Termine sind da.');
   await art('HTML').click();
   const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
   await p.getByLabel('HTML der Mail', { exact: true }).fill(html);
@@ -467,7 +467,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   assert.equal(await box.getByText('Bitte ansehen').count(), 0);
   await shot('2-nicht-gespeichert');
 
-  await p.getByLabel('Textfassung', { exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
+  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
   // After the reload of the saved draft the editor shows the mail again, not its HTML.
   if (!(await p.getByLabel('HTML der Mail', { exact: true }).isVisible())) await art('HTML').click();
   await p.getByLabel('HTML der Mail', { exact: true }).fill('');
@@ -516,7 +516,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   const subject = 'Frühling in der Beispielpraxis';
   await p.goto(`${BASE}/verwaltung/drafts/neu`);
   await p.getByLabel('Betreff').fill(subject);
-  await p.getByLabel('Textfassung', { exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
+  await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
   await art('HTML').click();
   await p.getByLabel('HTML der Mail', { exact: true }).fill(
     `<h2>Unser Kräutergarten ist eröffnet</h2><img alt="Drei Töpfe mit Kräutern" srcset="${source} 2x" src="${source}" width="600" style="max-width:100%;height:auto"><p>Seit dieser Woche wachsen hinter der Praxis Salbei, Minze und Thymian. In der Sprechstunde zeigen wir Ihnen gern, wofür sich die Kräuter in der Küche eignen.</p><p>Schauen Sie beim nächsten Besuch gern vorbei. Wir freuen uns auf Sie.</p>`,

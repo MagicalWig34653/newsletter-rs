@@ -135,7 +135,7 @@ await linkTo('Text ändern').click();
 await h1('Herbstangebot');
 await message('Noch nichts geändert.');
 await images('edit-paused');
-await p.getByLabel('Textfassung', { exact: true }).fill('Ab Montag ist geöffnet.');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
 const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
