@@ -604,6 +604,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -701,14 +702,26 @@ async fn jede_route_genau_ein_recht() {
     };
     let geschuetzt = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in geschuetzt.chain([ANGEMELDET, SUPERADMIN].concat()) {
-        let r = ruf(None, m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            None,
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{m} {p}: {}", r.body);
     }
     // Auch alle Rechte zusammen machen niemanden zum Betreiber.
     let alle: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
     let (_, alles) = e.mit_rechten("Alles", &alle).await;
     for (m, p) in SUPERADMIN {
-        let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            Some(alles.clone()),
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
         // The newsletter lifecycle routes answer with the English key.
         let key = if p.contains("/customers/") && !p.ends_with(".csv") {
@@ -729,6 +742,7 @@ async fn jede_route_genau_ein_recht() {
         };
         let pfad = p
             .replace("{id}", &id.to_string())
+            .replace("{version}", "999999")
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()

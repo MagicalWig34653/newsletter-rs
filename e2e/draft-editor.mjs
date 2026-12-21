@@ -68,7 +68,7 @@ const releaseButton = release.getByRole('button', { name: /freigeben und versend
 const fullscreen = p.getByRole('button', { name: 'Vollbild', exact: true });
 const leaveFullscreen = p.getByRole('button', { name: 'Vollbild beenden' });
 const tab = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const currentStep = async (n) => {
   await release.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
   assert.equal(await release.locator('li[aria-current="step"]').count(), 1);
@@ -269,10 +269,10 @@ const q = await newPage();
 await q.goto(`${BASE}/verwaltung/drafts/${id}`);
 const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
 const otherState = q.getByTestId('save-state');
-await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
+await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
   await q.reload();
-  await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
+  await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
   const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/versaende/${id}`));
   await otherBody.fill(text);
   assert.equal((await answered).status(), 200);
@@ -294,18 +294,19 @@ await saved();
 assert.equal(await body.inputValue(), 'Meine Fassung gilt.');
 await q.close();
 
-// ---------------------------------------------------------------- Fullscreen: the mail fills the window
+// ---------------------------------------------------------------- Fullscreen: only the editor fills the window
 const narrow = (await canvas.boundingBox()).width;
 await fullscreen.click();
 await leaveFullscreen.waitFor();
-assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
+assert.ok(await send.evaluate((el) => el.closest('[inert]') !== null), '"Versand" can be used behind the fullscreen editor');
 await startsOnScreen(canvas, 'mail in fullscreen');
 assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
-await image('entwurf-vollbild', { phone: false }); // the phone has no fullscreen: its tab "Vorschau" is the big view
+await image('entwurf-vollbild', { phone: false });
 await p.keyboard.press('Escape');
-await send.waitFor();
+await fullscreen.waitFor();
 assert.equal(await leaveFullscreen.count(), 0);
+assert.equal(await send.evaluate((el) => el.closest('[inert]')), null);
 
 // ---------------------------------------------------------------- Phone: "Versand" on top, then "Gestalten | Vorschau"
 await p.setViewportSize(PHONE);
@@ -314,7 +315,6 @@ await saved();
 await uncovered(subject, 'subject');
 await onScreen(testButton, 'test mail button on the phone');
 await currentStep(1);
-assert.equal(await fullscreen.isVisible(), false, 'on the phone the tab "Vorschau" is the fullscreen view');
 await tab('Gestalten').waitFor();
 assert.equal(await tab('Gestalten').getAttribute('aria-pressed'), 'true');
 assert.ok((await tab('Gestalten').boundingBox()).y > (await release.boundingBox()).y, '"Versand" is not above the tabs');
@@ -349,7 +349,7 @@ assert.equal(await body.count(), 0);
 assert.equal(await testButton.count(), 0);
 await onScreen(preview, 'preview without the right');
 assert.equal(await p.getByText('bleibt Pflicht').count(), 0, 'the duty to test is told to somebody who may not test');
-await onScreen(fullscreen, 'fullscreen without the right');
+assert.equal(await fullscreen.count(), 0, 'without the right there is no editor to enlarge');
 await image('entwurf-ohne-recht');
 await p.unroute(session);
 

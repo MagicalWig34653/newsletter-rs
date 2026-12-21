@@ -243,7 +243,7 @@ assert.match(new URL(p.url()).pathname, /\/drafts\/\d+$/);
 assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
 // The copy is a draft like any other: it saves by itself.
 await p.getByLabel('Betreff').fill('Winterpause');
-await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
+await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await images('copied-draft');
 assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
 

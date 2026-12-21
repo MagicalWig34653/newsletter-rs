@@ -4,7 +4,7 @@
   // and resume instead of test and release.
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { ArrowLeft, ChevronDown, Maximize2, Minimize2 } from '@lucide/svelte';
+  import { ArrowLeft, ChevronDown } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
   import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
@@ -21,7 +21,7 @@
   import SaveTemplate from '../SaveTemplate.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
-  import MailEditor from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
   import DraftVersions from '../mail-editor/DraftVersions.svelte';
@@ -68,7 +68,6 @@
   let saved = $state<Saved>(null);
   let failure = $state('');
   let conflict = $state<Saved>(null);
-  let fullscreen = $state(false);
   let detailsOpen = $state(false);
   let now = $state(Date.now());
   let destroyed = false;
@@ -124,10 +123,25 @@
     return `am ${zeit(at)}`;
   };
   const saveText = $derived.by(() => {
-    if (unsaved) return 'Nicht gespeichert';
-    if (autosave.state !== 'saved') return 'Wird gespeichert …';
-    if (!saved) return 'Gespeichert';
-    return `Gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
+    if (unsaved && !resume) return 'Nicht gespeichert';
+    if (autosave.state === 'saving' || (resume && busy)) return 'Wird gespeichert …';
+    if (autosave.state === 'pending' || (resume && dirty())) return 'Noch nicht gespeichert';
+    if (!saved) return 'Alles gespeichert';
+    return `Zuletzt gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
+  });
+  // The one save button of the page, in the editor's toolbar. A draft also saves by itself; the button and
+  // Ctrl/Cmd+S save at once. A new draft is created with it, a paused send is saved only with it.
+  const editorSave = $derived.by((): EditorSave => {
+    if (neu) return { label: 'Entwurf anlegen', status: '', disabled: busy || mayChoose === null, done: false, problem: false, onsave: () => void submit() };
+    const open = resume ? dirty() : autosave.state !== 'saved' && autosave.state !== 'saving' && autosave.state !== 'conflict';
+    return {
+      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : 'Gespeichert',
+      status: saveText,
+      disabled: busy || !open,
+      done: !open && autosave.state === 'saved',
+      problem: resume ? false : unsaved,
+      onsave: () => void (resume ? submit() : autosave.run()),
+    };
   });
 
   const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: v.blocks ? JSON.stringify(v.blocks) : null, textManual: v.text_manual, tags: fromServer(v.buckets) });
@@ -237,8 +251,7 @@
     await laden(true);
   }
 
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
+  async function submit() {
     busy = true;
     message = null;
     if (neu) {
@@ -293,12 +306,6 @@
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  function setFullscreen(on: boolean) {
-    fullscreen = on;
-    // Navigation and top bar are behind the fullscreen view and must not get the keyboard.
-    for (const el of document.querySelectorAll<HTMLElement>('#leiste, .app-topbar')) el.inert = on;
-  }
-
   onMount(() => {
     if (app.meldung) {
       note = app.meldung.text;
@@ -309,14 +316,10 @@
       void laden(true);
     }
     const clock = setInterval(() => (now = Date.now()), 30000);
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && fullscreen && !document.querySelector('[role="dialog"]')) setFullscreen(false);
-    };
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
       if (!neu && d && editable && pending) e.preventDefault();
     };
-    window.addEventListener('keydown', escape);
     window.addEventListener('beforeunload', beforeUnload);
     leave.ask = () => !(!neu && editable && unsaved) || confirm('Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
     return () => {
@@ -325,9 +328,7 @@
       destroyed = true;
       leave.ask = null;
       clearInterval(clock);
-      window.removeEventListener('keydown', escape);
       window.removeEventListener('beforeunload', beforeUnload);
-      setFullscreen(false);
     };
   });
 
@@ -349,14 +350,6 @@
   <a class="page-back inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Alle Entwürfe'}</a>
 {/snippet}
 
-{#snippet fullscreenButton()}
-  {#if fullscreen}
-    <Button type="button" variant="outline" onclick={() => setFullscreen(false)}><Minimize2 size={16} aria-hidden="true" />Vollbild beenden</Button>
-  {:else}
-    <Button type="button" variant="outline" class="max-xl:hidden" onclick={() => setFullscreen(true)}><Maximize2 size={16} aria-hidden="true" />Vollbild</Button>
-  {/if}
-{/snippet}
-
 {#if fehler}
   <div class="mb-4">{@render back()}</div>
   <Ladefehler text={fehler} erneut={() => laden(true)} endgueltig={nichtDa} />
@@ -369,22 +362,20 @@
   <h1 class="mb-6">Neuer Entwurf</h1>
   <Meldung art="warnung">Neue Entwürfe schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
 {:else}
-  <div class="draft-view" class:draft-fullscreen={fullscreen}>
+  <div class="draft-view">
     <header class="draft-head mb-3 flex flex-col gap-1">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        {#if !fullscreen}{@render back()}{/if}
+        {@render back()}
         {#if neu}
           <span class="text-muted-foreground">Neuer Entwurf, noch nicht angelegt</span>
-        {:else if editable}
-          <span data-testid="save-state" role="status" class={unsaved ? 'font-medium text-destructive' : 'text-muted-foreground'}>{saveText}</span>
-        {:else if d}
+        {:else if !editable && d}
           <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
-        {#if !neu && d}
+        {#if !neu && d && !editable}
           <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline underline-offset-4 hover:text-foreground" onclick={() => (versionsOpen = true)}>Frühere Fassungen</button>
         {/if}
         {#if d && !neu}<ObjectHistory linkOnly={editable} type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
-        {#if d && !neu && !resume && !fullscreen && editable}
+        {#if d && !neu && !resume && editable}
           <span class="ml-auto"><SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} /></span>
         {/if}
       </div>
@@ -399,8 +390,7 @@
             <p class="m-0 text-2xl font-semibold break-words" aria-hidden="true">{betreff}</p>
           {/if}
         </div>
-        {#if !neu}{@render fullscreenButton()}{/if}
-        {#if d && !neu && !resume && !fullscreen}
+        {#if d && !neu && !resume}
           {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />{/if}
           {#if editable}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
         {/if}
@@ -443,7 +433,7 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
       <!-- "Text ändern" is for pasted HTML; a mail from blocks is changed in its blocks (built again before sending). -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
         <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
@@ -455,21 +445,16 @@
       {/snippet}
       {#if editable}
         <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
-          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
           {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
-          {#if neu || resume}
-            <form class="draft-save flex flex-wrap gap-2" onsubmit={submit} novalidate>
-              <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={busy || (!neu && !dirty()) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
-            </form>
-          {/if}
         </div>
       {:else}
         <div class="min-w-0">{@render preview()}</div>
       {/if}
       {#if editable}
-        <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3 {fullscreen ? 'hidden' : ''}" aria-labelledby="send-title">
+        <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3" aria-labelledby="send-title">
           <div class="draft-send-settings flex flex-col gap-4 p-4">
             <h2 id="send-title" class="m-0 text-base">Versand</h2>
             {#if !neu}
@@ -513,5 +498,5 @@
 {/if}
 
 {#if !neu && d}
-  <DraftVersions bind:open={versionsOpen} draft={Number(id)} {editable} before={async () => (resume ? !dirty() || (await save()) === 'saved' : await autosave.flush())} onrestored={() => laden(true)} />
+  <DraftVersions bind:open={versionsOpen} draft={Number(id)} current={{ subject: betreff, text, html }} {editable} before={async () => (resume ? !dirty() || (await save()) === 'saved' : await autosave.flush())} onrestored={() => laden(true)} />
 {/if}
