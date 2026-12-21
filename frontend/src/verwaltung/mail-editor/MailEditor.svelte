@@ -377,10 +377,10 @@
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       {#if save}<span class="text-sm {save.problem ? 'font-medium text-destructive' : 'text-muted-foreground'}" role="status" data-testid="save-state">{save.status}</span>{/if}
       {#if onhistory}
-        <Button type="button" variant="outline" size="sm" onclick={onhistory}><History size={16} aria-hidden="true" /><span class="max-sm:sr-only">Frühere Fassungen</span></Button>
+        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Frühere Fassungen</span></Button>
       {/if}
-      <Button type="button" variant="outline" size="sm" onclick={() => (full = !full)}>
-        {#if full}<Minimize2 size={16} aria-hidden="true" /><span class="max-sm:sr-only">Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span class="max-sm:sr-only">Vollbild</span>{/if}
+      <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
+        {#if full}<Minimize2 size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Vollbild</span>{/if}
       </Button>
       {#if save}
         <Button type="button" variant={save.disabled ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title="{save.label} (⌘S oder Strg+S)" onclick={save.onsave}>
