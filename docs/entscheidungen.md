@@ -2161,7 +2161,7 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
   lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
   eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
 - **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
-  Migration 0050, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Migration 0056, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
   Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
   MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
   Der Umschalter zeigt die Gruppen als Überschriften.
