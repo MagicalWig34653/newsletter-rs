@@ -104,7 +104,7 @@
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
   // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
-  const versandHoehe = 'min-h-[16rem] sm:min-h-[10.8rem]';
+  const versandHoehe = 'min-h-[16rem] sm:min-h-[12.25rem]';
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
