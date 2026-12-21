@@ -2516,6 +2516,13 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Assistent:** `draft_text_replace` nennt die Stelle mit ihren Worten; mehrdeutige oder fehlende Stellen werden
   abgelehnt, eine Stelle geht nicht über Hervorhebungen oder Links hinweg. `draft_read` kommt aus dem Baukasten
   (Karte 7B5355B7) und wird nicht doppelt gebaut.
+- **Stellen mit Namen (Abnahme):** `draft_read` liefert bei HTML ohne Bausteine `places` mit Namen (`t0`, … für Texte,
+  `l0`, … für Link-Ziele, in der Reihenfolge der Mail und mit derselben Zählung wie die Marken der Verwaltung).
+  `draft_text_replace` nimmt statt `old` auch `place`; so ändert der Assistent genau eine von zwei gleichen Stellen
+  (etwa zweimal „Mehr erfahren“). Ein Name gilt nur für die gerade gelesene Fassung; nach einer Änderung neu lesen.
+- **Gesperrte Tasten sagen, warum (Abnahme):** Enter, Fett und Kursiv tun im Rahmen nichts; darüber steht dann der
+  Grund (`role="status"`), bis wieder getippt wird. Der Hinweis zur Textfassung nennt sie bei ihrem Namen und führt
+  mit „Zur Textfassung“ hin (in „Versand“ ab 1280 px, sonst unter der Mail).
 - **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
   nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
 - **Nicht für Mails aus Bausteinen:** Deren HTML baut der Baukasten vor dem Versand neu; eine Änderung im HTML ginge
