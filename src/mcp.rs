@@ -626,7 +626,7 @@ impl Server {
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
-            "entwurf_speichern" => s.entwurf(args, &u).await,
+            "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
@@ -775,7 +775,7 @@ impl Server {
         Ok((meldung, daten))
     }
 
-    async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
@@ -844,6 +844,10 @@ impl Server {
                 .set_campaign_tags(id, tags, *all)
                 .await
                 .map_err(|e| meldung(e, id))?;
+        }
+        // The draft view shows who changed it last; the change itself is stored either way.
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
         }
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let audience = match c.tag_id {

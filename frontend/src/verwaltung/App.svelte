@@ -19,7 +19,7 @@
   import SignupMails from './seiten/SignupMails.svelte';
   import SignupMail from './seiten/SignupMail.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
-  import Entwurf from './seiten/Entwurf.svelte';
+  import DraftEditor from './seiten/DraftEditor.svelte';
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
   import AlterVersandLink from './seiten/AlterVersandLink.svelte';
@@ -95,9 +95,9 @@
       {:else if bereich.id === 'signup-mails'}
         {#if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
       {:else if bereich.id === 'entwuerfe'}
-        {#if teile[1]}<Entwurf id={teile[1]} />{:else}<Entwuerfe />{/if}
+        {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'versaende'}
-        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<Entwurf id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'media'}
         {#if teile[1]}<MediumDetail id={teile[1]} />{:else}<Media />{/if}
       {:else if bereich.id === 'import'}
