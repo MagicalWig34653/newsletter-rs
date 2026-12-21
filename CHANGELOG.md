@@ -6,6 +6,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
+  Dialog nennt die Anzahl und die Adressen und erklärt den Unterschied zum Abmelden. Gelöscht werden die Adresse mit
+  Abos, Tags, Verlauf, Einwilligungsnachweis, offenen Bestätigungen und Vormerkungen; Berichte behalten nur Zahlen,
+  das Protokoll nennt nur die Anzahl. Wahlweise (Standard aus) wird die Adresse gesperrt: Dann lässt sie sich weder
+  über die Website noch per Import oder Zuweisen wieder eintragen; gespeichert wird nur ein Prüfwert. Die Sperre hebt
+  nur auf, wer sie beim „Empfänger hinzufügen“ ausdrücklich aufhebt. Neues Recht „Empfänger endgültig löschen“ (bei
+  bestehenden Kunden für die Gruppen, die Gruppen verwalten dürfen). Der Assistent kann dasselbe mit
+  `contact_delete`. Neue Tabelle `blocked_addresses`; ein älteres Abbild ignoriert sie und die Sperre.
 - Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
@@ -20,6 +28,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 - Intern: Die Bytes der Medien laufen über eine Speicherschicht (Schnittstelle mit der Umsetzung „Datenbank“, Migration
   0051). Für Nutzer ändert sich nichts; eine zweite Umsetzung (Datei-Ablage, S3) ist nicht gebaut.
+
+- Empfänger im Entwurf in drei Fächern: „Muss alle haben“, „Muss mindestens einen haben“ und „Darf keinen haben“, zum
+  Beispiel „A und (B oder C), aber nicht D“. Die Zahl im Entwurf, die Liste und der Versand nutzen dieselbe Regel.
+  Bisherige Entwürfe gehen an dieselben Adressen wie vorher. Auch über den Assistenten (`tags_all`, `tags_any`,
+  `tags_none`). Rückweg: Ein älteres Abbild liest das Fach „Darf keinen haben“ als „oder“.
+- Im Entwurf steht, wer die Mail bekommt und wer nicht dabei ist, mit dem Grund (zum Beispiel abgemeldet oder noch
+  nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
