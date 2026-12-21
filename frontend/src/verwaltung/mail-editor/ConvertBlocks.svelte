@@ -117,7 +117,7 @@
         <div class="flex"><Button type="button" variant="outline" onclick={() => void load()}>Erneut versuchen</Button></div>
       {/if}
     {:else if !result || !urls}
-      <div class="min-h-0 flex-1"><Laden form="vorschau" text="Die Mail wird umgewandelt …" /></div>
+      <div class="min-h-0 flex-1 overflow-hidden"><Laden form="vorschau" text="Die Mail wird umgewandelt …" /></div>
     {:else}
       <p class="m-0 text-sm" role="status" data-testid="convert-summary">{result.summary}</p>
       <div class="flex gap-1 rounded-lg bg-muted p-1 lg:hidden" role="group" aria-label="Ansicht">

@@ -219,6 +219,22 @@ await p.route(CONVERT, async (route) => {
 });
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
 await dialog.getByText('Die Mail wird umgewandelt …').waitFor();
+await dialog.getByTestId('platzhalter').waitFor();
+// The placeholder stays in its place: above the buttons and inside the dialog, on a computer and on a phone.
+for (const size of [DESKTOP, PHONE]) {
+  await p.setViewportSize(size);
+  await p.waitForTimeout(300);
+  const fit = await dialog.evaluate((d) => {
+    const platz = d.querySelector('[data-testid="platzhalter"]');
+    let bottom = platz.getBoundingClientRect().bottom;
+    for (let el = platz.parentElement; el && el !== d; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY !== 'visible') bottom = Math.min(bottom, el.getBoundingClientRect().bottom);
+    }
+    return { bottom, buttons: d.querySelector('[data-testid="convert-take"]').getBoundingClientRect().top, dialog: d.getBoundingClientRect().bottom };
+  });
+  assert.ok(fit.bottom <= fit.buttons && fit.bottom <= fit.dialog, `the placeholder ends above the buttons (${size.width} px): ${JSON.stringify(fit)}`);
+}
+await p.setViewportSize(DESKTOP);
 await image('laden');
 release();
 await dialog.getByTestId('convert-summary').waitFor();
@@ -264,6 +280,18 @@ await p.waitForFunction(() => {
   const imgs = [...document.querySelectorAll('[data-testid="mail-canvas"] img')];
   return imgs.length >= 2 && imgs.every((i) => i.complete && i.naturalWidth > 0);
 });
+// On a phone the pictures stay inside the white mail area.
+await p.setViewportSize(PHONE);
+await p.waitForTimeout(300);
+const overhang = await p.evaluate(() => {
+  const card = document.querySelector('[data-testid="mail-canvas"] .mail-card').getBoundingClientRect();
+  return [...document.querySelectorAll('[data-testid="mail-canvas"] img')]
+    .map((i) => i.getBoundingClientRect())
+    .filter((r) => r.right > card.right + 1 || r.left < card.left - 1)
+    .map((r) => ({ left: r.left, right: r.right, card: [card.left, card.right] }));
+});
+assert.deepEqual(overhang, [], 'pictures stay inside the mail on a phone');
+await p.setViewportSize(DESKTOP);
 await image('nachher-gestalten', { focus: p.getByTestId('mail-canvas') });
 // The HTML piece is chosen like any block and says where it comes from.
 await p.getByTestId('mail-block').nth(5).click();

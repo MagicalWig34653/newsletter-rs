@@ -445,6 +445,15 @@
   .mail-card :global(a) {
     pointer-events: none;
   }
+  /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
+     Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
+  .mail-card :global(img) {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .mail-card :global(table) {
+    max-width: 100% !important;
+  }
   .mail-block {
     position: relative;
     border-radius: 4px;

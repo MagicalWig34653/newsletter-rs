@@ -596,6 +596,17 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 };
                 format!("<p class=\"page-figure{}\">{inner}</p>\n", center(*align))
             }
+            // A piece of a pasted mail: on a page only its visible words, never its markup (the page allows no
+            // inline styles, and a public page takes no foreign HTML).
+            Block::Html { html } => crate::html_read::plain_text(&crate::html_read::parse(html))
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    let lines: Vec<String> = p.lines().map(|l| esc(l.trim())).collect();
+                    format!("<p class=\"page-text\">{}</p>\n", lines.join("<br>\n"))
+                })
+                .collect(),
         };
         out.push_str(&part);
     }
@@ -1173,6 +1184,19 @@ mod tests {
             html.contains("<div class=\"page-spacer-small\" aria-hidden=\"true\"></div>"),
             "{html}"
         );
+    }
+
+    #[test]
+    fn page_shows_an_html_piece_as_its_text_only() {
+        let blocks = vec![Block::Html {
+            html: "<table><tr><td style=\"color:red\">Hallo <b>Welt</b> &amp; Co</td></tr></table><script>alert(1)</script>"
+                .into(),
+        }];
+        let html = render_page(&blocks, &Context::new("#0054a3"));
+        assert!(html.contains("<p class=\"page-text\">Hallo Welt &amp; Co</p>"), "{html}");
+        for bad in ["style=", "<table", "<script", "alert"] {
+            assert!(!html.contains(bad), "{bad}: {html}");
+        }
     }
 
     #[test]
