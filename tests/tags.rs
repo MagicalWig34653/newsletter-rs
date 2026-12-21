@@ -253,8 +253,17 @@ impl Env {
     /// Vormerken, Mail lesen, bestätigen; liefert das Token.
     async fn eingetragen(&self, email: &str, tag: &str) -> String {
         self.weiter(Duration::minutes(16));
+        let before = self.sent().await.len();
         self.vormerken(email, tag).await.ok();
-        let t = token(&self.sent().await.last().unwrap().body, "bestaetigen");
+        let sent = self.sent().await;
+        // A confirmed subscriber gets the info mail instead: the tag is set at once, nothing to confirm.
+        let Some(mail) = sent.get(before..).and_then(|m| {
+            m.iter()
+                .find(|m| m.body.contains("/vormerkung/bestaetigen"))
+        }) else {
+            return String::new();
+        };
+        let t = token(&mail.body, "bestaetigen");
         self.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
             .await
             .ok();
@@ -573,6 +582,20 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         let vorher = e.st.contact_by_email(&email).await.ok();
         e.weiter(Duration::minutes(16));
         e.vormerken(&email, "kartenverkauf").await.ok();
+        if x == "sub" {
+            // A confirmed subscriber needs no confirmation: the tag is set, an info mail says so.
+            let last = e.sent().await.last().unwrap().clone();
+            assert!(
+                last.body.contains("Sie sind bereits angemeldet"),
+                "{}",
+                last.body
+            );
+            assert_eq!(
+                e.st.contact_by_email(&email).await.unwrap(),
+                vorher.unwrap()
+            );
+            continue;
+        }
         let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
         // GET ändert nichts.
         // Die Seite hinter dem Link nennt den Tag.
@@ -621,11 +644,25 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         0,
         "ein Tag-Formular meldet beim Newsletter an"
     );
-    // Wer den Tag schon nachweislich hat, bekommt keine Mail.
+    // Wer den Tag schon nachweislich hat, bekommt keine Bestätigung mehr, nur die Info, dass er schon angemeldet ist.
     let n = e.sent().await.len();
     e.weiter(Duration::minutes(16));
     e.vormerken("neu@example.test", "kartenverkauf").await.ok();
-    assert_eq!(e.sent().await.len(), n);
+    let sent = e.sent().await;
+    assert_eq!(sent.len(), n + 1);
+    assert!(
+        sent.last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet")
+    );
+    assert!(
+        !sent
+            .last()
+            .unwrap()
+            .body
+            .contains("/vormerkung/bestaetigen")
+    );
 
     // Abgelaufen: 410, und die offene Zeile verschwindet 30 Tage danach.
     e.vormerken("spaet@example.test", "kartenverkauf")
@@ -664,21 +701,37 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     assert_eq!(d["tags"][0]["herkunft"], "verwaltung");
     assert_eq!(d["tags"][0]["name"], "Kartenverkauf");
     assert_eq!(d["vormerkungen"], json!([]));
-    // Von Hand gesetzt: kein Nachweis, also kommt die Mail, und das Bestätigen schafft ihn.
-    let token = e.eingetragen("sub@example.test", "kartenverkauf").await;
+    // Von Hand gesetzt, kein Nachweis: Die Adresse ist angemeldet, also braucht der Eintrag keine Bestätigung; das
+    // Formular schreibt den Nachweis, und eine Info-Mail sagt, dass sie schon angemeldet ist.
+    e.weiter(Duration::minutes(16));
+    e.vormerken("sub@example.test", "kartenverkauf").await.ok();
+    let sent = e.sent().await;
+    assert!(
+        sent.last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet")
+    );
+    let token: String =
+        sqlx::query_scalar("SELECT token FROM tag_anmeldungen WHERE contact_id = ?")
+            .bind(c.id)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
     let d = e
         .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
         .await
         .ok();
-    assert_eq!(d["tags"][0]["herkunft"], "formular");
+    assert_eq!(d["tags"].as_array().unwrap().len(), 1, "{d}");
     let v = &d["vormerkungen"][0];
     assert_eq!(v["tag_name"], "Kartenverkauf");
     assert_eq!(v["einwilligung_version"], "v-7");
     assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG");
     assert_eq!(v["quelle"], "shop-seite");
     assert!(
-        v["signup_at"].is_string() && v["confirmed_at"].is_string() && v["widerrufen_at"].is_null()
+        v["signup_at"].is_string() && v["confirmed_at"].is_null() && v["widerrufen_at"].is_null()
     );
+    assert_eq!(v["ohne_bestaetigung"], json!(true));
 
     // Newsletter abmelden entfernt keine Tags.
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
@@ -1327,7 +1380,14 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
         );
         e.weiter(Duration::minutes(16));
     }
-    assert_eq!(e.sent().await.len(), 0);
+    // Only the second form tells the subscriber, with the short info mail; there is nothing to confirm.
+    let sent = e.sent().await;
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].body.contains("Sie sind bereits angemeldet"),
+        "{}",
+        sent[0].body
+    );
     let c = e.st.contact_by_email("a@example.test").await.unwrap();
     assert_eq!(
         c.status, "subscribed",
@@ -1349,15 +1409,15 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     let v = e.st.vormerkungen(c.id, &c.email).await.unwrap();
     assert_eq!(v[0]["ohne_bestaetigung"], json!(true));
 
-    // Der andere Tag behält die Mail.
+    // Der andere Tag behält die Mail (für eine Adresse, die den Newsletter noch nicht abonniert hat).
     assert_eq!(
-        e.vormerken("a@example.test", "fest").await.ok(),
+        e.vormerken("b@example.test", "fest").await.ok(),
         json!({"ergebnis": "danke"})
     );
-    assert_eq!(e.sent().await.len(), 1);
+    assert_eq!(e.sent().await.len(), 2);
 
     // Eine offene Anfrage von vorher wird beim Abschalten sofort wirksam; ihr Link bleibt harmlos.
-    let t = token(&e.sent().await[0].body, "bestaetigen");
+    let t = token(&e.sent().await[1].body, "bestaetigen");
     let fest = e.st.tag_finden("fest").await.unwrap().id;
     e.post(
         Some(&w),
@@ -1366,7 +1426,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     )
     .await
     .ok();
-    e.vormerken("a@example.test", "fest").await.ok();
+    e.vormerken("b@example.test", "fest").await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
     e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
         .await
@@ -1378,7 +1438,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     e.weiter(Duration::minutes(16));
     e.vormerken("a@example.test", "kurs").await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
-    assert_eq!(e.sent().await.len(), 2);
+    assert_eq!(e.sent().await.len(), 3);
 }
 
 /// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
@@ -3493,5 +3553,151 @@ async fn the_update_makes_confirmed_tag_entries_subscribers_and_leaves_everybody
         e.zahl("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'")
             .await,
         1
+    );
+}
+
+/// Mails to one address, newest last.
+async fn mails_to(e: &Env, email: &str) -> Vec<Mail> {
+    e.sent()
+        .await
+        .into_iter()
+        .filter(|m| m.to == email)
+        .collect()
+}
+
+/// A confirmed subscriber who enters another tag through a form: no confirmation mail, the tag is set at once and a
+/// short info mail says so. The answer of the form is the same as for a new address.
+#[tokio::test]
+async fn a_subscriber_entering_a_new_tag_gets_an_info_mail_and_the_tag() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Shop").await;
+    let course = e.tag(&w, "Kurs").await;
+    e.eingetragen("a@example.test", "shop").await;
+    let before = mails_to(&e, "a@example.test").await.len();
+
+    e.weiter(Duration::minutes(16));
+    let known = e.vormerken("a@example.test", "kurs").await;
+    let unknown = e.vormerken("new@example.test", "kurs").await;
+    assert_eq!(known.status, unknown.status);
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 1, "{mails:#?}");
+    let info = mails.last().unwrap();
+    assert!(
+        info.body.contains("Sie sind bereits angemeldet"),
+        "{}",
+        info.body
+    );
+    assert!(
+        info.body.contains("zusätzlich Informationen zu Kurs"),
+        "{}",
+        info.body
+    );
+    assert!(
+        !info.body.contains("/vormerkung/bestaetigen"),
+        "{}",
+        info.body
+    );
+    // The tag is set and carries its proof, without another confirmation.
+    let c = e.st.contact_by_email("a@example.test").await.unwrap();
+    assert_eq!(c.status, "subscribed");
+    assert_eq!(
+        e.zahl(
+            "SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
+                WHERE c.email = 'a@example.test'"
+        )
+        .await,
+        2
+    );
+    assert_eq!(
+        e.send_to_tag(&w, course, "Kurs-Post").await,
+        ["a@example.test"]
+    );
+    // The new address still gets the confirmation mail.
+    let theirs = mails_to(&e, "new@example.test").await;
+    assert_eq!(theirs.len(), 1);
+    assert!(theirs[0].body.contains("/vormerkung/bestaetigen"));
+}
+
+/// The same tag again: only „Sie sind bereits angemeldet.“, nothing new is promised.
+#[tokio::test]
+async fn a_subscriber_entering_the_same_tag_again_gets_the_short_info_mail() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Shop").await;
+    e.eingetragen("a@example.test", "shop").await;
+    let before = mails_to(&e, "a@example.test").await.len();
+    e.weiter(Duration::hours(25));
+    let r = e.vormerken("a@example.test", "shop").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 1);
+    let body = &mails.last().unwrap().body;
+    assert!(body.contains("Sie sind bereits angemeldet"), "{body}");
+    assert!(!body.contains("zusätzlich"), "{body}");
+    assert!(!body.contains("/vormerkung/bestaetigen"), "{body}");
+}
+
+/// Abuse: one info mail per address in 24 hours, however often the form is sent. The tag is set all the same.
+#[tokio::test]
+async fn the_info_mail_goes_out_once_in_24_hours() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Shop").await;
+    e.tag(&w, "Kurs").await;
+    e.tag(&w, "Werkstatt").await;
+    e.eingetragen("a@example.test", "shop").await;
+    let before = mails_to(&e, "a@example.test").await.len();
+    for tag in ["kurs", "werkstatt", "kurs", "shop"] {
+        e.weiter(Duration::minutes(16));
+        e.vormerken("a@example.test", tag).await.ok();
+    }
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+    assert_eq!(
+        e.zahl(
+            "SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
+                WHERE c.email = 'a@example.test'"
+        )
+        .await,
+        3,
+        "the tags are set although the mail is held back"
+    );
+    e.weiter(Duration::hours(25));
+    e.vormerken("a@example.test", "shop").await.ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 2);
+}
+
+/// Whoever left the newsletter, was never confirmed or took the tag back is asked to confirm, as before; the answer
+/// of the form is the same for every one of them.
+#[tokio::test]
+async fn others_are_still_asked_to_confirm() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Shop").await;
+    e.tag(&w, "Kurs").await;
+    e.eingetragen("left@example.test", "shop").await;
+    let left = e.st.contact_by_email("left@example.test").await.unwrap();
+    e.st.unsubscribe(left.unsubscribe_token.as_deref().unwrap(), e.t())
+        .await
+        .unwrap();
+    e.weiter(Duration::minutes(16));
+    let r1 = e.vormerken("left@example.test", "kurs").await;
+    let r2 = e.vormerken("fresh@example.test", "kurs").await;
+    assert_eq!(r1.json(), r2.json());
+    for who in ["left@example.test", "fresh@example.test"] {
+        let m = mails_to(&e, who).await;
+        assert!(
+            m.last().unwrap().body.contains("/vormerkung/bestaetigen"),
+            "{who}: {m:#?}"
+        );
+    }
+    assert_eq!(
+        e.st.contact_by_email("left@example.test")
+            .await
+            .unwrap()
+            .status,
+        "unsubscribed"
     );
 }

@@ -4406,34 +4406,52 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let neu = unique("vormerkung");
     let r = vormerken(&neu, "198.51.100.80").await;
     assert_eq!(r["ok"], true, "{r}");
+    let answer_of_a_new_address = r.clone();
     let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
     let mail = app.mail_text(&mid).await;
     assert!(app.store.contact_by_email(&neu).await.is_err());
     assert_eq!(anzahl(&mut mcp), 0);
 
-    // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
+    // Von Hand gesetzt, danach selbst über das Formular eingetragen: Die Adresse ist schon angemeldet, also keine
+    // Bestätigung, sondern eine Info-Mail; der Nachweis entsteht trotzdem.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
     legacy_hand_tag(&app, &hand, "Kurs").await;
     let r = vormerken(&hand, "198.51.100.81").await;
     assert_eq!(r["ok"], true, "{r}");
-    let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
-    let hand_mail = app.mail_text(&hand_mid).await;
+    assert_eq!(
+        r, answer_of_a_new_address,
+        "the answer must not tell who is known"
+    );
+    let info_mid = app.mail_id(&hand, "Sie sind bereits angemeldet").await;
+    let info = app.mail_text(&info_mid).await;
+    assert!(info.contains("Sie sind bereits angemeldet"), "{info}");
+    assert!(!info.contains("/vormerkung/bestaetigen"), "{info}");
+    // A second entry within 24 hours: same answer, no second info mail.
+    let again = vormerken(&hand, "198.51.100.83").await;
+    assert_eq!(again, answer_of_a_new_address);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let infos = app
+        .mails_an(&hand)
+        .await
+        .iter()
+        .filter(|m| m["Subject"] == "Sie sind bereits angemeldet")
+        .count();
+    assert_eq!(infos, 1);
 
     // Bestätigen wie auf der Seite hinter dem Link.
-    for text in [&mail, &hand_mail] {
-        let l = link(text, "/vormerkung/bestaetigen");
-        assert!(l.starts_with(&app.base), "{l}");
-        assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
-        let r = app
-            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
-            .await;
-        assert_eq!(r.status(), 200);
-        assert_eq!(
-            r.json::<Value>().await.unwrap(),
-            json!({"ergebnis": "bestaetigt"})
-        );
-    }
+    let l = link(&mail, "/vormerkung/bestaetigen");
+    assert!(l.starts_with(&app.base), "{l}");
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "bestaetigt"})
+    );
+
     // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
     assert_eq!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(app.contact(&hand).await.status, "subscribed");
@@ -4458,7 +4476,10 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
     assert_eq!(s, 200, "{p}");
     let v = &p["vormerkungen"][0];
-    assert!(v["confirmed_at"].is_string(), "{p}");
+    assert!(
+        v["confirmed_at"].is_null() && v["ohne_bestaetigung"] == true,
+        "{p}"
+    );
     assert_eq!(v["einwilligung_version"], "PLATZHALTER_VERSION", "{p}");
     assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG", "{p}");
     let csv = app

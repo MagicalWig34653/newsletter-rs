@@ -2201,6 +2201,24 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
+
+- **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
+  erneut einträgt, wartet nicht auf eine Bestätigung. Der Tag gilt sofort (Nachweis „ohne Bestätigung“, mit dem Text
+  und der Version des Formulars), und eine kurze Info-Mail sagt „Sie sind bereits angemeldet“, bei neuem Tag mit dem
+  Zusatz zum Tag. Wer abgemeldet, unbestätigt oder bereinigt ist oder den Tag selbst zurückgenommen hat, bekommt wie
+  bisher die Bestätigungs-Mail.
+- **Datenschutz:** Die Antwort des Formulars hängt nur von der Einstellung des Tags ab, nie von der Adresse („Danke!
+  Bitte schauen Sie in Ihr Postfach.“, wo eine Bestätigung nötig ist). Nur die Mail verrät den Unterschied, und die geht
+  an die Adresse selbst.
+- **Missbrauch:** Höchstens eine Info-Mail je Adresse in 24 Stunden (`notify_log`, Art `already`). Der Tag wird auch
+  dann gesetzt, wenn die Mail zurückgehalten wird.
+- **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
+  mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
+  ohne neuen Tag); ein eigener Text gilt für beide.
+- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
+  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
   (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version

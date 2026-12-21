@@ -63,6 +63,21 @@ pub fn kennung_pruefen(k: &str) -> Result<(), Feldfehler> {
     }
 }
 
+/// What an entry from a public form comes to (`Store::public_entry`).
+#[derive(Debug)]
+pub enum Entry {
+    /// A confirmation mail goes out with this token.
+    Confirm(String),
+    /// A confirmed subscriber: the tag is set. `mail`: the info mail may go out (once in 24 hours).
+    Known {
+        contact: Box<crate::store::Contact>,
+        new_tag: bool,
+        mail: bool,
+    },
+    /// No mail: blocked, or the last mail was sent just now.
+    Nothing,
+}
+
 /// Eine Vormerkung, wie der Aufrufer sie schickt.
 #[derive(Debug, Clone)]
 pub struct Vormerkung {
@@ -264,6 +279,50 @@ impl Store {
                        "einwilligung_text": text})
             })
             .collect())
+    }
+
+    /// The entry from a public form. A confirmed subscriber needs no new confirmation: the tag is set at once and
+    /// the caller sends the info mail (at most one per person in 24 hours). Everybody else is asked to confirm, as
+    /// with `vormerken`; whoever took this tag back, left or was never confirmed only returns by click.
+    pub async fn public_entry(&self, tag: &Tag, v: &Vormerkung) -> Result<Entry, StoreError> {
+        let confirm = |token: Option<String>| token.map_or(Entry::Nothing, Entry::Confirm);
+        let contact = match self.contact_by_email(&v.email).await {
+            Ok(c) if c.status == "subscribed" => c,
+            Ok(_) | Err(StoreError::NotFound) => return Ok(confirm(self.vormerken(tag, v).await?)),
+            Err(e) => return Err(e),
+        };
+        if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
+            .await?
+        {
+            return Ok(Entry::Nothing);
+        }
+        let had_tag: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contact_tags WHERE contact_id = ? AND tag_id = ?",
+        )
+        .bind(contact.id)
+        .bind(tag.id)
+        .fetch_one(self.pool())
+        .await?;
+        let taken_back: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? AND widerrufen_at IS NOT NULL",
+        )
+        .bind(tag.id)
+        .bind(norm_key(&v.email))
+        .fetch_one(self.pool())
+        .await?;
+        if had_tag == 0 && taken_back > 0 {
+            return Ok(confirm(self.vormerken(tag, v).await?));
+        }
+        // Sets the tag when it is missing and writes the proof of this entry when there is none yet.
+        self.vormerken_sofort(tag, v).await?;
+        let mut tx = self.pool().begin().await?;
+        let mail = crate::store::notify_daily(&mut tx, contact.id, "already", v.now).await?;
+        tx.commit().await?;
+        Ok(Entry::Known {
+            contact: Box::new(contact),
+            new_tag: had_tag == 0,
+            mail,
+        })
     }
 
     /// Hält eine Vormerkung als offene Anfrage fest. Liefert das Token für die Bestätigungs-Mail, oder `None`,

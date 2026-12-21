@@ -205,6 +205,8 @@
         return 'Geht raus, sobald jemand den Link in der Bestätigungs-Mail geklickt hat.';
       case 'unsubscribe_link':
         return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
+      case 'already_subscribed':
+        return 'Geht raus, wenn sich jemand über ein Formular einträgt, der den Newsletter schon abonniert hat. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail pro Adresse und Tag.';
       case 'page_pending':
         return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
       case 'page_confirmed':
@@ -219,7 +221,7 @@
   });
   const footerNote = $derived.by(() => {
     if (isPage) return 'Rahmen mit Absender und Farben sowie die Links zu Impressum und Datenschutz setzt das Programm selbst.';
-    if (mail?.kind === 'welcome') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.';
+    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.';
     return 'Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.';
   });
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
@@ -229,13 +231,15 @@
         return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
       case 'unsubscribe_link':
         return 'Für Mailprogramme ohne HTML. Der Abmeldelink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
+      case 'already_subscribed':
+        return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
       default:
         return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
   let width = $state<'phone' | 'desktop'>('desktop');
-  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : 'Neue Anmeldungen bekommen');
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
 <a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/mails-an-leser')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>

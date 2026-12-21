@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
+  Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
+  neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
+  „Mails an Leser“ als „Schon angemeldet“ änderbar (Assistent: `signup_mail_read` mit `already_subscribed`) und geht
+  höchstens einmal in 24 Stunden an dieselbe Adresse. Die Antwort des Formulars ist für jede Adresse gleich: „Danke!
+  Bitte schauen Sie in Ihr Postfach.“; ob jemand schon bekannt ist, steht nur in der Mail.
 - Eintragung über ein Formular mit Tag meldet jetzt auch beim Newsletter an: Wer sich einträgt und bestätigt (oder ohne
   Bestätigungs-Mail eingetragen wird), ist Abonnent und hat den Tag; die Oberfläche zeigt ihn nicht mehr als „kein
   Newsletter“. Das Update macht bestehende, bestätigte Tag-Eintragungen mit Status „ohne“ zu Abonnenten (Migration 0061);
