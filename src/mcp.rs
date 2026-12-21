@@ -1485,6 +1485,7 @@ impl Server {
                 crate::hilfe::sha256_hex(&daten)
             ));
             gelesen.push(import::lesen(art, name, &daten, tz)?);
+            import::check_row_total(name, &gelesen)?;
         }
         if gelesen.is_empty() {
             return Err(

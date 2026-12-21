@@ -34,6 +34,8 @@ mod draft_delete;
 mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/import_limits.rs"]
+mod import_limits;
 #[path = "e2e_teile/mail_blocks.rs"]
 mod mail_blocks;
 #[path = "e2e_teile/mail_convert.rs"]
