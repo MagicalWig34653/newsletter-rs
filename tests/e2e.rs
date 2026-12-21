@@ -6591,14 +6591,16 @@ async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
 #[tokio::test]
 async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
     let app = start_with(None, None, &[]).await;
-    let newsletters: Vec<_> = (1..=31).map(|id| format!("newsletter-{id}")).collect();
+    let newsletters: Vec<_> = (1..=31).map(|id| format!("quota-fixture-{id}")).collect();
     for newsletter in &newsletters {
-        sqlx::query("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, ?, ?)")
-            .bind(newsletter)
-            .bind(newsletter)
-            .execute(app.store.pool())
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, ?, ?, 1)",
+        )
+        .bind(newsletter)
+        .bind(newsletter)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     }
     let email = unique("mail-limit");
     let response = app
