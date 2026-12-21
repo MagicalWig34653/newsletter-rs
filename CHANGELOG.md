@@ -71,6 +71,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Im Entwurf steht, wer die Mail bekommt und wer nicht dabei ist, mit dem Grund (zum Beispiel abgemeldet oder noch
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
+### Sicherheit
+
+- Die Stundengrenze für Bestätigungs- und Link-Mails gilt je Kunde (200) und je Absenderadresse (30).
+  Wer sie erreicht, sieht einen Hinweis und kann es später erneut versuchen.
+- Ohne Bestätigungs-Mail brauchen gehostete Anmeldeseiten und eingebettete HTML-Formulare die vorhandene
+  Torwache-Prüfung. Bei PHP kann die vorhandene Turnstile-Prüfung übernehmen. Aktivieren Sie vor einem
+  Update den Schutz für die betroffenen Wege. Der Assistent fragt vor dem Abschalten der Bestätigungs-Mail nach.
+
 ### Geändert
 - Große Importe werden deutlich schneller gelesen. Ein Import nimmt höchstens 400.000 Zeilen und ein ZIP entpackt
   zusammen höchstens 50 MB; was größer ist, wird mit einem Hinweis abgelehnt.
