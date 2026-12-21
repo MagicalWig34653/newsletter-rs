@@ -264,7 +264,7 @@
     <Meldung art="ok">
       <p class="m-0 font-medium">
         {#if result.confirmation === 'email'}
-          {o.queued === 1 ? '1 Bestätigungs-Mail' : `${zahl(o.queued)} Bestätigungs-Mails`} für „{o.name}“ {o.queued === 1 ? 'ist' : 'sind'} unterwegs. Der Tag gilt erst nach dem Klick.
+          {o.queued === 1 ? '1 Bestätigungs-Mail' : `${zahl(o.queued)} Bestätigungs-Mails`} für „{o.name}“ {o.queued === 1 ? 'ist' : 'sind'} unterwegs. Die Anmeldung gilt erst nach dem Klick.
         {:else}
           „{o.name}“ gilt jetzt für {zahl(o.assigned)} {o.assigned === 1 ? 'Adresse' : 'Adressen'}. Es ging keine Mail raus.
         {/if}

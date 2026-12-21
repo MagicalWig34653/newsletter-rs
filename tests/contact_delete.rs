@@ -122,6 +122,15 @@ async fn full_recipient(st: &Store, email: &str, campaign: u64, tag: u64) -> u64
     .execute(st.pool())
     .await
     .unwrap();
+    // An entry of the address before it was a contact (no cascade reaches it).
+    sqlx::query(
+        "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
+         VALUES (1, NULL, ?, 'form', NOW(3))",
+    )
+    .bind(email.to_lowercase())
+    .execute(st.pool())
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, offen, token, einwilligung_version, \
          quelle, signup_at, expires_at) VALUES (1, ?, 'Konzerte', ?, 1, ?, 'v1', 'formular', NOW(3), NOW(3))",
@@ -324,7 +333,7 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         .unwrap();
     let tag = st.tag(tag_id).await.unwrap();
     let r = st
-        .vormerken(
+        .public_entry(
             &tag,
             &newsletter::tags::Vormerkung {
                 email: "carla@example.test".into(),
@@ -337,7 +346,7 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         )
         .await
         .unwrap();
-    assert!(r.is_none());
+    assert!(matches!(r, newsletter::tags::Entry::Nothing));
     assert!(st.contact_by_email("carla@example.test").await.is_err());
     let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tag_anmeldungen")
         .fetch_one(st.pool())

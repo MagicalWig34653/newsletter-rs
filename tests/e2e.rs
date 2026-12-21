@@ -1723,7 +1723,12 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
-    let alter_code = code_aus(&app.mail_text(&mid).await);
+    let test_text = app.mail_text(&mid).await;
+    assert!(
+        test_text.contains("diesen Code im Chat nennen"),
+        "{test_text}"
+    );
+    let alter_code = code_aus(&test_text);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -4409,14 +4414,16 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         d["anzahl"].as_u64().unwrap()
     };
 
-    // Vormerken: eine Mail, noch kein Tag, kein Newsletter.
+    // Vormerken: eine Mail (die des Newsletters), noch kein Tag, noch nicht angemeldet.
     let neu = unique("vormerkung");
     let r = vormerken(&neu, "198.51.100.80").await;
     assert_eq!(r["ok"], true, "{r}");
     let answer_of_a_new_address = r.clone();
-    let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
+    let mid = app
+        .mail_id(&neu, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+        .await;
     let mail = app.mail_text(&mid).await;
-    assert!(app.store.contact_by_email(&neu).await.is_err());
+    assert_ne!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 0);
 
     // Von Hand gesetzt, danach selbst über das Formular eingetragen: Die Adresse ist schon angemeldet, also keine
@@ -4446,18 +4453,14 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         .count();
     assert_eq!(infos, 1);
 
-    // Bestätigen wie auf der Seite hinter dem Link.
-    let l = link(&mail, "/vormerkung/bestaetigen");
+    // Bestätigen wie auf der Seite hinter dem Link: ein Klick für Newsletter und Tag.
+    let l = link(&mail, "/bestaetigen");
     assert!(l.starts_with(&app.base), "{l}");
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
-    assert_eq!(
-        r.json::<Value>().await.unwrap(),
-        json!({"ergebnis": "bestaetigt"})
-    );
 
     // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
     assert_eq!(app.contact(&neu).await.status, "subscribed");
@@ -4521,13 +4524,24 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     app.mail_id(&hand, &betreff).await;
     app.mail_id(&neu, &betreff).await;
     let an_neu = app.mails_an(&neu).await;
-    assert_eq!(an_neu.len(), 2, "Bestätigung und Newsletter: {an_neu:?}");
+    assert_eq!(
+        an_neu.len(),
+        3,
+        "Bestätigung, Willkommen und Newsletter: {an_neu:?}"
+    );
 
-    // Austragen über den Link derselben Mail.
-    let l = link(&mail, "/vormerkung/abmelden");
+    // Austragen über den Link zum Tag (er steht in Mails an den Tag; hier der gespeicherte Token des Eintrags).
+    let leave: String = sqlx::query_scalar(
+        "SELECT token FROM tag_anmeldungen WHERE email_norm = ? AND widerrufen_at IS NULL",
+    )
+    .bind(neu.to_lowercase())
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    let l = format!("{}/vormerkung/abmelden?token={leave}", app.base);
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/interesse/abmelden", json!({"token": token(&l)}))
+        .post_json("/api/interesse/abmelden", json!({"token": leave}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(
@@ -4741,7 +4755,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
 /// Zwei Mailserver: der dem Newsletter zugewiesene verschickt (Absender in Mailpit), der andere bleibt Standard; ein
 /// freigegebener Versand behält seinen Server, und im Entwurf gibt es keine zweite Wahl (Karte 9BF35111).
 #[tokio::test]
-async fn ms_zwei_mailserver_der_zugewiesene_verschickt() {
+async fn ms_two_mail_servers_the_assigned_one_sends() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
@@ -5095,6 +5109,17 @@ impl App {
         .unwrap();
     }
 
+    /// The customer-wide Turnstile secret of the earlier setup (no longer editable; forms have their own).
+    async fn store_turnstile_secret(&self, customer: u64, secret: &str) {
+        let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+        sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+            .bind(key.verschluesseln(secret))
+            .bind(customer)
+            .execute(self.store.pool())
+            .await
+            .unwrap();
+    }
+
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
@@ -5231,11 +5256,11 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
             &chef,
             verein,
             "einstellungen",
-            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer,
-                   "turnstile_secret": "turnstile-geheim"}),
+            json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     // Eigene Anmeldeseite und eigene Texte.
     assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
@@ -6446,6 +6471,72 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
     );
 }
 
+/// Card CBE35A29: the test mail from the web UI points to the code field on the draft, there is no chat.
+#[tokio::test]
+async fn test_mail_from_the_web_ui_names_the_code_field() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let subject = format!("Code field {}", unique("n"));
+    let id = app.newsletter(&subject);
+    let (status, result) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("„Code aus der Test-Mail“"), "{text}");
+    assert!(!text.contains("Chat"), "{text}");
+    assert_eq!(code_aus(&text).len(), 6, "{text}");
+}
+
+/// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
+#[tokio::test]
+async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn history(app: &App, w: &Verwalter, email: &str) -> Vec<String> {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("empfaenger/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+    let sent = "Bestätigungs-Mail verschickt";
+
+    // Already confirmed: adding again sends nothing.
+    let confirmed = unique("confirmed");
+    app.subscribe(&confirmed).await;
+    let (status, j) = app
+        .v_post(&w, "empfaenger", json!({"email": confirmed}))
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    let h = history(&app, &w, &confirmed).await;
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(!h[0].contains(sent), "{h:?}");
+    assert!(h[0].contains("die Adresse ist schon bestätigt"), "{h:?}");
+
+    // Lock time: the second add right after the first one sends nothing either.
+    let recent = unique("recent");
+    for gesendet in [true, false] {
+        let (status, j) = app.v_post(&w, "empfaenger", json!({"email": recent})).await;
+        assert_eq!(status, 200, "{j}");
+        assert_eq!(j["bestaetigung_gesendet"], gesendet, "{j}");
+        app.wait_for_outbox().await;
+    }
+    let h = history(&app, &w, &recent).await;
+    assert_eq!(h.len(), 2, "{h:?}");
+    assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
+    assert!(!h[1].contains(sent), "{h:?}");
+    assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
+}
+
 #[tokio::test]
 async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
@@ -6453,6 +6544,44 @@ async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let (status, overview) = app.v_get(&admin, "uebersicht").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(overview["setup_tasks"][0], "mail_server");
+}
+
+#[tokio::test]
+async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
+    let app = start_with(None, None, &[]).await;
+    let newsletters: Vec<_> = (1..=31).map(|id| format!("quota-fixture-{id}")).collect();
+    for newsletter in &newsletters {
+        sqlx::query(
+            "INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, ?, ?, 1)",
+        )
+        .bind(newsletter)
+        .bind(newsletter)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    }
+    let email = unique("mail-limit");
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": newsletters}),
+        )
+        .await;
+    assert_eq!(response.status(), 429);
+    assert_eq!(response.json::<Value>().await.unwrap()["retry"], "hour");
+    assert!(matches!(
+        app.store.contact_by_email(&email).await,
+        Err(newsletter::store::StoreError::NotFound)
+    ));
+
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": [&newsletters[0]]}),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(app.contact(&email).await.status, "pending");
 }
 
 /// Karte 07198739: Bestätigungs-Mail je Formular abschaltbar. Website über die PHP-Bibliothek, Schalter über den
@@ -6494,7 +6623,11 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     );
     app.mail_id(&vorher, "Bitte bestätigen Sie").await;
 
-    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    let mut off = json!({"bestaetigungsmail": false});
+    let (err, text, d) = mcp.werkzeug("newsletter_aendern", off.clone());
+    assert!(!err && d["changed"] == false, "{text}");
+    off["confirmation_code"] = d["confirmation_code"].clone();
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
     let (err, text, _) = mcp.werkzeug(
         "tag_speichern",
@@ -6601,8 +6734,6 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
                 .unwrap()
         }
     };
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err);
     let blocked = unique("unreleased-form");
     let r = send(json!({"email": blocked, "consent": true})).await;
     assert_eq!(r.status(), 422);
@@ -6616,15 +6747,13 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
         "*"
     );
     assert_eq!(r.json::<Value>().await.unwrap()["immediate"], false);
-    let (err, _, _) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
-    assert!(err, "The email must be confirmed before release");
     let id = app
-        .mail_id(&email, "Bitte bestätigen: Shop-Eröffnung")
+        .mail_id(&email, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
         .await;
     let text = app.mail_text(&id).await;
-    let l = link(&text, "/vormerkung/bestaetigen");
+    let l = link(&text, "/bestaetigen");
     let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
@@ -6638,7 +6767,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     // Turnstile on: without an answer refused, with a valid answer accepted.
     let (err, text, _) = mcp.werkzeug(
         "optin_way_save",
-        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
+        json!({"way": "Shop", "name": "Shop", "tag": "Shop-Eröffnung", "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
     );
     assert!(!err, "{text}");
     let zweite = unique("weg-ts");
@@ -6646,7 +6775,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     assert_eq!(r.status(), 422);
     let r = send(json!({"email": zweite, "consent": true, "turnstile": "gut"})).await;
     assert_eq!(r.status(), 200);
-    app.mail_id(&zweite, "Bitte bestätigen: Shop-Eröffnung")
+    app.mail_id(&zweite, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
         .await;
 
     // An apostrophe is escaped in the code the operator copies.
@@ -6664,13 +6793,15 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
 
 #[tokio::test]
 async fn x_optin_way_php_snippet_submits_the_selected_form() {
+    let (turnstile, _) = turnstile_attrappe().await;
     let key = "e2e-website-schluessel-0123456789abcdef";
     let app = start_with(
         None,
         None,
         &[
             ("NEWSLETTER_WEBSITE_KEY", key),
-            ("NEWSLETTER_TURNSTILE_SECRET", "test-turnstile-secret"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
         ],
     )
     .await;
@@ -6679,7 +6810,8 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     let (err, text, way) = mcp.werkzeug(
         "optin_way_save",
-        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false}),
+        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false,
+               "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
     );
     assert!(!err, "{text}");
     assert_eq!(way["status"], "test");
@@ -6716,7 +6848,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             r#"
             $_SERVER['REQUEST_METHOD'] = 'POST';
             $_SERVER['REMOTE_ADDR'] = '198.51.100.27';
-            $_POST = ['email' => $argv[2], 'consent' => 'on'];
+            $_POST = ['email' => $argv[2], 'consent' => 'on', 'cf-turnstile-response' => 'gut'];
             require $argv[1];
         "#,
         )
@@ -6794,11 +6926,16 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
             app.mail_id(email, "Sie sind bereits angemeldet").await;
             continue;
         }
-        let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
-        let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
-        let l = link(&mail, "/vormerkung/bestaetigen");
+        // A tag has no confirmation of its own: the one mail is the newsletter's.
+        let mail = app
+            .mail_text(
+                &app.mail_id(email, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+                    .await,
+            )
+            .await;
+        let l = link(&mail, "/bestaetigen");
         let r = app
-            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
     }
@@ -6934,25 +7071,22 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
     assert!(!err, "{text}");
     assert_eq!(d["assigned"], 1, "{d}");
     assert_eq!(d["skipped"]["unsubscribed"], 1, "{d}");
-    // With confirmation: the number first, the mail only after the yes, the tag only after the click.
-    let args = json!({"email": asked, "tag": tag, "aktiv": true});
-    let (err, text, d) = mcp.werkzeug("tag_setzen", args.clone());
+    // A tag never has a mail of its own: asking for one is refused, the default sets it at once.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": asked, "tag": tag, "aktiv": true, "confirmation": "email"}),
+    );
+    assert!(err, "{text}");
+    let (err, text, d) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": asked, "tag": tag, "aktiv": true}),
+    );
     assert!(!err, "{text}");
     assert_eq!(
         (d["mails"].as_u64(), d["executed"].as_bool()),
-        (Some(1), Some(false)),
+        (Some(0), Some(true)),
         "{d}"
     );
-    let mut yes = args;
-    yes["confirm"] = json!(true);
-    let (err, text, _) = mcp.werkzeug("tag_setzen", yes);
-    assert!(!err, "{text}");
-    let confirm = app
-        .mail_text(
-            &app.mail_id(&asked, &format!("Bitte bestätigen: {tag}"))
-                .await,
-        )
-        .await;
 
     let send = async |mcp: &mut Mcp, subject: &str| {
         let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n", "tags": [tag]});
@@ -6972,25 +7106,18 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
         app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
             .await;
     };
-    let before = format!("Before the click {}", &tester[..8]);
+    let before = format!("To the tag {}", &tester[..8]);
     send(&mut mcp, &before).await;
     app.mail_id(&direct, &before).await;
-    for person in [&asked, &left] {
-        assert!(
-            !format!("{:?}", app.mails_an(person).await).contains(&before),
-            "{person}"
-        );
-    }
-
-    let l = link(&confirm, "/vormerkung/bestaetigen");
-    let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
-        .await;
-    assert_eq!(r.status(), 200);
-    let after = format!("After the click {}", &tester[..8]);
-    send(&mut mcp, &after).await;
-    app.mail_id(&direct, &after).await;
-    app.mail_id(&asked, &after).await;
+    app.mail_id(&asked, &before).await;
+    assert!(
+        !format!("{:?}", app.mails_an(&left).await).contains(&before),
+        "{left}"
+    );
+    assert!(
+        !format!("{:?}", app.mails_an(&asked).await).contains("Bitte bestätigen"),
+        "no confirmation for a tag"
+    );
     assert!(
         app.mails_an(&left).await.is_empty(),
         "nobody writes to someone who left"
@@ -7110,6 +7237,88 @@ async fn z_rights_limits_for_granting_and_removing() {
         .await;
     assert_eq!(status, 409, "{v}");
     assert!(v.to_string().contains("wurde entfernt"), "{v}");
+}
+
+/// The three chart series are the same over HTTP and MCP, and the last subscriber point is the "Angemeldet" tile.
+#[tokio::test]
+async fn overview_series_match_http_and_mcp() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let now = chrono::Utc::now().naive_utc();
+    let days_ago = |days: i64| now - chrono::Duration::days(days);
+    let mut ids = vec![];
+    for (email, status, confirmed, left) in [
+        ("a@example.test", "subscribed", days_ago(200), None),
+        ("b@example.test", "subscribed", days_ago(20), None),
+        (
+            "c@example.test",
+            "unsubscribed",
+            days_ago(15),
+            Some(days_ago(3)),
+        ),
+        ("d@example.test", "subscribed", days_ago(1), None),
+        ("e@example.test", "pending", days_ago(1), None),
+    ] {
+        app.kontakt(email, status).await;
+        let id: u64 = sqlx::query_scalar("SELECT id FROM contacts WHERE email = ?")
+            .bind(email)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+        let confirmed = (status != "pending").then_some(confirmed);
+        sqlx::query("UPDATE contacts SET confirmed_at = ?, unsubscribed_at = ? WHERE id = ?")
+            .bind(confirmed)
+            .bind(left)
+            .bind(id)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    let campaign = app
+        .store
+        .create_campaign("Herbst", "Text", None, chrono::Utc::now())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(days_ago(2))
+        .bind(campaign)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    for (contact, status) in [(ids[0], "sent"), (ids[1], "sent"), (ids[3], "failed")] {
+        sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(campaign)
+            .bind(contact)
+            .bind(status)
+            .bind(days_ago(2))
+            .bind(days_ago(2))
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+    }
+    let (code, overview) = app.v_get(&admin, "uebersicht").await;
+    assert_eq!(code, 200, "{overview}");
+    for range in ["30d", "12m", "all"] {
+        let (code, http) = app
+            .v_get(&admin, &format!("overview/series?range={range}"))
+            .await;
+        assert_eq!(code, 200, "{http}");
+        let (error, message, data) = mcp.werkzeug("overview", json!({"range": range}));
+        assert!(!error, "{message}");
+        assert_eq!(data["series"], http, "{range}");
+        assert_eq!(data["counts"]["subscribed"], overview["angemeldet"]);
+        assert_eq!(data["counts"]["unsubscribed"], overview["abgemeldet"]);
+        assert_eq!(data["counts"]["pending"], overview["unbestaetigt"]);
+        let last = http["subscribers"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["value"], overview["angemeldet"], "{range}");
+        assert_eq!(http["sends"][0]["delivered"], 2, "{range}");
+        assert_eq!(http["sends"][0]["failed"], 1, "{range}");
+        assert!(message.contains("angemeldet"), "{message}");
+    }
+    let (error, _, _) = mcp.werkzeug("overview", json!({"range": "7d"}));
+    assert!(error);
 }
 
 #[tokio::test]

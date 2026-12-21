@@ -203,9 +203,13 @@ impl Server {
             return Ok((lines.join("\n"), data));
         }
 
+        let is_tag = matches!(target, Target::Tag(_));
         let confirmation = match a["confirmation"].as_str() {
-            None | Some("email") => Confirmation::Email,
+            // A tag is never confirmed by mail: it applies at once. Only the newsletter asks the person.
+            None if is_tag => Confirmation::None,
+            None | Some("email") if !is_tag => Confirmation::Email,
             Some("none") => Confirmation::None,
+            Some("email") => return Err(crate::assignments::TAG_WITHOUT_MAIL.into()),
             _ => return Err("confirmation ist email oder none".into()),
         };
         // Mails leave the house only after the person has seen how many.
@@ -412,9 +416,13 @@ impl Server {
                     (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
                     (None, None) => "Standard des Newsletters".into(),
                 };
+                let effect = match &w.tag_name {
+                    Some(tag) => format!("setzt Tag „{tag}“"),
+                    None => "Newsletter-Anmeldung ohne Tag".into(),
+                };
                 format!(
-                    "{}: {status}, setzt Tag „{}“{ts}, Adresse für Bestätigungen: {address}",
-                    w.name, w.tag_name
+                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}",
+                    w.name
                 )
             })
             .collect();
@@ -445,10 +453,15 @@ impl Server {
             Some(w) => Some(self.store.way_find(w).await.map_err(not_found)?),
             None => None,
         };
-        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        // Without `tag` a change keeps the form's tag; an empty one removes it.
+        let tag_id = match a.get("tag") {
+            None => old.as_ref().and_then(|w| w.tag_id),
+            Some(t) if t.as_str().is_none_or(|t| t.trim().is_empty()) => None,
+            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?.id),
+        };
         let e = crate::ways::WayInput {
             name: text(a, "name")?.to_string(),
-            tag_id: tag.id,
+            tag_id,
             integration: serde_json::from_value(a["integration"].clone())
                 .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
             confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
@@ -458,6 +471,10 @@ impl Server {
                 .as_str()
                 .map(String::from)
                 .or_else(|| old.as_ref().and_then(|w| w.turnstile_site_key.clone())),
+            turnstile_secret: crate::ways::seal_secret(
+                &self.key,
+                a["turnstile_secret_key"].as_str(),
+            ),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -471,6 +488,13 @@ impl Server {
             ),
         };
         self.protokoll(user, action, ("form", id), &e.name).await;
+        if super::wahrheit(a, "publish")? == Some(true) {
+            self.store
+                .way_publish(id)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.protokoll(user, "form.publish", ("form", id), "").await;
+        }
         let w = self
             .store
             .ways()
@@ -492,10 +516,13 @@ impl Server {
         );
         Ok((
             format!(
-                "Formular „{}“ gespeichert. Es setzt den Tag „{}“. {}\n\n{}",
+                "Formular „{}“ gespeichert. {} {}\n\n{}",
                 w.name,
-                w.tag_name,
-                crate::ways::install_instructions(w.integration),
+                match &w.tag_name {
+                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    None => "Es meldet zum Newsletter an, ohne Tag.".into(),
+                },
+                crate::ways::install_instructions(&w, protection.is_some()),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
@@ -630,17 +657,20 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
-            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
-                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. Neue Formulare starten im Test.",
+            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
+                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
+                            Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "tag": tag.clone(),
                 "integration": {"type": "string", "enum": ["domain", "php"], "description": "HTML-Code zum Einfügen (domain) oder PHP-Bibliothek (php). Beim Anlegen wählbar."},
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
+                "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
-                "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
-            }, "required": ["name", "tag"]},
+                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
+            }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
             "description": "Vor der Freischaltung nimmt das Formular nur diese Adresse an. Der Test läuft auf der Website und setzt den Tag wie im späteren Betrieb.",
@@ -649,7 +679,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "email": {"type": "string", "description": "Eigene, frische Testadresse"}
             }, "required": ["way", "email"]}, "annotations": aendernd(false)}),
         json!({"name": "optin_way_publish", "title": "Formular für alle freischalten",
-            "description": "Schaltet ein Formular nach einem erfolgreichen Eintrag der Testadresse frei. Der eingebundene Code bleibt gleich.",
+            "description": "Schaltet ein Formular für alle frei, mit oder ohne vorherigen Test (optin_way_test). Danach nimmt es Eintragungen von allen an. Der eingebundene Code bleibt gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
             }, "required": ["way"]}, "annotations": aendernd(false)}),
@@ -676,17 +706,18 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "tag_setzen", "title": "Tag zuordnen oder entfernen",
             "description": "Ordnet vorhandenen Adressen einen Tag oder den Newsletter zu (aktiv=true) oder entfernt ihn. \
-                            Legt nie Adressen an. Mit confirmation=email bekommt jede Person eine Bestätigungs-Mail; \
-                            ohne confirm=true nennt die Antwort nur die Zahl der Mails. confirmation=none verschickt \
-                            nichts, gilt sofort und wird protokolliert: nur auf ausdrücklichen Wunsch, wenn die Zustimmung \
-                            schon vorliegt. Abgemeldete bleiben immer außen vor.",
+                            Legt nie Adressen an. Ein Tag gilt sofort und löst nie eine Mail aus. Nur der \
+                            Newsletter selbst (newsletter_tag) wird bestätigt: mit confirmation=email bekommt jede Person \
+                            eine Bestätigungs-Mail; ohne confirm=true nennt die Antwort nur die Zahl der Mails. \
+                            confirmation=none verschickt nichts, gilt sofort und wird protokolliert: nur auf ausdrücklichen \
+                            Wunsch, wenn die Zustimmung schon vorliegt. Abgemeldete bleiben immer außen vor.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Eine Adresse, die schon in der Liste steht"},
                 "addresses": {"type": "array", "items": {"type": "string"}, "description": "Mehrere Adressen statt email"},
                 "tag": tag,
                 "newsletter_tag": {"type": "boolean", "description": "true statt tag: der Newsletter selbst"},
                 "aktiv": {"type": "boolean", "description": "true zuordnen, false entfernen"},
-                "confirmation": {"type": "string", "enum": ["email", "none"], "description": "Vorgabe email"},
+                "confirmation": {"type": "string", "enum": ["email", "none"], "description": "Vorgabe email für den Newsletter, none für einen Tag (ein Tag hat keine Bestätigungs-Mail)"},
                 "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: Mails wirklich senden"},
                 "reason": {"type": "string", "enum": ["wrong", "unwanted"], "description": "Beim Entfernen des Newsletters: wrong = falsch gesetzt, unwanted = will ihn nicht mehr (Abmeldung)"},
                 "all": {"type": "boolean", "description": "Bei unwanted: auch alle anderen Tags entfernen"}

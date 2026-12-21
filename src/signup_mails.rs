@@ -634,8 +634,8 @@ impl Footer {
             .collect::<Vec<_>>()
             .join(" · ");
         format!(
-            "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} {links}</p>",
+            "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
+             <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} {links}</p>",
             html_escape(&self.reason)
         )
     }

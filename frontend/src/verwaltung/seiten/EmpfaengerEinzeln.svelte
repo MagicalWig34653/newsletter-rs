@@ -4,6 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
+  import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, fassung, geheZu, href, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
@@ -35,6 +36,7 @@
     unzustellbar: boolean;
     neue_adresse: string | null;
     neue_adresse_abgelaufen: boolean;
+    note: string;
   };
   type Eintrag = { art: string; text: string; zeit: string; ip?: string | null; status?: string };
   type KontaktTag = { id: number; name: string; seit: string; herkunft: string };
@@ -68,6 +70,23 @@
   let frage = $state(false);
   let laeuft = $state(false);
   let ok = $state<string | null>(null);
+  let note = $state('');
+  let noteError = $state<string | null>(null);
+  let noteSaved = $state(false);
+  const canNote = $derived(app.darf('kontakte.aendern'));
+
+  async function saveNote() {
+    laeuft = true;
+    noteError = null;
+    noteSaved = false;
+    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/note`, { note });
+    laeuft = false;
+    if (r.abgebrochen) return;
+    if (r.status === 200) {
+      await laden();
+      noteSaved = true;
+    } else noteError = r.fehler;
+  }
 
   /** Gone for good: back to the list, which says what happened. */
   function removed(d: ContactDeletion) {
@@ -84,6 +103,7 @@
     const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
+      note = k.note ?? '';
       app.detail = k.email;
       verlauf = r.daten.verlauf;
       tags = r.daten.tags ?? [];
@@ -266,13 +286,31 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
             <li class="text-sm [overflow-wrap:anywhere]">
-              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? (v.einwilligung_version === 'staff' ? 'ohne Bestätigung zugeordnet' : 'ohne Bestätigungs-Mail eingetragen') : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
-              <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)} · {v.einwilligung_version === 'staff' ? (v.quelle === 'assistent' ? 'durch den Assistenten' : 'in der Verwaltung') : `über die Website${v.quelle && v.quelle !== 'website' ? ` (${v.quelle})` : ''}`}</p>
+              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? (v.einwilligung_version === 'staff' ? 'ohne Bestätigung zugeordnet' : 'ohne Bestätigungs-Mail eingetragen') : 'wartet auf die Bestätigung der Anmeldung'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
               {#if !v.einwilligung_version.startsWith('weg-') && v.einwilligung_version !== 'staff'}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
               {#if v.einwilligung_text}<p class="m-0 text-xs text-muted-foreground">Wortlaut: {v.einwilligung_text}</p>{/if}
             </li>
           {/each}
         </ul>
+      {/if}
+    </section>
+    <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="note">
+      <h2 id="note" class="text-base">Notiz</h2>
+      {#if canNote}
+        <form onsubmit={(e) => { e.preventDefault(); void saveNote(); }} class="grid gap-3">
+          <Feld id="note-text" titel="Notiz zu dieser Adresse" hinweis="Nur für Sie und Ihr Team. Die Person sieht die Notiz nie." fehler={noteError}>
+            <Textarea id="note-text" rows={3} maxlength={2000} bind:value={note} oninput={() => { noteSaved = false; noteError = null; }} aria-describedby={noteError ? 'note-text-hinweis note-text-fehler' : 'note-text-hinweis'} />
+          </Feld>
+          <div class="flex flex-wrap items-center gap-3">
+            <Button type="submit" class="justify-self-start" disabled={laeuft || note.trim() === (k.note ?? '').trim()}>{laeuft ? 'Wird gespeichert …' : 'Notiz speichern'}</Button>
+            {#if noteSaved}<span class="text-sm text-muted-foreground" role="status">Notiz gespeichert.</span>{/if}
+          </div>
+        </form>
+      {:else if k.note}
+        <p class="m-0 text-sm whitespace-pre-line [overflow-wrap:anywhere]">{k.note}</p>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Sie dürfen die Notiz ansehen, aber nicht ändern.</p>
+      {:else}
+        <p class="m-0 text-sm text-muted-foreground">Keine Notiz an dieser Adresse.</p>
       {/if}
     </section>
   </div>
@@ -284,7 +322,6 @@
         <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Vormerkungen“.</p>
       {:else}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        <dt class="text-muted-foreground">Herkunft</dt><dd class="m-0">{k.herkunft_text}</dd>
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
         <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{#if k.ohne_bestaetigung}Nein, ohne Bestätigungs-Mail angemeldet{:else}{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}{/if}</dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(k.einwilligung_version)}</dd>
@@ -309,7 +346,7 @@
     {/if}
     <section class="rounded-xl border p-5" aria-labelledby="verlauf">
       <h2 id="verlauf" class="text-base">Verlauf</h2>
-      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/empfaenger/${k.id}`} backLabel="zum Empfänger" /></p>
+      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/empfaenger/${k.id}`} backLabel="zum Empfänger" linkOnly /></p>
       {#if verlauf.length === 0}
         <p class="text-sm text-muted-foreground">Noch keine Einträge.</p>
       {:else}

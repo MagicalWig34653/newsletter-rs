@@ -1258,13 +1258,15 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         // Tags, Interessenten und Formulare gehören zum Kunden, nicht zu einem Newsletter.
         if matches!(
             name,
-            "newsletters" | "foto_uebernehmen" | "contacts" | "contact_delete" | "interessenten"
+            "newsletters" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "interessenten"
                 | "newsletter_link_check"
                 | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
                 | "media_restore_previous" | "media_delete"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_newsletters" | "assign_to_newsletter"
                 | "person" | "person_edit" | "person_access" | "person_create"
+                // One address with its history and note: the id already belongs to a customer.
+                | "contact" | "contact_note_save"
                 // Belong to the customer, not to one newsletter.
                 | "newsletter_rename" | "newsletter_settings" | "newsletter_settings_save"
                 | "signup_protection" | "signup_protection_save"
@@ -2549,6 +2551,13 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("newsletter.verwalten"),
     ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
+    ("overview", "assistent.lesen", Some("kontakte.lesen")),
+    ("contact", "assistent.lesen", Some("kontakte.lesen")),
+    (
+        "contact_note_save",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
     ("groups", "assistent.lesen", Some("kontakte.lesen")),
     (
         "group_save",

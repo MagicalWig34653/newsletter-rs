@@ -25,6 +25,9 @@ use crate::store::{Store, StoreError};
 pub const ACTION: &str = "signup";
 /// Where the pages load the widget and where it asks (also on a customer's domain).
 pub const SCRIPT_PATH: &str = "/protection/api.js";
+/// Global object under which the served script also offers its interface; the embed code of forms uses it, so it
+/// names nothing after Turnstile (card 58A2A8A5).
+pub const SCRIPT_GLOBAL: &str = "window.nlProtection";
 pub const API_PATH: &str = "/protection/v1/";
 /// Days shown in the statistics.
 pub const DAYS: u64 = 30;
@@ -560,7 +563,8 @@ impl Module {
             .blocking(move |g| g.verify(&secret, &token, ACTION, now))
             .await
         {
-            Ok(_) => Verdict::Passed,
+            Ok(confirmation) if confirmation.checked => Verdict::Passed,
+            Ok(_) => Verdict::NotProtected,
             Err(Reason::Unavailable) => Verdict::Unavailable,
             Err(_) => Verdict::Rejected,
         }
