@@ -26,8 +26,11 @@ direkt im Mail-Programm.
   höchstens eine Bestätigungs-Mail je 15 Minuten und höchstens 5 in 24 Stunden raus (in der Datenbank gezählt,
   Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Adressen werden in einer eindeutigen
   Normalform gespeichert, verglichen und angeschrieben: lokaler Teil nur ASCII (sonst abgelehnt), Domain nach
-  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`); Mails gehen immer an die gespeicherte Adresse. Insgesamt höchstens 200 Bestätigungs-
-  und Abmelde-Link-Mails je Stunde. Die Antwort ändert sich durch keine dieser Grenzen.
+  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`). Mails gehen immer an die gespeicherte Adresse.
+  Je Kunde sind höchstens 200 Bestätigungs- und Link-Mails je Stunde möglich, je Absenderadresse höchstens 30.
+  Wer die Grenze erreicht, erhält einen Hinweis. Die Antwort verrät dabei nie, ob die Adresse bekannt ist.
+  Ohne Bestätigungs-Mail braucht die gehostete Anmeldeseite eine bestandene Torwache-Prüfung. Das gilt auch
+  für eingebettete HTML-Formulare. Bei der PHP-Anbindung kann Cloudflare Turnstile die Prüfung übernehmen.
 - **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
   Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und

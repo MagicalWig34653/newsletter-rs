@@ -6514,6 +6514,44 @@ async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     assert_eq!(overview["setup_tasks"][0], "mail_server");
 }
 
+#[tokio::test]
+async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
+    let app = start_with(None, None, &[]).await;
+    let newsletters: Vec<_> = (1..=31).map(|id| format!("quota-fixture-{id}")).collect();
+    for newsletter in &newsletters {
+        sqlx::query(
+            "INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, ?, ?, 1)",
+        )
+        .bind(newsletter)
+        .bind(newsletter)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    }
+    let email = unique("mail-limit");
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": newsletters}),
+        )
+        .await;
+    assert_eq!(response.status(), 429);
+    assert_eq!(response.json::<Value>().await.unwrap()["retry"], "hour");
+    assert!(matches!(
+        app.store.contact_by_email(&email).await,
+        Err(newsletter::store::StoreError::NotFound)
+    ));
+
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": [&newsletters[0]]}),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(app.contact(&email).await.status, "pending");
+}
+
 /// Karte 07198739: Bestätigungs-Mail je Formular abschaltbar. Website über die PHP-Bibliothek, Schalter über den
 /// Assistenten: Aus heißt sofort angemeldet bzw. vorgemerkt, ohne eine einzige Mail.
 #[tokio::test]
@@ -6553,7 +6591,11 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     );
     app.mail_id(&vorher, "Bitte bestätigen Sie").await;
 
-    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    let mut off = json!({"bestaetigungsmail": false});
+    let (err, text, d) = mcp.werkzeug("newsletter_aendern", off.clone());
+    assert!(!err && d["changed"] == false, "{text}");
+    off["confirmation_code"] = d["confirmation_code"].clone();
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
     let (err, text, _) = mcp.werkzeug(
         "tag_speichern",
@@ -6719,13 +6761,15 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
 
 #[tokio::test]
 async fn x_optin_way_php_snippet_submits_the_selected_form() {
+    let (turnstile, _) = turnstile_attrappe().await;
     let key = "e2e-website-schluessel-0123456789abcdef";
     let app = start_with(
         None,
         None,
         &[
             ("NEWSLETTER_WEBSITE_KEY", key),
-            ("NEWSLETTER_TURNSTILE_SECRET", "test-turnstile-secret"),
+            ("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheim"),
+            ("NEWSLETTER_TURNSTILE_VERIFY_URL", &turnstile),
         ],
     )
     .await;
@@ -6734,7 +6778,8 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     let (err, text, way) = mcp.werkzeug(
         "optin_way_save",
-        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false}),
+        json!({"name": "Angebote", "tag": "Werkstatt", "integration": "php", "confirmation_mail": false,
+               "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
     );
     assert!(!err, "{text}");
     assert_eq!(way["status"], "test");
@@ -6771,7 +6816,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             r#"
             $_SERVER['REQUEST_METHOD'] = 'POST';
             $_SERVER['REMOTE_ADDR'] = '198.51.100.27';
-            $_POST = ['email' => $argv[2], 'consent' => 'on'];
+            $_POST = ['email' => $argv[2], 'consent' => 'on', 'cf-turnstile-response' => 'gut'];
             require $argv[1];
         "#,
         )

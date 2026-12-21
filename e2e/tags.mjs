@@ -29,11 +29,15 @@ const browser = await chromium.launch();
 mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const fehler = [];
-async function neueSeite() {
+async function neueSeite(expectedUnavailableUrl) {
   const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: RECHNER });
   const p = await ctx.newPage();
-  // 4xx/500 werden in den Fehlerfällen absichtlich erzeugt.
-  p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)/.test(m.text()) && fehler.push(m.text()));
+  // Only the dedicated test page expects a 503 from its signup request.
+  p.on('console', (m) => {
+    if (m.type() !== 'error' || /status of (4\d\d|500)/.test(m.text())) return;
+    if (m.location().url === expectedUnavailableUrl && /status of 503/.test(m.text())) return;
+    fehler.push(m.text());
+  });
   p.on('pageerror', (e) => fehler.push(String(e)));
   return p;
 }
@@ -499,6 +503,7 @@ await ausschnitt(p, form, 'mail-newsletter-an');
 await schalter(form).focus();
 await p.keyboard.press('Space');
 await form.getByText(/Wer sich anmeldet, ist sofort angemeldet/).waitFor();
+await form.getByText(/Ohne Bestätigungs-Mail braucht die Anmeldeseite/).waitFor();
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 await p.reload();
@@ -506,12 +511,30 @@ await h1(p, 'Einstellungen');
 assert.equal(await schalter(form).getAttribute('aria-checked'), 'false');
 await ausschnitt(p, form, 'mail-newsletter-aus');
 
-// Die Anmeldeseite sagt, dass nichts zu bestätigen ist, und es kommt keine Mail.
+// The hosted page refuses immediate signups until its signup protection is enabled.
+const signupUrl = `${BASE}/api/anmelden`;
+const unprotected = await neueSeite(signupUrl);
+await unprotected.goto(`${BASE}/anmelden`);
+await unprotected.getByLabel(/E-Mail-Adresse/).fill(`tags-protection-required-${lauf}@example.test`);
+await unprotected.getByRole('checkbox').click();
+const refused = unprotected.waitForResponse((response) =>
+  response.url() === signupUrl && response.request().method() === 'POST');
+await unprotected.locator('form button[type=submit]').click();
+assert.equal((await refused).status(), 503);
+await h1(unprotected, 'Das hat leider nicht geklappt');
+await unprotected.close();
+
+const protection = p.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
+await protection.getByRole('switch', { name: 'Schutz einschalten' }).click();
+await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).click();
+await protection.getByRole('button', { name: 'Schutz speichern' }).click();
+await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
 const gast = await neueSeite();
 await gast.goto(`${BASE}/anmelden`);
 const direkt = `tags-direkt-${lauf}@example.test`;
 await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
 await gast.getByRole('checkbox').click();
+await gast.getByTestId('schutz').getByText('Sicherheitsprüfung abgeschlossen.').waitFor({ timeout: 30000 });
 await gast.locator('form button[type=submit]').click();
 await h1(gast, 'Vielen Dank!');
 await gast.getByText('Ihre Anmeldung ist eingegangen.', { exact: false }).waitFor();
@@ -738,7 +761,14 @@ try {
     await guest.goto(`http://127.0.0.1:${plainSite.address().port}/`);
     await guest.getByLabel('E-Mail-Adresse').fill(plainTest);
     await guest.getByRole('checkbox').check();
+    // The previous form and hosted signup tests used the same source address.
+    // Start both entries of this form in a fresh minute window.
+    await guest.waitForTimeout(61_000);
+    const submitted = guest.waitForResponse((response) =>
+      response.url().startsWith(`${BASE}/api/ways/`) && response.request().method() === 'POST');
     await guest.getByRole('button', { name: 'Eintragen' }).click();
+    const signup = await submitted;
+    assert.equal(signup.status(), 200, await signup.text());
     await guest.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
     const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
     await guest.goto(confirmLink);
@@ -751,8 +781,6 @@ try {
     await formRow(plainName).getByText('Für alle frei', { exact: true }).waitFor();
     // The same address comes in again through a second form: its way is a second line of the history, not a replacement.
     const knownEmail = 'kartenverkauf-leser@example.test';
-    // The entries of one address count per minute (429 in the same window): wait for a fresh window.
-    await p.waitForTimeout(61_000);
     const second = await neueSeite();
     await second.goto(`http://127.0.0.1:${plainSite.address().port}/`);
     await second.getByLabel('E-Mail-Adresse').fill(knownEmail);

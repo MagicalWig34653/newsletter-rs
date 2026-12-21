@@ -703,7 +703,7 @@ async fn form_moves_and_the_old_website_may_submit_for_30_days() {
     let insert = |c: u64, t: u64, id: &str| {
         format!(
             "INSERT INTO optin_ways (mandant_id, public_id, name, tag_id, integration, confirmation_mail) \
-             VALUES ({c}, '{id}', 'Website', {t}, 'php', 0)"
+             VALUES ({c}, '{id}', 'Website', {t}, 'php', 1)"
         )
     };
     let public_id = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -734,7 +734,7 @@ async fn form_moves_and_the_old_website_may_submit_for_30_days() {
     assert_eq!(a.status, StatusCode::OK, "{}", a.body);
     assert_eq!(
         e.number(&format!(
-            "SELECT COUNT(*) FROM contacts WHERE mandant_id = {} AND email = 'new@example.test'",
+            "SELECT COUNT(*) FROM tag_anmeldungen WHERE mandant_id = {} AND email = 'new@example.test'",
             e.south
         ))
         .await,

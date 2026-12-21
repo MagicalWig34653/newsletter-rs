@@ -1236,8 +1236,15 @@ async fn link_anfordern(
     let gleich = || ok(json!({"ergebnis": "gesendet"}));
     let now = (a.o.clock)();
     let ip = client_ip(&h, peer, &a.o.installation.proxys());
-    if !a.allow(&format!("link:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
+    if !a.allow(&format!("link:{}", limit_key(&ip)), now) {
         return gleich();
+    }
+    // Independent of the address, so the error says nothing about who has an account.
+    if !a.allow_mails(None, &limit_key(&ip), 1, now) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Gerade gehen zu viele Mails hinaus. Bitte in einer Stunde noch einmal versuchen.",
+        );
     }
     let b: NurEmail = koerper!(body);
     match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
@@ -4493,7 +4500,12 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
         )),
         None => None,
     };
-    if !a.allow_mail(now) {
+    if !a.allow_mails(
+        Some(st.mandant()),
+        &format!("user {}", s.benutzer.id),
+        1,
+        now,
+    ) {
         return fehler(
             StatusCode::TOO_MANY_REQUESTS,
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",

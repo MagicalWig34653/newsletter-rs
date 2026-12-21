@@ -1352,7 +1352,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
         2
     );
 
-    // Die eigene Anmeldeseite ohne Website-Server verhält sich gleich.
+    // The hosted page requires its own protection before it accepts an immediate signup.
     let r = e
         .post(
             None,
@@ -1360,14 +1360,11 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
             json!({"email": "seite@example.test", "einwilligung": true, "website": ""}),
         )
         .await;
-    assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
-    assert_eq!(
-        e.st.contact_by_email("seite@example.test")
-            .await
-            .unwrap()
-            .status,
-        "subscribed"
-    );
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+    assert!(matches!(
+        e.st.contact_by_email("seite@example.test").await,
+        Err(newsletter::store::StoreError::NotFound)
+    ));
     assert_eq!(e.sent().await.len(), 1);
 
     // Wer sich abgemeldet hat, kommt nur per Klick zurück: sonst hebt jeder die Abmeldung eines anderen auf.
@@ -1508,12 +1505,16 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
         )
         .await;
     assert!(!err, "{text}");
-    assert_eq!(d["bestaetigungsmail"], json!(false));
-    assert_eq!(
-        e.zahl("SELECT CAST(bestaetigungsmail AS SIGNED) FROM newsletters WHERE standard = 1")
-            .await,
-        0
-    );
+    assert_eq!(d["changed"], false, "{text}");
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": false, "confirmation_code": d["confirmation_code"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bestaetigungsmail"], false);
     let (err, _, text) = e
         .mcp(
             None,
@@ -1759,7 +1760,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     .await;
     r.ok();
 
-    // This form can turn off mail while the tag keeps its own choice.
+    // Turning off mail on a browser form requires the built-in protection, even with an older Turnstile key.
     e.post(
         Some(&w),
         &format!("/verwaltung/api/ways/{id}"),
@@ -1776,11 +1777,9 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
         json!({"email": "d@example.test", "consent": true, "turnstile": "gut"}),
     )
     .await;
-    let response = r.ok();
-    assert_eq!(response["immediate"], true);
-    assert_eq!(response["sofort"], true);
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
     assert!(e.st.tag(tag).await.unwrap().bestaetigungsmail);
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
 
     // Customer separation: another customer's admin does not see or change the way.
     let fremd = e.mit_rechten("Lesen", &["kontakte.lesen"]).await;
@@ -2181,7 +2180,7 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
     assert_eq!(e.zahl("SELECT COUNT(*) FROM tag_anmeldungen").await, 0);
     e.post(Some(&w), &publish, json!({})).await.ok();
 
-    // The form's own switch: without a mail the entry counts at once.
+    // The form's own switch requires signup protection when there is no confirmation mail.
     let before = e.sent().await.len();
     e.post(
         Some(&w),
@@ -2196,6 +2195,27 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
         json!({"email": "other@example.test", "consent": true}),
     )
     .await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+    assert!(matches!(
+        e.st.contact_by_email("other@example.test").await,
+        Err(store::StoreError::NotFound)
+    ));
+
+    let (_, php_id) = new_way(
+        &e,
+        &w,
+        json!({"name": "PHP Footer", "integration": "php", "publish": true,
+               "confirmation_mail": false, "turnstile": true,
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    )
+    .await;
+    let r = e
+        .signiert(
+            "/api/website/forms",
+            json!({"form_id": php_id, "reader_ip": "198.51.100.8",
+                   "email": "other@example.test", "consent": true, "turnstile": "gut"}),
+        )
+        .await;
     assert_eq!(r.ok()["immediate"], true);
     assert_eq!(e.sent().await.len(), before);
     assert_eq!(
@@ -2234,12 +2254,8 @@ async fn every_entry_stays_in_the_history_with_its_form() {
     let tag = e.tag(&w, "Kurs").await;
     let address = "reader@example.test";
     let (footer, footer_public) = new_way(&e, &w, json!({"name": "Footer"})).await;
-    let (course, course_public) = new_way(
-        &e,
-        &w,
-        json!({"name": "Kursseite", "tag_id": tag, "confirmation_mail": false}),
-    )
-    .await;
+    let (course, course_public) =
+        new_way(&e, &w, json!({"name": "Kursseite", "tag_id": tag})).await;
     for id in [footer, course] {
         e.post(
             Some(&w),
@@ -4381,4 +4397,34 @@ async fn others_are_still_asked_to_confirm() {
             .status,
         "unsubscribed"
     );
+}
+
+#[tokio::test]
+async fn assistant_asks_before_switching_off_the_confirmation_mail() {
+    let e = env().await;
+    let state = "SELECT CAST(bestaetigungsmail AS SIGNED) FROM newsletters WHERE standard = 1";
+    for (tool, mut args) in [
+        (
+            "customer_settings_save",
+            json!({"customer": "Standard", "confirmation_mail": false}),
+        ),
+        ("newsletter_aendern", json!({"bestaetigungsmail": false})),
+    ] {
+        sqlx::query("UPDATE newsletters SET bestaetigungsmail = 1")
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        let (err, d, text) = e.mcp(None, tool, args.clone()).await;
+        assert!(!err, "{tool}: {text}");
+        assert_eq!(d["changed"], false, "{tool}: {text}");
+        assert!(
+            text.contains("Bot-Schutz") || text.contains("Sicherheitsprüfung"),
+            "{text}"
+        );
+        assert_eq!(e.zahl(state).await, 1, "{tool}");
+        args["confirmation_code"] = d["confirmation_code"].clone();
+        let (err, _, text) = e.mcp(None, tool, args).await;
+        assert!(!err, "{tool}: {text}");
+        assert_eq!(e.zahl(state).await, 0, "{tool}");
+    }
 }

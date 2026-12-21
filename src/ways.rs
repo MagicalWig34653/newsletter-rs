@@ -504,13 +504,16 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
                 api_base: Some(format!("{base}{}", crate::signup_guard::API_PATH)),
             }),
         ),
-        (None, true, Some(key)) => (
-            Some(widget(key, None)),
-            Some(CheckScript {
-                src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit".into(),
-                api_base: None,
-            }),
-        ),
+        (None, true, Some(key)) if way.confirmation_mail || way.integration == Integration::Php => {
+            (
+                Some(widget(key, None)),
+                Some(CheckScript {
+                    src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+                        .into(),
+                    api_base: None,
+                }),
+            )
+        }
         _ => (None, None),
     };
     match way.integration {

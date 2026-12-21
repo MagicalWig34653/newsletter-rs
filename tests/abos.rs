@@ -672,7 +672,7 @@ async fn ein_abo_ohne_zaehlt_weder_beim_spiegeln_noch_beim_abmelden() {
     );
 }
 
-/// `main` brought "no confirmation mail" (opt-in forms), stage C brought one subscription per newsletter.
+/// Immediate signup still creates separate subscriptions after the signup protection passes.
 #[tokio::test]
 async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
     let e = env().await;
@@ -681,8 +681,64 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
         "UPDATE newsletters SET bestaetigungsmail = 0 WHERE mandant_id = 1 AND standard = 1",
     )
     .await;
+    let module = newsletter::signup_guard::Module::of(&e.st, PUBLIC)
+        .await
+        .unwrap();
+    module
+        .save(
+            1,
+            newsletter::signup_guard::Switches {
+                enabled: true,
+                system: true,
+                domain: false,
+                forms: false,
+                form_hosts: vec![],
+            },
+            (None, "web"),
+            e.now(),
+        )
+        .await
+        .unwrap();
+
     let email = "sofort@example.test";
-    let (s, b) = e.anmelden(email, &["praxis", "rezepte"]).await;
+    let signup = async |newsletters: &[&str]| {
+        let headers = [
+            ("content-type", "application/json".to_string()),
+            ("origin", PUBLIC.to_string()),
+        ];
+        let (status, challenge) = e
+            .req(
+                "POST",
+                "/protection/v1/challenge",
+                &headers,
+                json!({"sitekey": "c1-system", "action": "signup"}).to_string(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{challenge}");
+        let challenge: Value = serde_json::from_str(&challenge).unwrap();
+        let task = challenge["challenge"].as_str().unwrap();
+        let bits = challenge["bits"].as_u64().unwrap() as u32;
+        let nonce = (0..)
+            .find(|&n| verification::leading_zero_bits(task, n) >= bits)
+            .unwrap();
+        e.vor(Duration::seconds(2));
+        let (status, solved) = e
+            .req(
+                "POST",
+                "/protection/v1/solve",
+                &headers,
+                json!({"challenge": task, "nonce": nonce}).to_string(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{solved}");
+        let solved: Value = serde_json::from_str(&solved).unwrap();
+        e.post(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": newsletters, "protection": solved["token"]}),
+        )
+        .await
+    };
+    let (s, b) = signup(&["praxis", "rezepte"]).await;
     assert_eq!(s, 200, "{b}");
     assert_eq!(b["sofort"], true, "{b}");
     assert!(e.mails().await.is_empty());
@@ -705,7 +761,7 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
     )
     .await;
     e.vor(Duration::minutes(16));
-    let (s, b) = e.anmelden(email, &["rezepte"]).await;
+    let (s, b) = signup(&["rezepte"]).await;
     assert_eq!(s, 200, "{b}");
     assert_eq!(
         e.abo(email, "rezepte").await.as_deref(),

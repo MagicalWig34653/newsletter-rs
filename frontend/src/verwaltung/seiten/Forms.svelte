@@ -195,9 +195,11 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    const configureTurnstile = confirmationMail || integration === 'php';
     const payload = {
       name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null, turnstile_secret_key: secretKey.trim() || null,
+      turnstile: configureTurnstile && turnstile, turnstile_site_key: siteKey.trim() || null,
+      turnstile_secret_key: configureTurnstile ? secretKey.trim() || null : null,
       ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
@@ -433,33 +435,43 @@
           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
           disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
-        <div class="flex flex-col gap-1.5">
-          <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
-            <span class="flex items-center gap-2">
-              <Switch.Root
-                id="form-turnstile"
-                bind:checked={turnstile}
-                aria-labelledby="form-turnstile-label"
-                aria-describedby="form-turnstile-hint"
-                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
-              >
-                <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
-              </Switch.Root>
-              <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
-            </span>
+        {#if !confirmationMail}
+          <Alert art="warnung">
+            Ohne Bestätigungs-Mail braucht das Formular eine bestandene Sicherheitsprüfung.
+            Aktivieren Sie in den Einstellungen den Schutz für „Formulare auf Ihrer Website“
+            und übernehmen Sie den neuen Code in Ihre Website.
+            {#if integration === 'php'}Wenn Sie Cloudflare Turnstile für dieses Formular verwenden, kann es die Prüfung übernehmen.{/if}
+          </Alert>
+        {/if}
+        {#if confirmationMail || integration === 'php'}
+          <div class="flex flex-col gap-1.5">
+            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
+              <span class="flex items-center gap-2">
+                <Switch.Root
+                  id="form-turnstile"
+                  bind:checked={turnstile}
+                  aria-labelledby="form-turnstile-label"
+                  aria-describedby="form-turnstile-hint"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                >
+                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
+                </Switch.Root>
+                <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
+              </span>
+            </div>
+            <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
+              {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Cloudflare Turnstile ist für dieses Formular ausgeschaltet.'}
+            </p>
           </div>
-          <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
-            {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
-          </p>
-        </div>
-        {#if turnstile}
-          <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
-            <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
-          </Field>
-          <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
-            <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
-          </Field>
+          {#if turnstile}
+            <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
+              <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
+            </Field>
+            <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
+              <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
+            </Field>
+          {/if}
         {/if}
         {#if step === 'create'}
           <div class="flex flex-col gap-1.5">

@@ -2746,3 +2746,18 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Entscheidung:** Nach dem Anklicken eines Bausteins stehen seine Einstellungen oben in der linken Spalte, und die
   Ansicht holt sie ins Bild; Mail und Werkzeugspalte bleiben am Rechner beim Blättern stehen. **Grund:** Am Rechner
   (1280 × 800) lagen die Einstellungen unterhalb des Fensters, am Handy oberhalb (Befund B1).
+
+## 2026-12-21 – Mail-Grenze je Kunde und Absenderadresse (Karte A1CBBC55)
+
+- **Entscheidung:** 200 je Kunde und 30 je Absenderadresse (IPv6 je /64) pro Stunde, im Speicher gezählt.
+  Die beiden Zähler werden gemeinsam belastet. Über der Grenze gibt es einen sichtbaren Hinweis.
+- **Grund:** Ein Kunde oder eine Quelle soll die Anmeldungen anderer Kunden nicht still ausbremsen.
+
+## 2026-12-21 – Sofortige Anmeldung nur mit Sicherheitsprüfung (Karte 95C253B5)
+
+- **Entscheidung:** Das Abschalten der Bestätigungs-Mail bleibt möglich. Gehostete Anmeldeseiten und
+  HTML-Formulare brauchen in diesem Fall eine bestandene Prüfung des vorhandenen Torwache-Moduls
+  (Karte C613767C). Bei der PHP-Anbindung bleibt die vorhandene Turnstile-Prüfung als Alternative nutzbar.
+  Fehlt die Prüfung, wird die Anmeldung sichtbar abgewiesen. Der Assistent fragt vor dem Abschalten nach.
+- **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
+  automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.

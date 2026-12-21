@@ -360,6 +360,11 @@ fn link_mode(m: &Mandant) -> &str {
 
 type Ergebnis = Result<(String, Value), String>;
 
+/// Shown before the assistant switches the confirmation mail off.
+const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelten sofort. \
+     Schalten Sie für die Anmeldeseite unter „Schutz vor automatischen Anmeldungen“ die Sicherheitsprüfung ein. \
+     Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
+
 impl Server {
     /// Liest JSON-RPC-Zeilen von `ein` und schreibt die Antworten nach `aus`, bis `ein` endet.
     pub async fn run<R, W>(&self, ein: R, mut aus: W) -> std::io::Result<()>
@@ -888,6 +893,15 @@ impl Server {
             }
         }
         let id = self.newsletter_waehlen(&umfang, a).await?;
+        if mail == Some(false)
+            && let Some(answer) = customers::ask(
+                MAIL_OFF_WARNING.into(),
+                &format!("newsletter {id}\n{MAIL_OFF_WARNING}"),
+                a,
+            )
+        {
+            return answer;
+        }
         crate::newsletter::aendern(
             &self.store,
             id,
@@ -1854,7 +1868,8 @@ fn werkzeuge() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
                 "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"},
-                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"}
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"},
+                "confirmation_code": {"type": "string", "description": "Code aus der Rückfrage, erst nach dem Ja der Person (nur beim Abschalten der Bestätigungs-Mail)"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }

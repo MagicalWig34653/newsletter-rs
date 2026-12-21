@@ -191,6 +191,14 @@
             wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
           />
           {#if mailLink(d)}<a class="-mt-2 self-start text-sm underline underline-offset-2" href={mailLink(d)}>Text der Bestätigungs-Mail bearbeiten</a>{/if}
+          {#if !mailAn}
+            <Meldung art="warnung">
+              Ohne Bestätigungs-Mail braucht die Anmeldeseite eine bestandene Sicherheitsprüfung.
+              Schalten Sie diese für jede verwendete Adresse unter
+              <a class="underline underline-offset-2" href="#schutz">Schutz vor automatischen Anmeldungen</a>
+              ein. Bis dahin werden dort Anmeldungen abgewiesen.
+            </Meldung>
+          {/if}
           <Feld id="farbe" titel="Akzentfarbe" hinweis="Farbe der Knöpfe und Verweise. Im Farbfeld wählen oder als Code eintragen, z. B. #0054a3." fehler={farbfehler}>
             <div class="flex items-center gap-2">
               <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={wahlfarbe} oninput={(e) => (f.akzentfarbe = e.currentTarget.value)} />

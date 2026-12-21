@@ -37,7 +37,7 @@ pub struct Options {
     pub installation: Arc<crate::installation::Installation>,
     /// Anmeldungen je IP und Minute.
     pub signup_limit: u32,
-    /// Bestätigungs- und Abmelde-Link-Mails insgesamt je Stunde (Schutz des Postausgangs).
+    /// Confirmation and link mail requests per customer and hour.
     pub mail_limit_per_hour: u32,
     pub clock: Clock,
     /// Öffentlicher MCP-Endpunkt `/mcp` mit OAuth; antwortet 404, solange der Schalter der Installation aus ist.
@@ -124,8 +124,6 @@ pub(crate) struct App {
     limiter: Mutex<HashMap<String, (DateTime<Utc>, u32)>>,
     /// Sperren nach gescheiterten Anmeldungen.
     pub(crate) sperren: crate::sperre::Sperren,
-    /// Beginn des aktuellen Stundenfensters und Zahl der Anfragen mit möglicher Mail darin.
-    mail_window: Mutex<(DateTime<Utc>, u32)>,
     /// Erledigte Mail-Aktionen der Verwaltung gegen doppelte Klicks (siehe `mailfrage`).
     pub(crate) mail_klicks: crate::mailfrage::Klicks,
 }
@@ -204,7 +202,6 @@ pub fn router(o: Options) -> Router {
         outbox,
         limiter: Mutex::new(HashMap::new()),
         sperren: Default::default(),
-        mail_window: Mutex::new((DateTime::<Utc>::MIN_UTC, 0)),
         mail_klicks: Default::default(),
     });
     // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
@@ -978,35 +975,66 @@ impl App {
         window: chrono::Duration,
         now: DateTime<Utc>,
     ) -> bool {
-        let mut m = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
-        if m.len() > 10_000 {
-            m.retain(|_, (start, _)| now - *start < chrono::Duration::hours(1));
-        }
-        let e = m.entry(key.to_string()).or_insert((now, 0));
-        if now - e.0 >= window {
-            *e = (now, 0);
-        }
-        e.1 += 1;
-        e.1 <= limit
+        self.reserve(std::iter::once((key, limit)), window, 1, now)
     }
 
-    /// Gesamtgrenze für Bestätigungs- und Abmelde-Link-Mails je Stunde (feste Stundenfenster).
-    /// Gezählt wird jede gültige Anfrage, ob daraus eine Mail wird oder nicht; so bleibt die Antwort
-    /// für bekannte und unbekannte Adressen gleich.
-    pub(crate) fn allow_mail(&self, now: DateTime<Utc>) -> bool {
-        let mut w = self.mail_window.lock().unwrap_or_else(|e| e.into_inner());
-        if now - w.0 >= chrono::Duration::hours(1) {
-            *w = (now, 0);
+    fn reserve<'a>(
+        &self,
+        limits: impl Iterator<Item = (&'a str, u32)> + Clone,
+        window: chrono::Duration,
+        count: u32,
+        now: DateTime<Utc>,
+    ) -> bool {
+        let mut counters = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
+        if counters.len() > 10_000 {
+            counters.retain(|_, (start, _)| now - *start < chrono::Duration::hours(1));
         }
-        w.1 += 1;
-        if w.1 == self.o.mail_limit_per_hour + 1 {
-            tracing::warn!(
-                "Gesamtgrenze von {} Bestätigungs-/Link-Mails je Stunde erreicht",
-                self.o.mail_limit_per_hour
-            );
+        let current = |(start, used)| if now - start < window { used } else { 0 };
+        if limits.clone().any(|(key, limit)| {
+            let used = counters.get(key).copied().map_or(0, current);
+            count > limit.saturating_sub(used)
+        }) {
+            return false;
         }
-        w.1 <= self.o.mail_limit_per_hour
+        for (key, _) in limits {
+            let counter = counters.entry(key.to_string()).or_insert((now, 0));
+            *counter = match *counter {
+                (start, used) if now - start < window => (start, used + count),
+                _ => (now, count),
+            };
+        }
+        true
     }
+
+    /// Charge all possible mails in a request against both limits together, regardless of the address.
+    /// Unscoped account-link requests share their own budget, separate from customer signups.
+    pub(crate) fn allow_mails(
+        &self,
+        customer: Option<u64>,
+        source: &str,
+        count: usize,
+        now: DateTime<Utc>,
+    ) -> bool {
+        let source_key = format!("mails-from {source}");
+        let customer_key = format!("mails-for {customer:?}");
+        let limits = [
+            (source_key.as_str(), 30),
+            (customer_key.as_str(), self.o.mail_limit_per_hour),
+        ];
+        self.reserve(
+            limits.into_iter(),
+            chrono::Duration::hours(1),
+            u32::try_from(count).unwrap_or(u32::MAX),
+            now,
+        )
+    }
+}
+
+fn mails_exhausted() -> Response {
+    api(
+        StatusCode::TOO_MANY_REQUESTS,
+        json!({"fehler": "zuviele", "retry": "hour"}),
+    )
 }
 
 async fn signup(
@@ -1062,10 +1090,21 @@ async fn signup(
     } else {
         Way::System
     };
-    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now).await {
+    let immediate = match signup_immediate(&a, kunde.id).await {
+        Ok(mode) => mode,
+        Err(response) => return response,
+    };
+    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now, immediate).await {
         return r;
     }
-    store_signup(&a, &kunde, wahl, email, source, ip, now).await
+    let input = SignupInput {
+        email,
+        source,
+        consent_version: String::new(),
+        ip,
+        now,
+    };
+    store_signup(&a, &kunde, wahl, input, immediate).await
 }
 
 const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
@@ -1085,9 +1124,15 @@ async fn protection_check(
     way: Way,
     token: &str,
     now: DateTime<Utc>,
+    required: bool,
 ) -> Result<(), Response> {
     match a.protection().await?.check(customer, way, token, now).await {
-        Verdict::NotProtected | Verdict::Passed => Ok(()),
+        Verdict::Passed => Ok(()),
+        Verdict::NotProtected if !required => Ok(()),
+        Verdict::NotProtected => Err(api(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"fehler": ANMELDUNG_GESTOERT}),
+        )),
         Verdict::Rejected => Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": PROTECTION_FAILED, "feld": "protection", "message": PROTECTION_FAILED, "field": "protection"}),
@@ -1317,22 +1362,26 @@ fn check_signup(b: &SignupBody) -> Result<(String, String), Response> {
     Ok((email, check_einwilligung(b)?))
 }
 
-/// Speichert die Anmeldung und verschickt je Newsletter eine Bestätigungs-Mail im Hintergrund.
+async fn signup_immediate(a: &App, customer: u64) -> Result<bool, Response> {
+    crate::newsletter::bestaetigungsmail(&a.o.store.fuer(customer))
+        .await
+        .map(|confirmation_mail| !confirmation_mail)
+        .map_err(|error| failure("Read signup confirmation setting", error))
+}
+
+/// Stores a signup and sends the confirmation messages in the background.
 async fn store_signup(
     a: &App,
     kunde: &Mandant,
     wahl: Vec<Newsletter>,
-    email: String,
-    source: String,
-    ip: String,
-    now: DateTime<Utc>,
+    input: SignupInput,
+    sofort: bool,
 ) -> Response {
+    if !a.allow_mails(Some(kunde.id), &limit_key(&input.ip), wahl.len(), input.now) {
+        return mails_exhausted();
+    }
     let page = Some(pending_page(a, kunde, &wahl).await);
     let st = a.o.store.fuer(kunde.id);
-    let sofort = match crate::newsletter::bestaetigungsmail(&st).await {
-        Ok(mail) => !mail,
-        Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
-    };
     let wahl = wahl
         .into_iter()
         .map(|n| {
@@ -1340,16 +1389,9 @@ async fn store_signup(
             (n, consent)
         })
         .collect();
-    let input = SignupInput {
-        email,
-        source,
-        // Je Newsletter seine eigene Version, siehe `signup_abos`.
-        consent_version: String::new(),
-        ip,
-        now,
-    };
     let address = input.email.clone();
     let label = input.source.clone();
+    let now = input.now;
     match signup_and_mail(a, kunde, wahl, input, sofort, None).await {
         Ok(()) => {
             let entry = crate::entries::Entry {
@@ -1372,13 +1414,11 @@ async fn store_signup(
 async fn signup_and_mail(
     a: &App,
     kunde: &Mandant,
-    mut wahl: Vec<(Newsletter, String)>,
+    wahl: Vec<(Newsletter, String)>,
     input: SignupInput,
     immediate: bool,
     form_base: Option<&str>,
 ) -> Result<(), StoreError> {
-    // The global limit counts per mail; what exceeds it is dropped silently (same answer).
-    wahl.retain(|_| a.allow_mail(input.now));
     if wahl.is_empty() {
         return Ok(());
     }
@@ -1556,12 +1596,9 @@ async fn website_protection(
     now: DateTime<Utc>,
 ) -> Result<bool, Response> {
     let module = a.protection().await?;
-    if module.sitekey(customer, Way::Forms).is_none() {
-        module.check(customer, Way::Forms, "", now).await;
-        return Ok(false);
-    }
-    match module.check(customer, Way::Forms, answer.trim(), now).await {
-        Verdict::NotProtected | Verdict::Passed => Ok(true),
+    match module.check(customer, Way::Forms, answer, now).await {
+        Verdict::Passed => Ok(true),
+        Verdict::NotProtected => Ok(false),
         Verdict::Rejected => Err(form_field_error("turnstile", PROTECTION_FAILED)),
         Verdict::Unavailable => Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed)),
     }
@@ -1642,7 +1679,18 @@ async fn website_signup(
         }
         Err(r) => return r,
     }
-    store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
+    let immediate = match signup_immediate(&a, kunde.id).await {
+        Ok(mode) => mode,
+        Err(response) => return response,
+    };
+    let input = SignupInput {
+        email,
+        source,
+        consent_version: String::new(),
+        ip,
+        now,
+    };
+    store_signup(&a, &kunde, vec![newsletter], input, immediate).await
 }
 
 /// Eintragung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Nach der
@@ -1723,6 +1771,9 @@ async fn website_preregister(
         ip,
         now,
     };
+    if !a.allow_mails(Some(kunde.id), &limit_key(&v.ip), 1, now) {
+        return mails_exhausted();
+    }
     let address = v.email.clone();
     let label = v.quelle.clone();
     match store_interest(&a, &kunde, &tag, v, None).await {
@@ -1750,9 +1801,6 @@ async fn store_interest(
     v: crate::tags::Vormerkung,
     form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
-    if !a.allow_mail(v.now) {
-        return Ok(!tag.bestaetigungsmail);
-    }
     let st = a.o.store.fuer(kunde.id);
     let email = v.email.clone();
     match st.public_entry(tag, &v).await? {
@@ -1944,6 +1992,13 @@ fn form_error(status: StatusCode, message: &str) -> Response {
     api(status, json!({"message": message, "fehler": message}))
 }
 
+fn form_mails_exhausted() -> Response {
+    form_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Zurzeit gehen zu viele Anmeldungen ein. Bitte versuchen Sie es in einer Stunde noch einmal.",
+    )
+}
+
 fn form_field_error(field: &str, message: &str) -> Response {
     api(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -1992,6 +2047,12 @@ async fn submit_way(
             Ok(checked) => checked,
             Err(r) => return r,
         };
+    if !protected
+        && !way.confirmation_mail
+        && (way.integration == crate::ways::Integration::Domain || !way.turnstile)
+    {
+        return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
+    }
     if !protected && way.turnstile {
         let access = crate::website::Zugang {
             schluessel: String::new(),
@@ -2026,7 +2087,10 @@ async fn submit_way(
             .into_iter()
             .filter(|n| n.standard == 1)
             .map(|n| (n, format!("weg-{}", way.public_id)))
-            .collect();
+            .collect::<Vec<_>>();
+        if !a.allow_mails(Some(customer.id), &limit_key(&ip), wahl.len(), now) {
+            return form_mails_exhausted();
+        }
         let input = SignupInput {
             email,
             source: clean_source(&way.name),
@@ -2062,6 +2126,9 @@ async fn submit_way(
         ip,
         now,
     };
+    if !a.allow_mails(Some(customer.id), &limit_key(&record.ip), 1, now) {
+        return form_mails_exhausted();
+    }
     match store_interest(a, customer, &tag, record, way.confirm_base().as_deref()).await {
         Ok(immediate) => {
             let entry = form_entry(&way, &address, Some(&tag.name), now);
@@ -2159,10 +2226,8 @@ async fn unsubscribe_link(
 ) -> Response {
     // Eigener Zähler mit derselben Grenze wie bei der Anmeldung.
     let now = (a.o.clock)();
-    let key = format!(
-        "abmeldelink {}",
-        limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()))
-    );
+    let source = limit_key(&client_ip(&headers, peer, &a.o.installation.proxys()));
+    let key = format!("abmeldelink {source}");
     if !a.allow(&key, now) {
         return api(StatusCode::TOO_MANY_REQUESTS, json!({"fehler": "zuviele"}));
     }
@@ -2177,13 +2242,13 @@ async fn unsubscribe_link(
             json!({"fehler": INVALID_EMAIL, "feld": "email"}),
         );
     };
-    if !a.allow_mail(now) {
-        return sent();
-    }
     let kunde = match a.customer_of(&host, &b.kunde).await {
         Ok(m) => m,
         Err(r) => return r,
     };
+    if !a.allow_mails(Some(kunde.id), &source, 1, now) {
+        return mails_exhausted();
+    }
     match a
         .o
         .store

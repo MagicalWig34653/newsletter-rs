@@ -560,7 +560,8 @@ impl Module {
             .blocking(move |g| g.verify(&secret, &token, ACTION, now))
             .await
         {
-            Ok(_) => Verdict::Passed,
+            Ok(confirmation) if confirmation.checked => Verdict::Passed,
+            Ok(_) => Verdict::NotProtected,
             Err(Reason::Unavailable) => Verdict::Unavailable,
             Err(_) => Verdict::Rejected,
         }
