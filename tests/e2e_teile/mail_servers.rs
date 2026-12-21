@@ -1,10 +1,11 @@
-//! Shared mail servers against the running program (card E452AA2C): the operator creates one once, releases it with
-//! a sender of the customer, the assistant makes it the default and automatic mails really go out over it.
+//! One default mail server for all newsletters, another one assigned per newsletter, against the running program
+//! (card 9BF35111): the operator creates a second server once, the assistant assigns it, and the automatic mails of
+//! that newsletter really go out over it.
 
 use super::*;
 
 #[tokio::test]
-async fn ms_shared_server_sends_automatic_mails_with_the_customers_sender() {
+async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let smtp = env("E2E_SMTP_ADDR");
@@ -13,21 +14,24 @@ async fn ms_shared_server_sends_automatic_mails_with_the_customers_sender() {
         .v_post(
             &chef,
             "mailserver",
-            json!({"global": true, "bezeichnung": "Versand-Postfach", "host": host,
-                "port": port.parse::<u16>().unwrap(), "tls": "none", "absender_name": "Beispielpraxis",
-                "absender_adresse": "versand@example.test",
-                "customers": [{"customer_id": 1, "released": true, "sender_name": "Beispielpraxis Nord",
-                    "sender_address": "nord@example.test", "reply_to": ""}]}),
+            json!({"bezeichnung": "Vereins-Postfach", "host": host,
+                "port": port.parse::<u16>().unwrap(), "tls": "none", "absender_name": "Beispielpraxis Nord",
+                "absender_adresse": "nord@example.test"}),
         )
         .await;
     assert_eq!(s, 200, "{created}");
+    // A second server is not the default by itself.
+    let (_, l) = app.v_get(&chef, "mailserver").await;
+    assert_eq!(l["assignment"], json!(null), "{l}");
 
     let mut mcp = app.mcp(&[]);
-    let (err, text, _) = mcp.werkzeug("mail_server_default", json!({"name": "Versand-Postfach"}));
+    let (err, text, _) = mcp.werkzeug("mail_server_assign", json!({"name": "Vereins-Postfach"}));
     assert!(!err, "{text}");
+    let (_, l) = app.v_get(&chef, "mailserver").await;
+    assert_eq!(l["assignment"], created["id"], "{l}");
 
-    // The confirmation and the welcome mail use the shared server's release for this customer.
-    let reader = unique("shared");
+    // The confirmation and the welcome mail go over the assigned server, with its sender.
+    let reader = unique("assigned");
     let welcome = app.subscribe(&reader).await;
     let from = app.mail_headers(&welcome).await["From"][0]
         .as_str()
@@ -35,7 +39,11 @@ async fn ms_shared_server_sends_automatic_mails_with_the_customers_sender() {
         .to_string();
     assert!(from.contains("nord@example.test"), "{from}");
 
-    // While it is the default it cannot be deleted.
-    let (err, text, _) = mcp.werkzeug("mail_server_delete", json!({"name": "Versand-Postfach"}));
-    assert!(err && text.contains("Standard"), "{text}");
+    // While it is assigned it cannot be deleted; the default neither.
+    let (err, text, _) = mcp.werkzeug("mail_server_delete", json!({"name": "Vereins-Postfach"}));
+    assert!(err && text.contains("Benutzung"), "{text}");
+    let (err, text, _) = mcp.werkzeug("mail_server_assign", json!({"default": true}));
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("mail_server_delete", json!({"name": "Vereins-Postfach"}));
+    assert!(!err, "{text}");
 }

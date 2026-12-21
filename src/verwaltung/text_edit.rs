@@ -4,7 +4,7 @@
 //! `open` marks the mail and keeps it as a preview of the person; `/verwaltung/text-edit/{token}` serves it for a
 //! frame the page may reach into (same origin, still no scripts). `apply` writes the changed places back.
 
-use super::{fehler, koerper, ok, stored_preview, tor, vorschau_merken};
+use super::{fehler, koerper, ok, stored_html, tor, vorschau_merken};
 use crate::text_edit::{self, Changes};
 use crate::web::St;
 use axum::body::Bytes;
@@ -46,7 +46,7 @@ pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
 }
 
 pub(super) async fn page(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
-    let html = match stored_preview(&a, &h, &token).await {
+    let html = match stored_html(&a, &h, &token).await {
         Ok(h) => h,
         Err(r) => return r,
     };

@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Entwurfsansicht: Ändert man den Entwurf nach der Test-Mail, steht dabei, dass der bisherige Code nicht mehr gilt und
+  eine neue Test-Mail nötig ist. Im Kopf steht der Speicherstand nur noch einmal (daneben „Im Protokoll ansehen“).
 - Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
   Dialog nennt die Anzahl und die Adressen und erklärt den Unterschied zum Abmelden. Gelöscht werden die Adresse mit
   Abos, Tags, Verlauf, Einwilligungsnachweis, offenen Bestätigungen und Vormerkungen; Berichte behalten nur Zahlen,
@@ -14,6 +16,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nur auf, wer sie beim „Empfänger hinzufügen“ ausdrücklich aufhebt. Neues Recht „Empfänger endgültig löschen“ (bei
   bestehenden Kunden für die Gruppen, die Gruppen verwalten dürfen). Der Assistent kann dasselbe mit
   `contact_delete`. Neue Tabelle `blocked_addresses`; ein älteres Abbild ignoriert sie und die Sperre.
+- Empfänger löschen, nach der Abnahme: Die Sperre gilt auch für „Adresse ändern“ (Hinweis statt Mail, Aufheben nur
+  bewusst durch wer löschen darf), und ein Bestätigungs-Link für eine inzwischen gesperrte Adresse gilt nicht mehr. Beim
+  Löschen aller Treffer eines Filters wird nichts gelöscht, wenn inzwischen mehr Empfänger passen als bestätigt. Auf der
+  Seite eines Empfängers ist „Löschen“ jetzt hervorgehoben und „Empfänger abmelden“ zurückgenommen.
 - Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
@@ -26,6 +32,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ablegen aufnehmen. Die Seite eines Bildes nennt immer, wie es hochgeladen wurde.
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
+- Intern: Die Bytes der Medien laufen über eine Speicherschicht (Schnittstelle mit der Umsetzung „Datenbank“, Migration
+  0056). Für Nutzer ändert sich nichts; eine zweite Umsetzung (Datei-Ablage, S3) ist nicht gebaut.
 
 - Empfänger im Entwurf in drei Fächern: „Muss alle haben“, „Muss mindestens einen haben“ und „Darf keinen haben“, zum
   Beispiel „A und (B oder C), aber nicht D“. Die Zahl im Entwurf, die Liste und der Versand nutzen dieselbe Regel.
@@ -35,6 +43,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
+- Mailserver: Es gibt genau einen Standard für alle Newsletter. Einem Newsletter lässt sich unter „Mailserver“ mit
+  „Dieser Newsletter versendet über“ ein anderer zuweisen; ohne Zuweisung gilt der Standard. Anlegen, Ändern, Löschen
+  und den Standard wählen darf nur, wer alle Newsletter verwaltet. Die Auswahl „Versenden über“ im Entwurf und
+  „Mailserver einem anderen Kunden zuweisen“ entfallen; „Für mehrere Kunden“ samt Freigabe und eigenem Absender je
+  Kunde ebenso. Beim Update verschickt jeder Newsletter weiter über denselben Server mit demselben Absender (ein
+  eigener Absender auf einem gemeinsamen Server wird ein eigener Eintrag). Assistent: neu `mail_server_assign`,
+  `mail_server_share` entfällt.
+- Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
+  wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
+  Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
+  Tag-Auswahl schließt Escape zuerst die Vorschlagsliste. Alte Links mit „zustellbar“ zeigen „Zustellbarkeit: …“.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.

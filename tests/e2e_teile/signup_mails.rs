@@ -43,10 +43,10 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
         .await;
     assert_eq!(status, 422, "{v}");
     assert_eq!(v["feld"], "text", "{v}");
-    assert!(
-        v["fehler"].as_str().unwrap().contains("{{confirm_link}}"),
-        "{v}"
-    );
+    // The message names the link in words, not as a code.
+    let msg = v["fehler"].as_str().unwrap();
+    assert!(msg.contains("Bestätigungslink"), "{v}");
+    assert!(!msg.contains("{{"), "{v}");
     let (status, v) = app
         .v_post(
             &chef,
@@ -318,7 +318,7 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
         "signup_mail_save",
         json!({"kind": "confirm", "subject": subject, "text": "Ohne Link"}),
     );
-    assert!(err && text.contains("{{confirm_link}}"), "{text}");
+    assert!(err && text.contains("Bestätigungslink"), "{text}");
     let (err, text, _) = mcp.werkzeug(
         "signup_mail_save",
         json!({"kind": "confirm", "subject": subject, "text": "Bitte hier klicken:\n{{confirm_link}}"}),
@@ -358,7 +358,209 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
     );
     assert!(!err, "{text}");
     assert_eq!(mail["state"], "default", "{mail}");
+
+    // The own text stays among the earlier versions and comes back as a change to test and publish.
+    let (err, text, mail) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
+    assert!(!err, "{text}");
+    assert!(text.contains("Frühere Fassungen"), "{text}");
+    let version = mail["versions"][0]["id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{mail}"));
+    let (err, text, mail) = mcp.werkzeug(
+        "signup_mail_restore",
+        json!({"kind": "confirm", "version": version}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(mail["state"], "draft", "{mail}");
+    assert_eq!(mail["draft"]["subject"], subject, "{mail}");
+    let (err, text, _) = mcp.werkzeug(
+        "signup_mail_restore",
+        json!({"kind": "confirm", "version": 999_999_999u64}),
+    );
+    assert!(err, "unknown version: {text}");
+
     let (err, text, mail) = mcp.werkzeug("signup_mail_welcome", json!({"enabled": false}));
     assert!(!err, "{text}");
     assert_eq!(mail["enabled"], false, "{mail}");
+}
+
+#[tokio::test]
+async fn signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+    let save = |subject: &str, revision: Option<&Value>| {
+        let mut b = json!({"subject": subject, "text": "Bitte klicken:\n{{confirm_link}}"});
+        if let Some(r) = revision {
+            b["revision"] = r.clone();
+        }
+        b
+    };
+    let publish = async |subject: &str| {
+        let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        let (status, v) = app
+            .v_post(
+                &chef,
+                &format!("signup-mails/{key}"),
+                save(subject, Some(&v["revision"])),
+            )
+            .await;
+        assert_eq!(status, 200, "{v}");
+        for step in ["test", "publish"] {
+            let (status, v) = app
+                .v_post(&chef, &format!("signup-mails/{key}/{step}"), json!({}))
+                .await;
+            assert_eq!(status, 200, "{step}: {v}");
+        }
+    };
+    let first = format!("Erste Fassung {}", &unique("v")[..8]);
+    let second = format!("Zweite Fassung {}", &unique("v")[..8]);
+    publish(&first).await;
+    publish(&second).await;
+
+    // "Publish" keeps the previous own text, "back to default" the current one; nothing is lost.
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/reset"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "default", "{v}");
+    let versions = v["versions"].as_array().unwrap_or_else(|| panic!("{v}"));
+    let subjects: Vec<&str> = versions
+        .iter()
+        .map(|x| x["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(subjects, [second.as_str(), first.as_str()], "{v}");
+    assert!(
+        versions[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Bitte klicken"),
+        "{v}"
+    );
+    assert!(versions[0]["published_at"].is_string(), "{v}");
+
+    // Restoring puts the version into the editor as a change; readers keep the default until test and publish.
+    let id = versions[1]["id"].as_u64().unwrap();
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/restore"),
+            json!({"version": id}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["state"], "draft", "{v}");
+    assert_eq!(v["draft"]["subject"], first, "{v}");
+    assert_eq!(v["draft_tested"], false, "{v}");
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/restore"),
+            json!({"version": 999_999_999u64}),
+        )
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert!(
+        v["fehler"].as_str().unwrap().contains("gibt es nicht mehr"),
+        "{v}"
+    );
+
+    // Two people on the same mail: the later save with the old state is refused with who changed it.
+    let (_, seen) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let other = app.verwalter(&["Verwaltung"]).await;
+    let (status, v) = app
+        .v_post(
+            &other,
+            &format!("signup-mails/{key}"),
+            save("Von der Kollegin", Some(&seen["revision"])),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            save("Meine Fassung", Some(&seen["revision"])),
+        )
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["conflict"], true, "{v}");
+    assert!(v["fehler"].as_str().unwrap().contains("inzwischen"), "{v}");
+    // "Keep mine" saves without the check.
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            save("Meine Fassung", None),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["draft"]["subject"], "Meine Fassung", "{v}");
+}
+
+#[tokio::test]
+async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_off() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let key = newsletter_key(&app, &chef, "confirm").await;
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"impressum_url": "", "datenschutz_url": ""}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(
+        v["missing_legal"],
+        json!(["Impressum", "Datenschutzerklärung"]),
+        "{v}"
+    );
+    assert_eq!(v["sent"], true, "{v}");
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"impressum_url": "https://praxis.example.test/impressum", "datenschutz_url": ""}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    assert!(!err, "{text}");
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    assert_eq!(v["missing_legal"], json!(["Datenschutzerklärung"]), "{v}");
+    assert_eq!(v["sent"], false, "{v}");
+    let (_, list) = app.v_get(&chef, "signup-mails").await;
+    assert!(
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["kind"] == "confirm" || m["kind"] == "welcome")
+            .all(|m| m["sent"] == false),
+        "the welcome mail does not go out either: {list}"
+    );
+    // System mail and pages are not affected by the switch.
+    assert!(
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["kind"] != "confirm" && m["kind"] != "welcome")
+            .all(|m| m["sent"] == true),
+        "{list}"
+    );
+    let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
+    assert!(!err, "{text}");
+    assert!(text.contains("geht gerade nicht raus"), "{text}");
+    assert!(text.contains("Im Fuß fehlt Datenschutzerklärung"), "{text}");
+
+    // The switch in the settings leads to the text of this mail.
+    let (status, v) = app.v_get(&chef, "einstellungen").await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["confirm_mail"], key, "{v}");
 }

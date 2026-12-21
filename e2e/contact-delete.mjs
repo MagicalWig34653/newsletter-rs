@@ -100,10 +100,20 @@ await dialog().waitFor({ state: 'detached' });
 await chosen(3);
 assert.equal(contacts(), people.length, 'cancelling deletes nothing');
 
-// ---------------------------------------------------------------- No connection: nothing gone, ticks stay
-await p.route('**/verwaltung/api/contacts/delete', (route) => route.abort());
+// ---------------------------------------------------------------- While deleting, then no connection: nothing gone, ticks stay
+let release;
+const held = new Promise((r) => (release = r));
+await p.route('**/verwaltung/api/contacts/delete', async (route) => {
+  await held;
+  await route.abort();
+});
 await button('Löschen', bar()).click();
 await button('3 Empfänger endgültig löschen', dialog()).click();
+const busy = button('Wird gelöscht …', dialog());
+await busy.waitFor();
+assert.ok(await busy.isDisabled(), 'no second click while deleting');
+await images('deleting');
+release();
 await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
 await images('error');
 await button('Abbrechen', dialog()).click();
@@ -149,7 +159,23 @@ assert.equal(Number(sql('SELECT COUNT(*) FROM blocked_addresses')), 2);
 await row(david).click();
 await h1(p, david);
 await button('Löschen').waitFor();
+// The final action weighs more than the reversible one: "Löschen" filled red, "Empfänger abmelden" only outlined.
+assert.match(await button('Löschen').getAttribute('class'), /bg-destructive/);
+assert.doesNotMatch(await button('Empfänger abmelden').getAttribute('class'), /bg-destructive/);
 await images('detail');
+
+// A blocked address does not become someone's new address unless the block is lifted on purpose.
+await button('Adresse ändern').click();
+await dialog().getByLabel('Neue E-Mail-Adresse').fill(anna);
+await button('Bestätigungs-Mail senden', dialog()).click();
+await dialog().getByText(`${anna} wurde gelöscht und gesperrt`, { exact: false }).waitFor();
+await button('Sperre aufheben und Mail senden', dialog()).waitFor();
+await images('change-blocked');
+await button('Abbrechen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+assert.equal(Number(sql('SELECT COUNT(*) FROM contacts WHERE request_email IS NOT NULL')), 0, 'nothing waits for the blocked address');
+assert.equal(known(anna), false);
+assert.equal(Number(sql('SELECT COUNT(*) FROM blocked_addresses')), 2, 'the block stays');
 await button('Löschen').click();
 await dialog().getByRole('heading', { name: 'Empfänger löschen?' }).waitFor();
 await dialog().getByText(david, { exact: true }).waitFor();
@@ -189,6 +215,13 @@ await m.goto(`${BASE}/verwaltung/empfaenger`);
 await m.getByRole('link', { name: /^emma\.wagner@example\.test/ }).filter({ visible: true }).click();
 await h1(m, 'emma.wagner@example.test');
 assert.equal(await m.getByRole('button', { name: 'Löschen' }).count(), 0, 'delete on the page without the right');
+// Changing an address to a blocked one: the notice, but no way to lift the block without the right.
+await m.getByRole('button', { name: 'Adresse ändern', exact: true }).click();
+await m.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(carla);
+await m.getByRole('dialog').getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
+await m.getByRole('dialog').getByText('Die Sperre aufheben darf nur, wer Empfänger löschen darf.').waitFor();
+assert.equal(await m.getByRole('dialog').getByRole('button', { name: 'Sperre aufheben und Mail senden' }).count(), 0);
+await images('change-blocked-no-right', m);
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();

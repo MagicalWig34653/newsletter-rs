@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images text-edit-images shared-mail-server-images editability-images draft-selection-images audit-log-images contact-delete-images media-images rights-images signup-mail-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe mail-editor-images
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images mail-editor-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -83,20 +83,20 @@ text-edit-images: frontend
 contact-delete-images: frontend
 	E2E_ONLY_CONTACT_DELETE=1 CONTACT_DELETE_IMAGES=$(CURDIR)/target/contact-delete-images scripts/e2e.sh
 
-# Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
-# browser test.
-media-images: frontend
-	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
-
 # Mail editor (blocks, image from „Medien“, HTML): all states, 390 px and desktop, light and dark
 # (docs/bilder/mail-editor/, WebP: several pictures are over 200 KB as PNG; needs cwebp), also a browser test.
 mail-editor-images: frontend
 	E2E_ONLY_MAIL_EDITOR=1 MAIL_EDITOR_IMAGES=$(CURDIR)/target/mail-editor-images scripts/e2e.sh
 	mkdir -p docs/bilder/mail-editor
 	for f in target/mail-editor-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/mail-editor/$$(basename "$$f" .png).webp"; done
+# Page „Medien“: all states (390 px and desktop, light and dark) to docs/bilder/media/, also a browser test.
+media-images: frontend
+	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
 
-shared-mail-server-images: frontend
-	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/shared-mail-servers scripts/e2e.sh
+# Mail servers (one default, another one per newsletter): all states (390 px and desktop, light and dark) to
+# docs/bilder/mail-servers/, also a browser test.
+mail-server-images: frontend
+	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/mail-servers scripts/e2e.sh
 
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
@@ -111,7 +111,7 @@ layout-images: frontend
 rights-images: frontend
 	scripts/rights-images.sh
 
-# Page "Anmelde-Mails": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
+# Page "Mails an Leser": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
 signup-mail-images: frontend
 	E2E_ONLY_SIGNUP_MAILS=1 SIGNUP_MAIL_IMAGES=$(CURDIR)/docs/bilder/signup-mails scripts/e2e.sh
 

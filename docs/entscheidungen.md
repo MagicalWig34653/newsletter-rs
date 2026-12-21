@@ -1660,6 +1660,20 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
 
+## 2026-12-21 – Entwurfsansicht nach der Abnahme: Kopf, ungültige Test-Mail, Bilder (Karte 75584588)
+
+- **Entscheidung:** Der Kopf der Entwurfsansicht nennt den Speicherstand einmal. Wer zuletzt gespeichert hat, steht in
+  „Gespeichert … von …“; daneben bleibt nur der Link „Im Protokoll ansehen“ (`ObjectHistory` mit `linkOnly`). Ohne
+  Recht zum Bearbeiten (kein Speicherstand) bleibt „Zuletzt geändert von …“ stehen.
+- **Entscheidung:** Ändert jemand den Entwurf nach einer Test-Mail, springt die Leiste zurück auf „Test-Mail“ und ein
+  Satz sagt warum: „Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken
+  Sie sich eine neue Test-Mail.“ Der Satz gilt nur in der Sitzung, in der geändert wurde, nicht nach dem Neuladen.
+- **Entscheidung:** Die Fußnote der Vorschau („Die Test-Mail vor der Freigabe bleibt Pflicht“) steht nicht bei
+  Personen, die weder testen noch freigeben dürfen.
+- **Entscheidung:** Das Vollbild gibt es auf dem Handy nicht (dort ist der Reiter „Vorschau“ die große Ansicht), also
+  gibt es dazu auch kein Handy-Bild.
+- **Grund:** Befunde M1, M2, N1 und N3 der Abnahme von Bau 2.
+
 ## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
 
 - **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
@@ -2026,10 +2040,15 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
   übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
   entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
-- **Kein Speicher-Trait, nur die Spalte `storage`: Rückfrage an Lino (21.12.).** Die Karte nennt eine Speicherschicht
-  mit zwei Umsetzungen; die Session hatte sie ohne Freigabe weggelassen. Vorschlag: erst mit S3 bauen (ohne Bucket ist
-  die zweite Umsetzung nicht benutzbar; sie berührt Ausliefern, Ersetzen, Löschen, Übergabe an einen anderen Kunden und
-  die Kundenlöschung). Die Links hängen schon jetzt nicht vom Speicherort ab. Gilt, bis Lino anders entscheidet.
+- **Speicherschicht: Schnittstelle und eine Umsetzung „Datenbank“ (21.12.).** Die Bytes eines Bildes (aktuelle und
+  frühere Fassung) laufen nur noch durch `media::storage::MediaStorage` (`read`, `write`, `remove`, je Platz
+  `Current`/`Previous`). Gebaut ist die Umsetzung `DatabaseStorage` (Spalten `data`/`previous_data`, jetzt NULL-bar);
+  die Größen stehen in den Spalten `bytes`/`previous_bytes` (Migration 0056), damit Listen und Summen ohne Lesen der
+  Bytes auskommen. Ausliefern, Hochladen, Ersetzen, Zurückholen, Löschen und das tägliche Aufräumen der früheren
+  Fassungen gehen über die Schnittstelle. Zwei Stellen kopieren oder löschen noch direkt in der Datenbank
+  (Übergabe an einen anderen Kunden, Kundenlöschung); sie sind im Code markiert. Eine zweite Umsetzung (Datei-Ablage
+  oder S3) ist **nicht** gebaut: Sie wartet auf Linos Antwort an Frage 3AEC84FC auf der Karte. Die Links hängen nicht
+  vom Speicherort ab.
 - **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
   zeigen. `action=media` kann die neue Bibliothek zusätzlich.
 - **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
@@ -2082,6 +2101,32 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Ein Standard-Mailserver, Zuweisung je Newsletter (Karte 9BF35111, Lino 22:04)
+
+Vorgabe (Lino, Antwort auf die Frage nach dem Rückweg beim Globalstellen): „Gibt ja keine Kunden mehr. Es soll nur noch
+einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Newsletter“ ist dabei der heutige Kunde
+(Konzept `newsletter-list.md`: der Kunden-Datensatz wird der Newsletter).
+
+- **Entscheidung:** Jeder Mailserver gehört der Installation. Es gibt kein „eigener / für mehrere Kunden“, keine
+  Freigabe je Kunde und keinen eigenen Absender je Kunde mehr. Anlegen, Ändern, Löschen und den Standard wählen darf
+  nur, wer alle Newsletter verwaltet. **Ersetzt** die Einträge vom 20.12. „Gemeinsame Mailserver für mehrere Kunden“
+  (Freigabe, eigener Absender, Standard je Kunde) und „Eigener Mailserver wird nachträglich gemeinsam“ samt dessen
+  „kein Rückweg“: Es gibt nichts mehr umzustellen.
+- **Entscheidung:** Genau ein Standard für die ganze Installation. Je Newsletter lässt sich ein anderer Server
+  zuweisen; ohne Zuweisung gilt der Standard. Die Zuweisung ändert, wer dort `mailserver.verwalten` hat.
+  **Grund:** Vorgabe; ein neuer Newsletter verschickt sofort, ohne eigenen Server.
+- **Entscheidung:** Im Entwurf entfällt die Auswahl „Versenden über“. Ein Entwurf verschickt über den Server seines
+  Newsletters; eine neue Zuweisung stellt offene Entwürfe um (dann braucht es eine neue Test-Mail). Freigegebene
+  Versände behalten den geprüften Server. **Grund:** Den Server zu wählen gibt es so genau einmal.
+- **Entscheidung (Umstellung, Migration 0057):** Nichts verschickt danach anders als vorher. Standard der
+  Installation wird der Server, über den der erste Kunde (kleinste Nummer) bisher verschickt hat; jeder andere Kunde,
+  der über einen anderen Server verschickt hat, bekommt diesen als Zuweisung. Ein eigener Absender eines Kunden auf
+  einem gemeinsamen Server wird ein eigener Eintrag mit denselben Zugangsdaten und diesem Absender
+  („Bezeichnung – Kunde“), weil es Absender je Kunde nicht mehr gibt. Ein Kunde ohne jeden Server verschickt danach
+  über den Standard.
+- **Rückweg:** Nur hinzufügen (expand); alte Spalten und `mailserver_customers` bleiben bis zum Aufräumen. Das vorige
+  Abbild läuft weiter und sieht alle Server als gemeinsam; einen eigenen Server anlegen geht dort nicht mehr.
+
 ## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
 
 - **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
@@ -2100,6 +2145,7 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
   Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
   „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
+
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
 - **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
@@ -2175,6 +2221,50 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
+
+- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
+  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
+  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
+- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
+  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
+- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
+  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
+- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
+  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
+- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
+  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
+
+- **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
+  „Abgemeldet“, „Link abgelaufen“) sind weitere Arten (`kind`) in `signup_mails`, mit denselben Schritten
+  (Entwurf, Prüfen, Übernehmen, Zurück auf Standard, Versionen). Mails und Seiten entstehen im selben Mail-Editor
+  aus Bausteinen (`mail_blocks`). Die Seite „Anmelde-Mails“ heißt jetzt „Mails an Leser“ (`/mails-an-leser`) mit den
+  Abschnitten Anmeldung, Systemmails und Seiten.
+- **Seiten haben kein HTML:** Sie laufen im Rahmen der Leserseite (Absender, Farben, Impressum, Datenschutz) unter
+  einer CSP ohne Inline-Stile. `mail_blocks::render_page` erzeugt deshalb HTML nur mit Klassen; Bilder laden über
+  ihren Link. Die Überschrift einer Seite steht im Feld „Überschrift“ (Spalte `subject`).
+- **Prüfschritt bei Seiten ist die Vorschau** statt einer Test-Mail: Die Vorschau zeigt die echte Leserseite im
+  Rahmen (Handy und Rechner). „Übernehmen“ speichert, markiert geprüft und übernimmt in einem Schritt.
+- **Pflicht-Links sperren:** Fehlt der Bestätigungs- oder Abmeldelink, sind Test-Mail und Übernehmen gesperrt; die
+  Meldung sagt, was fehlt. Der Server lehnt solche Stände zusätzlich ab.
+- **„Bitte bestätigen“ ist die Seite direkt nach dem Eintragen.** Wählt jemand mehrere Newsletter auf einmal, gilt ein
+  fester Text, weil die Seite dann zu keinem einzelnen Newsletter gehört.
+- **Neuer Abmelde-Link:** Bei mehreren Newslettern eines Kunden nimmt die Mail den Text des ersten Newsletters.
+- **„Zur Anmeldung“ auf „Link abgelaufen“** zeigt mit `{{signup_link}}` auf die Anmeldeseite des Kunden (absolute
+  Adresse). „Sie sind jetzt auch von allen anderen Newslettern abgemeldet“ bleibt ein fester Satz.
+- **Weg A (Website-SDK)** bleibt unberührt: Dort zeigt die Website des Kunden ihre eigenen Seiten.
+- **Migrationen** 0047 (Anmelde-Mails, PR #181) und 0051 (Bausteine je Mail und Seite, Abstand zu den Nummern der parallelen Zweige) wegen gleicher Nummern auf parallelen
+  Zweigen neu nummeriert. `frist_tage` fällt aus `/api/einstellungen` weg, die Seiten bringen die Gültigkeit selbst.
+- **„Sie sind angemeldet“ ohne Satz zur Willkommens-Mail:** Die Willkommens-Mail lässt sich abschalten; ein fester
+  Satz „Zur Begrüßung haben wir Ihnen eine E-Mail geschickt“ wäre dann falsch. Wer ihn will, schreibt ihn in die Seite.
+- **Frühere Fassungen auch für Systemmail und Seiten:** Eine Fassung behält ihre Bausteine; „Zurückholen“ setzt sie
+  wieder in den Editor. Bei Seiten gibt es keine Test-Mail, die Hinweise sagen dort nur „Übernehmen“.
+- **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
+  „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
+- **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -2285,6 +2375,18 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+- **Frühere Fassungen** (Abnahme 21.12.): „Übernehmen“ und „Zurück auf Standard“ legen die bisherige eigene Fassung
+  unter „Frühere Fassungen“ ab, „Zurück auf Standard“ und „Zurückholen“ auch eine offene Änderung; höchstens 30 je
+  Mail. „Zurückholen“ setzt eine Fassung als Änderung in den Editor; Leser bekommen sie erst nach Test-Mail und
+  „Übernehmen“. Dasselbe im Assistenten (`signup_mail_read` listet die Fassungen, `signup_mail_restore`).
+- **Gleichzeitig geändert:** Der Editor schickt beim Speichern den geladenen Stand mit. Hat jemand anderes inzwischen
+  gespeichert, fragt die Seite „Neu laden“ oder „Meine Fassung behalten“; ohne Stand (Assistent) wird gespeichert.
+- **Hinweise im Editor:** Fehlen Impressum oder Datenschutzerklärung in den Einstellungen, sagt der Editor, was im Fuß
+  fehlt. Ist die Bestätigungs-Mail des Newsletters aus, steht dort und in der Liste „geht gerade nicht raus“. Der
+  Schalter „Bestätigungs-Mail“ in den Einstellungen verlinkt auf den Text der Mail.
+- **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
+  nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
+
 ## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
 
 - **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in
@@ -2330,6 +2432,24 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
 - **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
   Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Nach der Abnahme (Needs changes):** Die Sperre prüft auch „Adresse ändern“ und den Bestätigungs-Link eines
+  Adresswechsels; gemeinsamer Prüfschritt `block_gate` für Hinzufügen und Adresse ändern. Löschen nach Filter schickt
+  die im Dialog genannte Zahl mit (`count`); passen mehr, wird nichts gelöscht. „Löschen“ ist auf der Seite der Person
+  die betonte Aktion, „Empfänger abmelden“ umrandet: das Endgültige wiegt schwerer als das Umkehrbare.
 - **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.
+
+## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
+
+- **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen
+  Empfänger zurückbringt; die Zahl steht im Satz davor. Das Fach „mindestens einen“ wird nie mit „muss alle haben“
+  zusammengelegt: „Ein passender Tag reicht“ gibt es nur, wenn dieses Fach leer ist. **Grund:** Befund 1 der Abnahme
+  f-5141819a: Der Vorschlag nannte die falsche Ursache, landete wieder bei 0 und warf die Bedingung der Person um.
+  **Verworfen:** eine feste Erklärung „Kein Empfänger hat alle Tags“ ohne Zählung, sie stimmte nicht, wenn der Status
+  die Ursache war.
+- **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
+  einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
+  und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
+  Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.

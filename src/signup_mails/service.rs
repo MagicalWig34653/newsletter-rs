@@ -15,6 +15,8 @@ pub enum Error {
     Field(&'static str, String),
     /// The order of steps does not fit (publish before the test mail, nothing to publish).
     State(String),
+    /// Someone else changed the mail since the editor loaded it: sentence for people.
+    Conflict(String),
     /// No mail server to send the test mail.
     NoMailServer,
     Send(String),
@@ -35,11 +37,72 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotFound => write!(f, "Diese Mail gibt es nicht."),
-            Error::Field(_, t) | Error::State(t) | Error::Send(t) => write!(f, "{t}"),
+            Error::Field(_, t) | Error::State(t) | Error::Conflict(t) | Error::Send(t) => {
+                write!(f, "{t}")
+            }
             Error::NoMailServer => write!(f, "{}", crate::versand::KEIN_MAILSERVER),
             Error::Store(e) => write!(f, "{e}"),
         }
     }
+}
+
+/// What a person or the assistant sends for a mail or page: blocks (from "Gestalten" or "Text ändern") or, for
+/// mails only, pasted HTML or plain text.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Input {
+    pub subject: String,
+    pub text: String,
+    pub html: Option<String>,
+    pub blocks: Option<Value>,
+    /// The text version is the person's own; otherwise the program writes it from the blocks.
+    pub text_manual: bool,
+    /// What the editor loaded; with it a newer change by someone else is refused. Empty: save anyway ("keep mine").
+    pub revision: Option<String>,
+}
+
+/// The one way from `Input` to what is saved, through `mail_blocks::content`. A page has blocks only.
+fn build(kind: Kind, input: Input, accent: &str) -> Result<Template, Error> {
+    let html = input.html.filter(|h| !h.trim().is_empty());
+    let blocks = input.blocks.filter(|b| !b.is_null());
+    if kind.is_page() {
+        if html.is_some() {
+            return Err(Error::Field(
+                "html",
+                "Eine Seite hat kein eigenes HTML: Sie läuft auf der Adresse des Newsletters. Bitte mit \
+                 „Gestalten“ oder „Text ändern“ bearbeiten."
+                    .into(),
+            ));
+        }
+        if blocks.is_none() {
+            return Err(Error::Field(
+                "blocks",
+                "Bitte mindestens einen Baustein einfügen.".into(),
+            ));
+        }
+    }
+    let ctx = crate::mail_blocks::Context::new(accent);
+    let c = crate::mail_blocks::content(
+        blocks.as_ref(),
+        &input.text,
+        html.as_deref(),
+        input.text_manual && !kind.is_page(),
+        &ctx,
+    )
+    .map_err(|e| Error::Field("blocks", e))?;
+    let blocks = c
+        .blocks
+        .as_deref()
+        .map(crate::mail_blocks::parse)
+        .transpose()
+        .map_err(|e| Error::Field("blocks", e))?;
+    Ok(Template {
+        subject: input.subject,
+        text: c.text,
+        // A page's HTML is built for the reader frame when it is shown.
+        html: if kind.is_page() { None } else { c.html },
+        blocks,
+    })
 }
 
 /// Who acts, for whom, and which newsletters the person may change.
@@ -69,6 +132,9 @@ struct Target {
     sender: String,
     topic: String,
     row: Option<Row>,
+    /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
+    sent: bool,
+    versions: Vec<Version>,
 }
 
 impl Target {
@@ -103,6 +169,23 @@ impl Target {
         self.row.as_ref().is_none_or(|r| r.enabled)
     }
 
+    /// The draft (or the current page) as readers would see it, with sample values.
+    fn sample_page(&self, t: &Template, public_url: &str) -> Page {
+        let (values, _) = sample(
+            &self.customer,
+            self.kind,
+            &self.sender,
+            &self.newsletter,
+            &self.topic,
+            public_url,
+        );
+        render_page(
+            t,
+            &values,
+            &crate::mail_blocks::Context::new(self.customer.farbe()),
+        )
+    }
+
     /// The draft (or the current mail) filled with sample values, as the test mail shows it.
     fn sample_mail(&self, public_url: &str, to: &str) -> Mail {
         self.sample_of(
@@ -133,9 +216,13 @@ impl Target {
             "newsletter_id": self.newsletter.id,
             "kind": self.kind,
             "label": self.kind.label(),
+            "section": self.kind.section(),
+            "is_page": self.kind.is_page(),
             "name": newsletter_name(&self.newsletter),
             "state": self.state(),
             "enabled": self.enabled(),
+            // The switch "Bestätigungs-Mail" stops the two signup mails only; system mail and pages stay.
+            "sent": self.sent || !matches!(self.kind, Kind::Confirm | Kind::Welcome),
             "subject": self.sample_of(&self.current(), public_url, "").subject,
         })
     }
@@ -145,6 +232,13 @@ impl Target {
         let preview = self.sample_mail(public_url, "");
         let row = self.row.as_ref();
         v["current"] = json!(self.current());
+        // Whether the text version of what the editor opens is the person's own or follows the blocks.
+        let base = self.draft().unwrap_or_else(|| self.current());
+        v["text_manual"] = json!(
+            base.blocks
+                .as_ref()
+                .is_none_or(|b| base.text != crate::mail_blocks::render_text(b))
+        );
         v["draft"] = json!(self.draft());
         v["draft_tested"] = json!(row.is_some_and(Row::draft_tested));
         v["default"] = json!(self.default());
@@ -154,6 +248,22 @@ impl Target {
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
+        v["revision"] = json!(row.map(Row::revision).unwrap_or_default());
+        v["versions"] = json!(self.versions);
+        let legal = crate::mailer::Legal::of(&self.customer);
+        let mut missing = vec![];
+        if legal.imprint.is_none() {
+            missing.push("Impressum");
+        }
+        if legal.privacy.is_none() {
+            missing.push("Datenschutzerklärung");
+        }
+        v["missing_legal"] = json!(missing);
+        if self.kind.is_page() {
+            let page =
+                self.sample_page(&self.draft().unwrap_or_else(|| self.current()), public_url);
+            v["preview"] = json!({"subject": page.title, "text": preview.body, "html": null});
+        }
         v
     }
 }
@@ -176,6 +286,8 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     };
     let topic = newsletter.texte(&customer).topic;
     let row = ctx.store.signup_mail(newsletter.id, kind).await?;
+    let sent = ctx.store.signup_mails_sent(newsletter.id).await?;
+    let versions = ctx.store.signup_mail_versions(newsletter.id, kind).await?;
     Ok(Target {
         kind,
         customer,
@@ -183,6 +295,8 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         sender,
         topic,
         row,
+        sent,
+        versions,
     })
 }
 
@@ -193,7 +307,7 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
         if !ctx.newsletters.contains(&n.id) {
             continue;
         }
-        for kind in [Kind::Confirm, Kind::Welcome] {
+        for kind in Kind::ALL {
             out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }
@@ -211,9 +325,10 @@ pub async fn preview(
     ctx: &Ctx<'_>,
     newsletter: u64,
     kind: Kind,
-    t: Template,
+    input: Input,
 ) -> Result<(Mail, Option<String>), Error> {
     let target = target(ctx, newsletter, kind).await?;
+    let t = build(kind, input, target.customer.farbe())?;
     let sender = ctx
         .store
         .mailserver_standard(ctx.store.mandant())
@@ -222,27 +337,78 @@ pub async fn preview(
             let ms = target.newsletter.absender(&ms);
             format!("{} <{}>", ms.absender_name, ms.absender_adresse)
         });
-    let t = Template {
-        html: t.html.filter(|h| !h.trim().is_empty()),
-        ..t
-    };
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
-/// Saves a change as draft after checking the fixed parts.
+/// Unsaved page with sample values, for the preview in the reader frame; saves nothing.
+pub async fn page_preview(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    input: Input,
+) -> Result<(Page, PageFrame), Error> {
+    let target = target(ctx, newsletter, kind).await?;
+    if !kind.is_page() {
+        return Err(Error::NotFound);
+    }
+    let t = build(kind, input, target.customer.farbe())?;
+    validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
+    let frame = PageFrame {
+        sender: target.sender.clone(),
+        legal: reader_legal_links(&crate::mailer::Legal::of(&target.customer)),
+        customer: target.customer.kennung.clone(),
+    };
+    Ok((target.sample_page(&t, ctx.public_url), frame))
+}
+
+/// Privacy policy and imprint in the order the reader page shows them (mails list the imprint first).
+fn reader_legal_links(legal: &crate::mailer::Legal) -> Vec<(String, String)> {
+    [
+        ("Datenschutz", &legal.privacy),
+        ("Impressum", &legal.imprint),
+    ]
+    .into_iter()
+    .filter_map(|(l, u)| u.as_ref().map(|u| (l.to_string(), u.clone())))
+    .collect()
+}
+
+/// What the reader frame shows around a page in the preview.
+pub struct PageFrame {
+    pub sender: String,
+    /// (label, address) of imprint and privacy policy.
+    pub legal: Vec<(String, String)>,
+    /// The customer's identifier, for its colours.
+    pub customer: Option<String>,
+}
+
+/// Saves a change as draft after checking the fixed parts. With `revision` (what the editor loaded) a newer
+/// change by someone else is refused instead of overwritten; without it the change is saved anyway ("keep mine").
 pub async fn save(
     ctx: &Ctx<'_>,
     newsletter: u64,
     kind: Kind,
-    t: Template,
+    input: Input,
+    revision: Option<&str>,
     by: &str,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, newsletter, kind).await?;
-    let t = Template {
-        html: t.html.filter(|h| !h.trim().is_empty()),
-        ..t
-    };
+    let target = target(ctx, newsletter, kind).await?;
+    if let (Some(seen), Some(row)) = (revision, &target.row)
+        && seen != row.revision()
+    {
+        let who = row
+            .draft_saved_by
+            .as_deref()
+            .or(row.published_by.as_deref())
+            .map(|w| format!(" ({w})"))
+            .unwrap_or_default();
+        return Err(Error::Conflict(format!(
+            "Diese {} wurde inzwischen geändert{who}. Laden Sie sie neu, um die neue Fassung zu sehen, oder \
+             behalten Sie Ihre Fassung; dann ersetzt sie die andere Änderung.",
+            if kind.is_page() { "Seite" } else { "Mail" }
+        )));
+    }
+    let t = build(kind, input, target.customer.farbe())?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
     ctx.store
         .signup_mail_save(newsletter, kind, &t, by, now)
@@ -261,6 +427,16 @@ pub async fn test(
     now: DateTime<Utc>,
 ) -> Result<(Value, String), Error> {
     let t = target(ctx, newsletter, kind).await?;
+    // A page has no test mail: looking at its preview is the step before "publish".
+    if kind.is_page() {
+        if t.draft().is_some() {
+            ctx.store.signup_mail_tested(newsletter, kind, now).await?;
+        }
+        let title = t
+            .sample_page(&t.draft().unwrap_or_else(|| t.current()), ctx.public_url)
+            .title;
+        return Ok((read(ctx, newsletter, kind).await?, title));
+    }
     let Some(ms) = ctx.store.mailserver_standard(ctx.store.mandant()).await? else {
         return Err(Error::NoMailServer);
     };
@@ -305,6 +481,28 @@ pub async fn reset(
     read(ctx, newsletter, kind).await
 }
 
+/// Puts an earlier version back as an unpublished change; test mail and "publish" as always.
+pub async fn restore(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    version: u64,
+    by: &str,
+    now: DateTime<Utc>,
+) -> Result<Value, Error> {
+    target(ctx, newsletter, kind).await?;
+    ctx.store
+        .signup_mail_restore(newsletter, kind, version, by, now)
+        .await
+        .map_err(|e| match e {
+            StoreError::NotFound => {
+                Error::State("Diese frühere Fassung gibt es nicht mehr.".into())
+            }
+            e => e.into(),
+        })?;
+    read(ctx, newsletter, kind).await
+}
+
 /// Switches the welcome mail of a newsletter on or off.
 pub async fn enable(ctx: &Ctx<'_>, newsletter: u64, on: bool) -> Result<Value, Error> {
     target(ctx, newsletter, Kind::Welcome).await?;
@@ -317,8 +515,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn page_preview_lists_the_legal_links_like_the_reader_page() {
+        let legal = crate::mailer::Legal {
+            imprint: Some("https://praxis.example.test/impressum".into()),
+            privacy: Some("https://praxis.example.test/datenschutz".into()),
+        };
+        let names: Vec<String> = reader_legal_links(&legal)
+            .into_iter()
+            .map(|(l, _)| l)
+            .collect();
+        assert_eq!(names, ["Datenschutz", "Impressum"]);
+    }
+
+    #[test]
     fn keys_round_trip_and_tags_have_none() {
-        for kind in [Kind::Confirm, Kind::Welcome] {
+        for kind in Kind::ALL {
             assert_eq!(parse_key(&key(3, kind)), Some((3, kind)));
         }
         assert_eq!(parse_key("tag-7-confirm"), None);
