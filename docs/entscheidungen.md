@@ -2447,3 +2447,31 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
+
+## 2026-12-21 – KI-Hilfe im Mail-Editor (Karte C9C4F5F2)
+- **Nur Vorschläge:** Die KI-Hilfe (Mail neu schreiben, Text umschreiben/kürzen/verbessern, HTML reparieren) speichert
+  nie etwas. Die Antwort kommt mit Vorher/Nachher, erst „Übernehmen“ ändert die Mail (ein Schritt „Rückgängig“). Test-Mail
+  und Freigabe bleiben wie sonst. Grund: Linos Vorgabe; eine Mail an viele darf nie ungeprüft von einer KI kommen.
+- **Eine Funktion, zwei Zugänge:** `ai_assist::suggest` ist die einzige Stelle, die Claude fragt. Die Oberfläche (Dialog
+  „KI-Hilfe“, `POST /verwaltung/api/ai-assist`) und das MCP-Werkzeug `ai_assist` rufen sie auf; beide brauchen „Versand
+  bearbeiten“. Der Schlüssel wird nicht über den Assistenten gesetzt (ein Geheimnis gehört nicht in einen Chat), nur in der
+  Oberfläche unter „Server“.
+- **Schlüssel, Modell, Limit sind Einstellungen der Installation** (Seite „Server“, nur Betreiber, Passkey-Bestätigung wie
+  bei den anderen Servereinstellungen): Schlüssel verschlüsselt in `einstellungen` (AES-256-GCM wie die Mailserver-
+  Zugänge), nie angezeigt, nie im Protokoll (nur „Claude-Schlüssel geändert“), nie im Repo. Modell zur Wahl:
+  `claude-sonnet-5-5` (Standard) oder `claude-opus-5-5`. Ohne Schlüssel ist der Knopf sichtbar gesperrt mit dem Hinweis
+  „In den Einstellungen einrichten“ (Klick erklärt es und verweist für den Betreiber auf „Server“).
+- **Limit je Person und Tag** (Standard 30, höchstens 1000), Tag nach Berliner Zeit, Tabelle `ai_usage` (nur Zähler,
+  kein Inhalt). Ein fehlgeschlagener oder unbrauchbarer Aufruf zählt nicht (wird zurückgegeben).
+- **Keine Empfängerdaten an Claude:** Die Anfrage kennt nur Beschreibung, Auswahl und Entwurfsinhalt; es gibt kein Feld
+  für Empfänger, Entwurfsnummer oder Kunden. Ein Test prüft den gesendeten Text.
+- **Vorschläge müssen brauchbar sein:** Bausteine werden wie beim Speichern geprüft (ohne Bild-Bausteine, nur https);
+  HTML mit Skripten, Formularen, `javascript:` oder Ereignis-Attributen wird abgelehnt (422), nicht bereinigt. Fehler,
+  Zeitüberschreitung, Ablehnung und Limit sagen in einfachen Worten, was los ist; kein Text der API erreicht die Person.
+- **Rohes HTTP statt SDK:** Das offizielle Rust-SDK `anthropic` ist eine Beta mit eigenem HTTP/TLS-Stack; das Programm hat
+  `reqwest` (rustls) schon, und die Multi-Arch-Images werden nur von der CI gebaut. Eine Anfrage `POST /v1/messages`
+  (`anthropic-version: 2026-10-21`, `output_config.effort`, `fallbacks: "default"` mit Beta `server-side-fallback-2026-07-01`,
+  ohne `temperature`/`budget_tokens`/Prefill) ist klein genug. Antworten stehen in `<result>…</result>`.
+- **Testhaken:** `NEWSLETTER_CLAUDE_API_URL` und `NEWSLETTER_CLAUDE_TIMEOUT_MS` gelten nur im E2E-Bau; Tests und CI
+  sprechen mit einer Fälschung, nie mit der echten API.
+- **Migration** 0061 (`ai_usage`).

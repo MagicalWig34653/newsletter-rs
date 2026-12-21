@@ -964,7 +964,6 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
-    "/verwaltung/api/ai-assist",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
@@ -973,6 +972,12 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
+    (
+        "/verwaltung/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
     (
         "/verwaltung/api/signup-mails/{key}/restore",
         "signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed",
