@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { ArrowDown, ArrowUp, Copy, Lock, Monitor, Plus, Redo2, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -7,6 +7,7 @@
   import Meldung from '../Meldung.svelte';
   import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
+  import ConvertBlocks from './ConvertBlocks.svelte';
   import { mailPart } from './mail-part';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
@@ -29,6 +30,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    incomplete = $bindable(false),
   }: {
     blocks: Block[] | null;
     html: string;
@@ -43,12 +45,14 @@
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
-    /** "Text ändern": edit texts right in the mail, for any HTML. */
-    textEdit?: Snippet;
+    /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
+    textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
     footerNote?: string;
     htmlError?: string | null;
+    /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
+    incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
     emptyNote?: string | null;
   } = $props();
@@ -57,12 +61,22 @@
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
   let selected = $state<number | null>(null);
+  let settingsBox = $state<HTMLElement | null>(null);
+  let stage = $state<HTMLElement | null>(null);
+  /** Chooses a block and brings its settings into view: beside the mail on a computer, above it on a phone. */
+  async function pick(i: number) {
+    selected = i;
+    await tick();
+    settingsBox?.scrollIntoView({ block: 'nearest' });
+  }
   let keys = $state<number[]>([]);
   let nextKey = 0;
   const key = () => ++nextKey;
   $effect.pre(() => {
     const n = blocks?.length ?? 0;
     if (keys.length !== n) keys = Array.from({ length: n }, (_, i) => keys[i] ?? key());
+    // Blocks replaced from outside (an earlier version came back): a chosen block that is gone is no longer chosen.
+    if (selected !== null && selected >= n) selected = null;
   });
 
   // Undo and redo over blocks and HTML. Typing in one field merges into one step.
@@ -125,6 +139,11 @@
     setBlocks([...list.slice(0, at), newBlock(type), ...list.slice(at)], [...keys.slice(0, at), key(), ...keys.slice(at)]);
     selected = at;
     adding = null;
+    // The new block comes into view in the mail; its settings stand at the top of the tools.
+    void tick().then(() => {
+      stage?.querySelectorAll('[data-testid="mail-block"]')[at]?.scrollIntoView({ block: 'center' });
+      settingsBox?.scrollIntoView({ block: 'nearest' });
+    });
   }
   function add(type: BlockType) {
     insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1);
@@ -191,6 +210,9 @@
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
   let blockError = $state<{ index: number | null; text: string } | null>(null);
+  $effect(() => {
+    incomplete = blockError !== null;
+  });
   let renderFailed = $state<string | null>(null);
   let counter = 0;
   const blocksJson = $derived(blocks ? JSON.stringify(blocks) : null);
@@ -280,6 +302,15 @@
     html = v;
   }
 
+  // Pasted HTML into blocks: the comparison decides, "Übernehmen" puts the blocks in (one step for "Rückgängig").
+  let converting = $state(false);
+  const convertible = $derived(editable && !blocks && !!html.trim());
+  function takeConverted(list: Block[]) {
+    setBlocks(list, list.map(() => key()));
+    selected = null;
+    mode = 'design';
+  }
+
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
   const modes = $derived<{ id: Mode; label: string }[]>([
@@ -295,8 +326,8 @@
   $effect(() => {
     if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
   });
-  const tab = 'inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
-  const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40';
+  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
+  const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
 
@@ -322,7 +353,7 @@
       </button>
       {#if !ai.available}<span id="ai-locked-hint" class="text-xs text-muted-foreground" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
     {/if}
-    {#if mode === 'design' || (mode === 'preview' && (!editable || target === 'page'))}
+    {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
@@ -332,7 +363,18 @@
 
   {#if mode === 'design' && editable}
     <div class="grid min-w-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4" aria-label="Bausteine">
+      <!-- The settings of the chosen block come first, so they are in view right after a click; the list of blocks follows.
+           On a computer the column stays beside the mail and scrolls on its own. -->
+      <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-12rem)] lg:self-start lg:overflow-y-auto" aria-label="Bausteine">
+        {#if blocks && selected !== null && blocks[selected]}
+          <div class="scroll-mt-20 border-b pb-4" bind:this={settingsBox}>
+            {#key keys[selected]}
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+            {/key}
+          </div>
+        {:else if blocks?.length}
+          <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
+        {/if}
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
           <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
@@ -347,19 +389,9 @@
             {/each}
           </ul>
         </section>
-        {#if blocks && selected !== null && blocks[selected]}
-          <div class="border-t pt-4">
-            {#key keys[selected]}
-              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
-            {/key}
-          </div>
-        {:else if blocks?.length}
-          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
-        {/if}
       </aside>
 
-      <!-- Sticky beside the tools: long block settings scroll, the mail with the block being set stays in view. -->
-      <div class="mail-stage min-w-0 rounded-xl lg:sticky lg:top-0 lg:self-start border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
+      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
@@ -387,11 +419,11 @@
                     <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
                   {/if}
                 </div>
-                <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); selected = i; }} onkeydown={(e) => e.key === 'Enter' && (selected = i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+                <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
                     <div class="contents" use:mailPart={parts[i]}></div>
                   {:else}
-                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
+                    <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
                   {#if selected === i}
                     <div class="block-bar" role="toolbar" aria-label="{blockLabel(b.type)} bearbeiten">
@@ -420,8 +452,10 @@
       </div>
     </div>
   {:else if mode === 'text' && textEdit}
-    {@render textEdit()}
+    {#if convertible}{@render convertHint()}{/if}
+    {@render textEdit(width)}
   {:else if mode === 'html' && editable}
+    {#if convertible && !textEdit}{@render convertHint()}{/if}
     <div class="grid min-w-0 gap-4 xl:grid-cols-2">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -449,6 +483,15 @@
   <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
 
+{#snippet convertHint()}
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
+    <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
+    <Button type="button" variant="outline" size="sm" onclick={() => (converting = true)}>In Bausteine umwandeln …</Button>
+  </div>
+{/snippet}
+
+{#if convertible}<ConvertBlocks bind:open={converting} {html} ontake={takeConverted} />{/if}
+
 <Dialog.Root bind:open={askConvert}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
@@ -469,6 +512,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
+     Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
+  .mail-card :global(img) {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .mail-card :global(table) {
+    max-width: 100% !important;
   }
   .mail-block {
     position: relative;
@@ -528,6 +580,10 @@
     justify-content: center;
     margin: 2px 0;
     border-radius: 4px;
+  }
+  /* The bar of the chosen block sits on the right of this line: „+ Baustein“ moves to the left, out from under it. */
+  .mail-slot:has(.mail-block.selected) > .drop-line {
+    justify-content: flex-start;
   }
   /* Same height when active: a growing line would push the mail away under the pointer. */
   .drop-line.active {

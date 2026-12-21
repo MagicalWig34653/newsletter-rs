@@ -134,6 +134,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(bestaetigung_optionen),
         )
         .route("/verwaltung/api/uebersicht", get(uebersicht))
+        .route("/verwaltung/api/overview/series", get(overview_series))
         .route(
             "/verwaltung/api/empfaenger",
             get(empfaenger_liste).post(empfaenger_anlegen),
@@ -224,6 +225,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(empfaenger_adresse),
         )
         .route(
+            "/verwaltung/api/empfaenger/{id}/notiz",
+            post(empfaenger_notiz),
+        )
+        .route(
             "/verwaltung/api/versaende",
             get(versand_liste).post(versand_anlegen),
         )
@@ -247,6 +252,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ai-assist/status", get(ai_assist::status))
         .route("/verwaltung/api/ai-assist", post(ai_assist::suggest))
         .route(
+            "/verwaltung/api/mail-blocks/convert",
+            post(mail_editor::convert),
+        )
+        .route(
             "/verwaltung/api/templates",
             get(templates::list).post(templates::save),
         )
@@ -266,6 +275,12 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
+        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
+        .route(
+            "/verwaltung/api/versaende/text-edit/apply",
+            post(text_edit::apply),
+        )
+        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
         .route(
             "/verwaltung/page-preview/{token}",
             get(page_preview_document),
@@ -500,6 +515,11 @@ async fn icon_datei(Path(datei): Path<String>) -> Response {
     r
 }
 
+/// The page policy of the administration: the general one, with images also from https addresses.
+fn admin_csp() -> String {
+    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+}
+
 async fn spa(uri: Uri) -> Response {
     if uri.path().starts_with("/verwaltung/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
@@ -509,6 +529,10 @@ async fn spa(uri: Uri) -> Response {
             let mut r = Html(f.data.into_owned()).into_response();
             r.headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            // Images of a pasted mail stay on their own https addresses; the editor shows them like the preview does.
+            if let Ok(csp) = HeaderValue::from_str(&admin_csp()) {
+                r.headers_mut().insert("content-security-policy", csp);
+            }
             r
         }
         None => (
@@ -723,6 +747,7 @@ mod people;
 mod signup_mails;
 mod tags;
 mod templates;
+mod text_edit;
 mod ways;
 pub(crate) use ways::way_with_snippet;
 
@@ -1215,8 +1240,15 @@ async fn link_anfordern(
     let gleich = || ok(json!({"ergebnis": "gesendet"}));
     let now = (a.o.clock)();
     let ip = client_ip(&h, peer, &a.o.installation.proxys());
-    if !a.allow(&format!("link:{}", limit_key(&ip)), now) || !a.allow_mail(now) {
+    if !a.allow(&format!("link:{}", limit_key(&ip)), now) {
         return gleich();
+    }
+    // Independent of the address, so the error says nothing about who has an account.
+    if !a.allow_mails(None, &limit_key(&ip), 1, now) {
+        return fehler(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Gerade gehen zu viele Mails hinaus. Bitte in einer Stunde noch einmal versuchen.",
+        );
     }
     let b: NurEmail = koerper!(body);
     match benutzer::link_anfordern(&a.o.store, &b.email, &ip, now).await {
@@ -1731,6 +1763,38 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
+mod overview;
+pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
+
+#[derive(Deserialize)]
+struct SeriesQuery {
+    range: Option<String>,
+}
+
+/// The series behind the three charts of the overview. The send chart needs `versand.lesen` on top.
+async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery>) -> Response {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let Some(range) = Range::parse(q.range.as_deref().unwrap_or("30d")) else {
+        return fehler(StatusCode::BAD_REQUEST, "Der Zeitraum ist nicht bekannt.");
+    };
+    let sends = s
+        .zugriff
+        .hat("versand.lesen")
+        .then(|| s.zugriff.umfang("versand.lesen"));
+    match overview_series_data(
+        &a.o.store.fuer(s.mandant),
+        &s.zugriff.umfang("kontakte.lesen"),
+        sends.as_ref(),
+        range,
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(series) => ok(json!(series)),
+        Err(e) => failure("Übersicht", e),
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum SetupTask {
@@ -1800,21 +1864,8 @@ async fn uebersicht_daten(
     umfang: &Umfang,
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
-    let zahlen: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT c.status, COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {} GROUP BY c.status",
-        umfang.kontakte("c")
-    )))
-    .bind(st.mandant())
-    .fetch_all(st.pool())
-    .await?;
-    let n = |s: &str| zahlen.iter().find(|(k, _)| k == s).map_or(0, |(_, v)| *v);
-    let unzustellbar: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
-        umfang.kontakte("c")
-    )))
-    .bind(st.mandant())
-    .fetch_one(st.pool())
-    .await?;
+    let counts = overview::counts(st, umfang).await?;
+    let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at FROM campaigns k \
@@ -1959,10 +2010,10 @@ async fn uebersicht_daten(
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
     }
     Ok(json!({
-        "angemeldet": n("subscribed"),
-        "unbestaetigt": n("pending"),
-        "abgemeldet": n("unsubscribed"),
-        "bereinigt": n("cleaned"),
+        "angemeldet": n.subscribed,
+        "unbestaetigt": n.pending,
+        "abgemeldet": n.unsubscribed,
+        "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
         "hat_entwurf": hat_entwurf,
@@ -2254,8 +2305,8 @@ async fn empfaenger_daten(
     // nl-frei: Aufrufer hat `kontakt_gate` bestanden
     let r = sqlx::query(
         "SELECT email, status, source, consent_text_version, signup_at, signup_ip, confirmed_at, confirm_ip, \
-         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at, ohne_bestaetigung \
-         FROM contacts WHERE id = ? AND mandant_id = ?",
+         unsubscribed_at, request_at, request_source, created_at, request_email, confirm_expires_at, ohne_bestaetigung, \
+         COALESCE(note, '') FROM contacts WHERE id = ? AND mandant_id = ?",
     )
     .bind(id)
     .bind(st.mandant())
@@ -2271,13 +2322,28 @@ async fn empfaenger_daten(
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let t = |i: usize| r.get::<Option<NaiveDateTime>, _>(i);
-    if let Some(at) = t(4) {
-        let ohne = if r.get::<bool, _>(14) {
-            ", ohne Bestätigungs-Mail"
-        } else {
-            ""
-        };
+    let ohne = if r.get::<bool, _>(14) {
+        ", ohne Bestätigungs-Mail"
+    } else {
+        ""
+    };
+    let eintraege = st.entries_of(id, &r.get::<String, _>(0)).await?;
+    if eintraege.is_empty()
+        && let Some(at) = t(4)
+    {
         verlauf.push((at, json!({"art": "anmeldung", "text": format!("Eingetragen (Herkunft: {}){ohne}", herkunft_text(&r.get::<String, _>(2))), "ip": r.get::<Option<String>, _>(5)})));
+    }
+    // Every entry stays visible, also a second form for an address that was already signed up.
+    for (i, e) in eintraege.iter().enumerate() {
+        let (suffix, ip) = if i == 0 {
+            (ohne, r.get::<Option<String>, _>(5))
+        } else {
+            ("", None)
+        };
+        verlauf.push((
+            e.at,
+            json!({"art": "anmeldung", "text": format!("{}{suffix}", e.text), "ip": ip}),
+        ));
     }
     if let Some(at) = t(6) {
         verlauf.push((at, json!({"art": "bestaetigung", "text": "Anmeldung bestätigt", "ip": r.get::<Option<String>, _>(7)})));
@@ -2325,7 +2391,10 @@ async fn empfaenger_daten(
         let wer: String = z
             .get::<Option<String>, _>(2)
             .unwrap_or_else(|| "System".into());
+        // An entry for adding a recipient has details only when no confirmation mail went out: they say why.
+        let added = z.get::<Option<String>, _>(3).unwrap_or_default();
         let was = match z.get::<String, _>(1).as_str() {
+            "kontakt.anlegen" if !added.is_empty() => added.as_str(),
             "kontakt.anlegen" => "hinzugefügt, Bestätigungs-Mail verschickt",
             "kontakt.abmelden" => "abgemeldet",
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
@@ -2415,6 +2484,7 @@ async fn empfaenger_daten(
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
             "ohne_bestaetigung": r.get::<bool, _>(14),
+            "notiz": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
@@ -2595,7 +2665,27 @@ async fn empfaenger_anlegen(
             return failure("Abo anlegen", e);
         }
     }
-    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
+    let entry = crate::entries::Entry {
+        way: crate::entries::EntryWay::Staff,
+        label: "",
+        form_id: None,
+        tag_name: None,
+        email: &email,
+        at: now,
+    };
+    st.record_entry(&entry).await;
+    let no_mail = match grund {
+        _ if gesendet => "",
+        Some("angemeldet") => {
+            "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
+        }
+        Some("sperrfrist") => {
+            "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
+             15 Minuten, je Adresse höchstens 5 in 24 Stunden"
+        }
+        _ => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+    };
+    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), no_mail).await;
     ok(
         json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
     )
@@ -2845,6 +2935,37 @@ async fn empfaenger_adresse(
     a.outbox.send("Bestätigungs-Mail", ms, mail);
     log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NotizBody {
+    notiz: String,
+}
+
+/// Saves the note of an address; an empty note removes it.
+async fn empfaenger_notiz(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("kontakte.aendern"));
+    if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
+        return r;
+    }
+    let b: NotizBody = koerper!(body);
+    if b.notiz.chars().count() > crate::entries::NOTE_MAX_CHARS {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Die Notiz ist zu lang (höchstens 2000 Zeichen).",
+        );
+    }
+    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.notiz).await {
+        return store_fehler("Notiz speichern", e);
+    }
+    log(&a, &s, "kontakt.notiz", ("contact", Some(id)), "").await;
+    ok(json!({"ergebnis": "gespeichert"}))
 }
 
 async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
@@ -3353,26 +3474,9 @@ async fn stored_preview(
     token: &str,
     csp: Option<&'static str>,
 ) -> Response {
-    let jetzt = (a.o.clock)();
-    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
-        Err(e) => return failure("Sitzung lesen", e),
-    };
-    let html: Option<String> = match sqlx::query_scalar(
-        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
-    )
-    .bind(token)
-    .bind(s.benutzer.id)
-    .bind(jetzt.naive_utc())
-    .fetch_optional(a.o.store.pool())
-    .await
-    {
+    let html = match stored_html(a, h, token).await {
         Ok(h) => h,
-        Err(e) => return failure("Vorschau lesen", e),
-    };
-    let Some(html) = html else {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+        Err(r) => return r,
     };
     let mut r = Html(html).into_response();
     let k = r.headers_mut();
@@ -3384,6 +3488,29 @@ async fn stored_preview(
     }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+/// The HTML of a stored preview of the signed-in person (also the marked mail of "Text ändern").
+async fn stored_html(a: &App, h: &HeaderMap, token: &str) -> Result<String, Response> {
+    let jetzt = (a.o.clock)();
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
+        Err(e) => return Err(failure("Sitzung lesen", e)),
+    };
+    let html: Option<String> = match sqlx::query_scalar(
+        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
+    )
+    .bind(token)
+    .bind(s.benutzer.id)
+    .bind(jetzt.naive_utc())
+    .fetch_optional(a.o.store.pool())
+    .await
+    {
+        Ok(h) => h,
+        Err(e) => return Err(failure("Vorschau lesen", e)),
+    };
+    html.ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Nicht gefunden."))
 }
 
 #[derive(Deserialize, Default)]
@@ -3685,7 +3812,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             id,
             crate::draft_versions::Reason::Save {
                 by: Some(s.benutzer.id),
-                drops_blocks: blocks.is_none(),
+                has_blocks: blocks.is_some(),
             },
             (a.o.clock)(),
         )
@@ -4013,6 +4140,42 @@ struct ImportAuftrag {
     newsletter: Option<u64>,
 }
 
+/// Reads the uploaded files; the second list names what a ZIP holds but is not imported.
+fn read_import_files(
+    files: &[ImportDatei],
+    tz: chrono_tz::Tz,
+) -> Result<(Vec<import::Gelesen>, Vec<String>), String> {
+    let mut gelesen = vec![];
+    let mut ausgelassen = vec![];
+    for d in files {
+        let name: String = d
+            .name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(100)
+            .collect();
+        // Das ZIP ist binär und kommt deshalb als Base64.
+        if d.art == "zip" {
+            let daten = base64::engine::general_purpose::STANDARD
+                .decode(&d.inhalt)
+                .map_err(|_| format!("{name}: Datei nicht lesbar"))?;
+            let e = import::zip_lesen(&name, &daten, tz)?;
+            gelesen.extend(e.dateien);
+            ausgelassen.extend(e.ausgelassen);
+        } else {
+            let art = match d.art.as_str() {
+                "angemeldet" => import::Art::Angemeldet,
+                "abgemeldet" => import::Art::Abgemeldet,
+                "bereinigt" => import::Art::Bereinigt,
+                _ => return Err("Unbekannte Art der Datei.".into()),
+            };
+            gelesen.push(import::lesen(art, &name, d.inhalt.as_bytes(), tz)?);
+        }
+        import::check_row_total(&name, &gelesen)?;
+    }
+    Ok((gelesen, ausgelassen))
+}
+
 async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("import.ausfuehren"));
     let b: ImportAuftrag = koerper!(body);
@@ -4034,46 +4197,14 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(_) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Unbekannte Zeitzone."),
         }
     };
-    let mut gelesen = vec![];
-    let mut ausgelassen = vec![];
-    for d in &b.dateien {
-        let name: String = d
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(100)
-            .collect();
-        // Das ZIP ist binär und kommt deshalb als Base64.
-        if d.art == "zip" {
-            let export = base64::engine::general_purpose::STANDARD
-                .decode(&d.inhalt)
-                .map_err(|_| format!("{name}: Datei nicht lesbar"))
-                .and_then(|daten| import::zip_lesen(&name, &daten, tz));
-            match export {
-                Ok(e) => {
-                    gelesen.extend(e.dateien);
-                    ausgelassen.extend(e.ausgelassen);
-                }
-                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-            }
-            continue;
-        }
-        let art = match d.art.as_str() {
-            "angemeldet" => import::Art::Angemeldet,
-            "abgemeldet" => import::Art::Abgemeldet,
-            "bereinigt" => import::Art::Bereinigt,
-            _ => {
-                return fehler(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "Unbekannte Art der Datei.",
-                );
-            }
-        };
-        match import::lesen(art, &name, d.inhalt.as_bytes(), tz) {
-            Ok(g) => gelesen.push(g),
-            Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        }
-    }
+    // Unpacking and reading is CPU work: keep it off the threads that serve requests.
+    let files = b.dateien;
+    let read = tokio::task::spawn_blocking(move || read_import_files(&files, tz)).await;
+    let (gelesen, ausgelassen) = match read {
+        Ok(Ok(v)) => v,
+        Ok(Err(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => return failure("Import lesen", e),
+    };
     let opt = import::Optionen {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
@@ -4392,7 +4523,12 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
         )),
         None => None,
     };
-    if !a.allow_mail(now) {
+    if !a.allow_mails(
+        Some(st.mandant()),
+        &format!("user {}", s.benutzer.id),
+        1,
+        now,
+    ) {
         return fehler(
             StatusCode::TOO_MANY_REQUESTS,
             "Gerade gehen zu viele Mails hinaus. Bitte später noch einmal versuchen.",
@@ -4899,7 +5035,6 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
             "website": k.website_schluessel.is_some(),
-            "turnstile": k.turnstile_secret.is_some(),
         },
     });
     match link_address::state(&a, &k).await {

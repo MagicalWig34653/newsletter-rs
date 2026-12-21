@@ -529,7 +529,11 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
         .await;
     assert_eq!(status, 200, "{v}");
     let mut mcp = app.mcp(&[]);
-    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    let mut args = json!({"bestaetigungsmail": false});
+    let (err, text, confirmation) = mcp.werkzeug("newsletter_aendern", args.clone());
+    assert!(!err && confirmation["changed"] == false, "{text}");
+    args["confirmation_code"] = confirmation["confirmation_code"].clone();
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", args);
     assert!(!err, "{text}");
     let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
     assert_eq!(v["missing_legal"], json!(["Datenschutzerklärung"]), "{v}");

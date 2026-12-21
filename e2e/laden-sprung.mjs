@@ -20,8 +20,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   {
@@ -34,8 +34,8 @@ export const ansichten = ({ versandNr }) => [
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   ...[
@@ -43,7 +43,7 @@ export const ansichten = ({ versandNr }) => [
     ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
   ].map(([titel, warnungen]) => ({
     // Warnungen sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus). Der Platzhalter
-    // weiß vorher nichts davon: Sie dürfen deshalb nichts verschieben, was schon da ist (sie stehen unter dem Inhalt).
+    // weiß vorher nichts davon: Sie stehen als eine Zeile oben, die es auch im Platzhalter schon gibt („Keine Hinweise“): nichts verschiebt sich.
     name: `Übersicht mit ${titel}`,
     pfad: '',
     api: /\/verwaltung\/api\/uebersicht(\?|$)/,
@@ -54,8 +54,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   })),
   {

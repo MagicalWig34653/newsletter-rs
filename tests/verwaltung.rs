@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/text-edit/{token}"),
     ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
@@ -524,7 +525,7 @@ async fn jede_route_genau_ein_recht() {
     // Two opt-in ways on the first tag: one to change, one to delete.
     let neuer_weg = |name: &str| newsletter::ways::WayInput {
         name: name.into(),
-        tag_id: tag,
+        tag_id: Some(tag),
         ..Default::default()
     };
     let weg = e.st.way_create(&neuer_weg("Formular")).await.unwrap();
@@ -563,6 +564,7 @@ async fn jede_route_genau_ein_recht() {
     #[rustfmt::skip]
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
         ("GET", "/verwaltung/api/uebersicht", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/empfaenger", 0, "kontakte.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/empfaenger/{id}", k, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
@@ -579,10 +581,11 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/ways", 0, "newsletter.verwalten", json!({"name": "Neu", "tag_id": tag}), OK),
         ("POST", "/verwaltung/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
         ("POST", "/verwaltung/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
-        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), ZUSTAND),
+        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
         ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
+        ("POST", "/verwaltung/api/empfaenger/{id}/notiz", k2, "kontakte.aendern", json!({"notiz": "Hinweis"}), OK),
         ("GET", "/verwaltung/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
         ("POST", "/verwaltung/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
@@ -596,8 +599,11 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
@@ -968,8 +974,12 @@ async fn audit_zeilen(e: &Env) -> i64 {
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
+    // "Text ändern" only computes; the draft page saves the result like any change (logged there).
+    "/verwaltung/api/versaende/text-edit",
+    "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/mail-blocks/render",
+    "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
 ];
@@ -994,10 +1004,6 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
-    ),
-    (
-        "/verwaltung/api/ways/{id}/publish",
-        "optin_way_snippet_signup_sets_tag_after_confirmation",
     ),
     (
         "/verwaltung/api/tag-assignments/retry",
@@ -3876,4 +3882,327 @@ async fn signup_protection_per_way_with_statistics() {
         .unwrap()
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
+}
+
+/// One recipient with fixed dates (UTC), so the series can be checked against hand-counted values.
+async fn series_contact(
+    e: &Env,
+    email: &str,
+    status: &str,
+    confirmed: Option<&str>,
+    unsubscribed: Option<&str>,
+) -> u64 {
+    let id = e.kontakt(email).await;
+    sqlx::query(
+        "UPDATE contacts SET status = ?, confirmed_at = ?, unsubscribed_at = ? WHERE id = ?",
+    )
+    .bind(status)
+    .bind(confirmed)
+    .bind(unsubscribed)
+    .bind(id)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    id
+}
+
+async fn series_send(e: &Env, subject: &str, approved: &str, deliveries: &[(u64, &str)]) -> u64 {
+    let c =
+        e.st.create_campaign(subject, "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(approved)
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    for (contact, status) in deliveries {
+        sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(c)
+            .bind(contact)
+            .bind(status)
+            .bind(approved)
+            .bind(approved)
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+    }
+    c
+}
+
+fn series_values(series: &Value, key: &str, field: &str) -> Vec<(String, i64)> {
+    series[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{key} missing: {series}"))
+        .iter()
+        .map(|p| {
+            (
+                p["date"].as_str().unwrap().to_string(),
+                p[field].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// The clock of `env()` is 2026-12-04 10:00 UTC.
+#[tokio::test]
+async fn overview_series_counts_hand_checked_values() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let a = series_contact(
+        &e,
+        "a@example.test",
+        "subscribed",
+        Some("2025-11-10 08:00:00"),
+        None,
+    )
+    .await;
+    let b = series_contact(
+        &e,
+        "b@example.test",
+        "subscribed",
+        Some("2026-11-20 09:00:00"),
+        None,
+    )
+    .await;
+    series_contact(
+        &e,
+        "c@example.test",
+        "unsubscribed",
+        Some("2026-11-25 09:00:00"),
+        Some("2026-12-02 09:00:00"),
+    )
+    .await;
+    let d = series_contact(
+        &e,
+        "d@example.test",
+        "subscribed",
+        Some("2026-12-01 12:00:00"),
+        None,
+    )
+    .await;
+    // Never counted: waiting for the confirmation, removed for good, never confirmed before leaving.
+    series_contact(&e, "e@example.test", "pending", None, None).await;
+    series_contact(
+        &e,
+        "f@example.test",
+        "cleaned",
+        Some("2026-10-01 08:00:00"),
+        None,
+    )
+    .await;
+    let g = series_contact(
+        &e,
+        "g@example.test",
+        "unsubscribed",
+        Some("2026-06-10 08:00:00"),
+        Some("2026-07-01 08:00:00"),
+    )
+    .await;
+    series_send(&e, "Juni", "2026-06-01 08:00:00", &[(a, "sent")]).await;
+    let x = series_send(
+        &e,
+        "Dezember",
+        "2026-12-01 08:00:00",
+        &[(a, "sent"), (b, "sent"), (d, "failed")],
+    )
+    .await;
+    let _ = g;
+
+    // The last point of the subscriber line is the "Angemeldet" number of the overview.
+    let overview = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    assert_eq!(overview["angemeldet"], 3);
+
+    let r = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=30d")
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let s = r.json();
+    assert_eq!(s["range"], "30d");
+    assert_eq!(s["unit"], "day");
+    let subscribers = series_values(&s, "subscribers", "value");
+    assert_eq!(subscribers.len(), 30, "{subscribers:?}");
+    assert_eq!(subscribers[0], ("2026-11-05".into(), 1));
+    assert_eq!(subscribers[29], ("2026-12-04".into(), 3));
+    let at = |day: &str| subscribers.iter().find(|(d, _)| d == day).unwrap().1;
+    assert_eq!(
+        (at("2026-11-19"), at("2026-11-20"), at("2026-11-25")),
+        (1, 2, 3)
+    );
+    assert_eq!(
+        (at("2026-12-01"), at("2026-12-02"), at("2026-12-03")),
+        (4, 3, 3)
+    );
+    let signups = series_values(&s, "changes", "signups");
+    let unsubscribes = series_values(&s, "changes", "unsubscribes");
+    let on = |v: &[(String, i64)], day: &str| v.iter().find(|(d, _)| d == day).unwrap().1;
+    assert_eq!(signups.iter().map(|p| p.1).sum::<i64>(), 3);
+    assert_eq!(on(&signups, "2026-11-20"), 1);
+    assert_eq!(on(&signups, "2026-11-25"), 1);
+    assert_eq!(on(&signups, "2026-12-01"), 1);
+    assert_eq!(unsubscribes.iter().map(|p| p.1).sum::<i64>(), 1);
+    assert_eq!(on(&unsubscribes, "2026-12-02"), 1);
+    let sends = s["sends"].as_array().unwrap();
+    assert_eq!(sends.len(), 1, "{s}");
+    assert_eq!(sends[0]["id"], x);
+    assert_eq!(sends[0]["subject"], "Dezember");
+    assert_eq!(
+        (sends[0]["delivered"].as_i64(), sends[0]["failed"].as_i64()),
+        (Some(2), Some(1))
+    );
+
+    let s = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=12m")
+        .await
+        .json();
+    assert_eq!(s["unit"], "month");
+    let subscribers = series_values(&s, "subscribers", "value");
+    let months: Vec<_> = subscribers.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(months.first(), Some(&"2026-01"));
+    assert_eq!(months.last(), Some(&"2026-12"));
+    assert_eq!(
+        subscribers.iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 3, 3]
+    );
+    let signups = series_values(&s, "changes", "signups");
+    let unsubscribes = series_values(&s, "changes", "unsubscribes");
+    assert_eq!(
+        signups.iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 1]
+    );
+    assert_eq!(
+        unsubscribes.iter().map(|p| p.1).collect::<Vec<_>>(),
+        vec![0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    );
+    let ids: Vec<_> = s["sends"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["subject"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["Juni", "Dezember"], "oldest first");
+
+    // "all" starts with the first month that has data, no invented zeros before it.
+    let s = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=all")
+        .await
+        .json();
+    let subscribers = series_values(&s, "subscribers", "value");
+    assert_eq!(subscribers.len(), 14, "{subscribers:?}");
+    assert_eq!(subscribers[0], ("2025-11".into(), 1));
+    assert_eq!(subscribers[13], ("2026-12".into(), 3));
+
+    let bad = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=7d")
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
+    let default = e
+        .get(Some(&w), "/verwaltung/api/overview/series")
+        .await
+        .json();
+    assert_eq!(default["range"], "30d");
+}
+
+#[tokio::test]
+async fn overview_series_without_data_and_with_few_data() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    for range in ["30d", "12m", "all"] {
+        let s = e
+            .get(
+                Some(&w),
+                &format!("/verwaltung/api/overview/series?range={range}"),
+            )
+            .await
+            .json();
+        assert_eq!(s["subscribers"], json!([]), "{range}: {s}");
+        assert_eq!(s["changes"], json!([]), "{range}: {s}");
+        assert_eq!(s["sends"], json!([]), "{range}: {s}");
+    }
+    // Two months of data: only those two months, no zeros before them.
+    series_contact(
+        &e,
+        "a@example.test",
+        "subscribed",
+        Some("2026-11-03 08:00:00"),
+        None,
+    )
+    .await;
+    let s = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=12m")
+        .await
+        .json();
+    let months: Vec<_> = series_values(&s, "subscribers", "value")
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+    assert_eq!(months, vec!["2026-11", "2026-12"]);
+    let s = e
+        .get(Some(&w), "/verwaltung/api/overview/series?range=30d")
+        .await
+        .json();
+    let days = series_values(&s, "subscribers", "value");
+    assert_eq!(
+        (days.first().unwrap().0.as_str(), days.len()),
+        ("2026-11-05", 30)
+    );
+}
+
+#[tokio::test]
+async fn overview_series_sends_need_the_send_right() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, readers) = e.mit_rechten("Leser", &["kontakte.lesen"]).await;
+    let (_, senders) = e
+        .mit_rechten("Sender", &["kontakte.lesen", "versand.lesen"])
+        .await;
+    let a = series_contact(
+        &e,
+        "a@example.test",
+        "subscribed",
+        Some("2026-11-10 08:00:00"),
+        None,
+    )
+    .await;
+    series_send(&e, "Dezember", "2026-12-01 08:00:00", &[(a, "sent")]).await;
+    let s = e
+        .get(Some(&readers), "/verwaltung/api/overview/series?range=12m")
+        .await
+        .json();
+    assert!(s["sends"].is_null(), "{s}");
+    assert_eq!(
+        series_values(&s, "subscribers", "value").last().unwrap().1,
+        1
+    );
+    let s = e
+        .get(Some(&senders), "/verwaltung/api/overview/series?range=12m")
+        .await
+        .json();
+    assert_eq!(s["sends"].as_array().unwrap().len(), 1, "{s}");
+    let (_, nobody) = e.mit_rechten("Niemand", &["versand.lesen"]).await;
+    assert_eq!(
+        e.get(Some(&nobody), "/verwaltung/api/overview/series")
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        e.get(None, "/verwaltung/api/overview/series").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
+/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+#[tokio::test]
+async fn administration_shows_images_of_a_pasted_mail() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let csp = r.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
+    assert_eq!(
+        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        newsletter::web::CSP,
+    );
 }

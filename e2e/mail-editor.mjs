@@ -117,6 +117,10 @@ async function image(name, focus = editor) {
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
+      await p.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
+      // Content fades in (0.2 s): the picture waits until it is fully there.
+      await p.waitForFunction(() =>
+        !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
   }
@@ -133,7 +137,18 @@ await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues aus der Beispielpr
 await p.getByRole('button', { name: 'Überschrift und Text' }).click();
 assert.equal(await blocks.count(), 2);
 
+/** The settings of the block just chosen are on screen, without scrolling by hand. */
+async function settingsInView(where, panel = settings) {
+  const box = await panel.boundingBox();
+  const view = p.viewportSize();
+  assert.ok(box && box.y >= 0 && box.y < view.height - 120, `${where}: settings out of view ${JSON.stringify(box)}`);
+}
+
 // ---------------------------------------------------------------- Change a block: the mail follows
+await p.setViewportSize({ width: 1280, height: 800 });
+await block(1).click();
+await settingsInView('1280×800');
+await p.setViewportSize(DESKTOP);
 await block(0).click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Unser Garten ist fertig');
 await shows('Unser Garten ist fertig');
@@ -158,10 +173,13 @@ assert.match(await block(1).getAttribute('aria-label'), /^Knopf, Baustein 2 von 
 await p.getByLabel('Beschriftung').fill('Termin buchen');
 await p.getByLabel('Link', { exact: true }).fill('javascript:alert(1)');
 await p.getByText('Baustein 2 (Knopf)').first().waitFor();
+// The text version waits for the block and says so, instead of showing an old state.
+await p.getByTestId('text-version').getByText('Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.').waitFor();
 await image('fehler-link', canvas);
 await p.getByLabel('Link', { exact: true }).fill('https://example.test/termine');
 await shows('Termin buchen');
 assert.equal(await canvas.locator('.broken').count(), 0, 'the block is fine again');
+assert.equal(await p.getByText('Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.').count(), 0, 'the text version follows again');
 // The mail's own styles hold in the editor although the page forbids style attributes.
 assert.equal(await canvas.getByText('Termin buchen').evaluate((a) => getComputedStyle(a).color), 'rgb(255, 255, 255)');
 
@@ -178,6 +196,13 @@ assert.equal(await blocks.count(), 4, 'undo brings the copy back');
 await editor.getByRole('button', { name: 'Rückgängig' }).click();
 assert.equal(await blocks.count(), 3);
 
+// ---------------------------------------------------------------- HTML of a mail from blocks: read-only, beside the preview
+// The image is taken before images join the mail: the preview loads images over https only, this test serves http.
+await mode('HTML').click();
+await p.locator('#mail-html').waitFor();
+await image('html-mit-bausteinen', p.getByRole('region', { name: 'Vorschau' }));
+await mode('Gestalten').click();
+
 // ---------------------------------------------------------------- Image from „Medien“, by link
 await kind('Bild').click();
 assert.equal(await blocks.count(), 4);
@@ -193,6 +218,17 @@ await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
 await p.getByLabel('Beschreibung', { exact: true }).waitFor();
 assert.equal(await p.getByLabel('Beschreibung', { exact: true }).inputValue(), 'Garten hinter der Praxis');
 await canvas.locator(`img[src*="/media/${describedToken}/"]`).waitFor();
+{
+  const shift = await p.locator('.draft-edit').evaluate((col) => {
+    const edge = col.getBoundingClientRect().right + col.scrollLeft;
+    const wide = [...col.querySelectorAll('*')]
+      .filter((el) => el.getBoundingClientRect().right + col.scrollLeft > edge + 1)
+      .slice(0, 5)
+      .map((el) => `${el.tagName}.${el.className}`.slice(0, 120));
+    return { left: col.scrollLeft, scrollWidth: col.scrollWidth, clientWidth: col.clientWidth, wide };
+  });
+  assert.equal(shift.left, 0, `the editor never shifts sideways: ${JSON.stringify(shift)}`);
+}
 await image('bild-link', canvas.locator('img'));
 
 // The draft saves itself once it exists.
@@ -278,7 +314,6 @@ await mode('HTML').click();
 const code = p.locator('#mail-html');
 await code.waitFor();
 assert.equal(await code.getAttribute('readonly'), '', 'blocks keep the HTML read-only');
-await image('html-mit-bausteinen');
 await p.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 await p.getByRole('dialog', { name: 'In HTML umwandeln?' }).waitFor();
 await image('html-umwandeln-fragen');
@@ -290,7 +325,35 @@ assert.equal(await blocks.count(), 4, 'nothing changed after „Abbrechen“');
 await p.setViewportSize(PHONE);
 await kind('Trennlinie').click();
 assert.equal(await blocks.count(), 5);
+// A long mail on the phone: the settings of the last block come into view.
+await block(0).click();
+await block(4).click();
+await settingsInView('phone, last block');
 await image('bausteine', canvas);
+// "Baustein gewählt" in the long mail, at 1280×800 and on the phone: the text block chosen, its settings on screen.
+for (const [device, size] of [['1280', { width: 1280, height: 800 }], ['handy', PHONE]]) {
+  await p.setViewportSize(size);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await block(4).click();
+  await block(1).click();
+  await settingsInView(`chosen block, ${device}`);
+  {
+    // The bar of the chosen block does not cover „+ Baustein“ above it.
+    const slot = p.locator('.mail-slot').nth(1);
+    const [bar, add] = await Promise.all([slot.locator('.block-bar').boundingBox(), slot.locator('.add-between').boundingBox()]);
+    const apart = bar.x >= add.x + add.width || add.x >= bar.x + bar.width || bar.y >= add.y + add.height || add.y >= bar.y + bar.height;
+    assert.ok(apart, `${device}: the bar of the chosen block covers „+ Baustein“: ${JSON.stringify({ bar, add })}`);
+  }
+  if (!IMAGES) continue;
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await p.waitForTimeout(400);
+    await p.screenshot({ path: `${IMAGES}/baustein-gewaehlt-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
+await p.setViewportSize(PHONE);
+await block(4).click(); // the last block chosen again: what is added later comes after it
 // Saved by itself: the stored blocks follow.
 let stored = [];
 for (let i = 0; i < 100 && stored.length !== 5; i++) {
@@ -320,6 +383,49 @@ await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
 assert.ok((await versions.getByRole('button', { name: 'Zurückholen …' }).count()) > count);
 await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+
+// ---------------------------------------------------------------- Two columns: image from „Medien“ beside a text
+await kind('Zwei Spalten').click();
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 5);
+await imageSettings.getByRole('heading', { name: 'Zwei Spalten einstellen' }).waitFor().catch(async (e) => {
+  await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/mail-editor-failed.png`, fullPage: true });
+  throw e;
+});
+await settingsInView('two columns', imageSettings);
+{
+  // The mail is rebuilt by the program after a short pause; the new block may settle a moment later.
+  let added = null;
+  for (let i = 0; i < 30; i++) {
+    added = await block(4).boundingBox();
+    if (added && added.y >= 0 && added.y + 40 < p.viewportSize().height) break;
+    await p.waitForTimeout(100);
+  }
+  if (!(added && added.y >= 0 && added.y + 40 < p.viewportSize().height)) {
+    await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/mail-editor-failed.png` });
+    assert.fail(`the new block is in view beside its settings: ${JSON.stringify(added)}`);
+  }
+}
+await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
+await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
+await p.locator('#columns-text').fill('**Neu:** Bänke im Schatten, Wasser für Hunde.');
+await shows('Bänke im Schatten, Wasser für Hunde.');
+const columns = block(4);
+await columns.locator(`img[src*="/media/${describedToken}/"]`).waitFor();
+const [columnImage, columnText] = await Promise.all([columns.locator('img').boundingBox(), columns.getByText('Bänke im Schatten, Wasser für Hunde.').boundingBox()]);
+assert.ok(columnImage.x < columnText.x && Math.abs(columnImage.y - columnText.y) < 60, 'image left of the text');
+await imageSettings.getByRole('button', { name: 'Rechts', exact: true }).click();
+await p.waitForFunction(() => {
+  const b = document.querySelectorAll('[data-testid="mail-block"]')[4];
+  const img = b?.querySelector('img');
+  const td = b?.querySelector('td');
+  return img && td && !td.contains(img);
+});
+await image('zwei-spalten', columns);
+await saved();
+stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
+assert.equal(stored[4].type, 'columns');
+assert.equal(stored[4].image_right, true);
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
