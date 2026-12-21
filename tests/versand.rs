@@ -557,9 +557,16 @@ async fn test_mail_with_one_recipient_uses_the_singular() {
     kontakte(&st, 1).await;
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
-    versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
-        .await
-        .unwrap();
+    versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &settings(),
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap();
     let body = m.sent.lock().unwrap()[0].body.clone();
     assert!(body.contains("an 1 angemeldeten Empfänger."), "{body}");
 }
@@ -570,9 +577,16 @@ async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
     kontakte(&st, 2).await;
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
-    versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
-        .await
-        .unwrap();
+    versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &settings(),
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap();
     assert_eq!(m.an(), vec!["pruefer@example.test"]);
     let mail = m.sent.lock().unwrap()[0].clone();
     assert!(mail.subject.contains("Neuigkeiten"));
@@ -580,9 +594,16 @@ async fn test_mail_nur_an_eine_adresse_ohne_statusaenderung() {
     assert_eq!(st.campaign(id).await.unwrap().status, "draft");
     assert!(status_der_sendungen(&st, id).await.is_empty());
     assert!(
-        versand::send_test(&st, &m, &settings(), id, "keine adresse")
-            .await
-            .is_err()
+        versand::send_test(
+            versand::CodeEntry::Chat,
+            &st,
+            &m,
+            &settings(),
+            id,
+            "keine adresse"
+        )
+        .await
+        .is_err()
     );
 }
 
@@ -592,9 +613,16 @@ async fn test_mail_fehlschlag_sagt_was_passiert_ist_und_was_zu_tun_ist() {
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
     *m.antwort.lock().unwrap() = Some(|_| Err(SendError::Temporary("Connection refused".into())));
-    let e = versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
-        .await
-        .unwrap_err();
+    let e = versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &settings(),
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap_err();
     for teil in [
         "Test-Mail ist nicht rausgegangen",
         "Connection refused",
@@ -657,9 +685,16 @@ async fn test_mail_traegt_code_empfaengerzahl_und_keinen_toten_abmeldelink() {
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
     let s = settings();
-    let (_, empfaenger) = versand::send_test(&st, &m, &s, id, "pruefer@example.test")
-        .await
-        .unwrap();
+    let (_, empfaenger) = versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &s,
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap();
     assert_eq!(empfaenger, 2);
     let mail = m.sent.lock().unwrap()[0].clone();
     let code = code_aus(&mail.body);
@@ -851,9 +886,16 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     let id = neuer_newsletter(&st).await;
     let m = MemMailer::default();
     let s = settings();
-    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
-        .await
-        .unwrap();
+    versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &s,
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap();
     let code = code_aus(&m.sent.lock().unwrap()[0].body);
     let falsch = if code == "000000" { "111111" } else { "000000" };
     for noch in (1..=4).rev() {
@@ -882,9 +924,16 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
     assert!(e.contains("neue Test-Mail"), "{e}");
     assert_eq!(st.campaign(id).await.unwrap().status, "draft");
     // Eine neue Test-Mail bringt einen neuen Code mit frischen Versuchen.
-    versand::send_test(&st, &m, &s, id, "pruefer@example.test")
-        .await
-        .unwrap();
+    versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &s,
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap();
     let neu = code_aus(&m.sent.lock().unwrap()[1].body);
     assert_eq!(st.approve_tested_campaign(id, &neu, t0()).await.unwrap(), 1);
 }
@@ -1046,9 +1095,16 @@ async fn test_mail_bei_wartegrund_verspricht_kein_weiterlaufen() {
             "Der Mailserver „Prüfung“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter „Server“ freigeben.".into(),
         ))
     });
-    let e = versand::send_test(&st, &m, &settings(), id, "pruefer@example.test")
-        .await
-        .unwrap_err();
+    let e = versand::send_test(
+        versand::CodeEntry::Chat,
+        &st,
+        &m,
+        &settings(),
+        id,
+        "pruefer@example.test",
+    )
+    .await
+    .unwrap_err();
     for teil in [
         "Test-Mail ist nicht rausgegangen",
         "privaten Netz",
