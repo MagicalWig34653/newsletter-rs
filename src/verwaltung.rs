@@ -197,6 +197,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(signup_mails::reset),
         )
         .route(
+            "/verwaltung/api/signup-mails/{key}/restore",
+            post(signup_mails::restore),
+        )
+        .route(
             "/verwaltung/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
@@ -205,6 +209,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route(
+            "/verwaltung/api/contacts/delete",
+            post(contact_delete::delete),
+        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -652,6 +660,7 @@ macro_rules! koerper {
 
 mod assign;
 mod assignments;
+mod contact_delete;
 mod contact_groups;
 mod customers;
 mod link_address;
@@ -1127,6 +1136,9 @@ struct NurEmail {
     email: String,
     /// Für welchen Newsletter (ID); ohne Angabe der Standard.
     newsletter: Option<u64>,
+    /// Adding a recipient: lift the block of a deleted address first.
+    #[serde(default)]
+    unblock: bool,
 }
 
 /// „Passwort vergessen“ bzw. kein Passkey zur Hand: Wiederherstellungslink per Mail; antwortet immer gleich.
@@ -2384,6 +2396,34 @@ async fn empfaenger_anlegen(
     };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
+    // A deleted and blocked address comes back only when the person lifts the block on purpose.
+    let blocked = match st.pool().acquire().await {
+        Ok(mut c) => crate::removal::is_blocked(&mut c, s.mandant, &email).await,
+        Err(e) => Err(e.into()),
+    };
+    let lift = matches!(blocked, Ok(true));
+    match blocked {
+        Ok(false) => {}
+        Ok(true) if !b.unblock => {
+            let may = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
+            return api(
+                StatusCode::CONFLICT,
+                json!({
+                    "fehler": "Diese Adresse wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird.",
+                    "gesperrt": true,
+                    "darf_aufheben": may,
+                }),
+            );
+        }
+        Ok(true) if !s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel) => {
+            return fehler(
+                StatusCode::FORBIDDEN,
+                "Die Sperre aufheben darf nur, wer Empfänger löschen darf.",
+            );
+        }
+        Ok(true) => {}
+        Err(e) => return store_fehler("Sperre lesen", e),
+    }
     let kunde = match st.kunde().await {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
@@ -2469,6 +2509,13 @@ async fn empfaenger_anlegen(
             )
         ))
     };
+    // Only now, after the question about the mail: a cancelled dialog leaves the block in place.
+    if lift
+        && let Err(e) =
+            crate::removal::unblock(&st, &email, (Some(s.benutzer.id), "web"), now).await
+    {
+        return store_fehler("Sperre aufheben", e);
+    }
     let (stored, mut tokens) = match st
         .signup_abos(&input, &[(ziel, input.consent_version.clone())], false)
         .await
@@ -2788,6 +2835,21 @@ async fn log_draft_change(a: &App, s: &Sitzung, id: u64) {
     log(a, s, "versand.aendern", ("campaign", Some(id)), "").await;
 }
 
+/// The tags of a draft by bucket: `{"all": [{id, name}], "any": …, "none": …}`.
+fn buckets_json(c: &versand::Campaign) -> Value {
+    let mut map = serde_json::Map::new();
+    for bucket in ["all", "any", "none"] {
+        let tags: Vec<Value> = c
+            .tags
+            .iter()
+            .filter(|t| t.bucket == bucket)
+            .map(|t| json!({"id": t.id, "name": t.name}))
+            .collect();
+        map.insert(bucket.into(), json!(tags));
+    }
+    Value::Object(map)
+}
+
 fn versand_json(c: &versand::Campaign) -> Value {
     json!({
         "id": c.id,
@@ -2798,7 +2860,13 @@ fn versand_json(c: &versand::Campaign) -> Value {
         "freigegeben": c.approved_at,
         "fertig": c.finished_at,
         "tags": c.tags.iter().map(|t| json!({"id": t.id, "name": t.name})).collect::<Vec<_>>(),
-        "tag_match": c.tag_id.map(|_| if c.match_all { "all" } else { "any" }),
+        "tag_match": c.tag_id.map(|_| {
+            let set = c.tag_set();
+            if set.all.len() > 1 && set.is_plain() { "all" } else { "any" }
+        }),
+        "buckets": buckets_json(c),
+        "audience_sentence": c.tag_id.map(|_| c.with_tags()),
+        "tags_label": c.tag_id.map(|_| c.tags_label()),
     })
 }
 
@@ -3016,6 +3084,9 @@ struct VorschauEingabe {
     /// Not yet saved audience: tag ids, empty = subscribers; missing = as saved.
     tags: Option<Vec<u64>>,
     tag_match: Option<String>,
+    tags_all: Option<Vec<u64>>,
+    tags_any: Option<Vec<u64>>,
+    tags_none: Option<Vec<u64>>,
 }
 
 async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -3060,15 +3131,31 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         if let Some(html) = &b.html {
             c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
         }
-        if let Some(ids) = &b.tags {
+        let set = match versand::TagSet::from_request(
+            b.tags.as_deref(),
+            b.tag_match.as_deref(),
+            [
+                b.tags_all.as_deref(),
+                b.tags_any.as_deref(),
+                b.tags_none.as_deref(),
+            ],
+        ) {
+            Ok(set) => set,
+            Err(m) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, m),
+        };
+        if let Some(set) = set {
             let mut tags = vec![];
-            for &id in ids {
-                let name = st.tag(id).await.ok().map(|t| t.name);
-                tags.push(versand::CampaignTag { id, name });
+            for (bucket, ids) in [("all", &set.all), ("any", &set.any), ("none", &set.none)] {
+                for &id in ids {
+                    let name = st.tag(id).await.ok().map(|t| t.name);
+                    tags.push(versand::CampaignTag {
+                        id,
+                        name,
+                        bucket: bucket.into(),
+                    });
+                }
             }
-            tags.sort_by_key(|t| (t.name.is_none(), t.name.clone(), t.id));
-            tags.dedup_by_key(|t| t.id);
-            c.set_tags(tags, b.tag_match.as_deref() == Some("all"));
+            c.set_tags(tags);
         }
     }
     if c.subject.trim().is_empty() {
@@ -3181,36 +3268,47 @@ struct Entwurf {
     tags: Option<Vec<u64>>,
     /// Several tags: "all" (and) or "any" (or).
     tag_match: Option<String>,
+    /// The three buckets instead of `tags`: all of them, at least one of them, none of them.
+    tags_all: Option<Vec<u64>>,
+    tags_any: Option<Vec<u64>>,
+    tags_none: Option<Vec<u64>>,
     /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
     base: Option<String>,
 }
 
-/// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
+/// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
 async fn audience_choice(
     st: &crate::store::Store,
     s: &Sitzung,
     b: &Entwurf,
-) -> Result<Option<(Vec<u64>, bool)>, Response> {
-    let Some(mut tags) = b.tags.clone() else {
-        return Ok(None);
-    };
-    tags.sort_unstable();
-    tags.dedup();
-    if !tags.is_empty() {
-        tag_send_allowed(s, "versand.bearbeiten")?;
-    }
-    for &t in &tags {
-        if let Err(e) = st.tag(t).await {
-            return Err(store_fehler("Tag lesen", e));
-        }
-    }
-    let all = versand::match_all(tags.len(), b.tag_match.as_deref()).map_err(|m| {
+) -> Result<Option<versand::TagSet>, Response> {
+    let set = versand::TagSet::from_request(
+        b.tags.as_deref(),
+        b.tag_match.as_deref(),
+        [
+            b.tags_all.as_deref(),
+            b.tags_any.as_deref(),
+            b.tags_none.as_deref(),
+        ],
+    )
+    .map_err(|m| {
         api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": m, "feld": "tags"}),
         )
     })?;
-    Ok(Some((tags, all)))
+    let Some(set) = set else {
+        return Ok(None);
+    };
+    if !set.is_empty() {
+        tag_send_allowed(s, "versand.bearbeiten")?;
+    }
+    for t in set.ids() {
+        if let Err(e) = st.tag(t).await {
+            return Err(store_fehler("Tag lesen", e));
+        }
+    }
+    Ok(Some(set))
 }
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
@@ -3243,8 +3341,13 @@ async fn tag_draft_gate(
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct TagSelection {
+    /// The older choice: ids with the word in `match`.
     ids: String,
     r#match: Option<String>,
+    /// The three buckets, ids separated by commas.
+    all: String,
+    any: String,
+    none: String,
     versand: Option<u64>,
 }
 
@@ -3261,7 +3364,8 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
     };
     let mut rows = vec![];
     for t in &tags {
-        match st.tag_counts(&[t.id], false, q.versand).await {
+        let one = versand::TagSet::legacy(&[t.id], false);
+        match st.tag_counts(&one, q.versand).await {
             Ok(n) => rows.push(
                 json!({"id": t.id, "name": t.name, "recipients": n.recipients,
                                       "without_proof": n.without_proof}),
@@ -3270,18 +3374,40 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         }
     }
     // Only tags of this customer are counted.
-    let chosen: Vec<u64> = q
-        .ids
-        .split(',')
-        .filter_map(|id| id.parse().ok())
-        .filter(|id| tags.iter().any(|t| t.id == *id))
-        .collect();
-    let selection = match st
-        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
-        .await
-    {
+    let own = |list: &str| -> Vec<u64> {
+        list.split(',')
+            .filter_map(|id| id.parse().ok())
+            .filter(|id| tags.iter().any(|t| t.id == *id))
+            .collect()
+    };
+    let set = if q.all.is_empty() && q.any.is_empty() && q.none.is_empty() {
+        versand::TagSet::legacy(&own(&q.ids), q.r#match.as_deref() == Some("all"))
+    } else {
+        versand::TagSet {
+            all: own(&q.all),
+            any: own(&q.any),
+            none: own(&q.none),
+        }
+    };
+    let set = match set.checked() {
+        Ok(set) => set,
+        Err(m) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, m),
+    };
+    let sentence = versand::Campaign::sentence(
+        [("all", &set.all), ("any", &set.any), ("none", &set.none)]
+            .into_iter()
+            .flat_map(|(bucket, ids)| ids.iter().map(move |id| (bucket, *id)))
+            .map(|(bucket, id)| versand::CampaignTag {
+                id,
+                name: tags.iter().find(|t| t.id == id).map(|t| t.name.clone()),
+                bucket: bucket.into(),
+            })
+            .collect(),
+    );
+    let selection = match st.tag_counts(&set, q.versand).await {
         Ok(n) => {
-            json!({"recipients": n.recipients, "without_proof": n.without_proof, "excluded": n.excluded})
+            json!({"recipients": n.recipients, "without_proof": n.without_proof, "excluded": n.excluded,
+                   "sentence": sentence})
         }
         Err(e) => return failure("Empfänger zählen", e),
     };
@@ -3333,7 +3459,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         .await
     {
         Ok(id) => match &choice {
-            Some((tags, all)) => st.set_campaign_tags(id, tags, *all).await.map(|()| id),
+            Some(set) => st.set_campaign_tags(id, set).await.map(|()| id),
             None => Ok(id),
         },
         Err(e) => Err(e),
@@ -3389,9 +3515,9 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
         .await;
     if matches!(saved, Ok(true))
-        && let Some((tags, all)) = &choice
+        && let Some(set) = &choice
     {
-        saved = st.set_campaign_tags(id, tags, *all).await.map(|()| true);
+        saved = st.set_campaign_tags(id, set).await.map(|()| true);
     }
     match saved {
         Ok(true) => {}
@@ -4493,9 +4619,18 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             Ok(v) => v,
             Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
         };
+    // The switch "Bestätigungs-Mail" belongs to the standard newsletter; the page links to the text of its mail.
+    let confirm_mail = match o.store.fuer(s.mandant).newsletter_liste().await {
+        Ok(l) => l
+            .iter()
+            .find(|n| n.standard == 1)
+            .map(|n| crate::signup_mails::service::key(n.id, crate::signup_mails::Kind::Confirm)),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "bestaetigungsmail": bestaetigungsmail,
+        "confirm_mail": confirm_mail,
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
