@@ -256,6 +256,7 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 // The hint about spf=pass, dkim=pass and dmarc=pass now lives on the page of a sender (checked there further down).
@@ -1506,6 +1507,8 @@ await p.getByText('Löschen nicht möglich: Absender versenden darüber:').waitF
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
+  // The warnings are one line on top; the list opens with "Ansehen".
+  await warnung.getByRole('button', { name: 'Ansehen' }).click();
   await warnung.getByText(`Beim Absender „${senderAltAdresse}“ enthält der Name eine E-Mail-Adresse oder die Zeichen < >.`).waitFor();
   await warnung.getByText('Bitte unter „Absender“ nur den Namen eintragen', { exact: false }).waitFor();
   // The link leads to the senders: the name is repaired there.

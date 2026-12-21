@@ -317,11 +317,11 @@
     };
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (!neu && d && editable && pending) e.preventDefault();
+      if (editable && (neu ? dirty() : d && pending)) e.preventDefault();
     };
     window.addEventListener('keydown', escape);
     window.addEventListener('beforeunload', beforeUnload);
-    leave.ask = () => !(!neu && editable && unsaved) || confirm('Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
+    leave.ask = () => !(editable && (neu ? dirty() : unsaved)) || confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
     return () => {
       // Leaving within the pause after typing still saves.
       if (automatic && d && autosave.state === 'pending') void autosave.flush();

@@ -2232,6 +2232,48 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Übersicht mit drei Diagrammen: eine Quelle, Warnungen als feste Zeile oben (Karte BB3B43B3, Bau 8)
+
+- **Entschieden (Lino, 20.12., Konzepte `overview-charts.md` und `overview-widgets.md`):** Die Übersicht zeigt oben eine
+  Zeile mit den Warnungen, darunter die Zahlen von heute, drei Diagramme (Angemeldete Empfänger, Anmeldungen und
+  Abmeldungen, Letzte Versände) und „Letzter Versand“. Ein Klick auf ein Diagramm öffnet die Großansicht mit genauen
+  Zahlen beim Darüberfahren oder mit den Pfeiltasten und einer Tabelle mit denselben Zahlen. Der Standard passt am
+  Rechner (1280 × 800) ohne Scrollen, auch in der breiteren Schrift der CI.
+- **Ersetzt die Entscheidung von f-c4b59d57 (Warnungen unter dem Inhalt):** Damals stand die Warnung unten, damit beim Laden
+  nichts springt. Jetzt gibt es die Zeile immer, auch im Platzhalter („Keine Hinweise“, bei Hinweisen „2 Hinweise: … ·
+  Ansehen“); sie ist immer eine Zeile hoch, also verschiebt auch eine späte Warnung nichts. „Ansehen“ klappt die
+  vollständigen Meldungen mit den Links auf.
+- **Eine Quelle, ein Weg:** `GET /verwaltung/api/overview/series?range=30d|12m|all` rechnet in SQL aus `contacts`,
+  `campaigns` und `deliveries`; es gibt keine neue Tabelle. Die Oberfläche und das MCP-Werkzeug `overview` lesen
+  dieselbe Funktion (`verwaltung::overview`), die Zahlen oben (`counts`) kommen auch von dort. Ein E2E-Test vergleicht
+  API, MCP und Tabelle der Oberfläche.
+- **Wann jemand „angemeldet“ zählt:** Zu einem Stichtag zählt, wer bis dahin bestätigt und nicht abgemeldet war.
+  Tage und Monate sind UTC. Es werden keine Nullen vor dem ersten Eintrag erfunden; vor dem ersten Eintrag fehlt die
+  Linie (Leerzustand). „Bereinigt“, „unbestätigt“ und ohne Bestätigung zählen nie mit.
+- **Wer was sieht:** Die Reihen der Versände nur mit `versand.lesen`; ohne das Recht gibt es die Kachel nicht und im
+  MCP `sends: null`. Bei „Kunden“ mit Auswahl zählt nur, was im Umfang liegt (`Umfang::kontakte`, `Umfang::versaende`).
+  Wer zu einem anderen Kunden verschoben wurde, fehlt in der Vergangenheit des alten Kunden.
+- **Zeiträume:** 30 Tage (täglich) und 12 Monate (monatlich) schaltet der Knopf oben um; „Alles“ gibt es nur in der
+  Großansicht (monatlich, ab dem ersten Eintrag).
+- **Darstellung:** reines SVG ohne Bibliothek. Die Achse der Linie beginnt nicht bei 0 (und der Satz darunter sagt das),
+  keine Füllung; Blau für Anmeldungen und Zugestellt, Orange für Abmeldungen und Gescheitert (hell `#257de0`/`#e0601c` (Orange auf Weiß mindestens 3 : 1; Abmeldungen zusätzlich schraffiert),
+  dunkel `#338ced`/`#e76624`). Jedes Diagramm hat einen Text für Vorlesegeräte und die Tabelle in der Großansicht.
+  Öffnungs- und Klickraten bleiben ungezählt.
+- **Erstes Einrichten:** „Noch offen“ ist zunächst eine Zeile („4 Schritte“, bei fehlendem Mailserver mit dem Knopf
+  „Mailserver einrichten“) mit „Alle anzeigen“ / „Zuklappen“. So bleiben Zahlen und die drei Diagramme bei 1280x800 ohne
+  Scrollen im Blick; nur die unterste Zeile der leeren Kachel „Letzter Versand“ braucht dann noch bis zu 46 px inneres
+  Scrollen. Aufgeklappt darf der Teil unter dem Kopf innen scrollen; die Seite selbst nie. Sobald alles eingerichtet ist,
+  passt alles auf den Bildschirm. Das prüft `e2e/overview.mjs`. **Grund:** Entscheidung von Lino (21.12.) zu Befund B7.
+- **Nachbesserung Runde 2:** Das Diagramm „Anmeldungen und Abmeldungen“ stapelt die Säulen (Anmeldungen unten, schraffierte
+  Abmeldungen darüber), damit auch im 30-Tage-Standard erkennbare Säulen stehen. Die Zahl in der Hinweiszeile kommt aus dem
+  Hinweis selbst, nicht aus der Kachel „Unzustellbar“; auf dem Handy steht nur „2 Hinweise“ mit Knopf, damit nichts mitten
+  im Wort abgeschnitten wird. Der Punkt zwischen „Heute versendet“ und „Dauerhaft ausgeschlossen“ entfällt, wo beide
+  untereinander stehen.
+- **Nachbesserung Runde 3:** Ist die Hinweisliste aufgeklappt, steht in der Zeile oben nur „2 Hinweise“; die Einzelheiten
+  stehen in der Liste und nicht doppelt. In der Tabelle der Großansicht bleibt jedes Datum auf dem Handy in einer Zeile
+  („So., 22.11.2026“, bei den Versänden „19. Dez.“).
+- **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
+
 ## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
 
 - **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
@@ -2761,6 +2803,22 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   Fehlt die Prüfung, wird die Anmeldung sichtbar abgewiesen. Der Assistent fragt vor dem Abschalten nach.
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
+
+## 2026-12-21 – Formular-Code nur mit der Prüfung, die an ist (Karte 58A2A8A5)
+
+Lino (HITL 12:45): „Bei den Opt-in-Formularen im Code steht noch was mit Turnstile, obwohl ich Turnstile bei dem deaktiviert
+habe.“
+
+- **Ursache:** Der Code-Erzeuger (`src/ways.rs`) ließ ohne Prüfung Reste stehen: das leere Feld `turnstile: ""` im Skript,
+  `$field('cf-turnstile-response')` im PHP-Beispiel und die Klasse `nl-turnstile` im Einbau-Hinweis, der für jedes Formular
+  gleich war.
+- **Entscheidung:** Eine Stelle (`Check::of`) entscheidet je Formular „keine Prüfung“, „Turnstile“ oder „Schutz vor
+  automatischen Anmeldungen“; Code und Hinweis folgen ihr (Verwaltung, MCP, PHP-Beispiel). Ohne Prüfung steht nichts davon
+  im Code. Mit dem Schutz heißt das Feld `nl-check` (Hinweis nennt es so), kein Cloudflare-Skript, keine Cloudflare-Klasse,
+  kein Site Key. Die Ladefunktion heißt neutral (`window.nlCheck`). **Grund:** Turnstile-Teile nur bei „an“ (Karte).
+- **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
+  des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
+  (gestaltete Seiten bleiben gültig).
 
 ## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
 

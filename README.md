@@ -360,6 +360,7 @@ Werkzeuge:
 | `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
 | `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
 | `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
+| `overview` | die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, unzustellbar) und die Reihen der drei Diagramme für `30d`, `12m` oder `all`; die Reihen der Versände nur mit Recht zum Lesen der Versände |
 | `campaign_list` | die letzten 20 Versände mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `media_upload` | Bild aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und ein fertiges `<img>` für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |

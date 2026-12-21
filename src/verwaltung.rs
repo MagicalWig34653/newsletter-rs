@@ -134,6 +134,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(bestaetigung_optionen),
         )
         .route("/verwaltung/api/uebersicht", get(uebersicht))
+        .route("/verwaltung/api/overview/series", get(overview_series))
         .route(
             "/verwaltung/api/empfaenger",
             get(empfaenger_liste).post(empfaenger_anlegen),
@@ -1767,6 +1768,38 @@ async fn uebersicht(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
+mod overview;
+pub(crate) use overview::{Range, counts as overview_counts, series as overview_series_data};
+
+#[derive(Deserialize)]
+struct SeriesQuery {
+    range: Option<String>,
+}
+
+/// The series behind the three charts of the overview. The send chart needs `versand.lesen` on top.
+async fn overview_series(State(a): St, h: HeaderMap, Query(q): Query<SeriesQuery>) -> Response {
+    let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let Some(range) = Range::parse(q.range.as_deref().unwrap_or("30d")) else {
+        return fehler(StatusCode::BAD_REQUEST, "Der Zeitraum ist nicht bekannt.");
+    };
+    let sends = s
+        .zugriff
+        .hat("versand.lesen")
+        .then(|| s.zugriff.umfang("versand.lesen"));
+    match overview_series_data(
+        &a.o.store.fuer(s.mandant),
+        &s.zugriff.umfang("kontakte.lesen"),
+        sends.as_ref(),
+        range,
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(series) => ok(json!(series)),
+        Err(e) => failure("Übersicht", e),
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum SetupTask {
@@ -1836,21 +1869,8 @@ async fn uebersicht_daten(
     umfang: &Umfang,
     session: &Sitzung,
 ) -> Result<Value, StoreError> {
-    let zahlen: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT c.status, COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {} GROUP BY c.status",
-        umfang.kontakte("c")
-    )))
-    .bind(st.mandant())
-    .fetch_all(st.pool())
-    .await?;
-    let n = |s: &str| zahlen.iter().find(|(k, _)| k == s).map_or(0, |(_, v)| *v);
-    let unzustellbar: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = ? AND {UNZUSTELLBAR} AND {}",
-        umfang.kontakte("c")
-    )))
-    .bind(st.mandant())
-    .fetch_one(st.pool())
-    .await?;
+    let counts = overview::counts(st, umfang).await?;
+    let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at FROM campaigns k \
@@ -1995,10 +2015,10 @@ async fn uebersicht_daten(
         warnungen.push(json!({"art": "unzustellbar", "text": format!("{unzustellbar} Empfänger {ist} zurzeit nicht erreichbar.")}));
     }
     Ok(json!({
-        "angemeldet": n("subscribed"),
-        "unbestaetigt": n("pending"),
-        "abgemeldet": n("unsubscribed"),
-        "bereinigt": n("cleaned"),
+        "angemeldet": n.subscribed,
+        "unbestaetigt": n.pending,
+        "abgemeldet": n.unsubscribed,
+        "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
         "hat_entwurf": hat_entwurf,

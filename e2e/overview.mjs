@@ -1,0 +1,389 @@
+// Browser E2E: the overview with its three charts (card BB3B43B3). Started by scripts/e2e.sh (own instance; sets BASE,
+// SMTP_ADDR, MAILPIT_API, ADMIN_LINK, DB_CONTAINER, DB_NAME). It checks
+//  - the standard overview fits 1280x800 without scrolling (also in a wide font), empty and with data,
+//  - what the charts, the large view, the table and the tooltip show equals the series endpoint,
+//  - the states loading, empty and error (nothing jumps between them),
+//  - nothing scrolls sideways on a phone.
+// With OVERVIEW_IMAGES=<dir> it also writes the images (390 px and 1280x800, light and dark) with a caption below.
+// Addresses only under example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, useWideFont, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, SMTP_ADDR, ADMIN_LINK, OVERVIEW_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement]).toString();
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+const de = (n) => n.toLocaleString('de-DE');
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+const p = await ctx.newPage();
+// 4xx/5xx are produced on purpose in the error case.
+p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|5\d\d)/.test(m.text()) && errors.push(m.text()));
+p.on('pageerror', (e) => errors.push(String(e)));
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+const { post, get } = await verwaltungsApi(ctx, BASE);
+
+const tile = (which) => p.getByTestId(`chart-${which}`);
+const settle = async (page = p) => {
+  await page.locator('main h1').first().waitFor();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
+    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+};
+const openOverview = async (page = p) => {
+  await page.goto(`${BASE}/verwaltung/`);
+  await settle(page);
+};
+
+const misfits = [];
+/** The standard overview needs no scrolling: neither the page nor the long part inside it. */
+async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) {
+  await p.setViewportSize(DESKTOP);
+  for (const wide of [false, true]) {
+    if (wide) await useWideFont(p);
+    const m = await p.evaluate(() => {
+      const inner = document.querySelector('.page-scroll');
+      return {
+        page: document.documentElement.scrollHeight - window.innerHeight,
+        inner: inner ? inner.scrollHeight - inner.clientHeight : -1,
+        side: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    console.log(`  fit ${name}${wide ? ' (wide font)' : ''}: page ${m.page}, inside ${m.inner}, sideways ${m.side}`);
+    if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
+    if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
+    // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
+    // First start with the steps closed: the three charts must be fully in view; only the bottom line of the empty
+    // "Letzter Versand" tile may need a little scrolling inside.
+    if (chartsOnly) {
+      const chartsBottom = await p.evaluate(() => Math.max(...['subscribers', 'changes', 'sends'].map((k) => document.querySelector(`[data-testid="chart-${k}"]`)?.getBoundingClientRect().bottom ?? Infinity)));
+      const height = await p.evaluate(() => window.innerHeight);
+      if (!(chartsBottom <= height)) misfits.push(`${name}: the charts end at ${Math.round(chartsBottom)} px of ${height}${wide ? ' (wide font)' : ''}`);
+      if (m.inner > 60) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    } else if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
+  }
+}
+
+/** The current state in four versions (desktop and phone, light and dark), with a line below the picture. */
+async function images(name, caption, { voll = true, before = null } = {}) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    // Nothing on the page ends in "…" (a text cut off by the width), on any device and in any state.
+    const cut = await p.locator('main .truncate:visible').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent.trim().slice(0, 40)));
+    assert.deepEqual(cut, [], `${name} on ${device}: text is cut off`);
+    // The line of today's numbers never starts or ends a visual line with a lonely separator on a phone.
+    if (device === 'phone' && (await p.getByTestId('today-line').count())) assert.ok(!(await p.getByTestId('today-line').innerText()).includes('·'), `${name}: hanging separator on the phone`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      if (before) await before();
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: voll && device === 'phone', handy: device === 'phone', caption, behalten: Boolean(before) });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+
+// ---------------------------------------------------------------- Empty: nothing set up, nobody signed up
+await openOverview();
+for (const which of ['subscribers', 'changes', 'sends']) {
+  await tile(which).getByTestId('chart-empty').waitFor({ timeout: 10000 }).catch(() => {});
+  assert.equal(await tile(which).getByTestId('chart-empty').count(), 1, `${which}: empty state is missing: ${await tile(which).innerText()}`);
+  assert.equal(await tile(which).getByTestId(`chart-open-${which}`).count(), 0, `${which}: nothing to open when empty`);
+}
+assert.match(await tile('subscribers').innerText(), /Noch niemand angemeldet/);
+assert.match(await tile('sends').innerText(), /Noch kein Newsletter verschickt/);
+// First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
+const setupRegion = p.getByRole('region', { name: 'Noch offen' });
+assert.equal(await setupRegion.count(), 1, 'the list of open steps is shown on a first start');
+const setupToggle = setupRegion.getByRole('button', { name: 'Alle anzeigen' });
+assert.equal(await setupToggle.getAttribute('aria-expanded'), 'false', 'the open steps start closed');
+assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step stays reachable in the closed line');
+assert.equal(await setupRegion.getByRole('listitem').count(), 0, 'closed: no single steps are listed');
+await assertFits('empty (first start, steps closed)', { chartsOnly: true });
+await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter bleiben Zahlen und Diagramme ohne Scrollen sichtbar.');
+// Opening shows every step with its action; closing returns to the single line.
+await setupToggle.click();
+await setupRegion.getByRole('button', { name: 'Zuklappen' }).waitFor();
+assert.equal(await setupRegion.getByRole('listitem').count(), 4, 'opened: all four steps are listed');
+assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step appears once when opened');
+await assertFits('empty (first start, steps open)', { setupOpen: true });
+await images('setup-open', 'Hier prüfen: „Noch offen“ aufgeklappt, jeder Schritt mit seinem Knopf. „Zuklappen“ macht wieder eine Zeile daraus.');
+await setupRegion.getByRole('button', { name: 'Zuklappen' }).click();
+await setupRegion.getByRole('button', { name: 'Alle anzeigen' }).waitFor();
+assert.equal(await setupRegion.getByRole('listitem').count(), 0);
+
+// ---------------------------------------------------------------- Seed: a year of sign-ups, five sends, one failure
+const [host, port] = SMTP_ADDR.split(':');
+await post('mailserver', { bezeichnung: 'Praxis-Postfach', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+const emails = Array.from({ length: 40 }, (_, i) => `person${String(i + 1).padStart(2, '0')}.beispiel@example.test`);
+for (const email of emails) await post('empfaenger', { email });
+const ids = sql('SELECT id FROM contacts ORDER BY id').trim().split('\n').map(Number);
+assert.equal(ids.length, 40);
+const recent = [1, 2, 3, 5, 6, 8, 9, 12, 14, 17, 20, 27];
+ids.forEach((id, i) => {
+  let confirmed = null;
+  let left = null;
+  if (i < recent.length) confirmed = recent[i];
+  else if (i < 36) confirmed = 35 + (i - recent.length) * 15;
+  else if (i === 38) [confirmed, left] = [100, 5];
+  else if (i === 39) [confirmed, left] = [300, 90];
+  if (confirmed === null) return; // stays unconfirmed
+  sql(`UPDATE contacts SET status = '${left === null ? 'subscribed' : 'unsubscribed'}', signup_at = NOW(3) - INTERVAL ${confirmed} DAY,
+       confirmed_at = NOW(3) - INTERVAL ${confirmed} DAY, unsubscribed_at = ${left === null ? 'NULL' : `NOW(3) - INTERVAL ${left} DAY`} WHERE id = ${id}`);
+});
+const sends = [];
+for (const [betreff, daysAgo] of [['Frühlingsfest', 40], ['Neue Kurse', 28], ['Sommerzeiten', 19], ['Aktionstag', 9], ['Herbstprogramm', 2]]) {
+  const { id } = await post('versaende', { betreff, text: 'Neues aus der Beispielpraxis.' });
+  sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3) - INTERVAL ${daysAgo} DAY, finished_at = NOW(3) - INTERVAL ${daysAgo} DAY WHERE id = ${id}`);
+  sql(`INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at)
+       SELECT ${id}, c.id, 'sent', NOW(3), NOW(3) - INTERVAL ${daysAgo} DAY FROM contacts c WHERE c.confirmed_at < NOW(3) - INTERVAL ${daysAgo} DAY`);
+  sends.push(id);
+}
+sql(`UPDATE deliveries SET status = 'failed', last_error = 'Postfach voll' WHERE campaign_id = ${sends[3]} ORDER BY id LIMIT 2`);
+
+// ---------------------------------------------------------------- The numbers of the endpoint are the truth
+const api = { '30d': await get('overview/series?range=30d'), '12m': await get('overview/series?range=12m'), all: await get('overview/series?range=all') };
+const last = (s) => s.subscribers[s.subscribers.length - 1].value;
+const subscribed = Number(sql("SELECT COUNT(*) FROM contacts WHERE status = 'subscribed'").trim());
+assert.equal(last(api['30d']), subscribed, 'the last point is today\'s number');
+assert.equal(last(api['12m']), subscribed);
+assert.equal(last(api.all), subscribed);
+assert.equal(api['30d'].sends.length, 4, 'four sends in 30 days');
+assert.equal(api.all.sends.length, 5);
+
+// Everything is set up, as on an installation in use: the list "Noch offen" is gone.
+sql(`UPDATE mandanten SET pruefadressen = 'test@example.test', rueckmeldung_an = 'bericht@example.test'`);
+sql(`INSERT INTO audit_log (at, user_id, actor, action, object_type, object_id, details)
+     SELECT NOW(3), NULL, 'user', 'mailserver.test', 'mailserver', id, '' FROM mailserver`);
+sql(`INSERT INTO passkeys (user_id, credential_id, public_key, name, created_at)
+     SELECT user_id, CONCAT(credential_id, 'x'), public_key, 'Zweites Gerät', created_at FROM passkeys LIMIT 1`);
+await openOverview();
+await p.getByTestId('chart-open-subscribers').waitFor();
+assert.equal(await p.getByRole('region', { name: 'Noch offen' }).count(), 0, 'nothing is left to set up');
+await assertFits('with data');
+
+// The tiles show the same numbers as the endpoint.
+assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
+for (const which of ['subscribers', 'changes', 'sends']) {
+  await tile(which).locator('svg, [data-testid="send-bar"]').first().waitFor();
+  assert.ok((await p.locator(`#chart-text-${which}`).innerText()).length > 40, `${which}: the text for screen readers is missing`);
+}
+const s30 = api['30d'];
+const delta = last(s30) - s30.subscribers[0].value;
+assert.match(await tile('subscribers').innerText(), new RegExp(`${delta < 0 ? '−' : '\\+'}${de(Math.abs(delta))} in 30 Tagen`));
+const signups = s30.changes.reduce((n, c) => n + c.signups, 0);
+const leaves = s30.changes.reduce((n, c) => n + c.unsubscribes, 0);
+assert.match(await tile('changes').innerText(), new RegExp(`${de(signups)} neu · ${de(leaves)} abgemeldet`));
+assert.equal(await tile('sends').getByTestId('send-bar').count(), 4);
+// The names of the sends are readable in the tile without pointing at them.
+const cutNames = await tile('sends').locator('[data-testid="send-bar"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+assert.deepEqual(cutNames, [], 'names of the sends are cut off in the tile');
+// Whole numbers on the axes of the sign-up columns (no "0,5" people).
+const axisNumbers = await tile('changes').locator('svg text').allTextContents();
+assert.ok(axisNumbers.every((t) => !/,\d/.test(t)), `fractions on the axis: ${axisNumbers}`);
+// Sign-ups stand as real columns (not hairlines) in the tile, even with 30 days next to each other.
+const barWidths = await tile('changes').locator('svg rect[rx]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('width'))));
+assert.ok(barWidths.length > 0 && Math.min(...barWidths) >= 6, `columns are too thin: ${barWidths}`);
+assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(de(last(s30))));
+
+// Warnings are one line on top; the failed deliveries show up in it.
+const warnings = (await get('uebersicht')).warnungen.filter((w) => w.art !== 'mailserver');
+const line = p.getByTestId('warnings');
+assert.ok((await line.locator('div').first().boundingBox()).height < 48, 'the warnings are one line');
+if (warnings.length) {
+  assert.match(await line.innerText(), new RegExp(`${warnings.length} ${warnings.length === 1 ? 'Hinweis' : 'Hinweise'}`));
+  await line.getByRole('button', { name: 'Ansehen' }).click();
+  await line.getByText(warnings[0].text).waitFor();
+  await line.getByRole('button', { name: 'Schließen' }).click();
+} else {
+  assert.match(await line.innerText(), /Keine Hinweise/);
+}
+await images('overview', 'Hier prüfen: Warnungen in einer Zeile oben, darunter die Zahlen von heute und die drei Diagramme; alles ohne Scrollen auf dem Rechner. Die Linie beginnt nicht bei 0, Anmeldungen blau, Abmeldungen orange.');
+
+// ---------------------------------------------------------------- The warnings line with real warnings (closed and opened)
+// The data of the overview gets two warnings (the page itself is real): the line says how many, the list opens with "Ansehen".
+const WARNINGS = [
+  { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' },
+  { art: 'wartet', text: 'Der Versand „Newsletter Dezember“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.', versand: s30.sends[0].id },
+];
+await p.route(/\/verwaltung\/api\/uebersicht(\?|$)/, async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...(await response.json()), warnungen: WARNINGS } });
+});
+await openOverview();
+const warnLine = p.getByTestId('warnings');
+await warnLine.getByText('2 Hinweise').waitFor();
+assert.match(await warnLine.innerText(), /2 Hinweise/);
+// The closed line says the same number as the opened list (both come from the warning), never "0".
+assert.match(await warnLine.innerText(), /2 Empfänger nicht erreichbar/);
+assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
+await assertFits('two warnings, closed');
+await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
+await warnLine.getByRole('button', { name: 'Ansehen' }).click();
+for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
+// Opened, the list carries the details: "2 Empfänger" stands there once, not also in the line above it.
+assert.equal((await warnLine.innerText()).split('2 Empfänger').length - 1, 1, 'the open warnings repeat the details of the line');
+await images('warnings-open', 'Hier prüfen: Die Liste der Hinweise ist aufgeklappt, jeder Hinweis steht mit seinem Text da, „Schließen“ klappt sie wieder zu.');
+await p.unroute(/\/verwaltung\/api\/uebersicht(\?|$)/);
+await openOverview();
+
+// ---------------------------------------------------------------- The large view
+async function table(which) {
+  return (await p.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows) => rows.map((r) => [...r.children].map((c) => c.textContent.trim()))));
+}
+await p.getByTestId('chart-open-subscribers').click();
+const dialog = p.getByTestId('chart-dialog');
+await dialog.getByTestId('chart-table').waitFor();
+let rows = await table('subscribers');
+assert.equal(rows.length, s30.subscribers.length, 'one row per day');
+assert.deepEqual(rows.map((r) => r[1]), s30.subscribers.map((x) => de(x.value)), 'the table shows the series of the endpoint');
+assert.deepEqual(rows.map((r) => r[2]), s30.changes.map((x) => de(x.signups)));
+assert.deepEqual(rows.map((r) => r[3]), s30.changes.map((x) => de(x.unsubscribes)));
+assert.match(await dialog.getByTestId('chart-text').innerText(), new RegExp(de(last(s30))));
+
+// Exact numbers per day: with the keyboard (Home/End) and with the mouse.
+const svg = dialog.getByTestId('chart-big').locator('svg');
+await svg.focus();
+await p.keyboard.press('End');
+assert.match(await dialog.getByTestId('chart-tip').textContent(), new RegExp(de(last(s30))));
+await p.keyboard.press('Home');
+assert.match(await dialog.getByTestId('chart-tip').textContent(), new RegExp(de(s30.subscribers[0].value)));
+const box = await svg.boundingBox();
+await p.mouse.move(box.x + box.width * 0.62, box.y + box.height / 2);
+await dialog.getByTestId('chart-tip').waitFor();
+const tipText = await dialog.getByTestId('chart-tip').textContent();
+assert.ok(rows.some((r) => tipText.includes(r[1])), `the tooltip shows a number of the table: ${tipText}`);
+// The picture shows the tooltip: pointing (a tap on the phone) puts it on a day.
+const point = async () => {
+  const b = await svg.boundingBox();
+  await p.mouse.move(b.x + b.width * 0.5, b.y + b.height / 2);
+  await p.mouse.move(b.x + b.width * 0.62, b.y + b.height / 2);
+};
+await images('large-view', 'Hier prüfen: Großansicht mit den genauen Zahlen eines Tages (Tooltip), dem Zeitraum-Umschalter und der Tabelle mit denselben Zahlen darunter.', { voll: false, before: point });
+
+// The range "Alles" exists only here, and it reloads the numbers.
+await dialog.getByTestId('big-range-all').click();
+await p.waitForFunction((n) => document.querySelectorAll('[data-testid="chart-table"] tbody tr').length === n, api.all.subscribers.length);
+rows = await table('subscribers');
+assert.deepEqual(rows.map((r) => r[1]), api.all.subscribers.map((x) => de(x.value)));
+await dialog.getByTestId('big-range-12m').click();
+await p.waitForFunction((n) => document.querySelectorAll('[data-testid="chart-table"] tbody tr').length === n, api['12m'].subscribers.length);
+await p.keyboard.press('Escape');
+await dialog.waitFor({ state: 'detached' });
+assert.equal(await p.getByTestId('big-range-all').count(), 0);
+
+// Sign-ups and unsubscribes: the sums of the table are the sums of the endpoint.
+await p.getByTestId('chart-open-changes').click();
+await dialog.getByTestId('chart-table').waitFor();
+rows = await table('changes');
+const sumCol = (c) => rows.reduce((n, r) => n + Number(r[c].replace(/\./g, '')), 0);
+assert.equal(sumCol(1), signups);
+assert.equal(sumCol(2), leaves);
+await p.keyboard.press('Escape');
+await dialog.waitFor({ state: 'detached' });
+
+// The sends: one row each, delivered and failed as in the endpoint.
+await p.getByTestId('chart-open-sends').click();
+await dialog.getByTestId('chart-table').waitFor();
+rows = await table('sends');
+assert.deepEqual(rows.map((r) => [r[0], r[2], r[3]]), s30.sends.map((x) => [x.subject, de(x.delivered), de(x.failed)]));
+await p.keyboard.press('Escape');
+await dialog.waitFor({ state: 'detached' });
+
+// The page range changes all three tiles.
+await p.getByTestId('range-12m').click();
+await p.getByText(/in 12 Monaten/).first().waitFor();
+const s12 = api['12m'];
+assert.match(await tile('subscribers').innerText(), new RegExp(`in 12 Monaten`));
+assert.equal(await tile('sends').getByTestId('send-bar').count(), Math.min(4, s12.sends.length));
+await p.getByTestId('range-30d').click();
+await p.getByText(/in 30 Tagen/).first().waitFor();
+
+// ---------------------------------------------------------------- Loading: the tile row keeps its place
+const place = async () => p.evaluate(() => [...document.querySelectorAll('[data-testid^="chart-"][aria-labelledby]')].map((e) => {
+  const r = e.getBoundingClientRect();
+  return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+}));
+await openOverview();
+await p.getByTestId('chart-open-subscribers').waitFor();
+const settled = await place();
+assert.equal(settled.length, 3);
+let release;
+const hold = new Promise((r) => (release = r));
+const BOTH = /\/verwaltung\/api\/(overview\/series|uebersicht)/;
+const SERIES = /\/verwaltung\/api\/overview\/series/;
+await p.route(BOTH, async (route) => { await hold; await route.continue().catch(() => {}); });
+await p.goto(`${BASE}/verwaltung/`);
+await p.getByTestId('chart-subscribers').waitFor({ state: 'attached' }).catch(() => {});
+await p.waitForTimeout(400);
+await p.locator('.laden-wert').first().waitFor();
+const loadingPlace = await place();
+if (loadingPlace.length) assert.deepEqual(loadingPlace, settled, 'the tiles jump when the numbers arrive');
+await images('loading', 'Hier prüfen: Platzhalter in der Form des fertigen Inhalts; Kacheln und Diagramme liegen schon an ihrem Platz.', { voll: false });
+release();
+await p.getByTestId('chart-open-subscribers').waitFor();
+await settle();
+await p.unroute(BOTH);
+assert.deepEqual(await place(), settled, 'the tiles jump after loading');
+
+// ---------------------------------------------------------------- Error: the numbers cannot be loaded
+await p.route(SERIES, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Es ging etwas schief."}' }));
+await openOverview();
+await tile('subscribers').getByRole('alert').waitFor();
+assert.match(await tile('subscribers').innerText(), /Die Zahlen konnten nicht geladen werden/);
+// The numbers of the page itself stay; only the charts say they failed.
+assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
+assert.deepEqual(await place(), settled, 'the tiles change their size on an error');
+await assertFits('error');
+await images('error', 'Hier prüfen: Nur die Diagramme melden den Fehler in einfachen Worten, mit „Erneut versuchen“. Die Zahlen darüber und die Seite bleiben benutzbar.');
+await p.unroute(SERIES);
+await tile('subscribers').getByRole('button', { name: 'Erneut versuchen' }).click();
+await p.getByTestId('chart-open-subscribers').waitFor();
+assert.equal(await p.getByRole('alert').filter({ hasText: 'Die Zahlen konnten nicht geladen werden' }).count(), 0, 'the error is gone after the retry');
+
+// ---------------------------------------------------------------- Phone: charts below each other, nothing scrolls sideways
+await p.setViewportSize(PHONE);
+await openOverview();
+await p.getByTestId('chart-open-changes').waitFor();
+assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the phone scrolls sideways');
+const ys = await place();
+assert.ok(ys[0][1] < ys[1][1] && ys[1][1] < ys[2][1], 'the charts stand below each other on a phone');
+for (const which of ['subscribers', 'changes', 'sends']) {
+  await p.getByTestId(`chart-open-${which}`).click();
+  const phoneDialog = p.getByTestId('chart-dialog');
+  await phoneDialog.getByTestId('chart-table').waitFor();
+  const cut = await phoneDialog.evaluate((d) => {
+    const box = d.getBoundingClientRect();
+    // Description, reading text, picture and every column head must lie inside the dialog, no wiping sideways.
+    const outside = [...d.querySelectorAll('p, svg, th, table, [data-testid="chart-big"]')].filter((e) => e.getBoundingClientRect().right > box.right + 1).map((e) => e.tagName + ':' + e.textContent.slice(0, 20));
+    const t = d.querySelector('table');
+    return { wider: d.scrollWidth - d.clientWidth, outside, dialog: Math.round(box.width), table: t && Math.round(t.getBoundingClientRect().width), cols: t && [...t.querySelectorAll('th[scope="col"]')].map((e) => Math.round(e.getBoundingClientRect().width)) };
+  });
+  assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
+  // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
+  const dateColumn = which === 'sends' ? 1 : 0;
+  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
+  assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
+  await p.keyboard.press('Escape');
+  await phoneDialog.waitFor({ state: 'detached' });
+}
+await p.setViewportSize(DESKTOP);
+
+assert.deepEqual(misfits, [], 'the overview does not fit the screen');
+assert.deepEqual(errors, [], `console errors: ${errors.join(' | ')}`);
+await browser.close();
+console.log('Overview E2E green.');
