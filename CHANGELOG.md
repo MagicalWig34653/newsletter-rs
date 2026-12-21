@@ -49,6 +49,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
+- Große Importe werden deutlich schneller gelesen. Ein Import nimmt höchstens 400.000 Zeilen und ein ZIP entpackt
+  zusammen höchstens 50 MB; was größer ist, wird mit einem Hinweis abgelehnt.
 - Mailserver: Es gibt genau einen Standard für alle Newsletter. Einem Newsletter lässt sich unter „Mailserver“ mit
   „Dieser Newsletter versendet über“ ein anderer zuweisen; ohne Zuweisung gilt der Standard. Anlegen, Ändern, Löschen
   und den Standard wählen darf nur, wer alle Newsletter verwaltet. Die Auswahl „Versenden über“ im Entwurf und
