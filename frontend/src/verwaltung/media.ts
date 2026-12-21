@@ -10,6 +10,8 @@ export type Medium = {
   width: number;
   height: number;
   original_bytes: number;
+  /** What the upload started from; null for older media and a restored version. */
+  original: { bytes: number; width: number; height: number; format: string } | null;
   first_frame_only: boolean;
   alt_text: string;
   created_at: string;
@@ -41,6 +43,22 @@ export function size(bytes: number): string {
   if (bytes < 1000) return `${bytes} Byte`;
   if (bytes < 1_000_000) return `${Math.ceil(bytes / 1000).toLocaleString('de-DE')} KB`;
   return `${(bytes / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB`;
+}
+
+const FORMATS: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF' };
+
+/** Before and after of an upload (concept view M.3): the main line and the notes below it. */
+export function reduction(m: Medium): { line: string; notes: string[] } {
+  const format = FORMATS[m.mime] ?? m.mime;
+  const o = m.original;
+  const after = `${size(m.bytes)} · ${format}, ${m.width} px breit`;
+  if (!o) return { line: after, notes: [] };
+  const notes: string[] = [];
+  if (o.format !== format && !m.first_frame_only) notes.push(`Umgewandelt von ${o.format} in ${format}.`);
+  if (m.mime === 'image/png') notes.push('Transparenz bleibt erhalten.');
+  if (o.width !== m.width) notes.push(`Verkleinert von ${o.width} × ${o.height} auf ${m.width} × ${m.height} Pixel.`);
+  if (!notes.length && !m.first_frame_only) notes.push('Unverändert übernommen.');
+  return { line: `${size(o.bytes)} → ${after}`, notes };
 }
 
 export const newsletters = (n: number) => `${n.toLocaleString('de-DE')} ${n === 1 ? 'Newsletter' : 'Newslettern'}`;

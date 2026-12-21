@@ -4,14 +4,15 @@
   import Meldung from './Meldung.svelte';
   import Laden from './Laden.svelte';
   import { Button } from '$lib/components/ui/button';
+  import type { Picked } from './audience';
 
   // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
-  let { id = null, betreff, text, html, mailserverId = null, tags, match, pfad, fussnote, ohneHtml }: {
-    id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: number[];
-    match?: 'any' | 'all'; pfad?: string; fussnote?: string; ohneHtml?: string;
+  let { id = null, betreff, text, html, mailserverId = null, tags, pfad, fussnote, ohneHtml }: {
+    id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
+    pfad?: string; fussnote?: string; ohneHtml?: string;
   } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
@@ -30,7 +31,7 @@
     fehler = null;
     const r = pfad
       ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html })
-      : await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, tags, tag_match: match });
+      : await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;
@@ -43,7 +44,7 @@
 
   // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
   // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
-  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, match, pfad]));
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, pfad]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {

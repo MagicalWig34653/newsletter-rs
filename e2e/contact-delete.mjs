@@ -1,0 +1,205 @@
+// Browser E2E: deleting recipients from the list and from the page of one recipient, with the optional block
+// (card 0DF14C52). Started by scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK,
+// DB_CONTAINER, DB_NAME). With CONTACT_DELETE_IMAGES=<dir> it also writes the images (390 px and desktop, light and
+// dark). Addresses only under example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, CONTACT_DELETE_IMAGES: IMAGES } = process.env;
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement])
+    .toString()
+    .trim();
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+async function page() {
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+  const p = await ctx.newPage();
+  // 4xx (the blocked address) are on purpose; the lost connection in the error case is logged by the browser itself.
+  p.on('console', (m) => m.type() === 'error' && !/status of 4\d\d|ERR_FAILED|blocked|sandboxed/i.test(m.text()) && errors.push(m.text()));
+  p.on('pageerror', (e) => errors.push(String(e)));
+  return p;
+}
+const p = await page();
+
+const h1 = (s, text) => s.locator('h1').filter({ hasText: text }).first().waitFor();
+const dialog = () => p.getByRole('dialog');
+const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
+const tick = (email) => p.getByRole('checkbox', { name: `${email} auswählen`, exact: true }).filter({ visible: true });
+const bar = () => p.getByTestId('selection-bar');
+const chosen = (n) => bar().getByText(`${n} ausgewählt`, { exact: true }).waitFor();
+const row = (email) => p.getByRole('link', { name: new RegExp(`^${email.replace(/[.]/g, '\\.')}`) }).filter({ visible: true });
+const contacts = () => Number(sql('SELECT COUNT(*) FROM contacts'));
+const known = (email) => Number(sql(`SELECT COUNT(*) FROM contacts WHERE email_norm = LOWER('${email}')`)) > 0;
+
+/** The current state in four versions; also checks that nothing scrolls sideways. */
+async function images(name, s = p) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await s.setViewportSize(viewport);
+    assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(s, mode);
+      await foto(s, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone' });
+    }
+  }
+  await s.emulateMedia({ colorScheme: 'light' });
+  await s.setViewportSize(DESKTOP);
+}
+
+await passkeyEinrichten(p, ADMIN_LINK);
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await h1(p, 'Übersicht');
+const { post, get } = await verwaltungsApi(p.context(), BASE);
+const [host, port] = SMTP_ADDR.split(':');
+await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Adresspflege'] });
+
+const people = [
+  'anna.berger', 'bernd.krause', 'carla.schmidt', 'david.yilmaz', 'emma.wagner', 'felix.hoffmann', 'greta.neumann',
+  'hannes.wolf', 'ida.schulz', 'jonas.becker', 'karla.fischer', 'lukas.meyer',
+];
+const standard = sql('SELECT id FROM newsletters WHERE standard = 1');
+sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
+  VALUES ${people.map((n, i) => `('${n}@example.test', 'subscribed', 'website', NOW() - INTERVAL ${i + 2} DAY, NOW() - INTERVAL ${i + 2} DAY, UUID(), 'v1')`).join(', ')}`);
+sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribe_token)
+  SELECT id, ${standard}, 'subscribed', signup_at, confirmed_at, UUID() FROM contacts`);
+const [anna, bernd, carla, david] = people.slice(0, 4).map((n) => `${n}@example.test`);
+
+// ---------------------------------------------------------------- The list: three ticked, "Löschen" in the bar
+await p.goto(`${BASE}/verwaltung/empfaenger`);
+await h1(p, 'Empfänger');
+for (const email of [anna, bernd, carla]) await tick(email).click();
+await chosen(3);
+await button('Löschen', bar()).waitFor();
+await images('list-three-ticked');
+
+// ---------------------------------------------------------------- Asking first: number, addresses, block off
+await button('Löschen', bar()).click();
+await dialog().getByRole('heading', { name: '3 Empfänger löschen?' }).waitFor();
+for (const email of [anna, bernd, carla]) await dialog().getByText(email, { exact: true }).waitFor();
+await dialog().getByText('Das lässt sich nicht rückgängig machen.').waitFor();
+await dialog().getByText('Dann besser abmelden', { exact: false }).waitFor();
+const block = dialog().getByRole('checkbox', { name: /Adressen sperren/ });
+assert.equal(await block.isChecked(), false, 'block is off by default');
+await button('3 Empfänger endgültig löschen', dialog()).waitFor();
+await images('confirm');
+await button('Abbrechen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+await chosen(3);
+assert.equal(contacts(), people.length, 'cancelling deletes nothing');
+
+// ---------------------------------------------------------------- While deleting, then no connection: nothing gone, ticks stay
+let release;
+const held = new Promise((r) => (release = r));
+await p.route('**/verwaltung/api/contacts/delete', async (route) => {
+  await held;
+  await route.abort();
+});
+await button('Löschen', bar()).click();
+await button('3 Empfänger endgültig löschen', dialog()).click();
+const busy = button('Wird gelöscht …', dialog());
+await busy.waitFor();
+assert.ok(await busy.isDisabled(), 'no second click while deleting');
+await images('deleting');
+release();
+await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
+await images('error');
+await button('Abbrechen', dialog()).click();
+await p.unroute('**/verwaltung/api/contacts/delete');
+await chosen(3);
+assert.equal(contacts(), people.length);
+
+// ---------------------------------------------------------------- With block: gone, and blocked
+await button('Löschen', bar()).click();
+await dialog().getByRole('checkbox', { name: /Adressen sperren/ }).click();
+await images('confirm-block');
+await button('3 Empfänger endgültig löschen', dialog()).click();
+await p.getByText('3 Empfänger gelöscht. 3 Adressen gesperrt', { exact: false }).waitFor();
+for (const email of [anna, bernd, carla]) await row(email).waitFor({ state: 'detached' });
+await bar().waitFor({ state: 'detached' });
+assert.equal(contacts(), people.length - 3);
+assert.equal(Number(sql('SELECT COUNT(*) FROM blocked_addresses')), 3);
+assert.equal(Number(sql(`SELECT COUNT(*) FROM blocked_addresses WHERE address_hash LIKE '%@%'`)), 0, 'only hashes');
+await images('deleted');
+
+// ---------------------------------------------------------------- A blocked address cannot sign up again
+const signup = await p.evaluate(async (email) => {
+  const r = await fetch('/api/anmelden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, einwilligung: true, quelle: 'website' }) });
+  return r.status;
+}, anna);
+assert.equal(signup, 200, 'the answer looks like any other');
+assert.equal(known(anna), false, 'blocked address signed up again');
+
+// ---------------------------------------------------------------- Adding it by hand: the block is named, lifting it is a choice
+await button('Empfänger hinzufügen').click();
+await dialog().getByLabel('E-Mail-Adresse').fill(bernd);
+await button('Hinzufügen', dialog()).click();
+await dialog().getByText(`${bernd} wurde gelöscht und gesperrt`, { exact: false }).waitFor();
+await button('Sperre aufheben und hinzufügen', dialog()).waitFor();
+assert.equal(known(bernd), false);
+await images('add-blocked');
+await button('Sperre aufheben und hinzufügen', dialog()).click();
+await p.getByText(`${bernd} ist eingetragen und bekommt eine Bestätigungs-Mail.`, { exact: false }).waitFor();
+assert.equal(known(bernd), true);
+assert.equal(Number(sql('SELECT COUNT(*) FROM blocked_addresses')), 2);
+
+// ---------------------------------------------------------------- One recipient, from their page
+await row(david).click();
+await h1(p, david);
+await button('Löschen').waitFor();
+await images('detail');
+await button('Löschen').click();
+await dialog().getByRole('heading', { name: 'Empfänger löschen?' }).waitFor();
+await dialog().getByText(david, { exact: true }).waitFor();
+await images('confirm-single');
+await button('Endgültig löschen', dialog()).click();
+await h1(p, 'Empfänger');
+await p.getByText('1 Empfänger gelöscht.', { exact: true }).waitFor();
+assert.equal(known(david), false);
+assert.equal(Number(sql('SELECT COUNT(*) FROM blocked_addresses')), 2, 'no block without the tick');
+await images('deleted-single');
+
+// ---------------------------------------------------------------- "Abmelden" says how it differs
+await row('emma.wagner@example.test').click();
+await h1(p, 'emma.wagner@example.test');
+await button('Empfänger abmelden').click();
+await dialog().getByText('ganz entfernen lässt sie sich mit „Löschen“', { exact: false }).waitFor();
+await images('unsubscribe-differs');
+await button('Abbrechen', dialog()).click();
+
+// ---------------------------------------------------------------- The log names how many, never who
+await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.getByText('3 Empfänger gelöscht, 3 Adressen gesperrt', { exact: false }).waitFor();
+assert.equal(await p.getByText(anna, { exact: false }).count(), 0, 'address in the log');
+
+// ---------------------------------------------------------------- Without the right: ticks for tags, no "Löschen"
+const m = await page();
+await passkeyEinrichten(m, MEMBER_LINK);
+await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await m.locator('h1').first().waitFor();
+await m.goto(`${BASE}/verwaltung/empfaenger`);
+await h1(m, 'Empfänger');
+await m.getByRole('checkbox', { name: 'emma.wagner@example.test auswählen', exact: true }).filter({ visible: true }).click();
+await m.getByTestId('selection-bar').getByRole('button', { name: 'Tag setzen' }).waitFor();
+assert.equal(await m.getByTestId('selection-bar').getByRole('button', { name: 'Löschen' }).count(), 0, 'delete without the right');
+await images('no-right', m);
+await m.goto(`${BASE}/verwaltung/empfaenger`);
+await m.getByRole('link', { name: /^emma\.wagner@example\.test/ }).filter({ visible: true }).click();
+await h1(m, 'emma.wagner@example.test');
+assert.equal(await m.getByRole('button', { name: 'Löschen' }).count(), 0, 'delete on the page without the right');
+
+assert.deepEqual(errors, [], 'console errors');
+await browser.close();
+console.log('Browser E2E (deleting recipients) green.');

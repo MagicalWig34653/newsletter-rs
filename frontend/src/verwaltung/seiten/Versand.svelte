@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tagsLabel, type AudienceTag, type TagMatch } from '../audience';
+  import type { AudienceTag } from '../audience';
   import { onMount } from 'svelte';
   import { ArrowLeft, Copy, Pause, Pencil, Play, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
@@ -14,7 +14,7 @@
   // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
   let { id }: { id: string } = $props();
 
-  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tag_match: TagMatch | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null };
   type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
@@ -101,7 +101,7 @@
   <div class="page-head mb-6">
     {@render back()}
     <h1 class="min-w-0 break-words" title={d.versand.betreff}>{d.versand.betreff}</h1>
-    {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {tagsLabel(d.versand.tags, d.versand.tag_match)}</p>{/if}
+    {#if d.versand.tags.length}<p class="m-0 text-sm">Empfänger: {d.versand.tags_label}</p>{/if}
     <p class="m-0 text-muted-foreground">{d.versand.zustand.replace(/^freigegeben, /, '')} · freigegeben {zeit(d.versand.freigegeben)}{d.versand.fertig ? ` · beendet ${zeit(d.versand.fertig)}` : ''}</p>
     {#if d.versand.status === 'done' && (app.darf('versand.bearbeiten') || app.darf('superadmin'))}
       <div class="mt-3 flex flex-wrap items-start gap-2">

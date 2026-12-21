@@ -32,6 +32,10 @@ fn answer(what: &str, r: Result<Value, Error>) -> Response {
             json!({"fehler": text, "feld": field, "field": field}),
         ),
         Err(Error::State(text)) => fehler(StatusCode::CONFLICT, &text),
+        Err(Error::Conflict(text)) => api(
+            StatusCode::CONFLICT,
+            json!({"fehler": text, "conflict": true}),
+        ),
         Err(Error::NoMailServer) => kein_mailserver(),
         Err(Error::Send(text)) => fehler(StatusCode::BAD_GATEWAY, &text),
         Err(Error::Store(e)) => failure(what, e),
@@ -101,6 +105,8 @@ struct SaveBody {
     subject: String,
     text: String,
     html: Option<String>,
+    /// What the editor loaded; empty: save anyway ("keep mine").
+    revision: Option<String>,
 }
 
 pub(super) async fn save(
@@ -122,7 +128,16 @@ pub(super) async fn save(
         text: b.text,
         html: b.html,
     };
-    let r = service::save(&ctx, newsletter, kind, t, &s.benutzer.name, (a.o.clock)()).await;
+    let r = service::save(
+        &ctx,
+        newsletter,
+        kind,
+        t,
+        b.revision.as_deref(),
+        &s.benutzer.name,
+        (a.o.clock)(),
+    )
+    .await;
     if r.is_ok() {
         log(&a, &s, "signup_mail.save", object(newsletter), &key).await;
     }
@@ -230,6 +245,42 @@ pub(super) async fn reset(State(a): St, h: HeaderMap, Path(key): Path<String>) -
         log(&a, &s, "signup_mail.reset", object(newsletter), &key).await;
     }
     answer("Anmelde-Mail zurücksetzen", r)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RestoreBody {
+    version: u64,
+}
+
+/// "Zurückholen" of an earlier version: it becomes the open change, to test and publish as usual.
+pub(super) async fn restore(
+    State(a): St,
+    h: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
+    let b: RestoreBody = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    let ctx = Ctx {
+        store: &store,
+        public_url: &a.o.public_url,
+        newsletters: &n,
+    };
+    let r = service::restore(
+        &ctx,
+        newsletter,
+        kind,
+        b.version,
+        &s.benutzer.name,
+        (a.o.clock)(),
+    )
+    .await;
+    if r.is_ok() {
+        log(&a, &s, "signup_mail.restore", object(newsletter), &key).await;
+    }
+    answer("Frühere Fassung zurückholen", r)
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Download, Plus, Search } from '@lucide/svelte';
+  import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -20,6 +20,7 @@
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
   import { Selection } from '../selection.svelte';
+  import DeleteContacts, { deletionMessage, deletionNotice, type ContactDeletion } from '../DeleteContacts.svelte';
 
   type Mark = { id: number | null; name: string; newsletter: boolean; state: 'active' | 'waiting' | 'unsubscribed' };
   type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: Mark[] };
@@ -50,6 +51,8 @@
       'signed_up_from',
       'signed_up_to',
       'deliverable',
+      'campaign',
+      'campaign_part',
     ]) {
       const value = q.get(key);
       if (value) next[key] = value;
@@ -83,6 +86,12 @@
   // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
 
+  // Opened from a draft's send column: the list of who gets it (or not), and the way back.
+  const draftId = $derived(values.campaign ?? '');
+  function showPart(part: 'included' | 'excluded') {
+    values = { ...values, campaign_part: part };
+    seite = 1;
+  }
   const filters = $derived({ ...values, ...(suche.trim() ? { search: suche.trim() } : {}) });
   const filterBody = $derived({ ...filters, ...(values.deliverable ? { deliverable: values.deliverable === 'true' } : {}) });
   const parameter = $derived(new URLSearchParams(filters).toString());
@@ -119,13 +128,20 @@
     return () => clearTimeout(timer);
   });
 
-  async function anlegen(e: SubmitEvent) {
-    e.preventDefault();
+  // A deleted and blocked address: the dialog says so and offers to lift the block (only who may delete).
+  let blockedAddress = $state<{ email: string; mayLift: boolean } | null>(null);
+  async function anlegen(e: SubmitEvent | null, unblock = false) {
+    e?.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null }>('POST', 'empfaenger', { email: neuEmail.trim() });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'empfaenger', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
     neuLaeuft = false;
     if (r.abgebrochen) return;
+    blockedAddress = null;
+    if (r.status === 409 && r.daten.gesperrt) {
+      blockedAddress = { email: neuEmail.trim(), mayLift: !!r.daten.darf_aufheben };
+      return;
+    }
     if (r.status === 200) {
       neu = false;
       ok = r.daten.bestaetigung_gesendet
@@ -146,7 +162,9 @@
   let ladeAbbruch = $state<string | null>(null);
 
   // Auswahl: einzelne Adressen oder alle Treffer des Filters. Ein anderer Filter hebt sie auf.
-  const mayAssign = $derived(app.darf('kontakte.aendern'));
+  const mayTag = $derived(app.darf('kontakte.aendern'));
+  const mayDelete = $derived(app.darf('kontakte.loeschen'));
+  const mayAssign = $derived(mayTag || mayDelete);
   const selection = new Selection();
   const selected = $derived(selection.ids);
   let everyHit = $state(false);
@@ -172,6 +190,14 @@
   function clearSelection() {
     selection.clear();
     everyHit = false;
+  }
+  // After deleting here or on the detail page: what happened, in words.
+  let deletion = $state<{ art: 'ok' | 'warnung'; text: string } | null>(deletionNotice.value);
+  deletionNotice.value = null;
+  async function deleted(d: ContactDeletion) {
+    deletion = deletionMessage(d);
+    clearSelection();
+    await laden();
   }
   async function assigned(outcome: Outcome, confirmation: Confirmation) {
     result = { outcome, confirmation };
@@ -224,13 +250,14 @@
       </Button>
     {/if}
     {#if app.darf('kontakte.anlegen')}
-      <Button onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Empfänger hinzufügen</Button>
+      <Button onclick={() => { neu = true; neuFehler = null; blockedAddress = null; }}><Plus size={16} aria-hidden="true" />Empfänger hinzufügen</Button>
     {/if}
   {/snippet}
 </Kopf>
 
 {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
 {#if ladeAbbruch}<div class="mb-4"><Meldung>{ladeAbbruch}</Meldung></div>{/if}
+{#if deletion}<div class="mb-4"><Meldung art={deletion.art}>{deletion.text}</Meldung></div>{/if}
 {#if result}
   {@const o = result.outcome}
   <div class="mb-4">
@@ -257,6 +284,15 @@
   </div>
 {/if}
 
+{#if draftId}
+  <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <a class="inline-flex min-h-10 items-center gap-1 text-sm underline underline-offset-4" href={href(`/drafts/${draftId}`)}><ArrowLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>
+    <div class="inline-flex rounded-lg border p-0.5" role="group" aria-label="Wer wird angezeigt">
+      <Button size="sm" variant={values.campaign_part === 'excluded' ? 'ghost' : 'secondary'} aria-pressed={values.campaign_part !== 'excluded'} onclick={() => showPart('included')}>Bekommt den Entwurf</Button>
+      <Button size="sm" variant={values.campaign_part === 'excluded' ? 'secondary' : 'ghost'} aria-pressed={values.campaign_part === 'excluded'} onclick={() => showPart('excluded')}>Nicht dabei</Button>
+    </div>
+  </div>
+{/if}
 <div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
@@ -388,7 +424,10 @@
         {#if assignable && !everyHit}
           <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
         {/if}
-        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+        {#if mayTag}<Button onclick={() => (assigning = true)}>Tag setzen</Button>{/if}
+        {#if mayDelete}
+          <DeleteContacts ids={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} emails={everyHit ? [] : (d?.empfaenger.filter((e) => selected.includes(e.id)).map((e) => e.email) ?? [])} ondone={deleted} />
+        {/if}
       {/snippet}
     </SelectionBar>
   {/if}
@@ -396,7 +435,7 @@
 {/if}
 </div>
 
-{#if mayAssign}
+{#if mayTag}
   <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />
 {/if}
 
@@ -408,11 +447,21 @@
         <Dialog.Description>Die Adresse bekommt eine Bestätigungs-Mail. Newsletter gehen erst nach der Bestätigung hinaus.</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-email" titel="E-Mail-Adresse" fehler={neuFehler}>
-        <Input id="neu-email" type="email" autocomplete="off" required bind:value={neuEmail} aria-invalid={neuFehler ? 'true' : undefined} aria-describedby={neuFehler ? 'neu-email-fehler' : undefined} />
+        <Input id="neu-email" type="email" autocomplete="off" required bind:value={neuEmail} oninput={() => (blockedAddress = null)} aria-invalid={neuFehler ? 'true' : undefined} aria-describedby={neuFehler ? 'neu-email-fehler' : undefined} />
       </Feld>
+      {#if blockedAddress}
+        <Meldung art="warnung">
+          <p class="m-0 font-medium">{blockedAddress.email} wurde gelöscht und gesperrt, damit die Adresse nicht wieder eingetragen wird.</p>
+          <p class="mt-1 mb-0">{blockedAddress.mayLift ? 'Hat die Person selbst darum gebeten, wieder dabei zu sein? Dann die Sperre aufheben. Sie bekommt wie immer eine Bestätigungs-Mail.' : 'Die Sperre aufheben darf nur, wer Empfänger löschen darf.'}</p>
+        </Meldung>
+      {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={neuLaeuft || !neuEmail.trim()}>{neuLaeuft ? 'Wird eingetragen …' : 'Hinzufügen'}</Button>
+        {#if blockedAddress?.mayLift}
+          <Button type="button" disabled={neuLaeuft} onclick={() => anlegen(null, true)}>{neuLaeuft ? 'Wird eingetragen …' : 'Sperre aufheben und hinzufügen'}</Button>
+        {:else}
+          <Button type="submit" disabled={neuLaeuft || !neuEmail.trim() || !!blockedAddress}>{neuLaeuft ? 'Wird eingetragen …' : 'Hinzufügen'}</Button>
+        {/if}
       </Dialog.Footer>
     </form>
   </Dialog.Content>

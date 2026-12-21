@@ -15,6 +15,7 @@
   import Status from '../Status.svelte';
   import TagMarke from '../TagMarke.svelte';
   import TagAssignDialog from '../TagAssignDialog.svelte';
+  import DeleteContacts, { deletionMessage, deletionNotice, type ContactDeletion } from '../DeleteContacts.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -85,6 +86,16 @@
       await laden();
       notizGespeichert = true;
     } else notizFehler = r.fehler;
+  }
+
+  /** Gone for good: back to the list, which says what happened. */
+  function removed(d: ContactDeletion) {
+    if (!d.deleted) {
+      aktionsfehler = deletionMessage(d).text;
+      return;
+    }
+    deletionNotice.value = deletionMessage(d);
+    geheZu('/empfaenger');
   }
 
   async function laden() {
@@ -190,17 +201,20 @@
       <h1 class="break-all">{k.email}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
-    <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch neues Vormerken. -->
-    {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
-      <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-2">
+      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch neues Vormerken. -->
+      {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
           <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; }}>Adresse ändern</Button>
         {/if}
         {#if app.darf('kontakte.abmelden')}
           <Button variant="destructive" onclick={() => (frage = true)}>Empfänger abmelden</Button>
         {/if}
-      </div>
-    {/if}
+      {/if}
+      {#if app.darf('kontakte.loeschen')}
+        <DeleteContacts ids={[k.id]} count={1} emails={[k.email]} variant="outline" ondone={removed} />
+      {/if}
+    </div>
   </div>
   {#if app.darf('superadmin')}
     <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/empfaenger')} /></div>
@@ -350,7 +364,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Empfänger abmelden?</Dialog.Title>
-      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. Wieder anmelden kann sich die Person nur selbst.</Dialog.Description>
+      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. Wieder anmelden kann sich die Person nur selbst. Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>
