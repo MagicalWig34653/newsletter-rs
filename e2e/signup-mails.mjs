@@ -53,9 +53,11 @@ async function nav(p, name) {
 }
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
-async function shoot(p, name, { foreign = false } = {}) {
+async function shoot(p, name, { foreign = false, show = null } = {}) {
   for (const [device, vp] of [['rechner', DESKTOP], ['handy', PHONE]]) {
     await p.setViewportSize(vp);
+    // The editor column scrolls by itself: bring what the image is about into view.
+    if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Mailpit's own page is not ours to check for overflow.
     if (!foreign) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflows on ${device}`);
     if (!IMAGES) continue;
@@ -153,7 +155,7 @@ const fieldError = p.locator('#signup-text-fehler');
 await fieldError.waitFor();
 assert.match(await fieldError.innerText(), /\{\{confirm_link\}\}/);
 assert.equal(await textField.getAttribute('aria-invalid'), 'true');
-await shoot(p, 'field-error');
+await shoot(p, 'field-error', { show: fieldError });
 
 // ---------------------------------------------------------------- draft, test mail, publish
 const subject = `Fast geschafft ${run}`;

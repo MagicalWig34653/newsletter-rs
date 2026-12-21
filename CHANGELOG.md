@@ -13,6 +13,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.
+- Beim Hochladen in „Medien“ zeigt der Dialog Vorher und Nachher (z. B. „5,8 MB → 201 KB · JPEG, 1200 px breit“),
+  was sich geändert hat („Transparenz bleibt erhalten“), den Dateinamen im Link und lässt Bilder per Ziehen und
+  Ablegen aufnehmen. Die Seite eines Bildes nennt immer, wie es hochgeladen wurde.
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
@@ -22,6 +25,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
 - Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
   GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+- Die Seite „Newsletter“ (früher „Kunden“) heißt in Menü, Überschrift, Knöpfen und Meldungen einheitlich Newsletter;
+  ebenso die Titel der Assistenten-Werkzeuge zum Anlegen, Umbenennen, Stilllegen und Löschen.
+- Das Fenster „Endgültig löschen“ bei einem schon stillgelegten Newsletter bietet kein „Stilllegen“ mehr an,
+  sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ## [0.17.0] – 2026-12-20
 
