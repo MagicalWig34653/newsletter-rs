@@ -63,26 +63,51 @@
     open = false;
   }
 
+  // Mails are laid out for about 600 px. A narrower frame (phone) shows the whole mail scaled down instead of cutting
+  // its right edge off; the page policy allows setting these styles through the style object.
+  const MAIL_WIDTH = 640;
+  let box = $state({ before: { w: 0, h: 0 }, after: { w: 0, h: 0 } });
+  const scale = (which: 'before' | 'after') => (box[which].w && box[which].w < MAIL_WIDTH ? box[which].w / MAIL_WIDTH : 1);
+
   const toggle = 'inline-flex h-8 flex-1 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
 </script>
 
 {#snippet pane(which: 'before' | 'after', url: string)}
   <figure class="m-0 flex min-h-0 min-w-0 flex-1 flex-col gap-2 {side === which ? 'flex' : 'max-lg:hidden'}" data-testid="convert-{which}">
     <figcaption class="text-sm font-semibold">{which === 'before' ? 'Vorher: die eingefügte Mail' : 'Nachher: mit Bausteinen'}</figcaption>
-    <div class="min-h-0 flex-1 overflow-hidden rounded-lg border bg-muted/40 p-2">
-      <!-- Empty sandbox: no scripts, no forms, no access to the administration. -->
-      <iframe title={which === 'before' ? 'Mail vorher' : 'Mail nachher'} src={url} sandbox="" referrerpolicy="no-referrer" class="block h-full min-h-[24rem] w-full border-0 bg-white"></iframe>
+    <div class="min-h-0 flex-1 rounded-lg border bg-muted/40 p-2">
+      <div class="relative h-full overflow-hidden lg:min-h-[24rem]" bind:clientWidth={box[which].w} bind:clientHeight={box[which].h}>
+        <!-- Empty sandbox: no scripts, no forms, no access to the administration. -->
+        <iframe
+          title={which === 'before' ? 'Mail vorher' : 'Mail nachher'}
+          src={url}
+          sandbox=""
+          referrerpolicy="no-referrer"
+          class="absolute inset-0 block h-full w-full border-0 bg-white"
+          style:width={scale(which) < 1 ? `${MAIL_WIDTH}px` : null}
+          style:height={scale(which) < 1 ? `${box[which].h / scale(which)}px` : null}
+          style:zoom={scale(which) < 1 ? `${scale(which)}` : null}
+          data-testid="convert-frame"
+        ></iframe>
+      </div>
     </div>
   </figure>
 {/snippet}
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="flex h-[92vh] w-[96vw] max-w-[96vw] flex-col gap-4 sm:max-w-[min(96vw,1400px)]" data-testid="convert-dialog">
+  <Dialog.Content class="flex {failure ? '' : 'h-[92vh]'} w-[96vw] max-w-[96vw] flex-col gap-4 sm:max-w-[min(96vw,1400px)]" data-testid="convert-dialog">
     <Dialog.Header>
       <Dialog.Title>In Bausteine umwandeln</Dialog.Title>
-      <Dialog.Description>
-        Links die Mail, wie sie jetzt ist, rechts mit Bausteinen. Texte und Links bleiben gleich; was das Programm nicht sicher
-        erkennt, bleibt als HTML-Stück, wie es war. Gespeichert wird erst mit „Übernehmen“.
+      <Dialog.Description data-testid="convert-intro">
+        {#if failure}
+          <span class="sr-only">Ergebnis des Umwandelns</span>
+        {:else}
+          <span class="max-lg:hidden">Links die Mail, wie sie jetzt ist, rechts mit Bausteinen.</span>
+          <span class="lg:hidden">Oben zwischen Vorher und Nachher wechseln.</span>
+          Texte, Links und Bilder bleiben; Schrift und Abstände folgen dem Baukasten. Was das Programm nicht sicher erkennt, bleibt
+          als HTML-Stück, wie es war. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
+          „Frühere Fassungen“.
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
 

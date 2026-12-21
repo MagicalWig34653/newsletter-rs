@@ -62,6 +62,8 @@ const ROOM = png(352, 220, (x, y) => (y > 150 ? [196, 164, 120] : x % 88 < 6 ? [
 const browser = await chromium.launch();
 mailJa(browser);
 const errors = [];
+// While the test lets the server fail on purpose, the browser reports that failed request.
+let failing = false;
 const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
 // The invented mail loads its pictures from Mailchimp's (invented) image host; the test serves them itself.
 await context.route('https://mcusercontent.example.test/**', (route) =>
@@ -70,9 +72,8 @@ await context.route('https://mcusercontent.example.test/**', (route) =>
 const p = await context.newPage();
 p.on('console', (m) => {
   if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+  if (failing && /status of 503/.test(m.text())) return;
   if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
-  // The pasted mail loads its pictures from another address; the preview only allows https.
-  if (/Loading the image .*"img-src/.test(m.text())) return;
   errors.push(m.text());
 });
 p.on('pageerror', (e) => errors.push(String(e)));
@@ -93,13 +94,22 @@ const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('but
 const dialog = p.getByTestId('convert-dialog');
 const saved = () => p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 
-async function image(name, { phoneToo = true } = {}) {
+async function image(name, { phoneToo = true, focus = null } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
   for (const [device, size] of phoneToo ? [['rechner', DESKTOP], ['handy', PHONE]] : [['rechner', DESKTOP]]) {
     await p.setViewportSize(size);
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
+      // On a phone the subject of the picture may sit further down the page.
+      if (focus)
+        await focus.evaluate((el) => {
+          el.scrollIntoView({ block: 'start' });
+          // Below the sticky page header: move back in whatever element scrolls.
+          let box = el.parentElement;
+          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+          (box ?? document.scrollingElement).scrollBy(0, -96);
+        });
       await p.waitForTimeout(500); // frames and layout settle
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
@@ -140,7 +150,7 @@ const id = Number(new URL(p.url()).pathname.split('/').pop());
 await saved();
 const hint = p.getByTestId('convert-hint');
 await hint.waitFor();
-await image('hinweis');
+await image('hinweis', { focus: hint });
 
 // ---------------------------------------------------------------- Before and after; cancel changes nothing
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
@@ -161,8 +171,25 @@ await image('vergleich');
 await p.setViewportSize(PHONE);
 assert.ok(await dialog.getByTestId('convert-after').isVisible());
 assert.ok(!(await dialog.getByTestId('convert-before').isVisible()));
-await dialog.getByRole('button', { name: 'Vorher', exact: true }).click();
+// The mail is shown whole, scaled to the width of the phone, not cut off on the right.
+await p.waitForTimeout(300);
+for (const which of ['after', 'before']) {
+  if (which === 'before') await dialog.getByRole('button', { name: 'Vorher', exact: true }).click();
+  const fit = await dialog.getByTestId(`convert-${which}`).evaluate((fig) => {
+    const frame = fig.querySelector('iframe').getBoundingClientRect();
+    const box = fig.querySelector('iframe').parentElement.getBoundingClientRect();
+    const take = fig.closest('[data-testid="convert-dialog"]').querySelector('[data-testid="convert-take"]').getBoundingClientRect();
+    return { right: frame.right, boxRight: box.right, bottom: frame.bottom, boxBottom: box.bottom, buttons: take.top };
+  });
+  assert.ok(fit.right <= fit.boxRight + 1 && fit.bottom <= fit.boxBottom + 1, `the ${which} mail fits its frame: ${JSON.stringify(fit)}`);
+  assert.ok(fit.boxBottom <= fit.buttons, `the ${which} mail ends above the buttons: ${JSON.stringify(fit)}`);
+}
 assert.ok(await dialog.getByTestId('convert-before').isVisible());
+assert.ok(await dialog.getByTestId('convert-take').isVisible(), '„Übernehmen“ stays visible on a phone');
+assert.ok(
+  (await dialog.getByTestId('convert-intro').innerText()).includes('Oben zwischen Vorher und Nachher wechseln'),
+  'on a phone the dialog does not speak of left and right',
+);
 if (IMAGES) {
   for (const scheme of ['light', 'dark']) {
     await setScreenshotColorScheme(p, scheme);
@@ -176,6 +203,36 @@ await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 await dialog.waitFor({ state: 'detached' });
 assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 'cancel saves nothing');
 assert.equal(sql(`SELECT MD5(body_html) FROM campaigns WHERE id = ${id}`), createHash('md5').update(PASTED).digest('hex'), 'the pasted mail is unchanged');
+
+// ---------------------------------------------------------------- Loading, and a server that does not answer
+const CONVERT = '**/verwaltung/api/mail-blocks/convert';
+let release;
+const held = new Promise((r) => (release = r));
+await p.route(CONVERT, async (route) => {
+  await held;
+  await route.continue();
+});
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByText('Die Mail wird umgewandelt …').waitFor();
+await image('laden');
+release();
+await dialog.getByTestId('convert-summary').waitFor();
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+await p.unroute(CONVERT);
+failing = true;
+await p.route(CONVERT, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"fehler":"x"}' }));
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByText('Die Mail lässt sich gerade nicht umwandeln. Sie bleibt, wie sie ist.').waitFor();
+assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take after a failure');
+await image('fehler');
+await p.unroute(CONVERT);
+failing = false;
+await dialog.getByRole('button', { name: 'Erneut versuchen' }).click();
+await dialog.getByTestId('convert-summary').waitFor();
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 'a failure saves nothing');
 
 // ---------------------------------------------------------------- Take it: blocks in the editor, saved by the draft
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
@@ -197,7 +254,12 @@ assert.equal(
   '1',
   'the pasted mail stays among the earlier versions',
 );
-await image('nachher-gestalten');
+// The pictures of the pasted mail show in the editor too (they stay on their own https address).
+await p.waitForFunction(() => {
+  const imgs = [...document.querySelectorAll('[data-testid="mail-canvas"] img')];
+  return imgs.length >= 2 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+});
+await image('nachher-gestalten', { focus: p.getByTestId('mail-canvas') });
 // The HTML piece is chosen like any block and says where it comes from.
 await p.getByTestId('mail-block').nth(5).click();
 await p.getByText('Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war.').waitFor();

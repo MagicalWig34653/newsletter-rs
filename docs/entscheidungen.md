@@ -2248,6 +2248,12 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   umgekehrt), bewahrt das Speichern den Stand davor immer auf, auch wenn dieselbe Person vor weniger als 2 Minuten
   gespeichert hat; der Assistent bewahrt ihn vor `execute` ebenso auf. Grund: „Rückgängig“ im Editor gilt nur bis zum
   Neuladen; unter „Frühere Fassungen“ kommt die eingefügte Mail auch später zurück.
-- **Breite Spalten auf dem Handy:** Ein HTML-Stück mit festen Spaltenbreiten bleibt auf dem Handy so breit wie vorher
-  (der Vergleich lässt sich seitlich verschieben). Grund: Die Regeln der fremden Vorlage für schmale Bildschirme stehen
-  im Kopf der Mail, den die Bausteine nicht übernehmen; sie mitzunehmen würde die Bausteine verstellen.
+- **Vergleich auf dem Handy:** Ist der Rahmen schmaler als 640 px, zeigt er die Mail ganz, verkleinert auf seine Breite,
+  statt sie rechts abzuschneiden. Grund: Fremde Vorlagen haben oft feste Spaltenbreiten; im Vergleich soll man die ganze
+  Mail sehen. Die Test-Mail selbst bleibt, wie die Vorlage sie baut.
+- **Bilder einer eingefügten Mail im Editor:** Die Seite der Verwaltung erlaubt Bilder auch von https-Adressen (sonst gilt
+  ihre Richtlinie unverändert; öffentliche Seiten bleiben bei eigenen Bildern). Grund: Nach „Übernehmen“ sahen die Bilder
+  der fremden Mail im Baukasten kaputt aus, obwohl sie in der Mail erhalten sind; die Vorschau zeigte sie schon immer.
+  Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
+- **Nachher in der Gestaltung des Baukastens:** Schrift, Abstände und der weiße Kasten kommen vom Baukasten; Texte, Links
+  und Bilder bleiben. Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).

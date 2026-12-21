@@ -3812,3 +3812,17 @@ async fn signup_protection_per_way_with_statistics() {
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
 }
+
+/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
+/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+#[tokio::test]
+async fn administration_shows_images_of_a_pasted_mail() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let csp = r.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
+    assert_eq!(
+        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        newsletter::web::CSP,
+    );
+}
