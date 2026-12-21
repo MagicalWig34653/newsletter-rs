@@ -383,10 +383,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/mailserver",
             get(mailserver_liste).post(mailserver_anlegen),
         )
-        .route(
-            "/verwaltung/api/mailserver/auswahl",
-            get(mailserver_auswahl),
-        )
         .route("/verwaltung/api/mailserver/{id}", post(mailserver_aendern))
         .route(
             "/verwaltung/api/mailserver/{id}/loeschen",
@@ -405,8 +401,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mailserver_test),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/mailserver",
-            post(versand_mailserver),
+            "/verwaltung/api/mailserver/assignment",
+            post(mail_server_assignment),
         )
         .route(
             "/verwaltung/api/media",
@@ -1868,7 +1864,7 @@ async fn uebersicht_daten(
     }
     let zaehler = st.send_counts_je_mailserver((a.o.clock)()).await?;
     let server = st.mailserver_liste(st.mandant()).await?;
-    let default_mail_server = server.iter().find(|mail_server| mail_server.standard);
+    let default_mail_server = server.iter().find(|mail_server| mail_server.used_here);
     let setup_tasks = setup_tasks(
         st,
         session,
@@ -1881,7 +1877,7 @@ async fn uebersicht_daten(
         warnungen.push(json!({"art": "mailserver", "text": "Noch kein Standard-Mailserver gewählt. Bitte unter „Mailserver“ einen auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
     }
     for m in &server {
-        if m.absender_mit_adresse() && !m.global {
+        if m.absender_mit_adresse() && m.used_here {
             warnungen.push(json!({"art": "absendername", "text": format!("Beim Mailserver „{}“ enthält der Absendername eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Mailserver“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.bezeichnung)}));
         }
         let c = zaehler.get(&m.id).copied().unwrap_or_default();
@@ -3078,7 +3074,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
                 .filter(|_| c.status != "draft")
                 .unwrap_or(m.bezeichnung);
             json!({"id": m.id, "bezeichnung": name, "absender_name": m.absender_name,
-                   "absender_adresse": m.absender_adresse, "standard": m.standard})
+                   "absender_adresse": m.absender_adresse, "standard": m.default_for_all})
         }
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
@@ -5020,73 +5016,32 @@ mod tests {
 async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("mailserver.verwalten"));
     let st = &a.o.store.fuer(s.mandant);
-    let l = match st.mailserver_liste(s.mandant).await {
-        Ok(l) => l,
-        Err(e) => return failure("Mailserver lesen", e),
-    };
-    let mut aus = Vec::with_capacity(l.len());
-    for m in &l {
-        let n = st.mailserver_in_benutzung(m).await.unwrap_or(0);
-        aus.push(m.json(&a.o.schluessel, n));
-    }
-    let mut answer = json!({"mailserver": aus});
-    if s.benutzer.superadmin {
-        match global_servers_json(&a).await {
-            Ok((servers, customers)) => {
-                answer["global_servers"] = servers;
-                answer["customers"] = customers;
+    let operator = s.benutzer.superadmin;
+    let read = async {
+        let mut list = Vec::new();
+        for m in st.mailserver_liste(s.mandant).await? {
+            let n = st.mailserver_in_benutzung(&m).await?;
+            let mut v = m.json(&a.o.schluessel, n, operator);
+            if operator {
+                v["assigned_to"] = json!(st.assigned_to(m.id).await?);
             }
-            Err(e) => return failure("Mailserver lesen", e),
+            list.push(v);
         }
-    }
-    ok(answer)
-}
-
-/// The shared servers with their releases, and the customers to choose from (operator only).
-async fn global_servers_json(a: &App) -> Result<(Value, Value), StoreError> {
-    let st = &a.o.store;
-    let mut servers = Vec::new();
-    for m in st.global_servers().await? {
-        let (all, releases) = st.global_releases(m.id).await?;
-        let in_use = releases.iter().filter(|r| r.is_default).count() as u64;
-        let mut v = m.full_json(&a.o.schluessel, in_use);
-        v["all_customers"] = json!(all);
-        v["customers"] = json!(releases);
-        servers.push(v);
-    }
-    let customers: Vec<Value> = mandanten::active(st)
-        .await?
-        .iter()
-        .map(|k| json!({"id": k.id, "name": k.name}))
-        .collect();
-    Ok((json!(servers), json!(customers)))
-}
-
-/// The shared server with this id, if there is one; changing it is for the operator only.
-async fn shared_server(
-    a: &App,
-    s: &Sitzung,
-    id: u64,
-) -> Result<Option<crate::mailserver::Mailserver>, Response> {
-    match a.o.store.global_server(id).await {
-        Ok(m) if s.benutzer.superadmin => Ok(Some(m)),
-        Ok(_) => Err(api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}))),
-        Err(StoreError::NotFound) => Ok(None),
-        Err(e) => Err(store_fehler("Mailserver lesen", e)),
-    }
-}
-
-/// Auswahl für Newsletter: nur Bezeichnung und Absender, für alle, die Newsletter schreiben.
-async fn mailserver_auswahl(State(a): St, h: HeaderMap) -> Response {
-    // nl-frei: Kundenebene: Mailserver-Liste (nur Bezeichnung und Absender), `versand.bearbeiten` genügt
-    let s = tor!(a, h, false, Some("versand.bearbeiten"));
-    match a.o.store.mailserver_liste(s.mandant).await {
-        Ok(l) => ok(json!({"mailserver": l.iter().map(|m| json!({
-            "id": m.id, "bezeichnung": m.bezeichnung, "absender_name": m.absender_name,
-            "absender_adresse": m.absender_adresse, "standard": m.standard, "global": m.global,
-        })).collect::<Vec<_>>()})),
+        let assignment = st.assignment(s.mandant).await?;
+        Ok::<_, StoreError>(
+            json!({"mailserver": list, "assignment": assignment, "operator": operator}),
+        )
+    };
+    match read.await {
+        Ok(v) => ok(v),
         Err(e) => failure("Mailserver lesen", e),
     }
+}
+
+/// Servers belong to the installation: only whoever manages all of them creates, changes, deletes them or picks
+/// the default (card 9BF35111).
+fn operator_only(s: &Sitzung) -> Option<Response> {
+    (!s.benutzer.superadmin).then(|| api(StatusCode::FORBIDDEN, json!({"fehler": "recht"})))
 }
 
 fn mailserver_fehler(was: &str, e: StoreError) -> Response {
@@ -5098,24 +5053,20 @@ fn mailserver_fehler(was: &str, e: StoreError) -> Response {
 
 async fn mailserver_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
     bestaetigt!(a, s, "Sie legen einen Mailserver an.");
     let b: crate::mailserver::Eingabe = koerper!(body);
-    if b.global && !s.benutzer.superadmin {
-        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
-    }
     if let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver anlegen", e);
     }
-    let created = if b.global {
-        a.o.store
-            .global_create(&b, &a.o.schluessel, (a.o.clock)())
-            .await
-    } else {
-        a.o.store
-            .mailserver_anlegen(s.mandant, &b, &a.o.schluessel, (a.o.clock)())
-            .await
-    };
-    match created {
+    match a
+        .o
+        .store
+        .mailserver_anlegen(&b, &a.o.schluessel, (a.o.clock)())
+        .await
+    {
         Ok(id) => {
             log(&a, &s, "mailserver.anlegen", ("mailserver", Some(id)), "").await;
             ok(json!({"ergebnis": "angelegt", "id": id}))
@@ -5131,79 +5082,42 @@ async fn mailserver_aendern(
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
     bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let b: crate::mailserver::Eingabe = koerper!(body);
+    let old = match a.o.store.installation_server(id).await {
+        Ok(m) => m,
+        Err(e) => return mailserver_fehler("Mailserver ändern", e),
+    };
     // Ein schon gespeichertes Ziel bleibt bearbeitbar (Bezeichnung, Absender, Grenzen), solange Server und Port
     // bleiben; ein anderes Ziel wird geprüft.
-    let shared = match shared_server(&a, &s, id).await {
-        Ok(m) => m,
-        Err(r) => return r,
-    };
-    let is_shared = shared.is_some();
-    let old = match shared {
-        Some(m) => m,
-        None => match a.o.store.fuer(s.mandant).mailserver(id).await {
-            Ok(m) => m,
-            Err(e) => return mailserver_fehler("Mailserver ändern", e),
-        },
-    };
-    // An own server becomes a shared one (never the other way round).
-    let adopt = !is_shared && b.global;
-    if adopt && !s.benutzer.superadmin {
-        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
-    }
     let same_target = old.host.eq_ignore_ascii_case(b.host.trim()) && u32::from(old.port) == b.port;
     if !same_target && let Err(e) = a.o.ziel_pruefen(&b.host, b.port).await {
         return mailserver_fehler("Mailserver ändern", e);
     }
-    // A used shared server is switched only after the new settings delivered a test mail to the operator.
-    let mut test_to = None;
-    if is_shared {
-        let tested = async {
-            let configs =
-                a.o.store
-                    .untested_configs(id, &b, &a.o.schluessel, true)
-                    .await?;
-            crate::mailserver::test_configs(&*a.o.mailer, &configs, &s.benutzer.email).await?;
-            Ok::<_, StoreError>(!configs.is_empty())
-        };
-        match tested.await {
-            Ok(true) => test_to = Some(s.benutzer.email.clone()),
-            Ok(false) => {}
-            Err(e) => return mailserver_fehler("Mailserver ändern", e),
-        }
-    }
-    let changed = if is_shared {
-        a.o.store
-            .global_update(id, &b, &a.o.schluessel, (a.o.clock)())
-            .await
-    } else if adopt {
-        a.o.store
-            .global_adopt(&old, &b, &a.o.schluessel, (a.o.clock)())
-            .await
-    } else {
-        a.o.store
-            .fuer(s.mandant)
-            .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
-            .await
+    // A used server is switched only after the new settings delivered a test mail to the person changing it.
+    let tested = async {
+        let configs = a.o.store.untested_configs(id, &b, &a.o.schluessel).await?;
+        crate::mailserver::test_configs(&*a.o.mailer, &configs, &s.benutzer.email).await?;
+        Ok::<_, StoreError>(!configs.is_empty())
     };
-    match changed {
+    let test_to = match tested.await {
+        Ok(true) => Some(s.benutzer.email.clone()),
+        Ok(false) => None,
+        Err(e) => return mailserver_fehler("Mailserver ändern", e),
+    };
+    match a
+        .o
+        .store
+        .mailserver_aendern(id, &b, &a.o.schluessel, (a.o.clock)())
+        .await
+    {
         Ok(()) => {
             log(&a, &s, "mailserver.aendern", ("mailserver", Some(id)), "").await;
             // Ein neu eingetragenes Passwort bringt einen wartenden Versand sofort weiter.
-            let woken = if is_shared || adopt {
-                a.o.store
-                    .wartende_aller_wecken((a.o.clock)())
-                    .await
-                    .map(|_| ())
-            } else {
-                a.o.store
-                    .fuer(s.mandant)
-                    .wartende_wecken((a.o.clock)())
-                    .await
-                    .map(|_| ())
-            };
-            if let Err(e) = woken {
+            if let Err(e) = a.o.store.wartende_aller_wecken((a.o.clock)()).await {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
             ok(json!({"ergebnis": "gespeichert", "test_sent_to": test_to}))
@@ -5214,13 +5128,11 @@ async fn mailserver_aendern(
 
 async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
     bestaetigt!(a, s, "Sie löschen einen Mailserver.");
-    let deleted = match shared_server(&a, &s, id).await {
-        Ok(Some(_)) => a.o.store.global_delete(id).await,
-        Ok(None) => a.o.store.fuer(s.mandant).mailserver_loeschen(id).await,
-        Err(r) => return r,
-    };
-    match deleted {
+    match a.o.store.mailserver_loeschen(id).await {
         Ok(m) => {
             log(
                 &a,
@@ -5238,8 +5150,11 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
     bestaetigt!(a, s, "Sie wechseln den Standard-Mailserver.");
-    match a.o.store.fuer(s.mandant).mailserver_zum_standard(id).await {
+    match a.o.store.mailserver_zum_standard(id).await {
         Ok(m) => {
             log(
                 &a,
@@ -5252,6 +5167,34 @@ async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>
             ok(json!({"ergebnis": "standard"}))
         }
         Err(e) => store_fehler("Standard-Mailserver festlegen", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AssignmentInput {
+    /// `None` = follow the default of all.
+    mailserver: Option<u64>,
+}
+
+/// The server the chosen newsletter (today: customer) sends over.
+async fn mail_server_assignment(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    bestaetigt!(a, s, "Sie wählen den Mailserver für diesen Newsletter.");
+    let b: AssignmentInput = koerper!(body);
+    match a.o.store.assign_mail_server(s.mandant, b.mailserver).await {
+        Ok(m) => {
+            log(
+                &a,
+                &s,
+                "mailserver.assign",
+                ("mailserver", b.mailserver),
+                m.as_ref().map_or("", |m| m.bezeichnung.as_str()),
+            )
+            .await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => store_fehler("Mailserver zuweisen", e),
     }
 }
 
@@ -5272,13 +5215,6 @@ async fn mail_server_check(
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
-        // The operator checks a shared server before releasing it.
-        Err(StoreError::NotFound) if s.benutzer.superadmin => {
-            match a.o.store.global_server(id).await {
-                Ok(m) => m,
-                Err(e) => return store_fehler("Mailserver lesen", e),
-            }
-        }
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
     let b: CheckInput = koerper!(body);
@@ -5290,7 +5226,7 @@ async fn mail_server_check(
         &m,
         &a.o.schluessel,
         &a.o.installation,
-        !m.global || s.benutzer.superadmin,
+        s.benutzer.superadmin,
         selector.as_deref(),
     )
     .await;
@@ -5302,13 +5238,6 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
-        // The operator checks a shared server before releasing it.
-        Err(StoreError::NotFound) if s.benutzer.superadmin => {
-            match a.o.store.global_server(id).await {
-                Ok(m) => m,
-                Err(e) => return store_fehler("Mailserver lesen", e),
-            }
-        }
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
     let an = s.benutzer.email.clone();
@@ -5360,36 +5289,5 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
                 json!({"fehler": crate::mailserver::fehler_einfach(&e.to_string())}),
             )
         }
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct MailserverWahl {
-    mailserver: u64,
-}
-
-async fn versand_mailserver(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
-    let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
-        return r;
-    }
-    let b: MailserverWahl = koerper!(body);
-    let st = a.o.store.fuer(s.mandant);
-    match st.campaign_mailserver_setzen(id, b.mailserver).await {
-        Ok(()) => {
-            mark_edited(&a, &s, &st, id).await;
-            log(&a, &s, "versand.mailserver", ("campaign", Some(id)), "").await;
-            match draft_state(&st, id).await {
-                Ok(state) => ok(state),
-                Err(e) => store_fehler("Entwurf lesen", e),
-            }
-        }
-        Err(e) => store_fehler("Mailserver wählen", e),
     }
 }

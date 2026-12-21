@@ -7,7 +7,7 @@
 use chrono::Utc;
 use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError};
-use newsletter::mailserver::{MANDANT, Mailserver, test_eingabe};
+use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::passkey::Rp;
 use newsletter::schluessel::test_schluessel;
 use newsletter::store::{self, Store};
@@ -53,7 +53,6 @@ impl Mailer for MemMailer {
 pub async fn datenbank(absender: &str) -> Store {
     let st = store::testdb::fresh().await;
     st.mailserver_anlegen(
-        MANDANT,
         &test_eingabe("Praxis", "127.0.0.1", 1025, absender),
         &test_schluessel(),
         Utc::now(),
