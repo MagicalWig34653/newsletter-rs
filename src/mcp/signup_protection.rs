@@ -59,7 +59,7 @@ impl Server {
         Ok((summary(&v), v))
     }
 
-    pub(super) async fn signup_protection_save(&self, args: &Value) -> Ergebnis {
+    pub(super) async fn signup_protection_save(&self, args: &Value, user: Option<u64>) -> Ergebnis {
         let module = self.protection().await?;
         let customer = self.store.mandant();
         let current = crate::signup_guard::switches(&self.store, customer)
@@ -74,7 +74,7 @@ impl Server {
         }
         let input: Switches = serde_json::from_value(merged).map_err(|e| e.to_string())?;
         let now = chrono::Utc::now();
-        match module.save(customer, input, now).await {
+        match module.save(customer, input, (user, "mcp"), now).await {
             Ok(_) => {}
             Err(SaveError::Invalid(t)) => return Err(t),
             Err(SaveError::Store(e)) => return Err(e.to_string()),

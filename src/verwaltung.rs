@@ -4421,7 +4421,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         Err(e) => return store_fehler("Anmeldeschutz lesen", e),
     };
     let now = (a.o.clock)();
-    match module.save(s.mandant, b, now).await {
+    match module
+        .save(s.mandant, b, (Some(s.benutzer.id), "web"), now)
+        .await
+    {
         Ok(_) => match module.overview(s.mandant, now).await {
             Ok(v) => ok(v),
             Err(e) => store_fehler("Anmeldeschutz lesen", e),

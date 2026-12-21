@@ -621,7 +621,7 @@ impl Server {
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
-            "signup_protection_save" => s.signup_protection_save(args).await,
+            "signup_protection_save" => s.signup_protection_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,

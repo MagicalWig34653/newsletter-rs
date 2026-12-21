@@ -189,6 +189,26 @@ pub async fn switches(st: &Store, customer: u64) -> Result<Switches, StoreError>
     Ok(row.map(Switches::from).unwrap_or_default())
 }
 
+/// What the audit log says about a save: the switch and the ways that are on, without website addresses.
+fn audit_details(s: &Switches) -> String {
+    if !s.enabled {
+        return "Schutz aus".into();
+    }
+    let ways: Vec<&str> = [
+        (s.system, "Systemadresse"),
+        (s.domain, "eigene Domain"),
+        (s.forms, "Formulare"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
+    if ways.is_empty() {
+        "Schutz an, kein Weg eingeschaltet".into()
+    } else {
+        format!("Schutz an: {}", ways.join(", "))
+    }
+}
+
 async fn save_switches(
     st: &Store,
     customer: u64,
@@ -482,14 +502,27 @@ impl Module {
     }
 
     /// Changes a customer's switches and puts them in force at once.
+    /// `by`: the person who saves and the way (`web`, `mcp`) for the audit log.
     pub async fn save(
         &self,
         customer: u64,
         input: Switches,
+        by: (Option<u64>, &str),
         now: DateTime<Utc>,
     ) -> Result<Switches, SaveError> {
         let checked = input.checked().map_err(SaveError::Invalid)?;
         save_switches(&self.st, customer, &checked, now).await?;
+        crate::benutzer::protokollieren(
+            self.st.pool(),
+            customer,
+            by.0,
+            by.1,
+            "signup_protection.save",
+            ("mandant", Some(customer)),
+            &audit_details(&checked),
+            now,
+        )
+        .await?;
         self.reload().await?;
         Ok(checked)
     }

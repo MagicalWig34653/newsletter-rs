@@ -819,7 +819,10 @@ async fn website_signups_follow_the_forms_protection() {
         forms,
         form_hosts: vec!["www.example.test".into()],
     };
-    module.save(1, switches(true), e.now()).await.unwrap();
+    module
+        .save(1, switches(true), (None, "web"), e.now())
+        .await
+        .unwrap();
 
     // The Turnstile answer no longer counts: the website has to hand on the answer of the own widget.
     let (s, b) = website("ohne@example.test", "gut").await;
@@ -871,7 +874,10 @@ async fn website_signups_follow_the_forms_protection() {
     );
 
     // Off for forms: the website's Turnstile answer is checked as before.
-    module.save(1, switches(false), e.now()).await.unwrap();
+    module
+        .save(1, switches(false), (None, "web"), e.now())
+        .await
+        .unwrap();
     let (s, b) = website("wieder@example.test", "gut").await;
     assert_eq!(s, StatusCode::OK, "{b}");
 }
