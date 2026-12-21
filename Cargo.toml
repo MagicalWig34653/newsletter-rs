@@ -27,13 +27,15 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hickory-resolver = "0.26.4"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname", "dkim"] }
+lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 mime_guess = "2"
 p256 = { version = "0.14.0", features = ["ecdsa"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-rsa = { version = "0.9", features = ["getrandom"] }
+rsa = "0.10"
+getrandom = { version = "0.4", features = ["sys_rng"] }
+ring = "0.17"
 rust-embed = { version = "8", features = ["include-exclude"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -217,7 +217,8 @@ pub fn generate_key() -> Result<(String, String), StoreError> {
     use base64::Engine;
     use rsa::pkcs1::EncodeRsaPrivateKey;
     use rsa::pkcs8::EncodePublicKey;
-    let key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
+    // 2048 bits keep the DNS value short enough for every provider's form.
+    let key = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048)
         .map_err(|e| StoreError::State(format!("Schlüssel: {e}")))?;
     let pem = key
         .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
@@ -258,15 +259,32 @@ impl std::fmt::Debug for Signing {
 /// Signs a message when the sender signs itself; a key that cannot be read is an error (the mail would go out
 /// unsigned without anybody noticing).
 pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Result<(), String> {
-    use lettre::message::dkim::{DkimConfig, DkimSigningAlgorithm, DkimSigningKey, dkim_sign};
-    use lettre::message::header::HeaderName;
     let Some(s) = &ms.dkim else { return Ok(()) };
     let pem = key
         .entschluesseln(&s.encrypted_key)
         .map_err(|e| format!("DKIM-Schlüssel: {e}"))?;
-    let signing = DkimSigningKey::new(&pem, DkimSigningAlgorithm::Rsa)
-        .map_err(|e| format!("DKIM-Schlüssel: {e}"))?;
-    let headers = [
+    let value = dkim::signature(
+        &msg.formatted(),
+        &pem,
+        &s.domain,
+        &s.selector,
+        chrono::Utc::now().timestamp(),
+    )?;
+    msg.headers_mut()
+        .insert_raw(lettre::message::header::HeaderValue::new(
+            lettre::message::header::HeaderName::new_from_ascii_str("DKIM-Signature"),
+            value,
+        ));
+    Ok(())
+}
+
+/// DKIM signing (RFC 6376) with relaxed/relaxed canonicalization and RSA-SHA256; the RSA operation is ring's.
+mod dkim {
+    use base64::Engine;
+    use sha2::Digest;
+
+    /// Header fields signed when present, in this order.
+    const SIGNED: [&str; 8] = [
         "From",
         "To",
         "Subject",
@@ -275,22 +293,108 @@ pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Res
         "Reply-To",
         "List-Unsubscribe",
         "List-Unsubscribe-Post",
-    ]
-    .iter()
-    .map(|h| HeaderName::new_from_ascii_str(h))
-    .collect();
-    let config = DkimConfig::new(
-        s.selector.clone(),
-        s.domain.clone(),
-        signing,
-        headers,
-        lettre::message::dkim::DkimCanonicalization {
-            header: lettre::message::dkim::DkimCanonicalizationType::Relaxed,
-            body: lettre::message::dkim::DkimCanonicalizationType::Relaxed,
-        },
-    );
-    dkim_sign(msg, &config);
-    Ok(())
+    ];
+
+    /// One header field: name and raw value (folding kept).
+    fn fields(head: &str) -> Vec<(&str, String)> {
+        let mut out: Vec<(&str, String)> = vec![];
+        for line in head.split("\r\n") {
+            if line.starts_with([' ', '\t']) {
+                if let Some(last) = out.last_mut() {
+                    last.1.push_str("\r\n");
+                    last.1.push_str(line);
+                }
+            } else if let Some((name, value)) = line.split_once(':') {
+                out.push((name, value.to_string()));
+            }
+        }
+        out
+    }
+
+    /// Relaxed header canonicalization: lower-case name, unfolded, whitespace runs to one space, trimmed.
+    fn relaxed_header(name: &str, value: &str) -> String {
+        let value = value.replace("\r\n", "");
+        let value: Vec<&str> = value.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
+        format!("{}:{}", name.trim().to_ascii_lowercase(), value.join(" "))
+    }
+
+    /// Relaxed body canonicalization: whitespace runs to one space, none at line ends, no empty lines at the end.
+    fn relaxed_body(body: &str) -> String {
+        let mut lines: Vec<String> = body
+            .split("\r\n")
+            .map(|l| {
+                l.split([' ', '\t'])
+                    .filter(|w| !w.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            String::new()
+        } else {
+            format!("{}\r\n", lines.join("\r\n"))
+        }
+    }
+
+    /// The private key as DER: PKCS#1 PEM to bytes.
+    fn der(pem: &str) -> Result<Vec<u8>, String> {
+        let b64: String = pem
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect::<String>();
+        base64::engine::general_purpose::STANDARD
+            .decode(b64.trim())
+            .map_err(|_| "DKIM-Schlüssel nicht lesbar.".to_string())
+    }
+
+    /// The value of the DKIM-Signature field for the formatted message.
+    pub fn signature(
+        message: &[u8],
+        pem: &str,
+        domain: &str,
+        selector: &str,
+        now: i64,
+    ) -> Result<String, String> {
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let text = String::from_utf8_lossy(message);
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let bh = b64.encode(sha2::Sha256::digest(relaxed_body(body).as_bytes()));
+        let all = fields(head);
+        let mut used = vec![false; all.len()];
+        let mut names = vec![];
+        let mut data = String::new();
+        for name in SIGNED {
+            // Bottom-up, as the receiver looks them up.
+            if let Some(i) = (0..all.len())
+                .rev()
+                .find(|&i| !used[i] && all[i].0.trim().eq_ignore_ascii_case(name))
+            {
+                used[i] = true;
+                names.push(name.to_ascii_lowercase());
+                data += &relaxed_header(all[i].0, &all[i].1);
+                data += "\r\n";
+            }
+        }
+        let unsigned = format!(
+            "v=1; a=rsa-sha256; c=relaxed/relaxed; d={domain}; s={selector}; t={now}; h={}; bh={bh}; b=",
+            names.join(":")
+        );
+        data += &relaxed_header("DKIM-Signature", &unsigned);
+        let pair = ring::signature::RsaKeyPair::from_der(&der(pem)?)
+            .map_err(|_| "DKIM-Schlüssel nicht lesbar.".to_string())?;
+        let mut sig = vec![0; pair.public().modulus_len()];
+        pair.sign(
+            &ring::signature::RSA_PKCS1_SHA256,
+            &ring::rand::SystemRandom::new(),
+            data.as_bytes(),
+            &mut sig,
+        )
+        .map_err(|_| "DKIM: Unterschrift fehlgeschlagen.".to_string())?;
+        Ok(format!("{unsigned}{}", b64.encode(sig)))
+    }
 }
 
 /// The DNS check of a sender: the records and the resulting state, stored for lists and the send warning.
@@ -769,10 +873,103 @@ mod tests {
         assert!(no_server.check().is_err());
     }
 
-    #[test]
-    fn own_key_signs_a_mail_that_verifies_with_the_published_key() {
+    /// An independent check as a receiving server does it (RFC 6376, relaxed/relaxed): body hash, then the
+    /// signature over the named header fields, verified with the published public key only.
+    fn verify(raw: &str, public_b64: &str) -> Result<(), String> {
         use base64::Engine;
+        use rsa::pkcs1::EncodeRsaPublicKey;
         use rsa::pkcs8::DecodePublicKey;
+        use sha2::Digest;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let (head, body) = raw.split_once("\r\n\r\n").ok_or("no body")?;
+        // Header fields, folded lines joined.
+        let mut fields: Vec<(String, String)> = vec![];
+        for line in head.split("\r\n") {
+            if line.starts_with([' ', '\t']) {
+                fields
+                    .last_mut()
+                    .ok_or("fold")?
+                    .1
+                    .push_str(&format!("\r\n{line}"));
+            } else {
+                let (n, v) = line.split_once(':').ok_or("field")?;
+                fields.push((n.to_string(), v.to_string()));
+            }
+        }
+        let relaxed = |n: &str, v: &str| {
+            let v = v.replace("\r\n", "");
+            let v = v.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}:{}", n.to_ascii_lowercase(), v)
+        };
+        let (_, sig) = fields
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case("DKIM-Signature"))
+            .ok_or("no signature")?;
+        let tags: std::collections::HashMap<String, String> = sig
+            .replace("\r\n", "")
+            .split(';')
+            .filter_map(|t| t.split_once('='))
+            .map(|(k, v)| {
+                (
+                    k.trim().to_string(),
+                    v.split_whitespace().collect::<String>(),
+                )
+            })
+            .collect();
+        // Body: whitespace runs to one space, none at line ends, no empty lines at the end, one final CRLF.
+        let mut lines: Vec<String> = body
+            .split("\r\n")
+            .map(|l| {
+                l.split([' ', '\t'])
+                    .filter(|w| !w.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        let canon_body = if lines.is_empty() {
+            String::new()
+        } else {
+            format!("{}\r\n", lines.join("\r\n"))
+        };
+        let bh = b64.encode(sha2::Sha256::digest(canon_body.as_bytes()));
+        if tags["bh"] != bh {
+            return Err(format!("body hash {} != {bh}", tags["bh"]));
+        }
+        let mut data = String::new();
+        let mut used = vec![false; fields.len()];
+        for name in tags["h"].split(':') {
+            // Bottom-up: the last unused field of that name.
+            if let Some(i) = (0..fields.len())
+                .rev()
+                .find(|&i| !used[i] && fields[i].0.eq_ignore_ascii_case(name))
+            {
+                used[i] = true;
+                data += &relaxed(&fields[i].0, &fields[i].1);
+                data += "\r\n";
+            }
+        }
+        // The signature field itself with an empty b= value (the last tag), without the final CRLF.
+        let unsigned = {
+            let at = sig.rfind(";").ok_or("no b=")?;
+            format!("{}; b=", &sig[..at])
+        };
+        data += &relaxed("DKIM-Signature", &unsigned);
+        let spki = b64.decode(public_b64).map_err(|e| e.to_string())?;
+        let public = rsa::PublicKey::from_public_key_der(&spki).map_err(|e| e.to_string())?;
+        let pkcs1 = public.to_pkcs1_der().map_err(|e| e.to_string())?;
+        let signature = b64.decode(&tags["b"]).map_err(|e| e.to_string())?;
+        ring::signature::UnparsedPublicKey::new(
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            pkcs1.as_bytes(),
+        )
+        .verify(data.as_bytes(), &signature)
+        .map_err(|_| "signature does not verify".to_string())
+    }
+
+    fn signed_mail(body: &str) -> (String, String) {
         let (pem, public) = generate_key().expect("key");
         let k = crate::schluessel::test_schluessel();
         let mut ms = crate::mailserver::test_mailserver();
@@ -785,27 +982,49 @@ mod tests {
         let (from, _) = crate::mailer::absender(&ms).expect("from");
         let mail = crate::mailer::Mail {
             to: "leser@example.test".into(),
-            subject: "Hallo".into(),
-            body: "Text\r\n".into(),
-            headers: vec![],
+            subject: "Hallo   aus dem\tVerein".into(),
+            body: body.into(),
+            headers: vec![(
+                "List-Unsubscribe".into(),
+                "<https://news.example.test/abmelden?t=1>".into(),
+            )],
             html: None,
             inline: vec![],
         };
         let mut msg = crate::mailer::build(&from, None, &mail).expect("build");
         sign(&mut msg, &ms, &k).expect("sign");
-        let raw = String::from_utf8(msg.formatted()).expect("utf8");
+        (String::from_utf8(msg.formatted()).expect("utf8"), public)
+    }
+
+    #[test]
+    fn own_key_signs_a_mail_that_verifies_with_the_published_key() {
+        let (raw, public) = signed_mail("Text  mit   Leerzeichen \r\n\r\nZweite Zeile\r\n\r\n\r\n");
+        let unfolded = raw.replace("\r\n ", " ");
         assert!(
-            raw.contains("DKIM-Signature: v=1; a=rsa-sha256; d=verein.example.test; s=nl7;"),
+            unfolded.contains(
+                "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=verein.example.test; s=nl7;"
+            ),
             "{raw}"
         );
-        // The published value really is the public half of the stored key.
-        let der = base64::engine::general_purpose::STANDARD
-            .decode(&public)
-            .expect("b64");
-        let key = rsa::RsaPublicKey::from_public_key_der(&der).expect("der");
-        let private = <rsa::RsaPrivateKey as rsa::pkcs1::DecodeRsaPrivateKey>::from_pkcs1_pem(&pem)
-            .expect("pem");
-        assert_eq!(private.to_public_key(), key);
+        verify(&raw, &public).unwrap_or_else(|e| panic!("{e}\n{raw}"));
         assert!(dkim_value(&public).starts_with("v=DKIM1; k=rsa; p=MII"));
+    }
+
+    #[test]
+    fn a_changed_mail_no_longer_verifies() {
+        let (raw, public) = signed_mail("Original\r\n");
+        let changed = raw.replace("Subject: Hallo", "Subject: Hallo!");
+        assert!(
+            verify(&changed, &public).is_err(),
+            "changed subject still verifies"
+        );
+        let changed = raw.replace("Original", "Geaendert");
+        assert!(
+            verify(&changed, &public).is_err(),
+            "changed body still verifies"
+        );
+        // A second, unrelated key does not verify it either.
+        let (_, other) = generate_key().expect("key");
+        assert!(verify(&raw, &other).is_err());
     }
 }
