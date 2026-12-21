@@ -1,5 +1,6 @@
 // Browser E2E: page "Anmelde-Mails" (card DD603CB1). Change the confirmation mail, test mail, publish; the next signup
-// gets exactly that version. Also loading, load error, empty list, field error, reset, welcome switch, without right.
+// gets exactly that version. Also loading, load error, empty list, field error, reset and earlier versions, a change by
+// someone else meanwhile, missing imprint, confirmation mail switched off, welcome switch, without right.
 // Called by scripts/e2e.sh (sets BASE, MAILPIT_API, ADMIN_LINK). With SIGNUP_MAIL_IMAGES=<folder> every state is
 // shot on desktop and phone, light and dark. Only addresses under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -27,7 +28,15 @@ const HINTS = {
   'test-page': 'Hier prüfen: Seite hinter den Links einer Test-Mail; niemand wurde angemeldet.',
   published: 'Hier prüfen: Übernommen; neue Anmeldungen bekommen diesen Text.',
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
-  'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach und sagt, was wegfällt.',
+  'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach; der eigene Text bleibt unter „Frühere Fassungen“.',
+  versions: 'Hier prüfen: Nach „Zurück auf Standard“ steht der eigene Text unter „Frühere Fassungen“, mit Datum, Name und Text.',
+  'restore-ask': 'Hier prüfen: Vor dem Zurückholen sagt die Seite, dass Leser die Fassung erst nach Test-Mail und Übernehmen bekommen.',
+  restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
+  conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
+  'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
+  'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
+  'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
+  'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
   'welcome-off': 'Hier prüfen: Willkommens-Mail ausgeschaltet; der Hinweis sagt, was das für neue Leser heißt.',
   'no-right': 'Hier prüfen: Ohne das Recht fehlt der Punkt in der Leiste, die Adresse erklärt das.',
 };
@@ -63,6 +72,8 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
     if (!IMAGES) continue;
     for (const mode of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: mode === 'dunkel' ? 'dark' : 'light' });
+      // After the wait: the preview may still be filling in.
+      await p.waitForTimeout(400);
       await p.evaluate(() => {
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -70,7 +81,6 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
         }
       }).catch(() => {});
       const open = await dialog(p).isVisible();
-      await p.waitForTimeout(400);
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'handy', caption: HINTS[name] });
     }
   }
@@ -95,12 +105,29 @@ await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 
+// Without imprint and privacy policy the editor says what the footer lacks.
+await p.goto(`${BASE}/verwaltung/anmelde-mails`);
+await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
+const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
+await legalHint.waitFor();
+await shoot(p, 'imprint-missing', { show: legalHint });
+
 // Imprint and privacy policy of the customer: the fixed footer of every reader mail names them.
-await nav(p, 'Einstellungen');
+await legalHint.getByRole('link', { name: 'Zu den Einstellungen' }).click();
+await h1(p, 'Einstellungen');
 await p.getByLabel('Link zur Datenschutzerklärung').fill('https://praxis.example.test/datenschutz');
 await p.getByLabel('Link zum Impressum').fill('https://praxis.example.test/impressum');
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+// The switch „Bestätigungs-Mail“ leads to the text of the mail.
+const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
+await shoot(p, 'settings-link', { show: mailLink });
+await mailLink.click();
+await h1(p, 'Bestätigungs-Mail');
+assert.equal(await p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt' }).count(), 0, 'imprint hint after setting it');
+await p.getByText(/Noch keine\. Sobald Sie eine Änderung übernehmen/).waitFor();
+await p.goto(`${BASE}/verwaltung/`);
+await h1(p, 'Übersicht');
 
 // ---------------------------------------------------------------- navigation, loading, error, empty
 const bar = p.getByRole('navigation', { name: 'Hauptnavigation' });
@@ -153,7 +180,9 @@ await textField.fill('Hallo, bitte bestätigen.');
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 const fieldError = p.locator('#signup-text-fehler');
 await fieldError.waitFor();
-assert.match(await fieldError.innerText(), /\{\{confirm_link\}\}/);
+assert.match(await fieldError.innerText(), /Bestätigungslink/);
+assert.doesNotMatch(await fieldError.innerText(), /\{\{/, 'codes in the message');
+assert.doesNotMatch(await p.locator('#signup-text-hinweis').innerText(), /\{\{/, 'codes in the hint');
 assert.equal(await textField.getAttribute('aria-invalid'), 'true');
 await shoot(p, 'field-error', { show: fieldError });
 
@@ -171,7 +200,7 @@ await shoot(p, 'draft');
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 assert.equal(await publish.isDisabled(), false);
-await shoot(p, 'tested');
+await shoot(p, 'tested', { show: subjectField });
 const testMail = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(testMail, /Der Link gilt 7 Tage\./);
 assert.match(testMail, /Impressum: https:\/\/praxis\.example\.test\/impressum/);
@@ -191,7 +220,7 @@ await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
 await publish.click();
 await p.getByText(/Neue Anmeldungen bekommen Ihren eigenen Text/).waitFor();
-await shoot(p, 'published');
+await shoot(p, 'published', { show: subjectField });
 
 // The next signup gets exactly this version (DoD 1).
 const email = `signup-reader-${run}@example.test`;
@@ -213,12 +242,61 @@ await row('Bestätigungs-Mail').getByText(subject).waitFor();
 // ---------------------------------------------------------------- back to default
 await row('Bestätigungs-Mail').getByRole('link', { name: /Bearbeiten/ }).click();
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
-await dialog(p).getByText(/Ihr eigener Text fällt weg/).waitFor();
+await dialog(p).getByText(/bleiben unter „Frühere Fassungen“/).waitFor();
 await shoot(p, 'reset-ask');
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 assert.equal(await subjectField.inputValue(), 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung');
+
+// ---------------------------------------------------------------- earlier versions
+const versions = p.getByRole('region', { name: 'Frühere Fassungen' });
+const version = versions.getByRole('listitem').filter({ hasText: subject });
+await version.getByText(/^Übernommen .* von .*, ersetzt /).waitFor();
+await version.getByRole('button', { name: 'Text ansehen' }).click();
+await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
+await shoot(p, 'versions', { show: version });
+await version.getByRole('button', { name: 'Zurückholen' }).click();
+await dialog(p).getByText(/erst nach Test-Mail und Übernehmen/).waitFor();
+await shoot(p, 'restore-ask');
+await dialog(p).getByRole('button', { name: 'Zurückholen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+await p.getByText(/steht jetzt im Editor/).waitFor();
+assert.equal(await subjectField.inputValue(), subject);
+assert.equal(await publish.isDisabled(), true, 'a restored version can be published without a test mail');
+await shoot(p, 'restored', { show: subjectField });
+
+// ---------------------------------------------------------------- someone else saved meanwhile
+const colleague = await newPage();
+/** Clicks „Speichern“ in the colleague's tab and waits until the server has stored it. */
+async function colleagueSaves() {
+  const saved = colleague.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/signup-mails\/[^/]+$/.test(new URL(r.url()).pathname));
+  await colleague.getByRole('button', { name: 'Speichern', exact: true }).click();
+  assert.equal((await saved).status(), 200, 'colleague could not save');
+}
+await colleague.context().addCookies(await p.context().cookies());
+await colleague.goto(p.url());
+await h1(colleague, 'Bestätigungs-Mail');
+await colleague.getByLabel('Betreff', { exact: true }).fill(`Von nebenan ${run}`);
+await colleagueSaves();
+await subjectField.fill(`Meine Fassung ${run}`);
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await dialog(p).getByText(/inzwischen geändert/).waitFor();
+await shoot(p, 'conflict');
+await dialog(p).getByRole('button', { name: 'Neu laden' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
+assert.equal(await subjectField.inputValue(), `Von nebenan ${run}`, 'reload shows the other change');
+await colleague.getByLabel('Betreff', { exact: true }).fill(`Wieder nebenan ${run}`);
+await colleagueSaves();
+await subjectField.fill(`Meine Fassung ${run}`);
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+await dialog(p).getByRole('button', { name: 'Meine Fassung behalten' }).click();
+await p.getByText('Ihre Fassung ist gespeichert und ersetzt die andere Änderung.').waitFor();
+assert.equal(await subjectField.inputValue(), `Meine Fassung ${run}`);
+await colleague.context().close();
+await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
+await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
+await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 
 // ---------------------------------------------------------------- welcome switch
 await nav(p, 'Anmelde-Mails');
@@ -235,6 +313,27 @@ await p.reload();
 assert.equal(await p.getByRole('switch', { name: 'Willkommens-Mail senden' }).getAttribute('aria-checked'), 'false');
 await p.getByRole('switch', { name: 'Willkommens-Mail senden' }).click();
 await p.getByText(/Nach der Bestätigung geht keine Willkommens-Mail raus/).waitFor({ state: 'hidden' });
+
+// ---------------------------------------------------------------- confirmation mail switched off in the settings
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+const confirmSwitch = p.getByRole('switch', { name: 'Bestätigungs-Mail' });
+await confirmSwitch.click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+await p.getByText('Gespeichert.').waitFor();
+await nav(p, 'Anmelde-Mails');
+await row('Willkommens-Mail').getByText('geht gerade nicht raus').waitFor();
+assert.equal(await p.getByText('geht gerade nicht raus').count(), 2, 'both mails marked in the list');
+await shoot(p, 'list-confirm-off');
+await row('Bestätigungs-Mail').getByRole('link', { name: /Bearbeiten/ }).click();
+const offHint = p.getByRole('status').filter({ hasText: 'Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet' });
+await offHint.waitFor();
+await shoot(p, 'confirm-off', { show: offHint });
+await offHint.getByRole('link', { name: 'Zu den Einstellungen' }).click();
+await h1(p, 'Einstellungen');
+await p.getByRole('switch', { name: 'Bestätigungs-Mail' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+await p.getByText('Gespeichert.').waitFor();
 
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();

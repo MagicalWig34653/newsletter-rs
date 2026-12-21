@@ -15,6 +15,8 @@ pub enum Error {
     Field(&'static str, String),
     /// The order of steps does not fit (publish before the test mail, nothing to publish).
     State(String),
+    /// Someone else changed the mail since the editor loaded it: sentence for people.
+    Conflict(String),
     /// No mail server to send the test mail.
     NoMailServer,
     Send(String),
@@ -35,7 +37,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotFound => write!(f, "Diese Mail gibt es nicht."),
-            Error::Field(_, t) | Error::State(t) | Error::Send(t) => write!(f, "{t}"),
+            Error::Field(_, t) | Error::State(t) | Error::Conflict(t) | Error::Send(t) => {
+                write!(f, "{t}")
+            }
             Error::NoMailServer => write!(f, "{}", crate::versand::KEIN_MAILSERVER),
             Error::Store(e) => write!(f, "{e}"),
         }
@@ -69,6 +73,9 @@ struct Target {
     sender: String,
     topic: String,
     row: Option<Row>,
+    /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
+    sent: bool,
+    versions: Vec<Version>,
 }
 
 impl Target {
@@ -136,6 +143,7 @@ impl Target {
             "name": newsletter_name(&self.newsletter),
             "state": self.state(),
             "enabled": self.enabled(),
+            "sent": self.sent,
             "subject": self.sample_of(&self.current(), public_url, "").subject,
         })
     }
@@ -154,6 +162,17 @@ impl Target {
         v["published_by"] = json!(row.and_then(|r| r.published_by.clone()));
         v["preview"] =
             json!({"subject": preview.subject, "text": preview.body, "html": preview.html});
+        v["revision"] = json!(row.map(Row::revision).unwrap_or_default());
+        v["versions"] = json!(self.versions);
+        let legal = crate::mailer::Legal::of(&self.customer);
+        let mut missing = vec![];
+        if legal.imprint.is_none() {
+            missing.push("Impressum");
+        }
+        if legal.privacy.is_none() {
+            missing.push("Datenschutzerklärung");
+        }
+        v["missing_legal"] = json!(missing);
         v
     }
 }
@@ -176,6 +195,8 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     };
     let topic = newsletter.texte(&customer).topic;
     let row = ctx.store.signup_mail(newsletter.id, kind).await?;
+    let sent = ctx.store.signup_mails_sent(newsletter.id).await?;
+    let versions = ctx.store.signup_mail_versions(newsletter.id, kind).await?;
     Ok(Target {
         kind,
         customer,
@@ -183,6 +204,8 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         sender,
         topic,
         row,
+        sent,
+        versions,
     })
 }
 
@@ -229,16 +252,32 @@ pub async fn preview(
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
-/// Saves a change as draft after checking the fixed parts.
+/// Saves a change as draft after checking the fixed parts. With `revision` (what the editor loaded) a newer
+/// change by someone else is refused instead of overwritten; without it the change is saved anyway ("keep mine").
 pub async fn save(
     ctx: &Ctx<'_>,
     newsletter: u64,
     kind: Kind,
     t: Template,
+    revision: Option<&str>,
     by: &str,
     now: DateTime<Utc>,
 ) -> Result<Value, Error> {
-    target(ctx, newsletter, kind).await?;
+    let target = target(ctx, newsletter, kind).await?;
+    if let (Some(seen), Some(row)) = (revision, &target.row)
+        && seen != row.revision()
+    {
+        let who = row
+            .draft_saved_by
+            .as_deref()
+            .or(row.published_by.as_deref())
+            .map(|w| format!(" ({w})"))
+            .unwrap_or_default();
+        return Err(Error::Conflict(format!(
+            "Diese Mail wurde inzwischen geändert{who}. Laden Sie sie neu, um die neue Fassung zu sehen, oder \
+             behalten Sie Ihre Fassung; dann ersetzt sie die andere Änderung."
+        )));
+    }
     let t = Template {
         html: t.html.filter(|h| !h.trim().is_empty()),
         ..t
@@ -302,6 +341,28 @@ pub async fn reset(
 ) -> Result<Value, Error> {
     target(ctx, newsletter, kind).await?;
     ctx.store.signup_mail_reset(newsletter, kind, now).await?;
+    read(ctx, newsletter, kind).await
+}
+
+/// Puts an earlier version back as an unpublished change; test mail and "publish" as always.
+pub async fn restore(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+    version: u64,
+    by: &str,
+    now: DateTime<Utc>,
+) -> Result<Value, Error> {
+    target(ctx, newsletter, kind).await?;
+    ctx.store
+        .signup_mail_restore(newsletter, kind, version, by, now)
+        .await
+        .map_err(|e| match e {
+            StoreError::NotFound => {
+                Error::State("Diese frühere Fassung gibt es nicht mehr.".into())
+            }
+            e => e.into(),
+        })?;
     read(ctx, newsletter, kind).await
 }
 
