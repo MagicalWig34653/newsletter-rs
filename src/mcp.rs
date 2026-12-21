@@ -1075,7 +1075,13 @@ impl Server {
     /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
     async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
-        let old = text(a, "old")?;
+        let place = a["place"].as_str().map(str::trim).filter(|p| !p.is_empty());
+        let old = match place {
+            Some(_) => "",
+            None => text(a, "old").map_err(
+                |_| "old oder place fehlt (die Stelle nach Wortlaut oder nach Name aus draft_read)",
+            )?,
+        };
         let new = a["new"]
             .as_str()
             .ok_or("new fehlt (der neue Wortlaut, leer zum Löschen)")?;
@@ -1101,7 +1107,14 @@ impl Server {
             .ok_or_else(|| {
                 format!("Entwurf {id} hat keine HTML-Fassung; den Text ändert entwurf_speichern.")
             })?;
-        let html = crate::text_edit::replace(html, old, new)?;
+        let (html, old) = match place {
+            Some(name) => {
+                let (html, former) = crate::text_edit::replace_named(html, name, new)?;
+                (html, former.value)
+            }
+            None => (crate::text_edit::replace(html, old, new)?, old.to_string()),
+        };
+        let old = old.as_str();
         let plain = crate::text_edit::replace_in_text(&c.body_text, old, new);
         let text_changed = plain.is_some();
         let plain = plain.unwrap_or(c.body_text.clone());
@@ -1709,19 +1722,23 @@ fn werkzeuge() -> Value {
                             einem anderen Programm: nur Text oder ein Link-Ziel, Aufbau und Gestaltung bleiben Zeichen für \
                             Zeichen. Leerzeichen und Zeilenumbrüche zählen als ein Leerzeichen. Die Stelle muss genau \
                             einmal vorkommen und darf nicht über Hervorhebungen oder Links hinweggehen; sonst wird \
-                            abgelehnt. Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
+                            abgelehnt. Steht derselbe Wortlaut mehrmals da, die Stelle stattdessen mit place nennen \
+                            (Name aus draft_read, z. B. t3 für einen Text oder l1 für ein Link-Ziel). Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
                             Danach ist eine neue Test-Mail nötig.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "old": {"type": "string", "description": "Bisheriger Wortlaut, so lang wie nötig, damit er nur einmal vorkommt"},
+                "place": {"type": "string", "description": "Statt old: Name der Stelle aus draft_read (places), z. B. t3 oder l1"},
                 "new": {"type": "string", "description": "Neuer Wortlaut als reiner Text (HTML-Zeichen erscheinen als Text); leer löscht die Stelle"}
-            }, "required": ["id", "old", "new"]},
+            }, "required": ["id", "new"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
             "name": "draft_read",
             "title": "Entwurf lesen",
-            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands.",
+            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands. \
+                            Bei HTML ohne Bausteine stehen in places alle änderbaren Stellen mit Namen (t0, t1, … für \
+                            Texte, l0, … für Link-Ziele); draft_text_replace ändert eine davon mit place.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
