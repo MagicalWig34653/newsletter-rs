@@ -241,7 +241,7 @@
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
     Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse. Nur Texte und Links ändern
-    sich, Aufbau und Gestaltung der Mail bleiben genau so.
+    sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
   </p>
 
   {#if failure}

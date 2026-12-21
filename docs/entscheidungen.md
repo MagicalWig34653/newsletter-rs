@@ -2522,8 +2522,9 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   (etwa zweimal „Mehr erfahren“). Ein Name gilt nur für die gerade gelesene Fassung; nach einer Änderung neu lesen.
 - **Gesperrte Tasten sagen, warum (Abnahme):** Enter, Fett und Kursiv tun im Rahmen nichts; darüber steht dann der
   Grund (`role="status"`), bis wieder getippt wird: „Fett und Kursiv gehen unter „HTML““ bzw. „Ein Text bleibt ein
-  Absatz“. Eine Leiste mit Fett und Kursiv (Konzept 6.2) ist offene Frage an Lino (Karte 51A9F673); bis dahin gilt die
-  Sperre mit Hinweis (Brain 21.12.). Der Hinweis zur Textfassung nennt sie bei ihrem Namen und führt
+  Absatz“. Keine Leiste mit Fett und Kursiv (Konzept 6.2): Lino hat am 21.12. entschieden, dass die Sperre mit Hinweis bleibt
+  („Fett und Kursiv gehen unter HTML“), damit fremde Mails Zeichen für Zeichen gleich bleiben. Der Hinweis steht
+  auch im Text über der Mail, nicht erst nach einem Tastendruck. Der Hinweis zur Textfassung nennt sie bei ihrem Namen und führt
   mit „Zur Textfassung“ hin (in „Versand“ ab 1280 px, sonst unter der Mail).
 - **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
   nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
