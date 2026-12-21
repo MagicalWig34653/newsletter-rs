@@ -224,7 +224,7 @@ await dialog(p).getByText('Diesen Tag gibt es schon.').waitFor();
 await bilder(p, 'tag-doppelt');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
-assert.match(await zeile('Kartenverkauf').innerText(), /0 Personen/);
+assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
 // ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
@@ -355,6 +355,10 @@ await p.getByText('Sie dürfen Tags ansehen, aber nicht ändern.').waitFor();
 await zeile('Kartenverkauf').waitFor();
 assert.equal(await p.getByRole('button', { name: /Neuer Tag|bearbeiten/i }).count(), 0);
 await bilder(p, 'tags-ohne-recht');
+// Without the actions column the count still stays next to the name.
+const nameLeft = (await p.getByRole('columnheader', { name: 'Name' }).boundingBox()).x;
+const countLeft = (await p.getByRole('columnheader', { name: 'Personen' }).boundingBox()).x;
+assert.ok(countLeft - nameLeft <= 400, `count column starts ${countLeft - nameLeft}px right of the name`);
 await p.unroute(sitzung);
 await p.reload();
 
@@ -403,6 +407,23 @@ await zeile('Kartenverkauf').getByRole('link', { name: '3 Personen' }).waitFor()
 await zeile('Sommerfest').getByRole('link', { name: '1 Person' }).waitFor();
 await bilder(p, 'tags-liste');
 
+// Tag list: people column, narrow list, an empty tag says so in grey and has no link.
+assert.equal(await p.getByRole('columnheader', { name: 'Personen', exact: true }).count(), 1, 'column „Personen“ missing');
+assert.equal(await p.getByRole('columnheader', { name: 'Adressen' }).count(), 0, 'old column „Adressen“ still there');
+await p.setViewportSize({ width: 1920, height: 1080 });
+const tableWidth = (await p.getByRole('table').boundingBox()).width;
+assert.ok(tableWidth <= 880, `tag list is ${tableWidth}px wide`);
+await p.setViewportSize(RECHNER);
+const emptyTag = () => zeile('Adventsmarkt').getByText('Noch niemand', { exact: true });
+await emptyTag().waitFor();
+assert.equal(await zeile('Adventsmarkt').getByRole('link').count(), 0, 'empty tag still links to the recipients');
+assert.match(await emptyTag().getAttribute('class'), /text-muted-foreground/);
+await p.setViewportSize(HANDY);
+const emptyItem = p.getByRole('listitem').filter({ hasText: 'Adventsmarkt' });
+await emptyItem.getByText('Noch niemand', { exact: true }).waitFor();
+assert.equal(await emptyItem.getByRole('link').count(), 0, 'empty tag still links to the recipients on the phone');
+await p.setViewportSize(RECHNER);
+
 // ---------------------------------------------------------------- Bestätigungs-Mail abschalten (Karte 07198739)
 
 /** Nur der Ausschnitt (Abschnitt oder Dialog), in vier Fassungen, groß genug zum Lesen. */
@@ -446,7 +467,7 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 // Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
 const sofort = `tags-sofort-${lauf}@example.test`;
 await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByRole('link', { name: '0 Personen' }).waitFor();
+await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
 await p.reload();
 await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
 await p.getByRole('link', { name: sofort }).first().click();
@@ -740,7 +761,8 @@ await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging kein
 
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
-const audienceTags = '**/verwaltung/api/versaende/tags';
+// The list of tag choices; a saved draft names itself, the count of a selection (`?ids=`) stays untouched.
+const audienceTags = /\/verwaltung\/api\/versaende\/tags(\?versand=\d+)?$/;
 const rightsSentence = /Rechten für alle Newsletter/;
 const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
 // A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.
@@ -760,6 +782,16 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** The mail's text version: the preview sits beside „HTML“ on the computer and behind „Vorschau“ below 1280 px. */
+async function showText() {
+  const text = p.getByRole('button', { name: 'Text', exact: true });
+  if (!(await text.isVisible())) {
+    const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+    await art('Vorschau').or(art('HTML')).first().waitFor();
+    await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+  }
+  await text.click();
+}
 /** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
   const change = p.getByRole('button', { name: 'Ändern', exact: true });
@@ -772,7 +804,7 @@ await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Perso
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
@@ -786,7 +818,7 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
@@ -810,6 +842,7 @@ await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (2 Personen)' }).waitFor();
 // Nobody has entered this tag yet; later the tag is deleted while the draft still names it.
 await h1(p, 'Neuer Entwurf');
@@ -888,6 +921,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await h1(p, 'Neuer Entwurf');
   await p.getByLabel('Betreff').fill(subject);
   await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nam Samstag gibt es einen neuen Kurs.\n\nViele Grüße\nBeispielpraxis');
+  await openChoice();
   await box('Stammkunden').check();
   await box('Workshops').check();
   // "or" is the start value; the other word changes the number at once, without saving.
@@ -895,7 +929,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
   if (word === 'and') await audience.getByRole('radio', { name: /^und/ }).check();
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
-  await p.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
   await bilder(p, `send-several-${word}`);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -940,6 +974,7 @@ const counting = '**/verwaltung/api/versaende/tags?*';
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await p.route(counting, (route) => route.fulfill({ status: 500, json: {} }));
+await openChoice();
 await box('Stammkunden').check();
 await p.getByText('Die Empfänger konnten nicht gezählt werden.').waitFor();
 await bilder(p, 'send-several-count-error');
@@ -956,6 +991,7 @@ await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
 await audience.getByRole('checkbox', { name: 'Tag „Workshops“ (1 Person)' }).waitFor();
 // Two tags in a saved draft: without rights, and after one of them was deleted.
@@ -964,6 +1000,7 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 await p.getByLabel('Betreff').fill('Kurse im Frühjahr');
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nbis bald.');
+await openChoice();
 await box('Stammkunden').check();
 await box('Workshops').check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -983,7 +1020,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(twoTagDraft);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText('für „Stammkunden“ eingetragen haben', { exact: false }).waitFor();
 await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');

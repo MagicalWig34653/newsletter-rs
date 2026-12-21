@@ -170,13 +170,15 @@ if (!LAYOUT_REPORT_ONLY) {
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
-    // The mail is edited where it is seen (card 7B5355B7): the canvas takes the room the preview and text field had.
+    // This draft has pasted HTML: the mail editor opens on its HTML with the preview beside it (card 7B5355B7).
     await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
-    await onScreen(p.getByRole('heading', { name: 'Bausteine', exact: true }), `block palette ${at}`);
-    const canvas = await p.getByTestId('mail-canvas').boundingBox();
-    const shown = Math.min(canvas.y + canvas.height, size.height) - canvas.y;
     const wanted = size.height >= 900 ? 298 : 260;
-    assert.ok(shown >= wanted, `mail canvas only ${shown} px in view ${at}, wanted ${wanted}`);
+    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })], ['preview', p.getByRole('region', { name: 'Vorschau' })]]) {
+      const box = await part.boundingBox();
+      const shown = Math.min(box.y + box.height, size.height) - box.y;
+      assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
+    }
+    await onScreen(p.getByRole('region', { name: 'Vorschau' }).locator('iframe'), `mail view ${at}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);

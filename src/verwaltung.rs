@@ -284,6 +284,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/audit-log", get(audit_log))
+        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
+        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -1956,6 +1958,7 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFil
     match contact_page(
         &a.o.store.fuer(s.mandant),
         &s.zugriff.umfang("kontakte.lesen"),
+        &s.zugriff.umfang("versand.lesen"),
         &f,
         (a.o.clock)(),
     )
@@ -1979,9 +1982,11 @@ pub(crate) struct ContactPage {
 pub(crate) async fn contact_page(
     store: &Store,
     scope: &Umfang,
+    draft_scope: &Umfang,
     f: &ContactFilter,
     now: DateTime<Utc>,
 ) -> Result<ContactPage, Response> {
+    let f = &f.with_campaign(store, draft_scope).await?;
     let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
     let page = f.page.max(1);
     // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
@@ -2127,6 +2132,16 @@ async fn empfaenger_csv(
     if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
         return r;
     }
+    let f = match f
+        .with_campaign(
+            &a.o.store.fuer(s.mandant),
+            &s.zugriff.umfang("versand.lesen"),
+        )
+        .await
+    {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
     let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
         Ok(v) => v,
         Err(r) => return r,
@@ -2895,10 +2910,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             .fetch_one(st.pool())
             .await
             .unwrap_or(None);
-    let audience = st.audience(&c).await.unwrap_or(versand::Audience {
-        recipients: 0,
-        without_proof: 0,
-    });
+    let audience = st.audience(&c).await.unwrap_or_default();
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
@@ -2954,6 +2966,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
+        "excluded": audience.excluded,
     }))
 }
 
@@ -3326,7 +3339,9 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
         .await
     {
-        Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),
+        Ok(n) => {
+            json!({"recipients": n.recipients, "without_proof": n.without_proof, "excluded": n.excluded})
+        }
         Err(e) => return failure("Empfänger zählen", e),
     };
     ok(json!({"allowed": true, "tags": rows, "selection": selection}))
@@ -4331,6 +4346,111 @@ async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Que
     }
 }
 
+/// The filter of the page for the export and the last change: the same checks as the log itself.
+fn audit_filter(q: crate::audit::Query) -> Result<crate::audit::Filter, Response> {
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => {
+                return Err(fehler(
+                    StatusCode::BAD_REQUEST,
+                    "Diese Person gibt es nicht.",
+                ));
+            }
+        },
+        None => None,
+    };
+    let mut filter = q
+        .filter()
+        .map_err(|e| fehler(StatusCode::BAD_REQUEST, &e))?;
+    filter.person = person;
+    Ok(filter)
+}
+
+/// The log as a CSV file: the same filters and the same right as looking at it, the words of the page, no addresses.
+async fn audit_log_export(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    if let Some(m) = q.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(e) => e,
+        Err(e) => return store_fehler("Protokoll exportieren", e),
+    };
+    let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
+    for e in &entries {
+        let at =
+            e.at.with_timezone(&chrono_tz::Europe::Berlin)
+                .format("%Y-%m-%d %H:%M");
+        let object = match &e.object {
+            None => String::new(),
+            Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),
+            Some(o) if o.kind == "contact" => "Empfänger".into(),
+            Some(o) => format!(
+                "{} {}",
+                e.object_kind,
+                o.label.as_deref().unwrap_or_default()
+            ),
+        };
+        let fields = [
+            at.to_string(),
+            e.who.clone(),
+            e.area.to_string(),
+            e.text.clone(),
+            object,
+            e.details.clone(),
+        ];
+        out.push_str(&fields.map(|f| csv_feld(&f)).join(";"));
+        out.push('\n');
+    }
+    let mut r = out.into_response();
+    let hd = r.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    hd.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"protokoll.csv\""),
+    );
+    hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; an empty object if the log knows nothing.
+async fn audit_log_last(
+    State(a): St,
+    h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let mut filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    if filter.object.is_none() {
+        return fehler(StatusCode::BAD_REQUEST, "Bitte ein Objekt angeben.");
+    }
+    filter.limit = Some(1);
+    let st = a.o.store.fuer(s.mandant);
+    match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(p) => ok(p.entries.first().map_or(
+            json!({}),
+            |e| json!({"who": e.who, "at": e.at, "text": e.text}),
+        )),
+        Err(e) => store_fehler("Protokoll lesen", e),
+    }
+}
+
 fn rechte_liste() -> Vec<Value> {
     benutzer::rechte_namen(None)
 }
@@ -4699,11 +4819,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("Newsletter anlegen", e),
     }
 }
 
@@ -4717,12 +4837,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("Newsletter umbenennen", e),
     }
 }
 

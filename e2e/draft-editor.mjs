@@ -50,6 +50,9 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 for (const name of ['anna', 'ben', 'clara'])
   sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','subscribed','website',NOW(),UUID())`);
+// Three more who get nothing, each for another reason.
+for (const [name, status] of [['dora', 'unsubscribed'], ['emil', 'pending'], ['finn', 'cleaned']])
+  sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','${status}','website',NOW(),UUID())`);
 
 const subject = p.getByRole('textbox', { name: 'Betreff' });
 // Without blocks the text is written in „Textfassung“; the mail itself is edited on the canvas (card 7B5355B7).
@@ -81,6 +84,15 @@ async function onScreen(target, name) {
   await uncovered(target, name);
 }
 
+/** The mail canvas grows with the mail and scrolls inside the page: its full width and its top must be in the window. */
+async function startsOnScreen(target, name) {
+  await target.waitFor();
+  const size = p.viewportSize();
+  const box = await target.boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 && box.y + Math.min(box.height, 200) <= size.height + 1,
+    `${name} does not start on screen at ${size.width}×${size.height}: ${JSON.stringify(box)}`);
+}
+
 async function uncovered(target, name) {
   const free = await target.evaluate((el) => {
     // Disabled fields let clicks through; they still must not be hidden behind something.
@@ -94,16 +106,24 @@ async function uncovered(target, name) {
   assert.ok(free, `${name} is covered at ${JSON.stringify(p.viewportSize())}`);
 }
 
-async function image(name) {
+async function image(name, { details = false } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
+  const toggle = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
+  let opened = false;
   for (const [device, size] of [['rechner', DESKTOP[1]], ['handy', PHONE]]) {
     await p.setViewportSize(size);
+    // On the phone the details of "Versand" are folded away; the picture of them shows them open.
+    if (details && device === 'handy' && (await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false') {
+      await toggle.click();
+      opened = true;
+    }
     for (const scheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: scheme });
       await p.waitForTimeout(700); // the preview is rebuilt after a short pause
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
+    if (opened) await toggle.click();
   }
   await p.emulateMedia({ colorScheme: 'light' });
   await p.setViewportSize(before);
@@ -128,7 +148,7 @@ for (const size of DESKTOP) {
   assert.match(await state.innerText(), /von Redaktion/, 'the state does not say who saved');
   assert.equal(await p.getByRole('button', { name: 'Speichern', exact: true }).count(), 0, 'a draft saves by itself');
   await onScreen(subject, 'subject');
-  await onScreen(canvas, 'mail canvas');
+  await startsOnScreen(canvas, 'mail canvas');
   await onScreen(send, 'column "Versand"');
   await onScreen(testButton, 'test mail button');
   await onScreen(codeField, 'code field');
@@ -142,6 +162,47 @@ for (const size of DESKTOP) {
   assert.ok(height <= size.height, `draft page needs scrolling (${height})`);
 }
 await image('entwurf');
+
+// ---------------------------------------------------------------- "Versand": who is left out and why, the list, the way back
+const reasonList = send.getByRole('list', { name: 'Nicht dabei' });
+assert.equal(await reasonList.count(), 0, 'the reasons are open before anybody asked');
+await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
+await reasonList.waitFor();
+for (const reason of ['Abgemeldet', 'Anmeldung noch nicht bestätigt', 'Adresse dauerhaft unzustellbar']) await reasonList.getByText(reason).waitFor();
+// The settings part of the column scrolls on its own (the release stays in view); with the reasons open the link may
+// sit further down, and the wider font of the CI makes it so.
+const leftOutLink = send.getByRole('button', { name: 'Wer nicht dabei ist, ansehen' });
+await leftOutLink.scrollIntoViewIfNeeded();
+await onScreen(leftOutLink, 'link to the people left out');
+await image('entwurf-nicht-dabei', { details: true });
+await send.getByRole('button', { name: 'Liste ansehen' }).click();
+await p.waitForURL(new RegExp(`/verwaltung/empfaenger\\?.*campaign=${id}`));
+await p.getByText(`Bekommt Entwurf ${id}`).waitFor();
+await p.getByText('3 Empfänger', { exact: true }).waitFor();
+for (const name of ['anna', 'ben', 'clara']) await p.getByText(`${name}@example.test`).first().waitFor();
+assert.equal(await p.getByText('dora@example.test').count(), 0, 'somebody left out is listed as a recipient');
+await p.getByRole('button', { name: `Entwurf ${id}: bekommt ihn` }).waitFor().catch(() => {});
+await image('empfaenger-bekommt-entwurf');
+await p.getByRole('button', { name: 'Nicht dabei', exact: true }).click();
+await p.getByText(`Nicht dabei bei Entwurf ${id}`).waitFor();
+for (const name of ['dora', 'emil', 'finn']) await p.getByText(`${name}@example.test`).first().waitFor();
+assert.equal(await p.getByText('anna@example.test').count(), 0, 'a recipient is listed as left out');
+await image('empfaenger-nicht-dabei');
+await p.getByRole('link', { name: 'Zurück zum Entwurf' }).click();
+await p.waitForURL(new RegExp(`/verwaltung/drafts/${id}$`));
+await saved();
+
+// Nobody reached: the number is 0 and the reasons are open, with the way to the people.
+sql("UPDATE contacts SET status = 'pending' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
+await p.reload();
+await saved();
+await send.getByText('0 Personen', { exact: true }).waitFor();
+await reasonList.getByText('Anmeldung noch nicht bestätigt').waitFor();
+await image('entwurf-niemand-dabei', { details: true });
+sql("UPDATE contacts SET status = 'subscribed' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
+await p.reload();
+await saved();
+await send.getByText('3 Personen', { exact: true }).waitFor();
 
 await testButton.click();
 await p.getByText(`Test-Mail an ${EDITOR} verschickt.`).waitFor();
@@ -216,7 +277,7 @@ assert.equal(await body.inputValue(), 'Aus dem zweiten Fenster.');
 await changedElsewhere('Noch einmal aus dem zweiten Fenster.');
 await body.fill('Meine Fassung gilt.');
 await conflict.waitFor();
-await conflict.getByRole('button', { name: 'Meine Fassung speichern' }).click();
+await conflict.getByRole('button', { name: 'Meine Fassung behalten' }).click();
 await saved();
 await p.reload();
 await saved();
@@ -228,7 +289,7 @@ const narrow = (await canvas.boundingBox()).width;
 await fullscreen.click();
 await leaveFullscreen.waitFor();
 assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
-await onScreen(canvas, 'mail in fullscreen');
+await startsOnScreen(canvas, 'mail in fullscreen');
 assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
 await image('entwurf-vollbild');
@@ -279,6 +340,21 @@ assert.equal(await testButton.count(), 0);
 await onScreen(preview, 'preview without the right');
 await onScreen(fullscreen, 'fullscreen without the right');
 await image('entwurf-ohne-recht');
+await p.unroute(session);
+
+// Can edit drafts but not read people: the numbers and reasons stay, the list is not offered and the page says why.
+await p.route(session, async (route) => {
+  const response = await route.fetch();
+  const s = await response.json();
+  s.rechte = s.rechte.filter((r) => r !== 'kontakte.lesen');
+  await route.fulfill({ response, json: s });
+});
+await p.reload();
+await saved();
+await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
+await send.getByText('Die Liste der Personen sehen nur, wem die Verwaltung das Lesen der Empfänger erlaubt hat.').waitFor();
+assert.equal(await send.getByRole('button', { name: 'Liste ansehen' }).count(), 0, 'the list is offered without the right');
+await image('entwurf-ohne-empfaengerrecht', { details: true });
 await p.unroute(session);
 
 // ---------------------------------------------------------------- Release with the code of the last test mail

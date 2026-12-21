@@ -8,7 +8,7 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, geheZu as navigate, href, zeit } from '../api.svelte';
-  import { encodeFile, MAX_DESCRIPTION, size, type MediaUse, type MediumDetail } from '../media';
+  import { encodeFile, MAX_DESCRIPTION, reduction, size, type MediaUse, type MediumDetail } from '../media';
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -206,8 +206,9 @@
         <section class="flex flex-col gap-2 rounded-xl border p-4" aria-labelledby="file-title">
           <h2 id="file-title" class="m-0 text-base">Datei</h2>
           <p class="m-0 text-sm text-muted-foreground">
-            {medium.width} × {medium.height} Pixel · {size(medium.bytes)}{#if medium.original_bytes > medium.bytes}{' '}(hochgeladen: {size(medium.original_bytes)}){/if} · seit {datum(medium.created_at)}
+            {medium.width} × {medium.height} Pixel · {size(medium.bytes)} · seit {datum(medium.created_at)}
           </p>
+          {#if medium.original}<p class="m-0 text-sm text-muted-foreground">Hochgeladen als {medium.original.format}, {medium.original.width} × {medium.original.height} Pixel, {size(medium.original.bytes)}. {reduction(medium).notes.join(' ')}</p>{/if}
           {#if medium.first_frame_only}<p class="m-0 text-sm text-warn">Die Animation war größer als 1 MB, übernommen ist nur das erste Bild. Eine kleinere Datei bleibt animiert.</p>{/if}
           {#if medium.can_edit && medium.locked}
             <Meldung art="info">Ersetzen und Löschen sind gesperrt: Dieses Bild steckt auch in Newslettern, die Sie nicht bearbeiten dürfen. Ändern kann es, wer alle diese Newsletter bearbeiten darf.</Meldung>
