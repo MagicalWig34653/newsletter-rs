@@ -6,7 +6,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
 
-  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; zugestellt?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tag_match: TagMatch | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; handed_over?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tag_match: TagMatch | null };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
 
@@ -50,9 +50,9 @@
             <span data-testid="zustand" class="inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap sm:row-span-3 {stil[v.status] ?? ''}">{v.zustand}</span>
             <span class="col-span-2 text-xs text-muted-foreground sm:col-span-1">Freigegeben {zeit(v.freigegeben)}{v.fertig ? ` · fertig ${zeit(v.fertig)}` : ''}</span>
             <span class="col-span-2 mt-1 text-sm sm:col-span-1">
-              {#if v.tags.length}{tagsLabel(v.tags, v.tag_match)} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.zugestellt ?? 0)} zugestellt
+              {#if v.tags.length}{tagsLabel(v.tags, v.tag_match)} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.handed_over ?? 0)} übergeben
               {#if (v.gescheitert ?? 0) > 0}
-                · <span class="font-medium text-warn">{zahl(v.gescheitert ?? 0)} gescheitert</span>
+                · <span class="font-medium text-warn">{zahl(v.gescheitert ?? 0)} nicht angekommen</span>
               {/if}
               {#if v.status === 'paused' && (v.offen ?? 0) > 0}
                 · noch {zahl(v.offen ?? 0)} offen

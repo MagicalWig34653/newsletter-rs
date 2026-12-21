@@ -24,7 +24,7 @@ const CAPTIONS = {
   'group-no-rights': 'Rechtegruppe ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Gruppe nicht geändert werden darf.',
   'newsletter-name': 'Einstellungen · Hier prüfen: Der neue Name ist eingetippt, „Umbenennen“ ist jetzt aktiv.',
   'newsletter-renamed': 'Einstellungen · Hier prüfen: Die Meldung „Der Newsletter heißt jetzt …“ und der neue Name im Feld.',
-  'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
+  'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Übergeben 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
   'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
   'paused-changed': 'Angehaltener Versand, Text geändert · Hier prüfen: Statt „Fortsetzen“ steht „Testen und fortsetzen“, der Bericht nennt die Änderung.',

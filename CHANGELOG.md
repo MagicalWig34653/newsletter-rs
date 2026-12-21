@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Menüpunkt „Zustellung“: Zu jedem Versand steht, wie viele Mails an den Postausgang übergeben wurden und warum der Rest
+  nicht angekommen ist, nach Gründen geordnet (z. B. „Postfach gibt es nicht“, „Postfach ist voll“) und jeweils mit
+  „Was tun?“. „Spam“ steht nur da, wenn der Mailserver es selbst sagt. Ob übergebene Mails im Postfach liegen,
+  ist noch nicht zu sehen (Rückläufer werden noch nicht abgeholt).
 - Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
@@ -17,6 +21,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
 ### Geändert
+- Statt „zugestellt“ steht überall „übergeben“ (Übersicht, Versände, Bericht, Mail zum Versand, Assistent); „gescheitert“
+  heißt „nicht angekommen“. Die Liste „Nicht zustellbar“ ist vom Bericht auf die Seite „Zustellung“ gezogen.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.

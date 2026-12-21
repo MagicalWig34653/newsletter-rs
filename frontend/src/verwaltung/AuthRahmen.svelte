@@ -38,7 +38,7 @@
       <rect class="blatt" x="421" y="802" width="300" height="68" rx="34" />
       <circle class="gut-grund" cx="461" cy="836" r="18" />
       <path class="gut" d="M452 836l7 7 12-13" />
-      <text x="497" y="845">Alles zugestellt.</text>
+      <text x="497" y="845">Alles unterwegs.</text>
     </svg>
     <div class="unten">
       <ShieldCheck size={21} aria-hidden="true" />

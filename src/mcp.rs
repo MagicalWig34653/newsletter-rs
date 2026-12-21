@@ -55,9 +55,9 @@ Mails lassen sich nicht zurückholen. \
 Gibt es mehrere Kunden, gib bei jedem Werkzeug kunde an (die Namen zeigt kunden); frag die Person, \
 für welchen Kunden es gehen soll, und rate nie. Führt ein Kunde mehrere Newsletter, gilt das ebenso für newsletter \
 (kunden nennt sie); die Person sieht und ändert nur die Newsletter, für die ihre Gruppe Rechte hat. \
-5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
+5. bericht zeigt, wie viele Mails an den Postausgang übergeben wurden und welche Adressen nicht angekommen sind. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
+Nicht angekommene Adressen nennst du mit Grund (übergeben heißt nicht, dass die Mail im Postfach liegt); steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
 kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
 import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
 keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
@@ -1053,7 +1053,7 @@ impl Server {
             t.push_str(&format!(
                 "\n- {}: {}",
                 f.email,
-                crate::versand::grund_einfach(&f.error)
+                crate::delivery::classify(&f.error).plain()
             ));
         }
         // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
@@ -1067,7 +1067,9 @@ impl Server {
         v["failed"] = r
             .failed
             .iter()
-            .map(|f| json!({"email": f.email, "grund": crate::versand::grund_einfach(&f.error)}))
+            .map(
+                |f| json!({"email": f.email, "grund": crate::delivery::classify(&f.error).plain()}),
+            )
             .collect();
         Ok((t, v))
     }
@@ -1231,7 +1233,7 @@ fn zahlen(r: &versand::Report) -> String {
         return "Noch nichts verschickt.".into();
     }
     format!(
-        "Gesendet: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht erreichbar {}.{pause}",
+        "An den Postausgang übergeben: {} von {}, wartend {}, übersprungen (inzwischen abgemeldet) {}, nicht angekommen {}.{pause}",
         r.sent,
         r.total,
         r.pending,
@@ -1388,7 +1390,7 @@ fn werkzeuge() -> Value {
         {
             "name": "bericht",
             "title": "Versandbericht",
-            "description": "Stand des Versands: gesendet, wartend, übersprungen und nicht erreichbare Adressen mit Grund; \
+            "description": "Stand des Versands: übergeben, wartend, übersprungen und nicht angekommene Adressen mit Grund; \
                             bei einem Entwurf die Zahl der Empfänger bei Freigabe.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}

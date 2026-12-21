@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images signup-mail-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images delivery-images media-images rights-images signup-mail-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -68,6 +68,10 @@ draft-editor-images: frontend
 # Audit log: all states (390 px and desktop, light and dark) to docs/bilder/audit-log/, also a browser test.
 audit-log-images: frontend
 	E2E_NUR_AUDIT=1 AUDIT_IMAGES=$(CURDIR)/docs/bilder/audit-log scripts/e2e.sh
+
+# Delivery page: all states (390 px and desktop, light and dark) to docs/bilder/delivery/ (not committed), also a browser test.
+delivery-images: frontend
+	E2E_NUR_DELIVERY=1 DELIVERY_IMAGES=$(CURDIR)/docs/bilder/delivery scripts/e2e.sh
 
 # Ticking several drafts: delete and assign, all states (390 px and desktop, light and dark) to
 # docs/bilder/draft-selection/, also a browser test (not committed: attach to the card).

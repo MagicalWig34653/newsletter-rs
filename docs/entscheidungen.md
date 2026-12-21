@@ -2204,3 +2204,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Zustellung, Paket 1 (Karte FBE7AD78, Vorarbeit, nicht auf main)
+
+- **Eine Stelle für die Einordnung:** `src/delivery.rs` ordnet die Ablehnung eines Mailservers (Statuscode und Text) einem
+  Grund und einer Gruppe zu. Mail zum Versand, Assistent, Personenverlauf und Seite „Zustellung“ nutzen sie; die alte
+  Einordnung in `versand.rs` entfällt.
+- **Spam zuerst, aber nur mit Wortlaut:** Nennt die Antwort Spam, gilt Spam. Unklare Texte („mailbox unavailable“,
+  „recipient address rejected“) zählen nur mit Status 5.1.x als fehlendes Postfach; 4.x.x ist vorübergehend; was nicht
+  erkannt wird, landet nie bei Spam, sondern bei „Abgelehnt, Grund nicht erkannt“.
+- **„Übergeben“ statt „zugestellt“:** Ohne Rückläufer weiß das Programm nur, dass der Postausgang die Mail angenommen hat.
+  Die Seite sagt das offen und zeigt kein „ohne Fehlermeldung“. JSON-Schlüssel `zugestellt` → `handed_over`,
+  `zustellquote` → `handed_over_rate`.
+- **Jede Sendung zählt genau einmal;** je Gruppe höchstens 200 Adressen, der Rest als „und N weitere“.
+- **Nicht in Paket 1:** „Abruf einrichten“ (Rückläufer lesen) und der Hinweis aus dem Domain-Check (Pakete 2a und 3).

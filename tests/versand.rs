@@ -842,7 +842,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     }
     // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
     assert_eq!(
-        mail.body.matches("Anmeldung auf der Website").count(),
+        mail.body.matches("auf der Website neu an").count(),
         1,
         "{}",
         mail.body
@@ -907,7 +907,7 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     ] {
         assert!(
             versand::hinweis_adressen(&[f(roh)])
-                .is_some_and(|h| h.contains("Anmeldung auf der Website")),
+                .is_some_and(|h| h.contains("auf der Website neu an")),
             "{roh}"
         );
     }
@@ -922,10 +922,14 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
         assert!(versand::hinweis_adressen(&[f(roh)]).is_none(), "{roh}");
     }
     // Keine Doppelung im vorübergehenden Grund; die Ablehnung nennt einen nächsten Schritt.
-    let g = versand::grund_einfach("SMTP: transient error (451): 4.7.1 Try again later");
+    let g = newsletter::delivery::classify("SMTP: transient error (451): 4.7.1 Try again later")
+        .plain();
     assert!(!g.contains("weitere Versuche"), "{g}");
     assert!(g.contains("nächsten Newsletter"), "{g}");
-    let g = versand::grund_einfach("SMTP: permanent error (554): 5.7.1 Message rejected as spam");
+    let g = newsletter::delivery::classify(
+        "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+    )
+    .plain();
     assert!(g.contains("technische Betreuung"), "{g}");
 }
 

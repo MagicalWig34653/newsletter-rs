@@ -100,12 +100,12 @@ const suche = async (s) => (await get(`empfaenger?suche=${encodeURIComponent(s)}
 await post(`empfaenger/${await suche('dirk.probe')}/abmelden`);
 const anna = await suche('anna.beispiel');
 
-// 1) Verschickt, mit zwei Fehlschlägen (Bericht mit „Nicht zustellbar“).
+// 1) Verschickt, mit zwei Fehlschlägen (Seite „Zustellung“ mit Gründen).
 const v1 = await post('versaende', { betreff: 'Neuigkeiten im Dezember', text: 'Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
 await post(`versaende/${v1.id}/freigeben`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
 const b1 = await bisStatus(v1.id, (d) => d.versand.status === 'done', 120);
-console.log(`  Versand 1: ${b1.bericht.sent} zugestellt, ${b1.bericht.failed.length} gescheitert`);
-if (b1.bericht.failed.length === 0) throw new Error('Versand 1 ohne Fehlschlag: Mailpit lehnt alt.example.test nicht ab?');
+console.log(`  Versand 1: ${b1.bericht.sent} übergeben, ${b1.bericht.not_arrived + b1.bericht.unclear} nicht angekommen`);
+if (b1.bericht.not_arrived + b1.bericht.unclear === 0) throw new Error('Versand 1 ohne Fehlschlag: Mailpit lehnt alt.example.test nicht ab?');
 // 2) Läuft: die Stundengrenze hält ihn nach wenigen Mails an (Warnung „Mengengrenze“ in der Übersicht).
 const v3 = await post('versaende', { betreff: 'Grippeimpfung ab sofort', text: 'Guten Tag,\n\nab sofort impfen wir gegen Grippe, ohne Termin.\n\nFreundliche Grüße\nIhre Beispielpraxis' });
 await post(`versaende/${v3.id}/freigeben`, { code: await testCode(v3.id, 'Grippeimpfung ab sofort') });

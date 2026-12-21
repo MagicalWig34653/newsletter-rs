@@ -1,4 +1,4 @@
-import { BookUser, Building2, FileCode, History, House, Image, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, FileCode, History, House, Image, MailCheck, PackageCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -19,6 +19,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'signup-mails', pfad: '/anmelde-mails', titel: 'Anmelde-Mails', beschreibung: 'Bestätigungs- und Willkommens-Mail je Newsletter', gruppe: 'Newsletter', recht: 'newsletter.verwalten', icon: MailCheck },
   { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', gruppe: 'Newsletter', recht: 'versand.lesen', icon: PencilLine },
   { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Send },
+  { id: 'delivery', pfad: '/delivery', titel: 'Zustellung', beschreibung: 'Was von den Mails angekommen ist und warum der Rest nicht', gruppe: 'Newsletter', recht: 'versand.lesen', icon: PackageCheck },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Image },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
   { id: 'personen', pfad: '/personen', titel: 'Personen & Rechte', beschreibung: 'Wer die Verwaltung nutzt und was er darf', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },

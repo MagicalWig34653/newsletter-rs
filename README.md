@@ -245,7 +245,7 @@ ab und der Newsletter bleibt Entwurf. Der Abmelde-Link der Test-Mail ist durch e
 nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
 
 **Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
-an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und den nicht erreichbaren Adressen
+an die Adressen in `NEWSLETTER_REPORT_TO` – mit übergeben, übersprungen und den nicht angekommenen Adressen
 samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
@@ -253,6 +253,12 @@ auch der Assistent bekommt ihn nicht. Ist eine Adresse falsch, veraltet oder unb
 und `bericht` mit demselben Hinweis: Adressen lassen sich nicht von Hand eintragen, Leser kommen über die
 Anmeldung auf der Website dazu. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
 dort nicht passt. Die Anleitung des Servers sagt dem Assistenten dasselbe, damit er keinen anderen Weg vorschlägt.
+
+**Zustellung:** Die Seite „Zustellung“ in der Verwaltung (`GET /verwaltung/api/delivery[?campaign=<id>]`, Recht
+`versand.lesen`) zeigt je Versand, wie viele Mails an den Postausgang **übergeben** wurden und warum der Rest nicht
+angekommen ist, nach Gründen geordnet und jeweils mit „Was tun?“ (Einordnung in `src/delivery.rs`: Status und Text der
+Serverantwort; „Spam“ nur, wenn der Server es selbst sagt). Ob übergebene Mails im Postfach liegen, ist noch nicht zu
+sehen, weil Rückläufer noch nicht abgeholt werden.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
@@ -272,7 +278,7 @@ Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt
   Jede Sendung wird vor dem Aufruf des Mailservers in einer eigenen Transaktion als `sending` markiert
   (`SELECT … FOR UPDATE SKIP LOCKED`). Bricht das Programm mitten im Senden ab, bleibt sie in diesem Zustand;
   nach 10 Minuten wird sie als fehlgeschlagen gemeldet („Versand unterbrochen … Zustellung unklar“) und
-  **nicht** erneut gesendet. Lieber einmal nicht zugestellt und gemeldet als doppelt.
+  **nicht** erneut gesendet. Lieber einmal nicht angekommen und gemeldet als doppelt.
 - Sind alle Sendungen erledigt, wechselt der Newsletter in den Status `done`.
 
 ## Import aus Mailchimp
@@ -368,7 +374,7 @@ Werkzeuge:
 | `test_mail_senden` | Test-Mail an eine Prüfadresse (ohne Angabe an die erste eingetragene, damit der Assistent nicht nachfragen muss); nennt die Zahl der Empfänger bei Freigabe. Den Freigabe-Code bekommt der Assistent **nicht**, er steht nur in der Test-Mail |
 | `freigeben` | Versand an alle Angemeldeten; nur mit dem Freigabe-Code, den die Person aus der Test-Mail nennt |
 | `anhalten` / `fortsetzen` | Versand anhalten und wieder aufnehmen; verschickte Mails bleiben verschickt |
-| `bericht` | Zustand, gesendet, wartend, übersprungen, nicht erreichbare Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
+| `bericht` | Zustand, übergeben, wartend, übersprungen, nicht angekommene Adressen mit Grund; bei einem Entwurf die Zahl der Empfänger bei Freigabe |
 | `check_draft` | Spam-Einschätzung zum gespeicherten Entwurf (eigene Regeln zu Links, Betreff, Bildern, Absender); `test_mail_senden` nennt die Hinweise mit. Dasselbe steht am Entwurf unter „Test und Freigabe“. Nur eine Warnung, nichts geht an fremde Dienste |
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |

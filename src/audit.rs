@@ -600,7 +600,7 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
             _ => String::new(),
         },
         "form.link_address" => text.replace("customer default", "Standard des Kunden"),
-        "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
+        "mailserver.test" if text == "fehlgeschlagen" => "nicht übergeben".into(),
         a if a.starts_with("signup_mail.") => {
             let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
             let mail = if key.ends_with("-welcome") {

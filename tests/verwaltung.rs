@@ -580,6 +580,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/delivery", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
@@ -1862,9 +1863,10 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(d["bericht"]["total"].is_number());
     let l = e.get(Some(&w), "/verwaltung/api/versaende").await.json();
     assert_eq!(l["versaende"][0]["id"], id);
-    // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Zugestelltes und Gescheitertes.
+    // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Übergebenes und Gescheitertes.
     assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
-    assert!(l["versaende"][0]["zugestellt"].is_number(), "{l}");
+    assert!(l["versaende"][0]["handed_over"].is_number(), "{l}");
+    assert!(l["versaende"][0].get("zugestellt").is_none(), "{l}");
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     // Angehalten: die Liste sagt, wie viele noch offen sind.
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
@@ -1950,6 +1952,54 @@ async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
         warnung("fehlschlaege"),
         "1 Sendung von „Betreff“ ist endgültig gescheitert."
     );
+    // Nothing says "delivered" that only the outgoing server accepted.
+    assert!(u["letzter_versand"]["handed_over_rate"].is_number(), "{u}");
+    assert!(u["letzter_versand"].get("zustellquote").is_none(), "{u}");
+    let person = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{id}"))
+        .await
+        .json();
+    let history = person["verlauf"].to_string();
+    assert!(history.contains("nicht angekommen"), "{history}");
+    assert!(
+        !history.contains("zugestellt") && !history.contains("zustellbar"),
+        "{history}"
+    );
+}
+
+#[tokio::test]
+async fn the_history_of_a_person_says_handed_over_not_delivered() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let id = e.kontakt("berta@example.test").await;
+    let c =
+        e.st.create_campaign("Dezember-Brief", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at) VALUES (?, ?, 'sent', ?, ?)")
+        .bind(c)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let person = e
+        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{id}"))
+        .await
+        .json();
+    let history = person["verlauf"].to_string();
+    assert!(
+        history.contains("Dezember-Brief“ an den Postausgang übergeben"),
+        "{history}"
+    );
+    assert!(!history.contains("zugestellt"), "{history}");
 }
 
 #[tokio::test]

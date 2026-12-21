@@ -11,7 +11,7 @@ use crate::mandanten;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
-use crate::{import, links, versand};
+use crate::{delivery, import, links, versand};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
@@ -223,6 +223,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(versand_einzeln).post(versand_aendern),
         )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/verwaltung/api/delivery", get(delivery_page::page))
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
@@ -658,6 +659,7 @@ mod assign;
 mod assignments;
 mod contact_groups;
 mod customers;
+mod delivery_page;
 mod link_address;
 mod media;
 mod people;
@@ -1775,7 +1777,7 @@ async fn uebersicht_daten(
             .fetch_one(st.pool())
             .await?;
             let fehl = r.failed.len() as u64;
-            let zustell = if r.sent + fehl > 0 {
+            let handed_over_rate = if r.sent + fehl > 0 {
                 Some(r.sent as f64 / (r.sent + fehl) as f64)
             } else {
                 None
@@ -1800,7 +1802,7 @@ async fn uebersicht_daten(
             json!({
                 "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
-                "fehlgeschlagen": fehl, "zustellquote": zustell, "abmeldequote": abmelde,
+                "fehlgeschlagen": fehl, "handed_over_rate": handed_over_rate, "abmeldequote": abmelde,
             })
         }
         None => Value::Null,
@@ -1831,8 +1833,9 @@ async fn uebersicht_daten(
     .fetch_all(st.pool())
     .await?;
     for (vid, subject, label, raw) in retrying {
-        let reason = versand::grund_einfach(&raw);
-        if versand::is_server_outage(reason) {
+        let reason = delivery::classify(&raw);
+        if reason == delivery::Reason::OutgoingUnreachable {
+            let reason = reason.plain();
             let server = label.map_or_else(String::new, |l| format!(" über „{l}“"));
             warnungen.push(json!({"art": "outage", "text": format!("Der Versand „{subject}“{server} stockt. {reason} Neue Versuche laufen von selbst."), "versand": vid}));
         }
@@ -2220,10 +2223,10 @@ async fn empfaenger_daten(
             .unwrap_or_else(|| s.get(2));
         let betreff: String = s.get(4);
         let text = match status.as_str() {
-            "sent" => format!("Newsletter „{betreff}“ zugestellt"),
+            "sent" => format!("Newsletter „{betreff}“ an den Postausgang übergeben"),
             "failed" => format!(
-                "Newsletter „{betreff}“ nicht zustellbar: {}",
-                versand::grund_einfach(&s.get::<Option<String>, _>(3).unwrap_or_default())
+                "Newsletter „{betreff}“ nicht angekommen: {}",
+                delivery::classify(&s.get::<Option<String>, _>(3).unwrap_or_default()).plain()
             ),
             "skipped" => format!("Newsletter „{betreff}“ übersprungen (abgemeldet)"),
             _ => format!("Newsletter „{betreff}“ wartet auf Versand"),
@@ -2801,7 +2804,7 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return failure("Versände lesen", e),
     };
-    // Zahlen je Versand (Empfänger, zugestellt, gescheitert, offen) nur für Freigegebene; Entwürfe haben noch keine.
+    // Zahlen je Versand (Empfänger, übergeben, gescheitert, offen) nur für Freigegebene; Entwürfe haben noch keine.
     let ids: Vec<u64> = l
         .iter()
         .filter(|c| c.status != "draft")
@@ -2835,7 +2838,7 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
             } else {
                 let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
                 v["empfaenger"] = json!(n);
-                v["zugestellt"] = json!(ok_);
+                v["handed_over"] = json!(ok_);
                 v["gescheitert"] = json!(fehl);
                 v["offen"] = json!(offen);
             }
@@ -2907,15 +2910,16 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         }
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
-    let fehl: Vec<Value> = bericht
+    // The reasons and what to do about them live on the page "Zustellung"; here only the numbers.
+    let unclear = bericht
         .failed
         .iter()
-        .map(|f| json!({"email": f.email, "grund": versand::grund_einfach(&f.error)}))
-        .collect();
+        .filter(|f| delivery::classify(&f.error).group() == delivery::Group::Unclear)
+        .count();
+    let not_arrived = bericht.failed.len() - unclear;
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
-        "hinweis": versand::hinweis_adressen(&bericht.failed),
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "not_arrived": not_arrived, "unclear": unclear, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
     }))

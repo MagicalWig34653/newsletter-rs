@@ -10,6 +10,7 @@ pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;
 pub mod customer_lifecycle;
+pub mod delivery;
 pub mod healthcheck;
 pub mod hilfe;
 pub mod host_routing;

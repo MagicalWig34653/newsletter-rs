@@ -94,6 +94,7 @@ const ROUTES = [
   ['forms', 'formulare'],
   ['drafts', 'drafts'],
   ['campaigns', 'campaigns'],
+  ['delivery', 'delivery'],
   ['media', 'media'],
   ['campaign', `campaigns/${campaign}`],
   ['import', 'import'],

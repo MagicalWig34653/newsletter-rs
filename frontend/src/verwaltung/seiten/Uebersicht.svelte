@@ -15,7 +15,7 @@
     gesendet: number;
     offen: number;
     fehlgeschlagen: number;
-    zustellquote: number | null;
+    handed_over_rate: number | null;
     abmeldequote: number | null;
   };
   const setupTasks = {
@@ -67,7 +67,7 @@
       gesendet: 1234,
       offen: 0,
       fehlgeschlagen: 0,
-      zustellquote: 0.99,
+      handed_over_rate: 0.99,
       abmeldequote: 0.01,
     },
     hat_entwurf: false,
@@ -118,8 +118,8 @@
         {/if}
       </div>
       <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
-        <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
-        <div><dt class="text-xs text-muted-foreground">Zustellquote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
+        <div><dt class="text-xs text-muted-foreground">Übergeben</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
+        <div><dt class="text-xs text-muted-foreground">Anteil übergeben</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.handed_over_rate)}</span></dd></div>
         <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
       </dl>
     </div>

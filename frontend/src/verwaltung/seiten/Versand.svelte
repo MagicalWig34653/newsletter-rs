@@ -11,12 +11,12 @@
   import Spalten from '../Spalten.svelte';
   import Vorschau from '../Vorschau.svelte';
 
-  // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Nicht zustellbare, Vorschau daneben.
+  // Bericht eines freigegebenen Newsletters („Versand“): Stand, Zahlen, Verweis auf die Zustellung, Vorschau daneben.
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tag_match: TagMatch | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
-  type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; not_arrived: number; unclear: number; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
+  type Daten = { versand: V; bericht: Bericht };
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -80,7 +80,7 @@
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.skipped) / d.bericht.total : 0);
+  const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.not_arrived + d.bericht.unclear + d.bericht.skipped) / d.bericht.total : 0);
 </script>
 
 {#snippet back()}
@@ -147,22 +147,14 @@
         {#if b.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {b.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.total)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.sent)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Übergeben</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.sent)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.pending)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.failed.length)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Nicht angekommen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.not_arrived + b.bericht.unclear)}</dd></div>
         </dl>
       </section>
-      {#if b.bericht.failed.length}
-        <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
-          <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
-          {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
-          <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
-            {#each b.bericht.failed as f, i (i)}
-              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4"><span class="font-medium break-all">{f.email}</span><span class="text-muted-foreground">{f.grund}</span></li>
-            {/each}
-          </ul>
-        </section>
+      {#if b.bericht.not_arrived + b.bericht.unclear > 0}
+        <p class="m-0 text-sm"><a class="font-medium text-brand underline-offset-4 hover:underline" href={href(`/delivery?campaign=${b.versand.id}`)}>Gründe und was zu tun ist</a></p>
       {/if}
     {/snippet}
     {#snippet rechts()}

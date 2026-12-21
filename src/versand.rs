@@ -867,7 +867,7 @@ impl Store {
         Ok(list)
     }
 
-    /// Zahlen je Versand für die Liste: (Empfänger, zugestellt, gescheitert, offen), ohne Bericht je Versand.
+    /// Zahlen je Versand für die Liste: (Empfänger, übergeben, gescheitert, offen), ohne Bericht je Versand.
     pub async fn zaehlung(
         &self,
         ids: &[u64],
@@ -1052,8 +1052,9 @@ impl Store {
         .fetch_optional(self.pool())
         .await?;
         r.outage = retrying
-            .map(|t| grund_einfach(&t))
-            .filter(|g| is_server_outage(g));
+            .map(|t| crate::delivery::classify(&t))
+            .filter(|r| *r == crate::delivery::Reason::OutgoingUnreachable)
+            .map(crate::delivery::Reason::plain);
         if r.status == "paused" {
             // nl-frei: send checked by the caller (`versand_gate`, `versand_pruefen`)
             let pause: Option<String> =
@@ -1582,116 +1583,34 @@ fn hinweis_kasten(hinweis: &str) -> String {
     )
 }
 
-/// Whether a plain reason of `grund_einfach` blames the outgoing server rather than the recipient.
-pub fn is_server_outage(reason: &str) -> bool {
-    reason.starts_with("Der Mailserver für den Versand")
+/// What the people who run the newsletter can do about addresses that do not exist; the same words as on the page
+/// "Zustellung" (`delivery::TODO_ADDRESS`). Used in the feedback mail and in the report for the assistant.
+pub fn address_todo() -> String {
+    format!("Was tun? {}", crate::delivery::TODO_ADDRESS)
 }
 
-/// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
-/// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
-pub fn grund_einfach(roh: &str) -> &'static str {
-    let r = roh.to_ascii_lowercase();
-    let hat = |w: &[&str]| w.iter().any(|x| r.contains(x));
-    // Antworten eines Mailservers tragen einen Code: „permanent error (550): …“, „transient error (451): …“.
-    let antwort_endgueltig = r.contains("permanent error (");
-    let antwort_voruebergehend = r.contains("transient error (");
-    if r.contains("versand unterbrochen") {
-        "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht noch einmal geschickt."
-    } else if r.starts_with("empfänger ungültig") {
-        GRUND_FALSCH_GESCHRIEBEN
-    } else if !antwort_endgueltig && !antwort_voruebergehend && !r.starts_with("smtp:") {
-        // Fehler beim Bauen der Mail (mailer::build): liegt am System, nicht am Empfänger.
-        "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
-         bitte die technische Betreuung informieren."
-    } else if r.contains("response error") {
-        // The outgoing server answered, but unintelligibly (lettre: Kind::Response).
-        "Der Mailserver für den Versand hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
-         Sie wird nicht noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
-         informieren."
-    } else if !antwort_endgueltig
-        && !antwort_voruebergehend
-        && hat(&[
-            "connection error",
-            "network error",
-            "tls",
-            "timed out",
-            "timeout",
-        ])
-    {
-        // No connection to the outgoing server (connection, network, timeout, encryption).
-        "Der Mailserver für den Versand war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
-         Adresse; bitte die technische Betreuung informieren."
-    } else if !antwort_endgueltig && !antwort_voruebergehend {
-        // Sonstiger Fehler ohne Antwort eines Mailservers (z. B. lettre „internal client error“).
-        "Die Mail ließ sich nicht übergeben. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
-         bitte die technische Betreuung informieren."
-    } else if hat(&[
-        "5.2.2",
-        "(552)",
-        "mailbox full",
-        "quota",
-        "insufficient storage",
-    ]) {
-        "Postfach ist voll."
-    } else if hat(&[
-        "5.1.1",
-        "5.1.0",
-        "user unknown",
-        "unknown user",
-        "no such user",
-        "does not exist",
-        "mailbox unavailable",
-        "recipient address rejected",
-        "invalid recipient",
-        "postfach unbekannt",
-    ]) {
-        GRUND_POSTFACH_FEHLT
-    } else if hat(&["5.1.2", "5.4.4", "domain not found", "no mx"]) {
-        GRUND_ANBIETER_FEHLT
-    } else if antwort_endgueltig {
-        "Der Mailserver des Empfängers hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
-         Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."
-    } else {
-        "Der Mailserver des Empfängers hat die Mail mehrmals nur vorübergehend abgelehnt; sie ist nicht \
-         angekommen. Beim nächsten Newsletter wird die Adresse wieder versucht."
-    }
-}
-
-const GRUND_FALSCH_GESCHRIEBEN: &str = "Die Adresse ist falsch geschrieben (zum Beispiel fehlt das @ oder es \
-steht ein Leerzeichen darin) und lässt sich so nicht verschicken.";
-const GRUND_POSTFACH_FEHLT: &str =
-    "Postfach gibt es nicht (Adresse vermutlich veraltet oder vertippt).";
-const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Mailanbieter).";
-
-/// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
-/// und in der Antwort von `bericht` an den Assistenten.
-pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
-Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
-möchte, meldet sich dort damit an.";
-
-/// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
-/// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
-pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
+/// The hint on addresses, if at least one address is wrong, outdated or unknown; for a full mailbox, a refusal, an
+/// interruption or a system error it does not fit.
+pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<String> {
+    use crate::delivery::{Group, classify};
     failed
         .iter()
         .any(|f| {
-            [
-                GRUND_FALSCH_GESCHRIEBEN,
-                GRUND_POSTFACH_FEHLT,
-                GRUND_ANBIETER_FEHLT,
-            ]
-            .contains(&grund_einfach(&f.error))
+            matches!(
+                classify(&f.error).group(),
+                Group::MailboxMissing | Group::AddressMalformed | Group::DomainUnknown
+            )
         })
-        .then_some(HINWEIS_ADRESSEN)
+        .then(address_todo)
 }
 
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
 pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
-         Gesendet: {} von {}\n\
+         An den Postausgang übergeben: {} von {}\n\
          Übersprungen (inzwischen abgemeldet): {}\n\
-         Nicht erreichbar: {}\n",
+         Nicht angekommen: {}\n",
         c.subject,
         r.sent,
         r.total,
@@ -1699,13 +1618,18 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         r.failed.len()
     );
     for f in &r.failed {
-        body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
+        body.push_str(&format!(
+            "- {}: {}\n",
+            f.email,
+            crate::delivery::classify(&f.error).plain()
+        ));
     }
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));
     }
     body.push_str(&format!(
-        "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
+        "\nIn der Verwaltung zeigt die Seite „Zustellung“ die Gründe und was zu tun ist.\n\n\
+         Diese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
     ));
     crate::mailer::Mail {
         to: to.to_string(),

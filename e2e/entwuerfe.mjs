@@ -351,8 +351,9 @@ const zeile = p.getByRole('link', { name: new RegExp(betreff) });
 await zeile.waitFor();
 const zeilenText = await zeile.innerText();
 assert.match(zeilenText, /1 Empfänger/, zeilenText);
-assert.match(zeilenText, /zugestellt/, zeilenText);
-assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
+assert.match(zeilenText, /übergeben/, zeilenText);
+assert.doesNotMatch(zeilenText, /zugestellt/, zeilenText);
+assert.doesNotMatch(zeilenText, /nicht angekommen|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
 // Am Handy steht der Zustand rechts neben dem Betreff.
@@ -386,7 +387,7 @@ await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
 await nav(p, 'Versände');
 sql(`UPDATE deliveries SET status = 'failed' WHERE campaign_id = ${entwurfNr}`);
 await p.reload();
-await zeile.getByText('1 gescheitert').waitFor();
+await zeile.getByText('1 nicht angekommen').waitFor();
 
 // ---------------------------------------------------------------- Angehalten: wie viele noch offen sind
 // Mengengrenze 1 pro Stunde: die nächste Mail bleibt liegen, der Versand lässt sich in Ruhe anhalten.

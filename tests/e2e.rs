@@ -23,6 +23,8 @@ mod audit_log;
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
 mod customer_lifecycle;
+#[path = "e2e_teile/delivery.rs"]
+mod delivery;
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
@@ -2856,7 +2858,10 @@ async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
         .mail_id(&bericht_an, "Versand abgeschlossen: Mit Ablehnung")
         .await;
     let text = app.mail_text(&mid).await;
-    assert!(text.contains("Gesendet: 1 von 2"), "{text}");
+    assert!(
+        text.contains("An den Postausgang übergeben: 1 von 2"),
+        "{text}"
+    );
     let zeile = text.lines().find(|z| z.contains(&weg)).unwrap_or_default();
     assert!(zeile.contains("Postfach gibt es nicht"), "{text}");
     for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
@@ -2868,7 +2873,7 @@ async fn u_rueckmeldung_nennt_gruende_verstaendlich() {
     let (err, text, b) = mcp.werkzeug("bericht", json!({"id": id.parse::<u64>().unwrap()}));
     assert!(!err && text.contains("Postfach gibt es nicht"), "{text}");
     // Was die Kundin mit den Adressen tun kann: nichts selbst eintragen, Leser melden sich selbst an.
-    assert!(text.contains("Anmeldung auf der Website"), "{text}");
+    assert!(text.contains("auf der Website neu an"), "{text}");
     let alles = format!("{text}\n{b}");
     for roh in ["550", "5.1.1", "Recipient", "rejected", "SMTP", "error"] {
         assert!(!alles.contains(roh), "„{roh}“ beim Assistenten:\n{alles}");
@@ -6180,7 +6185,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
         "Der Grund nennt nur Grund und Weg: {grund}"
     );
     assert_eq!(v["bericht"]["pending"], 2, "{v}");
-    assert_eq!(v["bericht"]["failed"], json!([]), "{v}");
+    assert_eq!(v["bericht"]["not_arrived"], 0, "{v}");
     // Alle offenen Sendungen tragen den Grund, nicht nur die, die an die Sperre gelaufen ist.
     let ohne_grund: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ? AND (last_error IS NULL OR last_error NOT LIKE 'Wartet: %')",
