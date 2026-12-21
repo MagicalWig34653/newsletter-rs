@@ -81,6 +81,15 @@ async function onScreen(target, name) {
   await uncovered(target, name);
 }
 
+/** The mail canvas grows with the mail and scrolls inside the page: its full width and its top must be in the window. */
+async function startsOnScreen(target, name) {
+  await target.waitFor();
+  const size = p.viewportSize();
+  const box = await target.boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 && box.y + Math.min(box.height, 200) <= size.height + 1,
+    `${name} does not start on screen at ${size.width}×${size.height}: ${JSON.stringify(box)}`);
+}
+
 async function uncovered(target, name) {
   const free = await target.evaluate((el) => {
     // Disabled fields let clicks through; they still must not be hidden behind something.
@@ -128,7 +137,7 @@ for (const size of DESKTOP) {
   assert.match(await state.innerText(), /von Redaktion/, 'the state does not say who saved');
   assert.equal(await p.getByRole('button', { name: 'Speichern', exact: true }).count(), 0, 'a draft saves by itself');
   await onScreen(subject, 'subject');
-  await onScreen(canvas, 'mail canvas');
+  await startsOnScreen(canvas, 'mail canvas');
   await onScreen(send, 'column "Versand"');
   await onScreen(testButton, 'test mail button');
   await onScreen(codeField, 'code field');
@@ -228,7 +237,7 @@ const narrow = (await canvas.boundingBox()).width;
 await fullscreen.click();
 await leaveFullscreen.waitFor();
 assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
-await onScreen(canvas, 'mail in fullscreen');
+await startsOnScreen(canvas, 'mail in fullscreen');
 assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
 await image('entwurf-vollbild');
