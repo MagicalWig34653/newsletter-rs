@@ -141,6 +141,13 @@ if (process.argv.includes('--filters')) {
   const board = tagId.Vorstand;
   const box = page.getByTestId('no-hits');
   const actions = async () => (await box.getByRole('button').allTextContents()).map((text) => text.trim());
+  // Exactly one step carries the main action; the others are quieter.
+  const main = async () => {
+    const buttons = box.getByTestId('main-action');
+    assert.equal(await buttons.count(), 1);
+    return (await buttons.textContent()).trim();
+  };
+  const resetAll = 'Alle Filter zurücksetzen';
   const open = async (query) => {
     await page.goto(BASE + '/verwaltung/empfaenger?' + query);
     await box.waitFor();
@@ -162,7 +169,10 @@ if (process.argv.includes('--filters')) {
     await open(`tags_all=${concert},${board}`);
     await box.getByText('Wenn ein passender Tag reicht, wären es 4 Empfänger.').waitFor();
     await box.getByText('Ohne den Filter „Tags“ wären es 5 Empfänger.').waitFor();
+    // The cause is named, in the words of the concept.
+    await box.getByText('Niemand hat „Konzerte“ und „Vorstand“ zugleich.').waitFor();
     assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen']);
+    assert.equal(await main(), relax);
     await capture('nohit-tag-contradiction', true);
     await button(relax).click();
     await page.getByText('4 Empfänger', { exact: true }).waitFor();
@@ -173,7 +183,11 @@ if (process.argv.includes('--filters')) {
     await open(`tags_all=${tagId.Patienteninfo},${concert}&statuses=pending`);
     await box.getByText('Ohne den Filter „Status“ wären es 2 Empfänger.').waitFor();
     await box.getByText('Wenn ein passender Tag reicht, wäre es 1 Empfänger.').waitFor();
-    assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen', 'Filter „Status“ entfernen', 'Suche und Filter zurücksetzen']);
+    // Both filters are named as the cause. Removing the tags would end at the same one recipient as relaxing them,
+    // so only one of the two is offered; the step with the most recipients is the main action.
+    await box.getByText('Die Filter „Tags“ und „Status“ passen nicht zusammen.').waitFor();
+    assert.deepEqual(await actions(), ['Filter „Status“ entfernen', relax, resetAll]);
+    assert.equal(await main(), 'Filter „Status“ entfernen');
     await capture('nohit-tags-and-status', true);
     await button(relax).click();
     await page.getByText('1 Empfänger', { exact: true }).waitFor();
@@ -183,26 +197,42 @@ if (process.argv.includes('--filters')) {
   await scenario('relaxing would end at zero', async () => {
     await open(`tags_all=${concert},${board}&statuses=pending`);
     await box.getByText('Ohne den Filter „Tags“ wäre es 1 Empfänger.').waitFor();
-    assert.deepEqual(await actions(), ['Filter „Tags“ entfernen', 'Suche und Filter zurücksetzen']);
+    await box.getByText('Niemand hat „Konzerte“ und „Vorstand“ zugleich.').waitFor();
+    // No search is active, so the reset does not talk about one.
+    assert.deepEqual(await actions(), ['Filter „Tags“ entfernen', resetAll]);
+    assert.equal(await main(), 'Filter „Tags“ entfernen');
     assert.equal(await box.getByText(/Kein Empfänger hat alle gewählten Tags/).count(), 0);
   });
   // 4. An existing bucket „mindestens einen“ is never merged with the required tags.
   await scenario('bucket any stays apart', async () => {
     await open(`tags_all=${concert},${board}&tags_any=${tagId.Patienteninfo},${tagId.Ehemalige}`);
     await box.getByText('Ohne den Filter „Tags“ wären es 5 Empfänger.').waitFor();
+    await box.getByText('Niemand hat „Konzerte“ und „Vorstand“ zugleich.').waitFor();
     assert.deepEqual(await actions(), ['Filter „Tags“ entfernen']);
+    await capture('nohit-bucket-any', true);
   });
   // 5. One filter, one main action: no second button with the same effect.
   await scenario('one filter one action', async () => {
     await open('statuses=cleaned');
     await box.getByText('Ohne den Filter „Status“ wären es 5 Empfänger.').waitFor();
     assert.deepEqual(await actions(), ['Filter „Status“ entfernen']);
+    assert.equal(await main(), 'Filter „Status“ entfernen');
+    // One restriction is obvious: no extra sentence about the cause.
+    assert.equal(await box.getByText(/passen nicht zusammen|schließt alle aus/).count(), 0);
     await open('search=zzz');
     await box.getByText('Ohne die Suche „zzz“ wären es 5 Empfänger.').waitFor();
     assert.deepEqual(await actions(), ['Suche entfernen']);
     // Two things are active and no single step helps: only then a reset makes sense.
     await open('statuses=cleaned&search=zzz');
+    await box.getByText('Weder der Filter „Status“ noch die Suche „zzz“ findet für sich einen Empfänger.').waitFor();
     assert.deepEqual(await actions(), ['Suche und Filter zurücksetzen']);
+    assert.equal(await main(), 'Suche und Filter zurücksetzen');
+  });
+  // 5b. One filter alone empties an otherwise matching selection: it is named as the cause.
+  await scenario('one filter excludes the rest', async () => {
+    await open('statuses=cleaned&tags_all=' + tagId.Patienteninfo);
+    await box.getByText('Der Filter „Status“ schließt alle aus, die die übrigen Filter durchlassen.').waitFor();
+    assert.equal(await main(), 'Filter „Status“ entfernen');
   });
   // 6. An old link with „zustellbar“ reads as a sentence.
   await scenario('old link chip', async () => {

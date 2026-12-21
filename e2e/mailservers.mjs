@@ -266,7 +266,7 @@ await images(p, '15-operator-new-default');
 await button(card(p, DEFAULT), `${DEFAULT} löschen`).click();
 await button(dialog, 'Löschen').click();
 await p.getByText(`„${DEFAULT}“ ist gelöscht.`).waitFor();
-assert.equal(await card(p, DEFAULT).count(), 0, 'deleted server still listed');
+await card(p, DEFAULT).waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted server still listed'));
 // A single server again: nothing to choose.
 assert.equal(await choice.count(), 0, 'choice with a single server');
 await images(p, '16-operator-old-default-deleted');

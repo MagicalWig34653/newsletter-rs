@@ -56,6 +56,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Kunde ebenso. Beim Update verschickt jeder Newsletter weiter über denselben Server mit demselben Absender (ein
   eigener Absender auf einem gemeinsamen Server wird ein eigener Eintrag). Assistent: neu `mail_server_assign`,
   `mail_server_share` entfällt.
+- Empfängerfilter, „keine Treffer“ nennt wieder die Ursache: „Niemand hat „Konzerte“ und „Vorstand“ zugleich.“ bei Tags,
+  die keine Person gemeinsam hat, sonst welche Filter nicht zusammenpassen. Führen zwei Schritte zu denselben Empfängern,
+  steht nur einer da. Ein Schritt ist die Hauptaktion (dunkel), das Zurücksetzen ein ruhiger Link und ohne Suche
+  „Alle Filter zurücksetzen“.
 - Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
   wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
   Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
