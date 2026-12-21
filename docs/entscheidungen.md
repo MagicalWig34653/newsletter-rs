@@ -2186,6 +2186,20 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+## 2026-12-21 – Verlauf am Objekt, Tabelle, Aufbewahrung (Karte 2B753129)
+
+- **Verlauf ansehen:** ein Baustein (`ObjectHistory.svelte`) zeigt „Zuletzt geändert von … · Verlauf ansehen“ an
+  Entwurf, Empfänger, Person, Tag, Formular und Mailserver, nur mit dem Recht für das Protokoll. Der Link ist das
+  Protokoll mit Objektfilter und „Zurück“ zur Herkunft (nur Adressen im eigenen Pfad).
+- **Tabelle:** nur über die Oberfläche (`GET …/audit-log/export`, CSV mit Semikolon), mit denselben Filtern und
+  demselben Recht, höchstens 50 000 Zeilen, keine Empfänger-Adressen, Zellen mit `=`, `+`, `-`, `@` am Anfang
+  bekommen ein Hochkomma.
+- **Aufbewahrung:** zwei Jahre. Statt eines eigenen nächtlichen Jobs läuft das Aufräumen einmal je 24 Stunden in
+  der vorhandenen Hintergrundschleife des Versands (`audit::purge`, 5000er-Pakete).
+- **Prüfung der Aufbewahrung** als Datenbanktest (731 Tage alt wird gelöscht, 729 bleibt): die Schleife lässt sich im
+  E2E-Prozess nicht auslösen.
+
+
 ## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
 
 - **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
@@ -2197,3 +2211,27 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
   und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
   „Muss alle haben“.
+
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).
+
+## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
+
+- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
+  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
+  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
+- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
+  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
+- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
+  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
+- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
+  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
+- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
+  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.

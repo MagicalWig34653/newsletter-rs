@@ -11,6 +11,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
   „2 Hinweise … Ansehen“). Der Assistent kennt das Werkzeug `overview` mit denselben Zahlen und Reihen
   (`GET /verwaltung/api/overview/series`). Keine neue Datenbank-Tabelle.
+- Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
+  ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
+  Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
+  zwei Jahre sind, werden täglich gelöscht.
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.
@@ -47,6 +51,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   auf die Meldung, und ein Hinweis zu einer früheren Aktion verschwindet, sobald man weiterarbeitet.
 - Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
   Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+- „Gruppen und Rechte“: Der Knopf heißt „Ändern“ (das Fenster ändert Name und Beschreibung), der Fenstertitel
+  „Gruppe ändern“.
 
 ## [0.16.0] – 2026-12-20
 

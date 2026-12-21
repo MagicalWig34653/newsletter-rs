@@ -13,6 +13,7 @@
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -479,7 +480,10 @@
       </section>
 
       <section class="min-w-0 rounded-xl border p-4" aria-label="Verlauf">
-        <h2 class="m-0 mb-2 text-base">Verlauf</h2>
+        <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+          <h2 class="m-0 text-base">Verlauf</h2>
+          <span class="text-sm"><ObjectHistory type="user" id={person.id} back={`/personen/person/${person.id}`} backLabel="zur Person" linkOnly /></span>
+        </div>
         {#if page.activity.length}
           <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
             {#each allEntries ? page.activity : page.activity.slice(0, SHOWN) as a, i (i)}

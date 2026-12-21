@@ -35,6 +35,8 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/signup_mails.rs"]
+mod signup_mails;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
