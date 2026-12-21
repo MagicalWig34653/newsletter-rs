@@ -2144,6 +2144,22 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
+
+- **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
+  Vorschau („Geht an N“, „Nicht dabei“), Empfängerliste (`campaign=<Nr>`), Assistent (`check_draft`, `contacts`) und
+  Freigabe (`recipient_condition`) bauen darauf auf. Die Zahl im Entwurf ist die Zahl der Sendungen, kein zweiter Weg.
+- **Gründe für „Nicht dabei“** (je Person genau einer, in dieser Reihenfolge): dauerhaft unzustellbar, abgemeldet
+  (Person oder dieser Newsletter), Anmeldung unbestätigt, sonst „Newsletter nicht abonniert“ (mit Tags: „Tag nur von
+  Hand gesetzt“). Bei Tags zählen nur Personen mit den Tags; ohne Tag alle Personen des Kunden. **Grund:** ein
+  Grund je Person, damit die Zahlen zusammen die Menge der Nicht-Dabei ergeben.
+- **Liste:** Filter `campaign` und `campaign_part=included|excluded` gelten in Liste, CSV, Sammelaktionen und
+  Assistent. Ein schon freigegebener Versand zeigt, wer eine Mail bekam (Sendungen), nicht die heutige Auswahl.
+  Wer Entwürfe, aber keine Empfänger lesen darf, sieht Zahl und Gründe, aber keinen Link und keine Liste.
+- **„Liste ansehen“ speichert zuerst** (`autosave.flush`), damit die Liste zur Auswahl auf dem Bildschirm passt.
+- **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
+  Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
+
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
 - **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:

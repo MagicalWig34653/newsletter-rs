@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Download, Plus, Search } from '@lucide/svelte';
+  import { ArrowLeft, Download, Plus, Search } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -50,6 +50,8 @@
       'signed_up_from',
       'signed_up_to',
       'deliverable',
+      'campaign',
+      'campaign_part',
     ]) {
       const value = q.get(key);
       if (value) next[key] = value;
@@ -83,6 +85,12 @@
   // Only for who manages all customers: the ticked recipients can also go to another customer.
   const assignable = $derived(app.darf('superadmin'));
 
+  // Opened from a draft's send column: the list of who gets it (or not), and the way back.
+  const draftId = $derived(values.campaign ?? '');
+  function showPart(part: 'included' | 'excluded') {
+    values = { ...values, campaign_part: part };
+    seite = 1;
+  }
   const filters = $derived({ ...values, ...(suche.trim() ? { search: suche.trim() } : {}) });
   const filterBody = $derived({ ...filters, ...(values.deliverable ? { deliverable: values.deliverable === 'true' } : {}) });
   const parameter = $derived(new URLSearchParams(filters).toString());
@@ -257,6 +265,15 @@
   </div>
 {/if}
 
+{#if draftId}
+  <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <a class="inline-flex min-h-10 items-center gap-1 text-sm underline underline-offset-4" href={href(`/drafts/${draftId}`)}><ArrowLeft size={16} aria-hidden="true" />Zurück zum Entwurf</a>
+    <div class="inline-flex rounded-lg border p-0.5" role="group" aria-label="Wer wird angezeigt">
+      <Button size="sm" variant={values.campaign_part === 'excluded' ? 'ghost' : 'secondary'} aria-pressed={values.campaign_part !== 'excluded'} onclick={() => showPart('included')}>Bekommt den Entwurf</Button>
+      <Button size="sm" variant={values.campaign_part === 'excluded' ? 'secondary' : 'ghost'} aria-pressed={values.campaign_part === 'excluded'} onclick={() => showPart('excluded')}>Nicht dabei</Button>
+    </div>
+  </div>
+{/if}
 <div class="mb-4 flex flex-col flex-wrap gap-3 sm:flex-row sm:items-end">
   <div class="relative flex-1">
     <label for="suche" class="mb-1.5 block text-sm font-medium">Suche</label>
