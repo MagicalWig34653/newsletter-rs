@@ -2342,7 +2342,10 @@ async fn empfaenger_daten(
         let wer: String = z
             .get::<Option<String>, _>(2)
             .unwrap_or_else(|| "System".into());
+        // An entry for adding a recipient has details only when no confirmation mail went out: they say why.
+        let added = z.get::<Option<String>, _>(3).unwrap_or_default();
         let was = match z.get::<String, _>(1).as_str() {
+            "kontakt.anlegen" if !added.is_empty() => added.as_str(),
             "kontakt.anlegen" => "hinzugefügt, Bestätigungs-Mail verschickt",
             "kontakt.abmelden" => "abgemeldet",
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
@@ -2612,7 +2615,18 @@ async fn empfaenger_anlegen(
             return failure("Abo anlegen", e);
         }
     }
-    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), "").await;
+    let no_mail = match grund {
+        _ if gesendet => "",
+        Some("angemeldet") => {
+            "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
+        }
+        Some("sperrfrist") => {
+            "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
+             15 Minuten, je Adresse höchstens 5 in 24 Stunden"
+        }
+        _ => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+    };
+    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), no_mail).await;
     ok(
         json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
     )
