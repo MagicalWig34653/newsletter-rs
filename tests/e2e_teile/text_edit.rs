@@ -75,7 +75,9 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     assert!(!csp.contains("script-src"), "no scripts at all: {csp}");
     let doc = r.text().await.unwrap();
     assert!(
-        doc.contains("<span data-edit-text=\"0\" contenteditable=\"plaintext-only\">Sprechstunde im Winter</span>"),
+        doc.contains(
+            "<span data-edit-text=\"0\" contenteditable=\"true\">Sprechstunde im Winter</span>"
+        ),
         "{doc}"
     );
     // Only the person who asked sees it.
@@ -252,6 +254,23 @@ async fn assistant_replaces_a_passage_and_the_test_mail_shows_it() {
         )
     );
     assert_eq!(c.body_text, "Ab Montag gelten die Winterzeiten.");
+    // The assistant reads the changed draft back with draft_read (from the mail editor, card 7B5355B7).
+    let (err, text, read) = mcp.werkzeug("draft_read", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(read["html"], c.body_html.as_deref().unwrap(), "{read}");
+    assert_eq!(read["text"], "Ab Montag gelten die Winterzeiten.", "{read}");
+
+    // A mail from blocks is built from them again before it goes out: its texts change in the blocks.
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Bausteine", "blocks": [{"type": "heading", "text": "Sprechstunde im Winter"}]}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": d["id"], "old": "Winter", "new": "Sommer"}),
+    );
+    assert!(err && text.contains("Bausteinen"), "{text}");
 
     let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
     assert!(!err, "{text}");

@@ -248,7 +248,7 @@ pub fn annotate(html: &str) -> String {
         at = pos;
         match mark {
             Mark::Open(i) => out.push_str(&format!(
-                "<span data-edit-text=\"{i}\" contenteditable=\"plaintext-only\">"
+                "<span data-edit-text=\"{i}\" contenteditable=\"true\">"
             )),
             Mark::Close => out.push_str("</span>"),
             Mark::Link(i) => out.push_str(&format!(" data-edit-link=\"{i}\"")),
@@ -612,9 +612,7 @@ mod tests {
     fn annotate_marks_places_and_keeps_the_rest() {
         let a = annotate(MAIL);
         assert!(a.starts_with(MARKER));
-        assert!(
-            a.contains("<span data-edit-text=\"2\" contenteditable=\"plaintext-only\">Blog</span>")
-        );
+        assert!(a.contains("<span data-edit-text=\"2\" contenteditable=\"true\">Blog</span>"));
         assert!(a.contains("<a data-edit-link=\"0\" class=x href="));
         // Taking the marks out gives the mail back byte for byte.
         let mut plain = a[MARKER.len()..]
@@ -622,7 +620,7 @@ mod tests {
             .replace(" data-edit-link=\"0\"", "");
         for i in 0..4 {
             plain = plain.replace(
-                &format!("<span data-edit-text=\"{i}\" contenteditable=\"plaintext-only\">"),
+                &format!("<span data-edit-text=\"{i}\" contenteditable=\"true\">"),
                 "",
             );
         }

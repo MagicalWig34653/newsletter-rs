@@ -939,6 +939,18 @@ impl Server {
         self.versand_pruefen(id, a, umfang).await?;
         self.tag_draft_gate(id, umfang).await?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        // A mail from blocks is built again from them before it goes out: its texts change in the blocks.
+        let (blocks, _) = self
+            .store
+            .campaign_blocks(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if blocks.is_some() {
+            return Err(format!(
+                "Entwurf {id} ist aus Bausteinen gebaut; Texte darin ändert entwurf_speichern mit blocks \
+                 (die Bausteine zeigt draft_read)."
+            ));
+        }
         let html = c
             .body_html
             .as_deref()
