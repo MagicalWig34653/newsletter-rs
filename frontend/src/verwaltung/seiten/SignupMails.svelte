@@ -67,7 +67,7 @@
                           {#if !m.sent}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 py-0.5 text-xs text-warn">geht gerade nicht raus</span>
                           {:else if !m.enabled}<span class="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">ausgeschaltet</span>{/if}
                         </span>
-                        <span class="text-sm break-words text-muted-foreground">{m.is_page ? 'Überschrift' : 'Betreff'}: {m.subject}</span>
+                        <span class="text-sm break-words text-muted-foreground">{m.is_page ? 'Titel' : 'Betreff'}: {m.subject}</span>
                       </div>
                       <span class="flex shrink-0 items-center gap-1 text-sm text-foreground">Bearbeiten<ChevronRight size={16} aria-hidden="true" /></span>
                     </a>

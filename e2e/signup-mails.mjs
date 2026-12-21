@@ -21,7 +21,7 @@ const HINTS = {
   loading: 'Hier prüfen: Beim Laden stehen Platzhalter in der Form der Liste.',
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
-  list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Überschrift.',
+  list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
   editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen, Textfassung und Platzhaltern, darunter die Vorschau mit festem Fuß; Prüfen und Übernehmen daneben.',
   'field-error': 'Hier prüfen: Fehlt der Bestätigungslink, sperrt die Seite Test-Mail und Übernehmen und sagt am Feld, was hinein muss.',
   draft: 'Hier prüfen: Gespeichert, aber noch nicht übernommen; „Übernehmen“ geht erst nach der Test-Mail.',
@@ -40,6 +40,8 @@ const HINTS = {
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
   'welcome-off': 'Hier prüfen: Willkommens-Mail ausgeschaltet; der Hinweis sagt, was das für neue Leser heißt.',
+  'page-confirmed-editor': 'Hier prüfen: „Anmeldung bestätigt“ von oben: Titel der Seite auf der Fläche, eine Leiste mit einem Umschalter Handy/Rechner, darunter die Vorschau so hoch wie die Seite.',
+  'system-text': 'Hier prüfen: Unter „Textfassung“ steht, dass der Abmeldelink darin stehen muss; kein „wird automatisch angehängt“.',
   'page-editor': 'Hier prüfen: Eine Seite im selben Editor, ohne HTML; darunter die Seite so, wie Leser sie im Browser sehen.',
   'page-published': 'Hier prüfen: Seite übernommen; Leser sehen ab jetzt diesen Stand.',
   'reader-pending': 'Hier prüfen: Die geänderte Seite „Bitte bestätigen“ direkt nach dem Eintragen.',
@@ -78,7 +80,16 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
     // The editor column scrolls by itself: bring what the image is about into view.
     if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Mailpit's own page is not ours to check for overflow.
-    if (!foreign) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflows on ${device}`);
+    if (!foreign && !(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))) {
+      // Name what sticks out, so the failure says where to look.
+      const wide = await p.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+          .slice(-5)
+          .map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].slice(0, 4).join('.')} ${Math.round(e.getBoundingClientRect().right)}px`),
+      );
+      assert.fail(`${name} overflows on ${device}: ${wide.join(' | ')}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: mode === 'dunkel' ? 'dark' : 'light' });
@@ -177,7 +188,7 @@ for (const [section, names] of [
   for (const name of names) await region.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) }).getByText('Standardtext').waitFor();
 }
 await row('Bestätigungs-Mail').getByText('Bitte bestätigen Sie Ihre Newsletter-Anmeldung').waitFor();
-await row('Anmeldung bestätigt').getByText('Überschrift: Sie sind angemeldet').waitFor();
+await row('Anmeldung bestätigt').getByText('Titel: Sie sind angemeldet').waitFor();
 assert.doesNotMatch(await p.locator('main').innerText(), /confirm|welcome|draft|signup|unsubscribe|page_|\{\{|newsletter-\d/i);
 await shoot(p, 'list');
 const open = async (name) => {
@@ -197,6 +208,9 @@ assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTM
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
 await preview.getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
 await p.getByRole('button', { name: /Bestätigungslink/ }).waitFor();
+// The text version says what really happens to this mail: no "attached automatically" for the confirmation mail.
+assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
+await p.locator('#text-version-hinweis').getByText(/Bestätigungslink muss darin stehen/).waitFor();
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
@@ -259,21 +273,32 @@ async function changePage(name, title, firstText, image) {
   assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0, 'a page offers a test mail');
   // A page is a page in every word of the editor, not a mail.
   await p.getByTestId('mail-editor').getByText('In die Seite ziehen oder antippen.').waitFor({ timeout: 5000 });
-  await p.getByLabel('Überschrift', { exact: true }).first().fill(title);
+  // The title stands on the page itself, where readers see it, and is called "Titel" (the block is the "Überschrift").
+  const titleField = p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true });
+  assert.equal(await p.getByLabel('Titel der Seite', { exact: true }).count(), 1, 'one title field');
+  await titleField.fill(title);
+  // One width switch for editor and preview.
+  assert.equal(await p.getByRole('button', { name: 'Handy', exact: true }).count(), 1, 'one width switch');
   await p.getByTestId("mail-block").first().click();
   await p.locator('#block-text').fill(firstText);
   await pageFrame().getByText(firstText).waitFor();
   await pageFrame().getByRole('heading', { name: title }).waitFor();
-  if (image) await shoot(p, image);
+  // The preview frame is as tall as the page, not a fixed window with empty space below.
+  const frameHeight = await p.locator('iframe[title="Vorschau der Seite"]').last().evaluate((f) => f.offsetHeight);
+  assert.ok(frameHeight >= 300 && frameHeight < 1000, `preview frame ${frameHeight} px high`);
+  if (image) await shoot(p, image, { show: p.locator('h1') });
   await publish.click();
   await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
-  assert.equal(await p.getByLabel('Überschrift', { exact: true }).first().inputValue(), title);
+  assert.equal(await p.getByLabel('Titel der Seite', { exact: true }).inputValue(), title);
+  // Right after the first publish there is no earlier version yet, and the box says why without "Noch keine".
+  const versionsBox = p.getByRole('region', { name: 'Frühere Fassungen' });
+  if (!(await versionsBox.getByRole('listitem').count())) assert.doesNotMatch(await versionsBox.innerText(), /Noch keine/);
 }
 
 await changePage('Bitte bestätigen', `Fast da ${run}`, 'Schauen Sie bitte in Ihr Postfach, ein Klick fehlt noch.', 'page-editor');
 await shoot(p, 'page-published');
 // DoD 1: "Anmeldung bestätigt" changed in the editor, preview, publish; the next signup shows the new page.
-await changePage('Anmeldung bestätigt', `Willkommen an Bord ${run}`, 'Schön, dass Sie dabei sind. Die nächste Ausgabe kommt bald.');
+await changePage('Anmeldung bestätigt', `Willkommen an Bord ${run}`, 'Schön, dass Sie dabei sind. Die nächste Ausgabe kommt bald.', 'page-confirmed-editor');
 
 const email = `signup-reader-${run}@example.test`;
 await reader.goto(`${BASE}/anmelden`);
@@ -301,11 +326,15 @@ const systemText = await textField.inputValue();
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();
+assert.doesNotMatch(await p.getByText(/kann sich niemand abmelden/).innerText(), /\{\{/, 'lock notice shows a code');
+await p.locator('#text-version-hinweis').getByText(/Der Abmeldelink muss darin stehen/).waitFor();
+assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the unsubscribe link');
 assert.equal(await publish.isDisabled(), true, 'publish possible without the unsubscribe link');
 await shoot(p, 'system-lock');
 const systemSubject = `Ihr Abmelde-Link ${run}`;
 await textField.fill(systemText);
+await shoot(p, 'system-text', { show: p.locator('#text-version-hinweis') });
 await subjectField.fill(systemSubject);
 await sendTest.click();
 await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
@@ -405,6 +434,14 @@ await colleague.context().close();
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
+// Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
+const editor = p.getByTestId('mail-editor');
+await editor.getByRole('button', { name: 'Überschrift und Text' }).click();
+await editor.getByRole('button', { name: 'HTML', exact: true }).click();
+await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
+assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
+await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
+await dialog(p).waitFor({ state: 'hidden' });
 
 // ---------------------------------------------------------------- welcome switch
 await open('Willkommens-Mail');
