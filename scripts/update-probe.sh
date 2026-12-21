@@ -206,6 +206,7 @@ foto_pruefen() { # $1 = mit Medium?
   [[ "$(curl -s -o /dev/null -w '%{http_code}' "$APP/fotos/$FOTO.jpg")" == 200 ]] || fehler "Foto-Link $1 nicht erreichbar"
   if [[ "$1" == "nach dem Update" || "$1" == "nach erneutem Update" ]]; then
     warte "Foto als Medium übernommen" "SELECT COUNT(*) FROM media WHERE token='$FOTO'" 1
+    warte "Media size stored (migration 0056)" "SELECT CONCAT(bytes,' ',LENGTH(data)) FROM media WHERE token='$FOTO'" "4 4"
     [[ "$(curl -s -o /dev/null -w '%{http_code}' "$APP/media/$FOTO/foto.jpg")" == 200 ]] || fehler "Medien-Link $1 nicht erreichbar"
   fi
 }

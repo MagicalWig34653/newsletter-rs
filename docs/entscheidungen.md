@@ -2863,3 +2863,18 @@ habe.“
 - **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
   beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
   Verwaltung gibt es keinen Chat.
+
+- **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
+  des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
+  (gestaltete Seiten bleiben gültig).
+
+## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
+
+- **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
+  Zeile (`SELECT … FOR UPDATE`) und speichern Bytes, Angaben und das Verwerfen der Test-Mail gemeinsam; das Aufräumen
+  der früheren Fassungen sperrt, was es löscht. Eine Ablage außerhalb der Datenbank kann nicht zurückrollen und muss
+  alte Dateien bis zum Abschluss behalten.
+- **Grund:** Mit der Speicherschicht (PR #211) waren daraus einzelne Schreibvorgänge geworden; ein Abbruch oder ein
+  zweiter Aufruf konnte eine Fassung zerstören.
+- **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
+  schreibt sie nicht).
