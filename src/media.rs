@@ -6,7 +6,7 @@
 
 use crate::rechte::Umfang;
 use crate::store::Store;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -481,6 +481,27 @@ impl Uses {
     }
 }
 
+/// Days the page of a medium draws.
+pub const FETCH_DAYS: i64 = 30;
+
+/// How often a medium was fetched.
+pub struct Fetches {
+    pub total: i64,
+    pub last_at: Option<DateTime<Utc>>,
+    /// The last [`FETCH_DAYS`] days, oldest first, days without a fetch with 0.
+    pub per_day: Vec<(NaiveDate, i64)>,
+}
+
+impl Fetches {
+    pub fn json(&self) -> Value {
+        json!({
+            "total": self.total,
+            "last_at": self.last_at,
+            "per_day": self.per_day.iter().map(|(d, n)| json!({"day": d, "count": n})).collect::<Vec<_>>(),
+        })
+    }
+}
+
 pub const LOCKED_MESSAGE: &str = "Dieses Bild steckt auch in Newslettern anderer, die hier nicht bearbeitet werden \
      dürfen. Ändern und löschen kann es, wer alle diese Newsletter bearbeiten darf.";
 
@@ -532,6 +553,68 @@ impl Store {
             .fetch_optional(self.pool())
             .await?
             .ok_or(Refusal::NotFound)
+    }
+
+    /// A reader fetched the medium behind `token` (a link in a mail or the website). Counted per day (Berlin),
+    /// without any detail about the reader. An unknown token counts nothing.
+    pub async fn count_fetch(&self, token: &str) {
+        let now = Utc::now();
+        let day = now.with_timezone(&chrono_tz::Europe::Berlin).date_naive();
+        let r = sqlx::query(
+            "INSERT INTO media_fetches (media_id, day, fetches, last_at) SELECT id, ?, 1, ? FROM media WHERE token = ? \
+             ON DUPLICATE KEY UPDATE fetches = fetches + 1, last_at = VALUES(last_at)",
+        )
+        .bind(day)
+        .bind(now.naive_utc())
+        .bind(token)
+        .execute(self.pool())
+        .await;
+        if let Err(e) = r {
+            // Counting never stops the delivery.
+            tracing::warn!("counting a fetch: {e}");
+        }
+    }
+
+    /// Fetches per medium of the customer.
+    pub async fn media_fetch_totals(
+        &self,
+    ) -> Result<std::collections::HashMap<u64, i64>, sqlx::Error> {
+        let rows: Vec<(u64, i64)> = sqlx::query_as(
+            "SELECT f.media_id, CAST(SUM(f.fetches) AS SIGNED) FROM media_fetches f \
+             JOIN media m ON m.id = f.media_id WHERE m.customer_id = ? GROUP BY f.media_id",
+        )
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Total, time of the last fetch and the last [`FETCH_DAYS`] days of one medium (call after [`Self::medium`]).
+    pub async fn media_fetches(&self, id: u64) -> Result<Fetches, sqlx::Error> {
+        let rows: Vec<(NaiveDate, i64, NaiveDateTime)> = sqlx::query_as(
+            "SELECT f.day, CAST(f.fetches AS SIGNED), f.last_at FROM media_fetches f \
+             JOIN media m ON m.id = f.media_id WHERE f.media_id = ? AND m.customer_id = ? ORDER BY f.day",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await?;
+        let today = Utc::now()
+            .with_timezone(&chrono_tz::Europe::Berlin)
+            .date_naive();
+        let per_day = (0..FETCH_DAYS)
+            .rev()
+            .map(|back| {
+                let day = today - chrono::Duration::days(back);
+                let count = rows.iter().find(|r| r.0 == day).map_or(0, |r| r.1);
+                (day, count)
+            })
+            .collect();
+        Ok(Fetches {
+            total: rows.iter().map(|r| r.1).sum(),
+            last_at: rows.iter().map(|r| r.2).max().map(|t| t.and_utc()),
+            per_day,
+        })
     }
 
     /// How many newsletters (of the whole customer, only counted, never named) show each medium.

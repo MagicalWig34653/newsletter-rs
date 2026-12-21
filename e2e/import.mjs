@@ -158,9 +158,6 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beginnen die neuen Kurse.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
-// Side by side the tag choice stays closed until asked for.
-const openChoice = audience.getByRole('button', { name: 'Tags wählen' });
-await openChoice.click();
 await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
 await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
 // The preview has loaded: the footer is the newsletter's.
