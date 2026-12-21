@@ -3,7 +3,7 @@
 //! Echte MariaDB (`TEST_DATABASE_URL`), Datenbank im Stand von Migration 0020 mit erfundenen Altdaten.
 
 use chrono::{TimeZone, Utc};
-use newsletter::newsletter::{self as nl, EnvWerte};
+use newsletter::newsletter as nl;
 use newsletter::store::{SignupInput, Store, testdb};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 
@@ -68,15 +68,6 @@ async fn altdaten(pool: &MySqlPool) {
 }
 
 type NlZeile = (u64, u64, String, String, Option<u8>, Option<String>);
-type WerteZeile = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-);
 type Zeile = (String, Option<String>, Option<String>, Option<String>);
 
 #[tokio::test]
@@ -393,42 +384,4 @@ async fn neue_ausgabe_gehoert_zu_newsletter_1_des_kunden() {
     .await
     .unwrap();
     assert_eq!(ok, 1);
-}
-
-#[tokio::test]
-async fn werte_aus_der_umgebung_gehen_einmal_in_newsletter_1() {
-    let st = testdb::fresh().await;
-    let env = EnvWerte {
-        ueberschrift: "Aus der Umgebung".into(),
-        einleitung: "Einleitung aus der Umgebung".into(),
-        knopf: "Anmelden".into(),
-        thema: "Neuigkeiten".into(),
-        akzentfarbe: "#0054a3".into(),
-        einwilligung_version: "2026-12".into(),
-        rueckmeldung_an: vec!["bericht@example.test".into()],
-        pruefadressen: vec!["pruefer@example.test".into()],
-    };
-    let jetzt = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
-    assert!(nl::env_uebernehmen(&st, &env, jetzt).await.unwrap());
-    let z: WerteZeile = sqlx::query_as(
-        "SELECT ueberschrift, einleitung, knopf, thema, akzentfarbe, einwilligung_version, pruefadressen \
-         FROM newsletters WHERE mandant_id = 1 AND standard = 1",
-    )
-    .fetch_one(st.pool())
-    .await
-    .unwrap();
-    assert_eq!(z.0, "Aus der Umgebung");
-    assert_eq!((z.4.as_str(), z.5.as_str()), ("#0054a3", "2026-12"));
-    assert_eq!(z.6.as_deref(), Some("pruefer@example.test"));
-    // Zweiter Start mit anderer Umgebung: nichts ändert sich mehr.
-    let anders = EnvWerte {
-        ueberschrift: "Andere".into(),
-        ..env
-    };
-    assert!(!nl::env_uebernehmen(&st, &anders, jetzt).await.unwrap());
-    let u: String = sqlx::query_scalar("SELECT ueberschrift FROM newsletters WHERE mandant_id = 1")
-        .fetch_one(st.pool())
-        .await
-        .unwrap();
-    assert_eq!(u, "Aus der Umgebung");
 }

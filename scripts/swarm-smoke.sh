@@ -11,7 +11,7 @@
 # setup.sh, settings.sh und update.sh genau wie auf dem Server, nur mit DOCKER_HOST auf den Wegwerf-Swarm:
 #   1. setup.sh --dry-run: zeigt alles, ändert nichts (keine .env, keine Secrets, kein Stack)
 #   2. Erstinstallation nur mit Pflichtangaben auf einem Swarm ohne weitere Netze: .env (0600, außer den Pflichtangaben
-#      wie die Vorlage), Secrets (Schlüssel der Mailserver-Passwörter nur als Secret), Migrationsjob, Stack, erster
+#      wie die Vorlage), Secrets (DB-Passwort und Schlüssel der Mailserver-Passwörter, nur als Secret), Migrationsjob, Stack, erster
 #      Verwalter wie von setup.sh genannt mit admin.sh (Einrichtungslink); kein Netz außer dem eigenen
 #   3. Mailserver Mailpit eintragen (sonst in der Verwaltung), dann wie der TLS-Proxy des Servers über den
 #      veröffentlichten Port 38090: Anmeldung bis zur Bestätigungs-Mail in
@@ -22,17 +22,19 @@
 #      sha-aaaaaaa; 5b. backup-db.sh, eine Zeile ändern, restore-db.sh (auch in restore_probe): der alte Stand ist da
 #   6. healthcheck.sh, admin.sh und Browser-E2E (erste Person über den Link aus Schritt 2, Einladung per Mail in Mailpit
 #      bis zur ersten Anmeldung der eingeladenen Person, Sperre, Test-Mail an chef@example.test)
-#   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas, --website-key-file,
-#      --turnstile-secret-file, --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
-#   6c. Schlüsselwechsel: settings.sh --rotate, --redeploy (App verschlüsselt neu), Rückweg
+#   6b. Zweiter Lauf, neue Erstinstallation mit Sonderwerten: --port, --replicas,
+#      --backup-command (läuft vor Installation und Update), --admin-email/--admin-name
+#   6c. Schlüsselwechsel (gleich nach dem Browser-E2E, denn der legt verschlüsselte Geheimnisse an): settings.sh --rotate,
+#      --redeploy (App verschlüsselt neu), Update und Rückweg danach
 #   6a. daily-backup.sh on the manager, a real cron daemon creates a backup, healthcheck.sh --setup sees it
-#   7. Bestand: Einrichtung mit den Skripten und dem veröffentlichten Abbild von ALT_REF mit Standardwerten (ganze
-#      Adresse samt ssl-mode=required als Secret, Migration scheitert), dann update.sh von heute (stellt selbst um),
-#      Rückweg auf das alte Abbild, wieder vor, Datenbank per settings.sh ändern (falsches und richtiges Passwort)
+#   7. Bestand v0.12.0 (ältester unterstützter Stand): Einrichtung mit den Skripten und dem veröffentlichten Abbild von
+#      ALT_REF, dann update.sh von heute; alte Zeilen der .env (Versandbericht, Prüfadressen, Proxy-Netz) werden nicht mehr
+#      gelesen, settings.sh --check nennt sie, --unset räumt sie weg; Rückweg auf das alte Abbild, wieder vor, Datenbank
+#      per settings.sh ändern (falsches und richtiges Passwort)
 #   8. Zweiter Node: bevorzugter Node = eigener Dienst app-bevorzugt mit eigenem Port 38091 nur dort, allgemeiner Dienst
 #      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
 #      (Einmal-Dienst); Ausfall des Nodes: bevorzugter Port tot, allgemeiner antwortet (Ersatz); Rückkehr; Anzahl je
-#      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet, kein Wächter
+#      Dienst einstellbar; Rückweg ohne Node: app-bevorzugt verschwindet
 # Keine Schalter, die Fehler umgehen.
 # Entfernt am Ende nur den eigenen Container samt Volumes. Mit SMOKE_LOG=DATEI zusätzlich als Beleg in eine Datei.
 set -euo pipefail
@@ -44,7 +46,8 @@ C=${CONTAINER_PRAEFIX:-newsletter-rs}-swarm-smoke # eigener Präfix: zwei Läufe
 REPO=ghcr.io/magicalwig34653/newsletter-rs
 TAG_A=sha-aaaaaaa
 TAG_B=sha-bbbbbbb
-ALT_REF=6f02386
+ALT_REF=v0.12.0 # ältester unterstützter Stand; ältere Installationen gehen zuerst auf v0.16.0
+ALT_SHA=$(git rev-parse --short=7 "$ALT_REF^{commit}") # Tag des veröffentlichten Abbilds: sha-<kurz>
 HELFER=docker:29-cli
 STACK=newsletter
 ARCH=$(docker version --format '{{.Server.Arch}}')
@@ -89,7 +92,7 @@ APP=http://$(docker port "$C" 38090/tcp | head -1)
 APP_BEVORZUGT=http://$(docker port "$C" 38091/tcp | head -1) # Port des bevorzugten Dienstes (Schritt 8)
 APP_SONDER=http://$(docker port "$C" 38092/tcp | head -1)     # abweichender Port des zweiten Laufs (6b)
 for _ in $(seq 1 120); do DOCKER_HOST=tcp://$DOCKER_PORT docker info >/dev/null 2>&1 && break; sleep 0.5; done
-for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_REF"; do
+for bild in "$ABBILD" mariadb:11 mariadb:12.3 axllent/mailpit:latest "$HELFER" "$REPO:sha-$ALT_SHA"; do
   docker image inspect "$bild" >/dev/null 2>&1 || docker pull -q --platform "linux/$ARCH" "$bild" >/dev/null
   { docker save --platform "linux/$ARCH" "$bild" 2>/dev/null || docker save "$bild"; } |
     DOCKER_HOST=tcp://$DOCKER_PORT docker load -q >/dev/null ||
@@ -167,11 +170,10 @@ abweichend=$(comm -13 <(grep -E '^[A-Z_]+=' "$P/.env.example" | sort) <(grep -E 
   fehler "Standardlauf ändert mehr als die Pflichtangaben: $abweichend"
 ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$P/.env" || fehler "Schlüssel der Mailserver-Passwörter steht in .env"
 ! grep -q 'nur-smoke-test' "$P/.env" || fehler "DB-Passwort steht in .env"
-for s in "${STACK}_db_password" "${STACK}_encryption_key" "${STACK}_website_key" "${STACK}_turnstile_secret"; do
+for s in "${STACK}_db_password" "${STACK}_encryption_key"; do
   docker secret inspect "$s" >/dev/null || fehler "Secret $s fehlt"
 done
-! docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1 || fehler "Secret smtp_pass angelegt (gibt es nicht mehr)"
-grep -q 'Website-Anbindung: aus' "$TMP/setup.out" || fehler "setup.sh nennt die Website-Anbindung nicht als aus"
+[[ "$(docker secret ls --format '{{.Name}}' | grep -c "^${STACK}_")" == 2 ]] || fehler "mehr Secrets angelegt als DB-Passwort und Schlüssel"
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "1/1" ]] || fehler "nicht 1/1 Replikas bereit"
 # Ohne --admin-email nennt setup.sh admin.sh als nächsten Schritt: genau so entsteht die erste Person.
 grep -q 'deploy/swarm/admin.sh anlegen' "$TMP/setup.out" || fehler "setup.sh nennt den nächsten Schritt nicht"
@@ -215,7 +217,7 @@ ip=$(docker exec "$DB_ID" mariadb -N -unewsletter -pnur-smoke-test newsletter \
   -e "SELECT signup_ip FROM contacts WHERE email='$ADRESSE'" 2>/dev/null)
 [[ "$ip" == 203.0.113.7 ]] || fehler "gespeicherte Anmelde-IP ist '$ip' statt der Leser-IP 203.0.113.7 (Netz ingress: $INGRESS)"
 log "Leser-IP 203.0.113.7 gespeichert (Proxy-Netz ingress $INGRESS)"
-# Ohne Schlüssel ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur (6b).
+# Ohne Schlüssel in der Datenbank ist die Website-Anbindung aus (404); an wäre 401 ohne Signatur.
 website_code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$1/api/website/subscribe"; }
 code=$(website_code "$APP")
 [[ "$code" == 404 ]] || fehler "Website-Anmeldung ohne Schlüssel: $code statt 404"
@@ -309,6 +311,23 @@ tail -1 "$TMP/e2e.log"
 grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
 
+log "6c. Schlüsselwechsel per settings.sh --rotate (die Datenbank hat durch das Browser-E2E verschlüsselte Geheimnisse), danach Update und Rückweg"
+"$S" --rotate NEWSLETTER_ENCRYPTION_KEY >"$TMP/rotation.out" 2>&1 || { cat "$TMP/rotation.out"; fehler "--rotate scheitert"; }
+grep -qx "ENCRYPTION_KEY_OLD_SECRET=${STACK}_encryption_key" "$P/.env" || fehler "alter Schlüssel nicht eingetragen"
+grep -q '^NEWSLETTER_ENCRYPTION_KEY=' "$P/schluessel-sichern.txt" || fehler "neuer Schlüssel nicht zum Wegsichern abgelegt"
+"$U" --redeploy --yes >"$TMP/rotation2.out" 2>&1 || { cat "$TMP/rotation2.out"; fehler "Ausrollen nach dem Wechsel scheitert"; }
+docker service logs "${STACK}_app" >"$TMP/rotation.log" 2>&1 || true
+grep -Eq 'Schlüsselwechsel: [1-9][0-9]* Geheimnisse neu verschlüsselt' "$TMP/rotation.log" ||
+  { tail -20 "$TMP/rotation.log"; fehler "App hat nichts neu verschlüsselt"; }
+grep -qx 'ENCRYPTION_KEY_OLD_SECRET=' "$P/.env" || fehler "alter Schlüssel nach dem Ausrollen noch eingetragen"
+"$U" --redeploy --yes >/dev/null 2>&1 || fehler "Ausrollen ohne alten Schlüssel scheitert"
+h "$APP/ready" >/dev/null || fehler "nach dem Schlüsselwechsel nicht bereit"
+"$U" --tag "$TAG_B" --yes >/dev/null 2>&1 || fehler "Update nach dem Schlüsselwechsel scheitert"
+"$U" --rollback --yes >/dev/null 2>&1 || fehler "Rückweg nach dem Schlüsselwechsel scheitert"
+h "$APP/ready" >/dev/null || fehler "nach dem Rückweg nicht bereit"
+rm -f "$P/schluessel-sichern.txt" # sonst bliebe die Datei für die folgenden Schritte liegen
+log "Schlüsselwechsel: neu verschlüsselt, alter Schlüssel ausgehängt, Update und Rückweg bereit"
+
 log "6a. Daily backup: installed on the manager, run by a real cron daemon"
 # The manager is the throwaway container itself: the script and cron run there, not on this host.
 auf_manager() { env -u DOCKER_HOST docker exec "$C" "$@"; }
@@ -342,89 +361,74 @@ stack_weg
 sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter;" || fehler "Test-Datenbank nicht geleert"
 P2=$TMP/srv/sonder
 deploy/branch/export.sh "$P2"
-openssl rand -hex 32 >"$TMP/website-key"
-printf 'nur-smoke-test\n' >"$TMP/turnstile"
 SONDER=("$P2/deploy/swarm/setup.sh" --yes --tag "$TAG_A"
   --public-url "$PUB" --db-host "$KNOTEN" --db-password-file "$TMP/db-pw"
-  --port 38092 --replicas 2 --website-key-file "$TMP/website-key" --turnstile-secret-file "$TMP/turnstile"
+  --port 38092 --replicas 2
   --backup-command "echo sicherung >> $TMP/sicherungen" --admin-email chef@example.test --admin-name Chef)
 sicherungen() { [[ -e "$TMP/sicherungen" ]] && grep -c . "$TMP/sicherungen" || echo 0; }
 "${SONDER[@]}" --dry-run >/dev/null || fehler "Trockenlauf mit Sonderwerten scheitert"
 [[ ! -e "$P2/.env" && "$(sicherungen)" == 0 ]] || fehler "Trockenlauf mit Sonderwerten hat etwas geändert oder gesichert"
 "${SONDER[@]}" | tee "$TMP/sonder.out" || fehler "Erstinstallation mit Sonderwerten scheitert"
-grep -q 'Website-Anbindung: an' "$TMP/sonder.out" || fehler "setup.sh nennt die Website-Anbindung nicht als an"
 grep -q "$PUB/verwaltung/einrichten" "$TMP/sonder.out" || fehler "kein Einrichtungslink aus --admin-email"
 for kv in NEWSLETTER_SWARM_PORT=38092 NEWSLETTER_REPLICAS=2; do
   grep -qx "$kv" "$P2/.env" || fehler ".env ohne $kv"
 done
 [[ "$(docker service ls --filter name=${STACK}_app --format '{{.Replicas}}')" == "2/2" ]] || fehler "nicht 2/2 Replikas bereit"
 h "$APP_SONDER/ready" >/dev/null || fehler "/ready auf dem abweichenden Port antwortet nicht"
-[[ "$(website_code "$APP_SONDER")" == 401 ]] || fehler "Website-Anbindung nicht an (401 ohne Signatur erwartet)"
 [[ "$(sicherungen)" == 1 ]] || fehler "Backup-Befehl lief bei der Installation nicht genau einmal"
 "$P2/deploy/swarm/update.sh" --tag "$TAG_B" --yes || fehler "Update mit Sonderwerten scheitert"
 [[ "$(sicherungen)" == 2 ]] || fehler "Update ohne Backup"
-log "Sonderwerte: Port 38092, 2 Replikas, Website-Anbindung an, Sicherung vor Installation und Update, Einrichtungslink"
+log "Sonderwerte: Port 38092, 2 Replikas, Sicherung vor Installation und Update, Einrichtungslink"
 
-log "6c. Schlüsselwechsel per settings.sh --rotate, danach Rückweg"
-"$P2/deploy/swarm/settings.sh" --rotate NEWSLETTER_ENCRYPTION_KEY >"$TMP/rotation.out" 2>&1 || { cat "$TMP/rotation.out"; fehler "--rotate scheitert"; }
-grep -qx "ENCRYPTION_KEY_OLD_SECRET=${STACK}_encryption_key" "$P2/.env" || fehler "alter Schlüssel nicht eingetragen"
-grep -q '^NEWSLETTER_ENCRYPTION_KEY=' "$P2/schluessel-sichern.txt" || fehler "neuer Schlüssel nicht zum Wegsichern abgelegt"
-"$P2/deploy/swarm/update.sh" --redeploy --yes >"$TMP/rotation2.out" 2>&1 || { cat "$TMP/rotation2.out"; fehler "Ausrollen nach dem Wechsel scheitert"; }
-docker service logs "${STACK}_app" >"$TMP/rotation.log" 2>&1 || true
-grep -Eq 'Schlüsselwechsel: [1-9][0-9]* Geheimnisse neu verschlüsselt' "$TMP/rotation.log" ||
-  { tail -20 "$TMP/rotation.log"; fehler "App hat nichts neu verschlüsselt"; }
-grep -qx 'ENCRYPTION_KEY_OLD_SECRET=' "$P2/.env" || fehler "alter Schlüssel nach dem Ausrollen noch eingetragen"
-"$P2/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "Ausrollen ohne alten Schlüssel scheitert"
-[[ "$(website_code "$APP_SONDER")" == 401 ]] || fehler "Website-Anbindung nach dem Wechsel nicht an (verschlüsselte Werte unlesbar?)"
-"$P2/deploy/swarm/update.sh" --rollback --yes >/dev/null 2>&1 || fehler "Rückweg nach dem Schlüsselwechsel scheitert"
-h "$APP_SONDER/ready" >/dev/null || fehler "nach dem Rückweg nicht bereit"
-log "Schlüsselwechsel: neu verschlüsselt, alter Schlüssel ausgehängt, Website-Anbindung an, Rückweg bereit"
-
-log "7. Bestand $ALT_REF: ganze Datenbank-Adresse mit ssl-mode=required als Secret"
+log "7. Bestand $ALT_REF: Einrichtung mit den alten Skripten, Update von heute, Rückweg"
 stack_weg
-# Passwort mit Sonderzeichen: Kodierung in der alten Adresse und Zerlegen müssen stimmen.
+# Passwort mit Sonderzeichen: Kodierung und Zerlegen müssen stimmen.
 PW_ALT='Zx9 p@ss/w%rt?#:1'
 sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter; ALTER USER 'newsletter'@'%' IDENTIFIED BY '$PW_ALT';" ||
   fehler "Test-Datenbank nicht vorbereitet"
 printf '%s\n' "$PW_ALT" >"$TMP/db-pw-alt"
 B2=$TMP/srv/bestand
 mkdir -p "$B2"
-git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch)"
-# Der alte Stand fragt Versandbericht, Prüfadressen und Proxy-Netz noch ab: nach dem Update müssen sie weiter gelten.
-ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_REF" --public-url "$PUB" --trusted-proxies "$INGRESS"
-  --report-to pruefer@example.test --test-addresses pruefer@example.test
+git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm scripts/swarm-deploy.sh | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch --tags)"
+ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_SHA" --public-url "$PUB"
   --db-host "$KNOTEN" --db-password-file "$TMP/db-pw-alt" --backup-command true)
-"${ALT[@]}" >"$TMP/alt.out" 2>&1 && fehler "alter Stand lief mit Standardwerten durch (erwartet: Migration scheitert)"
-grep -qi 'TLS' "$TMP/alt.out" || { cat "$TMP/alt.out"; fehler "alter Stand scheitert nicht an TLS"; }
-log "alter Stand mit Standardwerten: $(grep -i -m1 'TLS' "$TMP/alt.out" | sed 's/.*Datenbank: //' | cut -c1-120)"
+"${ALT[@]}" >"$TMP/alt.out" 2>&1 || { tail -20 "$TMP/alt.out"; fehler "alter Stand $ALT_REF lässt sich nicht einrichten"; }
+# Alte Zeilen, die die Installation von früher in der .env hat: der neue Stand liest sie nicht mehr.
+printf '%s\n' NEWSLETTER_REPORT_TO=pruefer@example.test NEWSLETTER_MCP_TEST_ADDRESSES=pruefer@example.test \
+  "NEWSLETTER_TRUSTED_PROXIES=$INGRESS" SMTP_HOST=mailpit >>"$B2/.env"
 # „git pull“ des Branches deploy: neue Skripte und Vorlage, .env bleibt.
 deploy/branch/export.sh "$B2"
 U2=$B2/deploy/swarm/update.sh S2=$B2/deploy/swarm/settings.sh
 app_bild() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "${STACK}_app"; }
 bereit() { for _ in $(seq 1 60); do curl -fs "$APP/ready" >/dev/null && return 0; sleep 2; done; return 1; }
 ohne_passwort() { ! grep -qF -e 'p@ss' -e 'p%40ss' "$@"; }
-"$U2" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/umstellung.out" || fehler "update.sh stellt den Bestand nicht um"
-bereit || fehler "nach der Umstellung nicht bereit"
-for kv in "DB_HOST=$KNOTEN" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter "DB_PASSWORD_SECRET=${STACK}_db_password" \
-  "DATABASE_URL_SECRET=${STACK}_database_url_ohne_tls"; do
+bereit || fehler "alter Stand $ALT_REF nicht bereit"
+[[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] || fehler "alter Stand läuft nicht auf sha-$ALT_SHA"
+"$U2" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/umstellung.out" || fehler "update.sh aktualisiert den Bestand nicht"
+bereit || fehler "nach dem Update nicht bereit"
+for kv in "DB_HOST=$KNOTEN" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter "DB_PASSWORD_SECRET=${STACK}_db_password"; do
   grep -qx "$kv" "$B2/.env" || fehler ".env ohne $kv"
 done
-[[ -z "$(docker service ls -q -f name="${STACK}_db_umstellung")" ]] || fehler "Einmal-Dienst der Umstellung blieb liegen"
 docker service logs "${STACK}_app" >"$TMP/app.log" 2>&1 || true
 docker service logs "${STACK}_migrate" >"$TMP/migrate.log" 2>&1 || true
 ohne_passwort "$TMP/umstellung.out" "$B2/.env" "$TMP/app.log" "$TMP/migrate.log" || fehler "Passwort sichtbar"
-log "umgestellt und bereit auf $(app_bild | sed 's/@.*//'); Passwort nirgends in Ausgabe, .env oder Logs"
-for kv in NEWSLETTER_REPORT_TO=pruefer@example.test NEWSLETTER_MCP_TEST_ADDRESSES=pruefer@example.test \
-  "NEWSLETTER_TRUSTED_PROXIES=$INGRESS"; do
-  grep -qx "$kv" "$B2/.env" || fehler ".env hat ${kv%%=*} beim Update verloren"
-  docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
-    grep -qx "$kv" || fehler "App bekommt ${kv%%=*} nach dem Update nicht mehr"
+log "aktualisiert und bereit auf $(app_bild | sed 's/@.*//'); Passwort nirgends in Ausgabe, .env oder Logs"
+for kv in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES SMTP_HOST; do
+  grep -q "^$kv=" "$B2/.env" || fehler "update.sh hat die alte Zeile $kv aus der .env genommen"
+  ! docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
+    grep -q "^$kv=" || fehler "App bekommt $kv nach dem Update noch"
 done
-log "Bestand: Versandbericht, Prüfadressen und Proxy-Netz bleiben in .env und kommen in der App an"
+"$S2" --check >"$TMP/check.out" 2>&1 && fehler "settings.sh --check übergeht die alten Zeilen"
+grep -q 'NEWSLETTER_REPORT_TO' "$TMP/check.out" || { cat "$TMP/check.out"; fehler "settings.sh --check nennt die alten Zeilen nicht"; }
+for kv in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES SMTP_HOST; do
+  "$S2" --unset "$kv" >/dev/null || fehler "settings.sh --unset $kv scheitert"
+done
+"$S2" --check >/dev/null || fehler "settings.sh --check meldet nach dem Aufräumen Fehler"
+log "Bestand: alte Zeilen bleiben stehen, kommen nicht in der App an, settings.sh --check nennt sie, --unset räumt sie weg"
 "$U2" --rollback --yes || fehler "Rückweg scheitert"
-[[ "$(app_bild)" == "$REPO:sha-$ALT_REF"* ]] || fehler "App nach dem Rückweg nicht auf sha-$ALT_REF"
+[[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] || fehler "App nach dem Rückweg nicht auf sha-$ALT_SHA"
 bereit || fehler "altes Abbild nach dem Rückweg nicht bereit"
-log "Rückweg: altes Abbild sha-$ALT_REF läuft und ist bereit"
+log "Rückweg: altes Abbild sha-$ALT_SHA läuft und ist bereit"
 "$U2" --tag "$TAG_B" --yes || fehler "erneutes Update scheitert"
 bereit || fehler "nach erneutem Update nicht bereit"
 
@@ -528,12 +532,11 @@ warte_auf "allgemeiner Dienst zweimal auf dem anderen Node" nur_auf app "$EINS" 
 bereit || fehler "mit je zwei Replikas nicht bereit"
 bereit_bevorzugt || fehler "bevorzugter Port mit zwei Replikas nicht bereit"
 
-# Rückweg: ohne Node verschwindet der bevorzugte Dienst, nichts bleibt zurück (kein Wächter, keine Kennzeichen)
+# Rückweg: ohne Node verschwindet der bevorzugte Dienst, nichts bleibt zurück (keine Kennzeichen)
 "$S2" --unset NEWSLETTER_BEVORZUGTER_NODE --unset NEWSLETTER_BEVORZUGT_REPLICAS --unset NEWSLETTER_REPLICAS ||
   fehler "settings.sh entfernt die Werte nicht"
 "$U2" --redeploy --yes >"$TMP/rueck.out" 2>&1 || { cat "$TMP/rueck.out"; fehler "--redeploy ohne Node scheitert"; }
 [[ -z "$(docker service ls -q -f name="${STACK}_app-bevorzugt")" ]] || fehler "app-bevorzugt läuft ohne bevorzugten Node weiter"
-[[ -z "$(docker service ls -q -f name="${STACK}_node-waechter")" ]] || fehler "Wächter-Dienst ist aufgetaucht"
 grep -q "38091" "$TMP/rueck.out" || { cat "$TMP/rueck.out"; fehler "update.sh weist nicht auf den Proxy-Port 38091 hin"; }
 eine_replik() { [[ "$(laeuft_auf app | grep -c .)" == 1 ]]; }
 warte_auf "wieder nur der allgemeine Dienst mit einer Replik" eine_replik

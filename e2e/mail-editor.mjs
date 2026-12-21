@@ -242,6 +242,29 @@ await p.getByText(/Test-Mail an .* verschickt/).waitFor();
 const html = sql(`SELECT body_html FROM campaigns WHERE id = ${id}`);
 assert.ok(html.includes(`cid:media-${bareToken}@newsletter`) && html.includes('Der neue Garten'), html);
 
+// The received test mail as a mail program shows it: the embedded image comes with the mail.
+const received = await (async () => {
+  for (let i = 0; i < 100; i++) {
+    const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+    const m = (r.messages ?? []).filter((x) => x.Subject.includes('Neues aus der Beispielpraxis'));
+    if (m.length >= 2) return m[0]; // newest first
+    await new Promise((d) => setTimeout(d, 100));
+  }
+  throw new Error('second test mail not found');
+})();
+const inbox = await p.context().newPage();
+await inbox.goto(`${API}/view/${received.ID}.html`);
+const embedded = inbox.locator('img[alt="Der neue Garten"]');
+await embedded.waitFor();
+await inbox.waitForFunction((img) => img.complete && img.naturalWidth > 0, await embedded.elementHandle());
+if (IMAGES) {
+  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    await inbox.setViewportSize(size);
+    await inbox.screenshot({ path: `${IMAGES}/test-mail-angekommen-${device}.png`, fullPage: true });
+  }
+}
+await inbox.close();
+
 // ---------------------------------------------------------------- HTML: for experts, after asking
 await mode('HTML').click();
 const code = p.locator('#mail-html');

@@ -442,7 +442,7 @@ pub(super) fn tools() -> Vec<Value> {
                             {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
                             Programm selbst an. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
             "inputSchema": {"type": "object", "properties": with(json!({
-                "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten die Überschrift"},
+                "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
                 "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image); Pflicht für Seiten", "items": {"type": "object"}},
