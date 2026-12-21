@@ -833,6 +833,17 @@ pub async fn importieren(
                     .fetch_one(&mut *tx)
                     .await?;
                 new_id = Some(id);
+                // nl-frei: Systemlauf: Eintrag der eben angelegten Person
+                sqlx::query(
+                    "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
+                     VALUES (?, ?, LOWER(?), 'import', ?)",
+                )
+                .bind(store.mandant())
+                .bind(id)
+                .bind(&z.email)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
                 if let Some(n) = opt.ziel {
                     crate::newsletter::abo_anlegen(&mut tx, id, n).await?;
                 }

@@ -190,7 +190,8 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
   gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
   den Proxys.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
-  Das Programm prüft sie mit dem Turnstile-Geheimnis des Kunden und der Leser-IP bei Cloudflare. Nicht bestanden:
+  Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
+  Cloudflare; ohne `form` mit dem früheren Turnstile-Geheimnis des Kunden. Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
 - Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
