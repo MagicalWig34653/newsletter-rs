@@ -2177,6 +2177,8 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Weg A (Website-SDK)** bleibt unberührt: Dort zeigt die Website des Kunden ihre eigenen Seiten.
 - **Migrationen** 0047 (Anmelde-Mails, PR #181) und 0051 (Bausteine je Mail und Seite, Abstand zu den Nummern der parallelen Zweige) wegen gleicher Nummern auf parallelen
   Zweigen neu nummeriert. `frist_tage` fällt aus `/api/einstellungen` weg, die Seiten bringen die Gültigkeit selbst.
+- **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
 
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
