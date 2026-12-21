@@ -160,7 +160,11 @@ assert.equal(await reasonList.count(), 0, 'the reasons are open before anybody a
 await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
 await reasonList.waitFor();
 for (const reason of ['Abgemeldet', 'Anmeldung noch nicht bestätigt', 'Adresse dauerhaft unzustellbar']) await reasonList.getByText(reason).waitFor();
-await onScreen(send.getByRole('button', { name: 'Wer nicht dabei ist, ansehen' }), 'link to the people left out');
+// The settings part of the column scrolls on its own (the release stays in view); with the reasons open the link may
+// sit further down, and the wider font of the CI makes it so.
+const leftOutLink = send.getByRole('button', { name: 'Wer nicht dabei ist, ansehen' });
+await leftOutLink.scrollIntoViewIfNeeded();
+await onScreen(leftOutLink, 'link to the people left out');
 await image('entwurf-nicht-dabei', { details: true });
 await send.getByRole('button', { name: 'Liste ansehen' }).click();
 await p.waitForURL(new RegExp(`/verwaltung/empfaenger\\?.*campaign=${id}`));

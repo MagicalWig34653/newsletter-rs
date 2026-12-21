@@ -355,6 +355,7 @@ pub fn audience_filter(c: &Campaign, excluded: bool) -> String {
             universe,
         )
     } else {
+        // nl-frei: Baustein für die Empfängerliste, der Aufrufer hat den Versand gegen den Umfang geprüft
         (
             format!(
                 "EXISTS (SELECT 1 FROM deliveries d WHERE d.campaign_id = {} AND d.contact_id = c.id)",
@@ -877,6 +878,7 @@ impl Store {
         } else {
             join_tags(tags, all, has_tag)
         };
+        // nl-frei: counts only, same check as the query below
         let gone = |status: &str| {
             format!(
                 "(c.status = '{status}' OR EXISTS (SELECT 1 FROM abos ea \
