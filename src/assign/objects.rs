@@ -457,8 +457,9 @@ async fn move_photos(
         }
         let copy = crate::links::new_token();
         let copied = sqlx::query(
-            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
-             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, width, height, \
+            // The copy happens within the database (storage "db"); another storage copies its object here.
+            "INSERT INTO media (customer_id, token, filename, mime, bytes, width, height, original_bytes, \
+             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, bytes, width, height, \
              original_bytes, first_frame_only, alt_text, data, created_at FROM media \
              WHERE token = ? AND customer_id = ?",
         )
