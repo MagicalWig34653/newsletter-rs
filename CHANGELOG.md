@@ -6,6 +6,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Einstellungen: Das Feld „Name des Newsletters“ ist weg; der Name wird nur noch auf der Seite „Newsletter“ geändert
+  (Umbenennen). Die Route `POST /verwaltung/api/newsletter/{id}/name` entfällt; der Assistent ändert den Namen einer
+  Liste weiter mit `newsletter_aendern`. Das Recht „Name eines Newsletters ändern“ heißt jetzt „… im Chat ändern“.
+- Die Startadresse `/` führt zur Anmeldung der Verwaltung (angemeldet: zur Übersicht) statt zur Anmeldeseite; auf der
+  Adresse eines Kunden bleibt `/` bei der Anmeldeseite.
+- Neu: Schalter „Anmeldeseite“ je Newsletter (Einstellungen; Assistent: `newsletter_settings_save` mit `signup_page`,
+  erst nach dem Ja der Person). Aus: `/anmelden` und `/api/anmelden` antworten mit einer neutralen Seite bzw. 404;
+  Formulare, Website-Anbindung sowie Bestätigungs- und Abmelde-Links in Mails gehen weiter, ihre Seiten bieten die
+  Anmeldung nicht mehr an. Migration 0063.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter

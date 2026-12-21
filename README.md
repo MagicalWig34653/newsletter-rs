@@ -366,7 +366,7 @@ Werkzeuge:
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
 | `optin_way_test` / `optin_way_publish` | Testadresse festlegen und nach erfolgreichem Eintrag für alle freischalten |
 | `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website (SDK)); lesen: `optin_ways` |
-| `newsletter_aendern` | Name (Recht „Name eines Newsletters ändern“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
+| `newsletter_aendern` | Name (Recht „Name eines Newsletters im Chat ändern“) oder Kennung (Recht „Kennung eines Newsletters ändern“) eines Newsletters ändern |
 
 Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält den Text zusätzlich im Feld
 `meldung`, weil manche Clients dem Modell nur sie weitergeben.

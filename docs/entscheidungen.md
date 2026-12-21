@@ -2657,3 +2657,19 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   nächsten Pull Request auf.
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
+
+## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
+
+- **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in
+  den Einstellungen und `POST …/newsletter/{id}/name` entfallen (kein toter Pfad). `mandanten::umbenennen` zieht die
+  einzige Liste darin mit. Der Assistent behält `newsletter_aendern`; die Seite „Newsletter“ ist Superadmin-Sache, wer
+  nur `newsletter.bearbeiten` hat, benennt jetzt nur noch im Chat um (Recht entsprechend beschriftet).
+- **Entscheidung:** Schalter `mandanten.signup_page` (Standard an), in Einstellungen und per `newsletter_settings_save`
+  (mit Ja der Person). Aus = neutrale 404-Seite ohne Namen; `/api/anmelden` 404; Opt-in-Formulare, Website-Endpunkte,
+  Bestätigen und Abmelden bleiben. Leserseiten und Ein-Klick-Seiten lassen Verweise auf die Anmeldeseite weg. Nichts
+  live umgestellt: Standard ist „an“.
+- **Entscheidung:** `/` führt auf `/verwaltung` (Login bzw. Übersicht); auf der Adresse eines Kunden bleibt es bei
+  `/anmelden`, weil dort keine Verwaltung liegt.
+- **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
+  je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
+  ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.

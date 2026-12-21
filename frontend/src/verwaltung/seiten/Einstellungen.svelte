@@ -12,7 +12,6 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
-  import NewsletterNames from '../NewsletterNames.svelte';
   import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
@@ -31,6 +30,7 @@
     kunde: {
       name: string;
       anmeldeseite: string;
+      signup_page: boolean;
       akzentfarbe: string;
       datenschutz_url: string | null;
       impressum_url: string | null;
@@ -38,8 +38,6 @@
       turnstile: boolean;
     };
     link_address: LinkAddress;
-    /** Those this person may rename. */
-    newsletters: { id: number; name: string }[];
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
   };
@@ -54,9 +52,8 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
-    newsletters: [],
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -75,6 +72,7 @@
   });
   let mailAn = $state(true);
   let turnstile = $state('');
+  let signupPage = $state(true);
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
@@ -99,6 +97,7 @@
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
     turnstile = '';
     mailAn = r.daten.bestaetigungsmail;
+    signupPage = r.daten.kunde.signup_page;
   }
   onMount(() => void laden());
 
@@ -118,7 +117,7 @@
     // Das Geheimnis nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
     const geheim: Record<string, string> = {};
     if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
-    void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
+    void senden({ ...f, ...geheim, bestaetigungsmail: mailAn, signup_page: signupPage }, 'Gespeichert.');
   }
 </script>
 
@@ -130,7 +129,7 @@
       <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
         <dt class="text-muted-foreground">Newsletter</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
-        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.anmeldeseite}><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.signup_page ? d.kunde.anmeldeseite : undefined}>{#if d.kunde.signup_page}<a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a>{:else}<span class="laden-wert">ausgeschaltet</span>{/if}</dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
@@ -166,10 +165,6 @@
   <div class="inhalt-ein grid grid-cols-1 gap-4 lg:grid-cols-2">
     {@render karten(d)}
 
-    {#if d.newsletters.length > 0}
-      <NewsletterNames newsletters={d.newsletters} saved={() => laden(true)} />
-    {/if}
-
     {#if !d.eigene}
       <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
         <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
@@ -178,6 +173,7 @@
           <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
+          <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</dd>
           <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink(d)} <a class="underline underline-offset-2" href={mailLink(d)}>Text der Mail ansehen</a>{/if}</dd>
           <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
           <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
@@ -190,6 +186,13 @@
             <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
+          <MailSchalter
+            id="anmeldeseite"
+            title="Anmeldeseite"
+            bind:an={signupPage}
+            wenn_an="Unter der Adresse oben kann man sich anmelden."
+            wenn_aus="Die Adresse zeigt nur „Diese Seite gibt es nicht“. Anmelden kann man sich weiter über Ihre Formulare; Links zum Bestätigen und Abmelden in E-Mails funktionieren wie bisher. Prüfen Sie vorher, ob Ihre Website noch auf die Anmeldeseite verlinkt."
+          />
           <MailSchalter
             id="bestaetigungsmail"
             bind:an={mailAn}
@@ -257,7 +260,7 @@
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
-    <SignupProtectionCard systemUrl={d.kunde.anmeldeseite} />
+    <SignupProtectionCard systemUrl={d.kunde.signup_page ? d.kunde.anmeldeseite : '(zurzeit ausgeschaltet)'} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>

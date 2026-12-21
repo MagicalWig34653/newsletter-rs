@@ -256,6 +256,7 @@ impl Server {
             "feedback_to": k.rueckmeldung_an,
             "test_addresses": k.pruefadressen,
             "confirmation_mail": confirmation_mail,
+            "signup_page": k.signup_page,
             "link_mode": k.link_mode,
             "link_url": k.link_url,
         });
@@ -282,6 +283,7 @@ impl Server {
             rueckmeldung_an: field("feedback_to"),
             pruefadressen: field("test_addresses"),
             bestaetigungsmail: a["confirmation_mail"].as_bool(),
+            signup_page: a["signup_page"].as_bool(),
             ..Angaben::default()
         }
         .pruefen()?;
@@ -296,6 +298,11 @@ impl Server {
         ]
         .into_iter()
         .filter_map(|(name, label)| a[name].as_str().map(|v| format!("{label}: {v}")))
+        .chain(
+            a["signup_page"]
+                .as_bool()
+                .map(|on| format!("Anmeldeseite: {}", if on { "an" } else { "aus" })),
+        )
         .collect();
         let customer = self.store.kunde().await.map_err(message)?;
         if !sensitive.is_empty() {
@@ -565,12 +572,12 @@ pub(super) fn tools() -> Vec<Value> {
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
         json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
-            "description": "Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
+            "description": "Ob die Anmeldeseite an ist, Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
-            "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Rückmeldungen, \
-                            Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
+            "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Anmeldeseite an/aus, \
+                            Rückmeldungen, Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
                             (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
@@ -584,6 +591,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "feedback_to": string("Adressen für Rückmeldungen, durch Komma getrennt"),
                 "test_addresses": string("Prüfadressen für Test-Mails, durch Komma getrennt"),
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},
+                "signup_page": {"type": "boolean", "description": "false: keine Anmeldeseite (neutrale Seite); Opt-in-Formulare, Bestätigungs- und Abmelde-Links bleiben. Erst nach dem Ja der Person"},
                 "link_mode": {"type": "string", "enum": ["system", "subdomain", "website"], "description": "Weg der Links in den Mails"},
                 "link_host": string("Eigene Subdomain (link_mode subdomain)"),
                 "link_url": string("Seite auf der Website (link_mode website)"),

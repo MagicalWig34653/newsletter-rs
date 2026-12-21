@@ -347,10 +347,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/gruppen/{id}", post(group_edit))
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
         .route(
-            "/verwaltung/api/newsletter/{id}/name",
-            post(newsletter_name),
-        )
-        .route(
             "/verwaltung/api/newsletter/{id}/kennung",
             post(newsletter_kennung),
         )
@@ -4825,24 +4821,8 @@ async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Name {
-    name: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
 struct Kennung {
     kennung: String,
-}
-
-async fn newsletter_name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("newsletter.bearbeiten"));
-    // Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
-    if !s.zugriff.umfang("newsletter.bearbeiten").enthaelt(id) {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
-    }
-    let b: Name = koerper!(body);
-    newsletter_aendern(&a, &s, id, Some(&b.name), None).await
 }
 
 async fn newsletter_kennung(
@@ -4854,20 +4834,9 @@ async fn newsletter_kennung(
     // Kundenrecht: gilt für alle Newsletter des Kunden.
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     let b: Kennung = koerper!(body);
-    newsletter_aendern(&a, &s, id, None, Some(&b.kennung)).await
-}
-
-async fn newsletter_aendern(
-    a: &App,
-    s: &Sitzung,
-    id: u64,
-    name: Option<&str>,
-    kennung: Option<&str>,
-) -> Response {
     let st = a.o.store.fuer(s.mandant);
-    let von = Some(s.benutzer.id);
-    match crate::newsletter::aendern(&st, id, name, kennung, None, von, "web", (a.o.clock)()).await
-    {
+    let (von, now) = (Some(s.benutzer.id), (a.o.clock)());
+    match crate::newsletter::aendern(&st, id, None, Some(&b.kennung), None, von, "web", now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Newsletter ändern", e),
@@ -4922,6 +4891,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "kunde": {
             "name": k.name,
             "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
@@ -4932,17 +4902,6 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     match link_address::state(&a, &k).await {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
-    }
-    // The newsletters this person may rename.
-    let own = s.zugriff.umfang("newsletter.bearbeiten");
-    match crate::rechte::newsletter_im_umfang(&o.store.fuer(s.mandant), &own).await {
-        Ok(n) => {
-            v["newsletters"] = n
-                .iter()
-                .map(|(id, _, name)| json!({"id": id, "name": name}))
-                .collect();
-        }
-        Err(e) => return failure("Newsletter lesen", e),
     }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
@@ -5051,6 +5010,7 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
                 "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}))
         }

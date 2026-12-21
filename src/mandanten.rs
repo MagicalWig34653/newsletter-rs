@@ -54,6 +54,8 @@ pub struct Mandant {
     pub link_mode: String,
     /// Checked base of all reader links (`https://news.…`); `None`: the address of the newsletter system.
     pub link_url: Option<String>,
+    /// Off: the signup page answers with a neutral page; links from mails and opt-in forms keep working.
+    pub signup_page: bool,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -63,7 +65,7 @@ macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -158,6 +160,7 @@ pub struct Angaben {
     pub turnstile_secret: Option<String>,
     /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
     pub bestaetigungsmail: Option<bool>,
+    pub signup_page: Option<bool>,
 }
 
 /// Länge der Spalten `datenschutz_url` und `impressum_url`.
@@ -507,6 +510,18 @@ pub async fn angaben_setzen_via(
             .execute(&mut *tx)
             .await?;
         geaendert.push(name);
+    }
+    if let Some(on) = a.signup_page {
+        sqlx::query("UPDATE mandanten SET signup_page = ? WHERE id = ?")
+            .bind(on)
+            .bind(st.mandant())
+            .execute(&mut *tx)
+            .await?;
+        geaendert.push(if on {
+            "Anmeldeseite eingeschaltet"
+        } else {
+            "Anmeldeseite ausgeschaltet"
+        });
     }
     if let Some(an) = a.bestaetigungsmail {
         sqlx::query(

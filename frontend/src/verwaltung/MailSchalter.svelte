@@ -2,8 +2,8 @@
   import { Switch } from 'bits-ui';
 
   // Schalter „Bestätigungs-Mail“ (Anmeldeseite und je Tag). Der Hilfetext sagt, was der gewählte Stand bedeutet.
-  let { id, enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
-    id: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
+  let { id, title = 'Bestätigungs-Mail', enabled = $bindable(), enabledHint, disabledHint, an = $bindable(true), wenn_an, wenn_aus }: {
+    id: string; title?: string; enabled?: boolean; enabledHint?: string; disabledHint?: string;
     an?: boolean; wenn_an?: string; wenn_aus?: string;
   } = $props();
   const checked = $derived(enabled ?? an);
@@ -11,7 +11,7 @@
 
 <div class="flex flex-col gap-1.5">
   <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-    <span id="{id}-titel" class="text-sm font-medium">Bestätigungs-Mail</span>
+    <span id="{id}-titel" class="text-sm font-medium">{title}</span>
     <span class="flex items-center gap-2">
       <Switch.Root
         {id}

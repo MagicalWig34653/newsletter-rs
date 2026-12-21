@@ -98,6 +98,8 @@
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
   // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
+  // Switched off for this newsletter: no page offers the way there.
+  let signupOff = $state(false);
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
   // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
@@ -175,6 +177,7 @@
     if (kunde) q.set('kunde', kunde);
     if (seite) q.set('newsletter', seite);
     const einst = api('GET', `/api/einstellungen${q.size ? `?${q}` : ''}`).then((r) => {
+      signupOff = r.daten.signup_page === false;
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
         const v = r.daten[k];
@@ -596,13 +599,17 @@
       <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      {#if !vormerkung}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
+      {#if !vormerkung && !signupOff}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
     {:else if ansicht === 'unbekannt'}
-      <p class={absatz}>
-        Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
-        an.
-      </p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      {#if signupOff}
+        <p class={absatz}>Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse.</p>
+      {:else}
+        <p class={absatz}>
+          Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
+          an.
+        </p>
+        <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      {/if}
     {/if}
 
     {#if ansicht !== 'laden' && rechtliches.length}

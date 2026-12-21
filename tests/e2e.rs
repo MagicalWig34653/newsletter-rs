@@ -54,6 +54,8 @@ mod reader_pages;
 mod removed_variables;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
+#[path = "e2e_teile/signup_page.rs"]
+mod signup_page;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
@@ -3727,9 +3729,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
 
     // Dasselbe über die Verwaltung des laufenden Programms.
     for (person, n, pfad, body, status) in [
-        (eins_id, n2, "name", json!({"name": "Gekapert"}), 404),
         (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
-        (eins_id, n1, "name", json!({"name": "Sprechstunde"}), 200),
         (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
     ] {
         let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
@@ -3760,7 +3760,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     assert_eq!(
         namen,
         [
-            ("Sprechstunde", "newsletter-1"),
+            ("Praxisbrief", "newsletter-1"),
             ("Zweiter Newsletter", "kueche")
         ]
         .map(|(n, k)| (n.to_string(), k.to_string()))
