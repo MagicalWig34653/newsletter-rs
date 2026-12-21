@@ -2420,8 +2420,9 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   ihre Richtlinie unverändert; öffentliche Seiten bleiben bei eigenen Bildern). Grund: Nach „Übernehmen“ sahen die Bilder
   der fremden Mail im Baukasten kaputt aus, obwohl sie in der Mail erhalten sind; die Vorschau zeigte sie schon immer.
   Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
-- **Nachher in der Gestaltung des Baukastens:** Schrift, Abstände und der weiße Kasten kommen vom Baukasten; Texte, Links
-  und Bilder bleiben. Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
+- **Nachher in der Gestaltung des Baukastens (Lino, 21.12.):** Texte und Links bleiben gleich; das Aussehen darf leicht
+  abweichen, weil Schrift, Abstände und der weiße Kasten vom Baukasten kommen. Kein Angleichen an die alte Gestaltung.
+  Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
 - **Bilder fremder Mails bleiben im HTML-Stück:** Das Programm ruft keine fremden Adressen ab, um Bilder zu prüfen (die
   Ausnahme für `NEWSLETTER_FOTO_QUELLEN` bleibt, wie sie ist). Der Dialog sagt, dass Bilder im HTML-Stück bleiben und im
   Editor zu sehen sind.
