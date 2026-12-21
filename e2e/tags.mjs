@@ -737,7 +737,7 @@ try {
     await guest.getByLabel('E-Mail-Adresse').fill(plainTest);
     await guest.getByRole('checkbox').check();
     await guest.getByRole('button', { name: 'Eintragen' }).click();
-    await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+    await guest.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
     const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
     await guest.goto(confirmLink);
     await guest.locator('button[type=submit]').click();
@@ -847,7 +847,7 @@ await editor.waitFor({ state: 'hidden' });
   await forms[1].getByLabel('E-Mail-Adresse').fill('mehrere-formulare@example.test');
   await forms[1].getByRole('checkbox').check();
   await forms[1].getByRole('button', { name: 'Eintragen' }).click();
-  await forms[1].getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await forms[1].getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   assert.equal(after.posted.length, 1);
   assert.equal(after.posted[0].turnstile, 'gut', 'the answer of the form travels with the entry');
   await after.guest.waitForFunction(() => window.__ts.resets === 1);
