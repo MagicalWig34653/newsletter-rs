@@ -2182,6 +2182,10 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Zweigen neu nummeriert. `frist_tage` fällt aus `/api/einstellungen` weg, die Seiten bringen die Gültigkeit selbst.
 - **„Sie sind angemeldet“ ohne Satz zur Willkommens-Mail:** Die Willkommens-Mail lässt sich abschalten; ein fester
   Satz „Zur Begrüßung haben wir Ihnen eine E-Mail geschickt“ wäre dann falsch. Wer ihn will, schreibt ihn in die Seite.
+- **Frühere Fassungen auch für Systemmail und Seiten:** Eine Fassung behält ihre Bausteine; „Zurückholen“ setzt sie
+  wieder in den Editor. Bei Seiten gibt es keine Test-Mail, die Hinweise sagen dort nur „Übernehmen“.
+- **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
+  „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
   Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
