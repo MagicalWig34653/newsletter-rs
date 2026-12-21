@@ -192,7 +192,7 @@ assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
 
 // ---------------------------------------------------------------- "Verlauf ansehen" on the draft: the log, already filtered, and back
 const history = p.getByTestId('object-history');
-await history.waitFor();
+await history.getByText('Zuletzt geändert von', { exact: false }).waitFor();
 assert.match(await history.innerText(), /Zuletzt geändert von Clara Chef über den Assistenten · .+ · Verlauf ansehen/);
 await images('history-draft');
 await history.getByRole('link', { name: 'Verlauf ansehen' }).click();
