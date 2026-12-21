@@ -786,3 +786,98 @@ async fn unsubscribing_without_subscription_clears_every_request_field() {
         assert_eq!((status.as_str(), left), ("unsubscribed", 0), "{name}");
     }
 }
+
+/// Card C613767C: signups the customer's website hands on with the PHP library (SDK) belong to "Formulare auf Ihrer
+/// Website". Switched on, the task of the signup protection replaces the Turnstile answer; switched off, nothing changes.
+#[tokio::test]
+async fn website_signups_follow_the_forms_protection() {
+    let e = env().await;
+    let website = async |email: &str, answer: &str| {
+        let body = json!({"email": email, "einwilligung": true, "leser_ip": "198.51.100.7", "turnstile": answer})
+            .to_string();
+        let zeit = e.now().timestamp();
+        let sig = newsletter::website::signatur(WEBSITE_KEY, zeit, body.as_bytes());
+        e.req(
+            "POST",
+            "/api/website/anmelden",
+            &[
+                ("content-type", "application/json".into()),
+                ("x-newsletter-zeit", zeit.to_string()),
+                ("x-newsletter-signatur", sig),
+            ],
+            body,
+        )
+        .await
+    };
+    let module = newsletter::signup_guard::Module::of(&e.st, PUBLIC)
+        .await
+        .unwrap();
+    let switches = |forms: bool| newsletter::signup_guard::Switches {
+        enabled: true,
+        system: false,
+        domain: false,
+        forms,
+        form_hosts: vec!["www.example.test".into()],
+    };
+    module
+        .save(1, switches(true), (None, "web"), e.now())
+        .await
+        .unwrap();
+
+    // The Turnstile answer no longer counts: the website has to hand on the answer of the own widget.
+    let (s, b) = website("ohne@example.test", "gut").await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.contains("\"feld\":\"turnstile\""), "{b}");
+
+    // The widget on the website solves the task; its origin is the entered website.
+    let origin = [
+        ("content-type", "application/json".to_string()),
+        ("origin", "https://www.example.test".to_string()),
+    ];
+    let (s, task) = e
+        .req(
+            "POST",
+            "/protection/v1/challenge",
+            &origin,
+            json!({"sitekey": "c1-forms", "action": "signup"}).to_string(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{task}");
+    let task: Value = serde_json::from_str(&task).unwrap();
+    let challenge = task["challenge"].as_str().unwrap();
+    let bits = task["bits"].as_u64().unwrap() as u32;
+    let nonce = (0..)
+        .find(|&n| verification::leading_zero_bits(challenge, n) >= bits)
+        .unwrap();
+    *e.now.lock().unwrap() += Duration::seconds(2);
+    let (s, solved) = e
+        .req(
+            "POST",
+            "/protection/v1/solve",
+            &origin,
+            json!({"challenge": challenge, "nonce": nonce}).to_string(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{solved}");
+    let token = serde_json::from_str::<Value>(&solved).unwrap()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (s, b) = website("mit@example.test", &token).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, b) = website("nochmal@example.test", &token).await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the same answer twice: {b}"
+    );
+
+    // Off for forms: the website's Turnstile answer is checked as before.
+    module
+        .save(1, switches(false), (None, "web"), e.now())
+        .await
+        .unwrap();
+    let (s, b) = website("wieder@example.test", "gut").await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+}
