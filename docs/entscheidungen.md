@@ -2731,3 +2731,17 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   nächsten Pull Request auf.
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
+
+## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
+
+- **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus
+  „Medien“, über Link oder eingebettet, Text daneben, Bild links oder rechts). In der Mail sind es zwei Tabellenzellen
+  zu je 50 %, auf Leserseiten zwei Spalten, die auf schmalen Bildschirmen untereinander stehen. **Grund:** Das
+  Konzept nennt acht Bausteine zum Start; die Abnahme vermisste den achten.
+- **Entscheidung (vorläufig, bis Lino sie sieht):** „Text ändern“ direkt in einer Mail aus Bausteinen kommt nicht mit
+  Karte 7B5355B7, sondern mit der Folgekarte BDCDE5EA (verwandt: 106CCA0B für „Mails an Leser“). Bis dahin ändert man
+  Text in den Einstellungen des Bausteins. **Grund:** Die Bearbeitung in der Mail muss Fett, Kursiv, Link und Liste
+  in den Baustein zurückschreiben; das ist eine eigene Funktion. Vom Brain am 21.12. bestätigt (Befund B2 der Abnahme).
+- **Entscheidung:** Nach dem Anklicken eines Bausteins stehen seine Einstellungen oben in der linken Spalte, und die
+  Ansicht holt sie ins Bild; Mail und Werkzeugspalte bleiben am Rechner beim Blättern stehen. **Grund:** Am Rechner
+  (1280 × 800) lagen die Einstellungen unterhalb des Fensters, am Handy oberhalb (Befund B1).
