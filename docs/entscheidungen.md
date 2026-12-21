@@ -2269,6 +2269,9 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   Hinweis selbst, nicht aus der Kachel „Unzustellbar“; auf dem Handy steht nur „2 Hinweise“ mit Knopf, damit nichts mitten
   im Wort abgeschnitten wird. Der Punkt zwischen „Heute versendet“ und „Dauerhaft ausgeschlossen“ entfällt, wo beide
   untereinander stehen.
+- **Nachbesserung Runde 3:** Ist die Hinweisliste aufgeklappt, steht in der Zeile oben nur „2 Hinweise“; die Einzelheiten
+  stehen in der Liste und nicht doppelt. In der Tabelle der Großansicht bleibt jedes Datum auf dem Handy in einer Zeile
+  („So., 22.11.2026“, bei den Versänden „19. Dez.“).
 - **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
 
 ## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung

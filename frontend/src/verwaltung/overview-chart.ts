@@ -14,12 +14,13 @@ export type Series = {
 };
 
 /** One position on the x axis with its values (one per series). */
-export type Point = { key: string; axis: string; title: string; values: number[]; extra?: string };
+export type Point = { key: string; axis: string; title: string; row: string; values: number[]; extra?: string };
 
 const MONTH_SHORT = new Intl.DateTimeFormat('de-DE', { month: 'short', timeZone: 'UTC' });
 const MONTH_SHORT_YEAR = new Intl.DateTimeFormat('de-DE', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 const MONTH_LONG = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const DAY_SHORT = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const DAY_ROW = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 const DAY_LONG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** `2026-12-04` or `2026-12` as a date in UTC (the server counts days and months in UTC). */
@@ -34,6 +35,11 @@ export function axisLabel(date: string, unit: Series['unit'], withYear = false):
 
 export function longLabel(date: string, unit: Series['unit']): string {
   return (unit === 'day' ? DAY_LONG : MONTH_LONG).format(utc(date));
+}
+
+/** The short form for the first column of the table: "So., 22.11.2026" stays on one line on a phone. */
+export function rowLabel(date: string, unit: Series['unit']): string {
+  return (unit === 'day' ? DAY_ROW : MONTH_LONG).format(utc(date));
 }
 
 const spanYears = (dates: string[]) => new Set(dates.map((d) => d.slice(0, 4))).size > 1;
@@ -54,6 +60,7 @@ export function subscriberPoints(s: Series): Point[] {
       key: p.date,
       axis: axisLabel(p.date, s.unit, years),
       title: longLabel(p.date, s.unit),
+      row: rowLabel(p.date, s.unit),
       values: [p.value],
       extra: c ? changeSentence(c.signups, c.unsubscribes) : undefined,
     };
@@ -67,6 +74,7 @@ export function changePoints(s: Series): Point[] {
     key: c.date,
     axis: axisLabel(c.date, s.unit, years),
     title: longLabel(c.date, s.unit),
+    row: rowLabel(c.date, s.unit),
     values: [c.signups, c.unsubscribes],
   }));
 }

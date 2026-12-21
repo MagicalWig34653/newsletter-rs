@@ -160,7 +160,7 @@
       {:else if warnings.length === 0}
         <CircleCheck size={16} class="shrink-0" aria-hidden="true" /><span>Keine Hinweise</span>
       {:else}
-        <TriangleAlert size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 truncate"><span class="font-medium">{warnings.length} {warnings.length === 1 ? 'Hinweis' : 'Hinweise'}</span><span class="hidden sm:inline">: {warnings.map((w) => warningLabel(w)).join(' · ')}</span></span>
+        <TriangleAlert size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 truncate"><span class="font-medium">{warnings.length} {warnings.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">: {warnings.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
         <button type="button" class="ml-auto shrink-0 font-medium text-brand underline underline-offset-4" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>

@@ -235,6 +235,8 @@ await assertFits('two warnings, closed');
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
 await warnLine.getByRole('button', { name: 'Ansehen' }).click();
 for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
+// Opened, the list carries the details: "2 Empfänger" stands there once, not also in the line above it.
+assert.equal((await warnLine.innerText()).split('2 Empfänger').length - 1, 1, 'the open warnings repeat the details of the line');
 await images('warnings-open', 'Hier prüfen: Die Liste der Hinweise ist aufgeklappt, jeder Hinweis steht mit seinem Text da, „Schließen“ klappt sie wieder zu.');
 await p.unroute(/\/verwaltung\/api\/uebersicht(\?|$)/);
 await openOverview();
@@ -372,6 +374,10 @@ for (const which of ['subscribers', 'changes', 'sends']) {
     return { wider: d.scrollWidth - d.clientWidth, outside, dialog: Math.round(box.width), table: t && Math.round(t.getBoundingClientRect().width), cols: t && [...t.querySelectorAll('th[scope="col"]')].map((e) => Math.round(e.getBoundingClientRect().width)) };
   });
   assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
+  // Every date in the table stays on one line (it used to break into three on a phone): the first column, with the sends the second.
+  const dateColumn = which === 'sends' ? 1 : 0;
+  const dateHeights = await phoneDialog.getByTestId('chart-table').locator('tbody tr').evaluateAll((rows, i) => rows.map((r) => { const t = document.createRange(); t.selectNodeContents(r.children[i]); return Math.round(t.getBoundingClientRect().height); }), dateColumn);
+  assert.ok(dateHeights.length > 0 && Math.max(...dateHeights) <= 24, `${which}: a date breaks into several lines on a phone: ${dateHeights}`);
   await p.keyboard.press('Escape');
   await phoneDialog.waitFor({ state: 'detached' });
 }
