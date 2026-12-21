@@ -127,7 +127,7 @@
                   <dt class="text-muted-foreground">Typ</dt><dd class="m-0 font-medium">{record.entry.type}</dd>
                   {@render field('Name', record.entry.name)}
                   {#if record.entry.value}{@render field('Wert', record.entry.value)}
-                  {:else}<dt class="text-muted-foreground">Wert</dt><dd class="m-0">nennt der Mail-Anbieter, siehe unten</dd>{/if}
+                  {:else}<dt class="text-muted-foreground">Wert</dt><dd class="m-0">siehe Hinweis darunter</dd>{/if}
                 </dl>
                 {#if record.entry.hint}<p class="m-0 mt-2 text-xs text-muted-foreground">{record.entry.hint}</p>{/if}
               {/if}
@@ -137,5 +137,13 @@
         {/each}
       </ul>
     {/if}
+    <aside class="rounded-xl border bg-card p-4" aria-labelledby="real-mail-heading">
+      <h2 id="real-mail-heading" class="m-0 text-base font-semibold">An einer echten Mail prüfen</h2>
+      <p class="mb-0 mt-2 text-sm text-muted-foreground">
+        Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
+        „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
+        <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
+      </p>
+    </aside>
   </div>
 {/if}

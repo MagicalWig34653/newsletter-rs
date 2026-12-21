@@ -198,7 +198,7 @@
             <dt class="text-muted-foreground">Unterschrift</dt><dd class="m-0">{DKIM_WORD[s.dkim_mode]}</dd>
             {#if s.reply_to}<dt class="text-muted-foreground">Antworten an</dt><dd class="m-0 min-w-0 break-words">{s.reply_to}</dd>{/if}
             {#if operator}
-              <dt class="text-muted-foreground">Versendet</dt><dd class="m-0 min-w-0 break-words">{s.standard ? 'alle Newsletter ohne eigene Auswahl' : s.assigned_to?.length ? names(s.assigned_to) : 'noch keinen Newsletter'}</dd>
+              <dt class="text-muted-foreground">Genutzt von</dt><dd class="m-0 min-w-0 break-words">{s.standard ? 'allen Newslettern ohne eigene Auswahl' : s.assigned_to?.length ? `Newsletter ${names(s.assigned_to)}` : 'noch keinem Newsletter'}</dd>
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">

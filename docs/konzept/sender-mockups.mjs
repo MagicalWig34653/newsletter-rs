@@ -40,8 +40,10 @@ const report = {
   ],
 };
 
+let empty = false;
 const api = (path, method) => {
   if (path === 'sitzung') return session;
+  if (path === 'senders' && empty) return { senders: [], mail_servers: [], assignment: null, operator: true };
   if (path === 'senders') return { senders, mail_servers: servers, assignment: null, operator: true };
   if (path === 'senders/2' && method === 'GET') return senders[1];
   if (path === 'senders/2/check') return report;
@@ -53,8 +55,11 @@ const shots = [
   ['liste', '/senders', null],
   ['anlegen', '/senders', async (page) => { await page.getByRole('button', { name: 'Absender anlegen' }).click(); await page.locator('#sender-name').fill('Beispielverein'); await page.locator('#sender-address').fill('post@verein.example.test'); await page.locator('#sender-server').selectOption('2'); }],
   ['dns', '/senders/2', null],
+  ['anbieter', '/senders', async (page) => { await page.getByRole('button', { name: 'Absender anlegen' }).click(); await page.locator('#sender-name').fill('Sommerfest-Team'); await page.locator('#sender-address').fill('fest@praxis.example.test'); await page.getByText('Schlüssel vom Mail-Anbieter').click(); await page.locator('#sender-selector').fill('selector1'); await page.locator('#sender-selector').focus(); }],
+  ['leer', '/senders', null],
 ];
 for (const [name, path, act] of shots) {
+  empty = name === 'leer';
   for (const [device, width, height] of [['desktop', 1280, 900], ['phone', 390, 844]]) {
     for (const scheme of ['light', 'dark']) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: scheme });

@@ -31,11 +31,20 @@ Wert für DKIM.
    |---|---|---|---|
    | SPF (TXT) | `verein.example.test` | bekannter Anbieter: dessen `include:` (z. B. Microsoft 365, Google, IONOS, Strato, All-Inkl, Hetzner), sonst `a:<Postausgang>`; ein vorhandener Eintrag wird ergänzt, nicht verdoppelt | erlaubt der Eintrag den Mailserver? |
    | DKIM (TXT) | `nl<Nr>._domainkey.verein.example.test` | selbst signieren: `v=DKIM1; k=rsa; p=…` fertig; Anbieter-Schlüssel: kein Wert (nennt der Anbieter) | selbst: steht genau unser Schlüssel dort? Anbieter: gibt es unter dem Selector einen? |
-   | DMARC (TXT) | `_dmarc.verein.example.test` | `v=DMARC1; p=none; rua=mailto:<Absenderadresse>` | vorhanden (auch von der Hauptdomain geerbt)? |
+   | DMARC (TXT) | `_dmarc.verein.example.test` | `v=DMARC1; p=none; rua=mailto:<Antworten-an, sonst Absenderadresse>` | vorhanden (auch von der Hauptdomain geerbt)? |
    | MX (freiwillig) | `verein.example.test` | nennt der Postfach-Anbieter | kommen Antworten an? |
 
-   **Return-Path:** keine eigene Zeile. Der Umschlag-Absender bleibt die Absenderadresse; ihr SPF-Eintrag deckt ihn ab.
-   Eigene Rückläufer-Unteradressen wären ein späterer Ausbau (wie im Konzept D0973A91, Frage 1).
+   **SPF, wenn schon ein Eintrag da ist:** Die Zeile zeigt „Jetzt bei der Domain: v=spf1 include:a.example.test ~all“
+   und als Wert zum Kopieren den ganzen ergänzten Eintrag „v=spf1 include:a.example.test include:<Anbieter> ~all“,
+   nie einen zweiten.
+
+   **DMARC-Berichte** sind technische Sammel-Mails. Sie gehen an „Antworten an“, wenn eingetragen, sonst an die
+   Absenderadresse; der Hinweis daneben sagt das, die Adresse lässt sich im kopierten Wert ändern.
+
+   **Return-Path:** keine eigene Zeile. Das Programm schickt mit der Absenderadresse als Umschlag-Absender; ihr
+   SPF-Eintrag deckt ihn ab. Manche Anbieter (z. B. Microsoft 365, Google) setzen den Umschlag-Absender auf ihre
+   eigene Domain; dann zählt für DMARC allein DKIM, und genau das prüft die DKIM-Zeile. Eigene
+   Rückläufer-Unteradressen wären ein späterer Ausbau (Konzept D0973A91, Frage 1).
 5. **Status je Absender:** „verein.example.test ist eingerichtet“ (SPF, DKIM und DMARC in Ordnung), „Bei … fehlt noch:
    DKIM, DMARC“ oder „noch nicht geprüft“. Das Ergebnis der letzten Prüfung wird gespeichert; die Liste fragt das DNS
    nicht bei jedem Aufruf ab.
@@ -47,9 +56,17 @@ Wert für DKIM.
      unterschrieben (Bibliothek `lettre`, die das Programm schon nutzt). Selector `nl<Nummer des Absenders>`.
    - **„Schlüssel vom Mail-Anbieter“:** Selector eintragen (freiwillig, sonst die üblichen Namen), nur prüfen, nicht
      unterschreiben.
-8. **Assistent (MCP):** `senders` (Liste mit Status), `sender_save` (anlegen/ändern), `sender_dns` (Einträge und
+8. **„Verbindung testen“ und Prüf-Mail:** „Verbindung testen“ auf „Mailserver“ prüft danach nur die Verbindung
+   (Server, Verschlüsselung, Anmeldung) und dazu den Absender des Standards. Die DNS-Prüfung gibt es nur noch beim
+   Absender. Die Prüf-Mail zur DKIM-Unterschrift (Konzept Zustellbarkeit, Paket C) ist nicht gebaut und bleibt dort
+   eingeplant: Sie zeigt, ob die Unterschrift beim Empfänger besteht, das DNS nur, ob der Schlüssel steht.
+9. **Löschen und Schlüsselwechsel:** Löschen geht nicht beim Standard, bei einem Absender, den ein Newsletter gewählt
+   hat, und solange ein Versand mit ihm offen ist; fertige Versände behalten ihren Bericht. Wechselt man von „selbst
+   unterschreiben“ zu „Anbieter“, wird der Schlüssel gelöscht (Hinweis im Dialog).
+   Zurück zu „selbst unterschreiben“ erzeugt einen neuen Schlüssel; den Eintrag zeigt die Seite dann neu an.
+10. **Assistent (MCP):** `senders` (Liste mit Status), `sender_save` (anlegen/ändern), `sender_dns` (Einträge und
    Live-Prüfung), `sender_default`, `sender_assign`, `sender_delete`. `mail_server_assign` entfällt, denn gewählt wird
-   jetzt der Absender. Wer was darf, bleibt wie bei den Mailservern: Anlegen, Ändern, Löschen und Standard nur, wer
+   jetzt der Absender; `mail_server_check` prüft wie die Oberfläche nur noch die Verbindung. Wer was darf, bleibt wie bei den Mailservern: Anlegen, Ändern, Löschen und Standard nur, wer
    alle Newsletter verwaltet; die Auswahl je Newsletter, wer dort `mailserver.verwalten` hat.
 
 ## 3. Umstellung ohne Änderung beim Versand
@@ -61,6 +78,11 @@ Absender bekommen „Schlüssel vom Mail-Anbieter“ (heute unterschreibt der An
 unterschreiben“ schaltet Lino je Absender ein, sobald er den Eintrag setzen will. Die alten Spalten bleiben bis zum
 Aufräumen (Rückweg auf das vorige Abbild).
 
+Mailserver, die die Migration 0057 nur wegen eines eigenen Absenders je Kunde kopiert hat (gleiche Zugangsdaten,
+Name „Bezeichnung – Kunde“), bleiben zunächst stehen; die Migration löscht keine Zugangsdaten. Mit Absendern sind
+sie überflüssig: Lino stellt deren Absender auf den ursprünglichen Server um und löscht die Kopie. Das Löschen geht
+nur, wenn kein Absender mehr darauf zeigt.
+
 ## 4. Bilder (echte Oberfläche, nachgestellte Daten)
 
 *Hier prüfen:* Liste der Absender mit Status je Domain; die Auswahl „Dieser Newsletter versendet als“ ersetzt die auf
@@ -70,11 +92,16 @@ Aufräumen (Rückweg auf das vorige Abbild).
 
 ![Absender, Handy dunkel](../bilder/sender-concept/liste-phone-dunkel.webp)
 
-*Hier prüfen:* Anlegen mit Name, Adresse (die Domain steht darunter), Mailserver und DKIM-Weg.
+*Hier prüfen:* Anlegen mit Name, Adresse (die Domain steht darunter), Mailserver und DKIM-Weg; darunter der Weg
+„Schlüssel vom Mail-Anbieter“ mit Selector und der Zustand ohne Mailserver.
 
 ![Absender anlegen, Rechner dunkel](../bilder/sender-concept/anlegen-desktop-dunkel.webp)
 
 ![Absender anlegen, Handy hell](../bilder/sender-concept/anlegen-phone-hell.webp)
+
+![Schlüssel vom Mail-Anbieter, Rechner hell](../bilder/sender-concept/anbieter-desktop-hell.webp)
+
+![Noch kein Mailserver, Handy dunkel](../bilder/sender-concept/leer-phone-dunkel.webp)
 
 *Hier prüfen:* DNS-Einträge mit „Kopieren“ und Prüfergebnis je Eintrag.
 

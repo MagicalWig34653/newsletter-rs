@@ -2761,3 +2761,30 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   Fehlt die Prüfung, wird die Anmeldung sichtbar abgewiesen. Der Assistent fragt vor dem Abschalten nach.
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
+
+## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
+
+- **Absender ist ein eigenes Objekt** (Tabelle `senders`): Name, Adresse, Antworten an, Mailserver, DKIM-Weg.
+  Newsletter wählen einen Absender statt eines Mailservers; der Mailserver ist nur noch der Zugang (Host, Port,
+  Anmeldung, Grenzen). Grund: Lino (HITL 12:47, 14:25); eine Domain mit ihren DNS-Einträgen gehört zum Absender,
+  nicht zum Postausgang.
+- **Migration ohne doppelte Felder:** je Mailserver ein Absender aus seinen bisherigen Absender-Spalten; der
+  bisherige Standard wird Standard-Absender, die Zuweisung je Newsletter wird zur Wahl seines Absenders. Die alten
+  Spalten bleiben für den Rückweg stehen (nur erweitern), gelesen wird nur noch `senders`. Die Sicht
+  `customer_mailservers` liefert die Absenderfelder aus `senders`; der Versandweg bleibt dadurch unverändert.
+  Doppelte Server aus Migration 0057 bleiben, aufräumen ist Linos Sache.
+- **Mailserver mit Absenderfeldern anlegen** (Setup-Skripte, MCP `mail_server_save`, Seeds) legt seinen ersten
+  Absender gleich mit an. Die Oberfläche fragt diese Felder nicht mehr ab; sie stehen unter „Absender“.
+- **DKIM, zwei Wege (entschieden):** „Newslettersystem signiert selbst“: RSA 2048 je Absender, privater Schlüssel
+  verschlüsselt gespeichert, Selector `nl<id>`, signiert relaxed/relaxed über From, To, Subject, Date, Message-ID,
+  Reply-To, List-Unsubscribe, List-Unsubscribe-Post. „Schlüssel vom Mail-Anbieter“: nur Prüfung, optional mit
+  Selector. Wechsel eigen → Anbieter löscht den Schlüssel, zurück erzeugt einen neuen.
+- **DNS-Prüfung zieht vom Mailserver zum Absender** (ersetzt den DNS-Teil von 535C313E): „Verbindung testen“ prüft
+  nur noch die Verbindung. SPF-Vorschlag: bekannter Anbieter per `include:`, sonst `a:<host>`; ein vorhandener
+  Eintrag wird ergänzt, nie verdoppelt. Ohne Betreiberrecht kein Wert aus dem Host (Zugangsdaten). DMARC-Vorschlag
+  `p=none` mit `rua` an „Antworten an“, sonst die Adresse. Der Stand je Absender (eingerichtet, fehlt noch, nicht
+  geprüft) wird gespeichert, damit Listen ohne DNS-Abfrage auskommen.
+- **Warnung beim Senden:** Test-Mail und Freigabe (Oberfläche und MCP) nennen, was bei der Domain fehlt; senden
+  geht trotzdem. Grund: Lino setzt die DNS-Einträge selbst, und ein fehlender Eintrag soll keinen Versand sperren.
+- **MCP:** `mail_server_assign` und `mail_server_default` entfallen; neu `senders`, `sender_dns`, `sender_assign`
+  (Recht „Mailserver einrichten“) sowie `sender_save`, `sender_default`, `sender_delete` (nur Betreiber).

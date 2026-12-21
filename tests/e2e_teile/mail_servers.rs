@@ -1,6 +1,6 @@
-//! One default mail server for all newsletters, another one assigned per newsletter, against the running program
-//! (card 9BF35111): the operator creates a second server once, the assistant assigns it, and the automatic mails of
-//! that newsletter really go out over it.
+//! One default sender for all newsletters, another one chosen per newsletter, against the running program
+//! (cards 9BF35111, CE415332): the operator creates a second server with its first sender once, the assistant
+//! chooses that sender, and the automatic mails of that newsletter really go out over it.
 
 use super::*;
 
@@ -20,15 +20,22 @@ async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
         )
         .await;
     assert_eq!(s, 200, "{created}");
-    // A second server is not the default by itself.
-    let (_, l) = app.v_get(&chef, "mailserver").await;
+    // The server's first sender is not the default by itself.
+    let (_, l) = app.v_get(&chef, "senders").await;
     assert_eq!(l["assignment"], json!(null), "{l}");
+    let sender = l["senders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["address"] == "nord@example.test")
+        .unwrap()["id"]
+        .clone();
 
     let mut mcp = app.mcp(&[]);
-    let (err, text, _) = mcp.werkzeug("mail_server_assign", json!({"name": "Vereins-Postfach"}));
+    let (err, text, _) = mcp.werkzeug("sender_assign", json!({"id": sender}));
     assert!(!err, "{text}");
-    let (_, l) = app.v_get(&chef, "mailserver").await;
-    assert_eq!(l["assignment"], created["id"], "{l}");
+    let (_, l) = app.v_get(&chef, "senders").await;
+    assert_eq!(l["assignment"], sender, "{l}");
 
     // The confirmation and the welcome mail go over the assigned server, with its sender.
     let reader = unique("assigned");
@@ -39,10 +46,14 @@ async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
         .to_string();
     assert!(from.contains("nord@example.test"), "{from}");
 
-    // While it is assigned it cannot be deleted; the default neither.
+    // While a newsletter sends as it, neither the sender nor its server can be deleted.
+    let (err, text, _) = mcp.werkzeug("sender_delete", json!({"id": sender}));
+    assert!(err, "{text}");
     let (err, text, _) = mcp.werkzeug("mail_server_delete", json!({"name": "Vereins-Postfach"}));
-    assert!(err && text.contains("Benutzung"), "{text}");
-    let (err, text, _) = mcp.werkzeug("mail_server_assign", json!({"default": true}));
+    assert!(err && text.contains("Absender"), "{text}");
+    let (err, text, _) = mcp.werkzeug("sender_assign", json!({"default": true}));
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug("sender_delete", json!({"id": sender}));
     assert!(!err, "{text}");
     let (err, text, _) = mcp.werkzeug("mail_server_delete", json!({"name": "Vereins-Postfach"}));
     assert!(!err, "{text}");

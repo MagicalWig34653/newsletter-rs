@@ -186,6 +186,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
+        | "senders"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -245,11 +246,14 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "template_delete"
         | "draft_create_from_template"
         | "contact_delete"
-        | "mail_server_default"
         | "mail_server_test"
-        | "mail_server_assign"
         | "mail_server_save"
         | "mail_server_delete"
+        | "sender_dns"
+        | "sender_assign"
+        | "sender_save"
+        | "sender_default"
+        | "sender_delete"
         | "signup_mail_save"
         | "signup_mail_test"
         | "signup_mail_publish"
@@ -303,9 +307,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
-            Some("mailserver.verwalten")
-        }
+        "mail_servers" | "mail_server_check" | "mail_server_test" | "senders" | "sender_dns"
+        | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -344,6 +347,7 @@ mod mail_servers;
 mod media;
 mod newsletter_groups;
 mod people;
+mod senders;
 mod signup_mails;
 mod signup_protection;
 mod tags;
@@ -694,8 +698,10 @@ impl Server {
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
+            "sender_save" => return self.sender_save(args, user).await,
+            "sender_default" => return self.sender_default(args, user).await,
+            "sender_delete" => return self.sender_delete(args, user).await,
             _ => {}
         }
         if scope(name).is_none() {
@@ -800,7 +806,9 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_assign" => s.mail_server_assign(args, user).await,
+            "senders" => s.senders().await,
+            "sender_dns" => s.sender_dns(args, user).await,
+            "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
@@ -1221,14 +1229,19 @@ impl Server {
             .as_ref()
             .map(|r| format!("\n\n{}", r.summary()))
             .unwrap_or_default();
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w} Versenden geht trotzdem; sag es der Person."))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
                  Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
-                 alle ausdrücklich verlangt und dir den Code nennt.{hints}",
+                 alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment, "sender_warning": warning}),
         ))
     }
 
@@ -1352,13 +1365,18 @@ impl Server {
                 self.rueckmeldung.join(", ")
             )
         };
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w}"))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
                  Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. {danach}"
+                 Rest. {danach}{sender}"
             ),
-            json!({"id": id, "empfaenger": n}),
+            json!({"id": id, "empfaenger": n, "sender_warning": warning}),
         ))
     }
 
@@ -1895,6 +1913,7 @@ fn werkzeuge() -> Value {
         l.extend(templates::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(senders::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
             "name": "newsletter_link_check",

@@ -1276,6 +1276,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 // Templates belong to the customer; the scope filter picks the newsletters.
                 | "draft_create_from_template"
         ) || name.starts_with("mail_server")
+            || name.starts_with("sender")
             || name.starts_with("template_")
             || name.starts_with("tag")
             || name.starts_with("group")
@@ -2588,8 +2589,14 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.lesen",
         Some("mailserver.verwalten"),
     ),
+    ("senders", "assistent.lesen", Some("mailserver.verwalten")),
     (
-        "mail_server_assign",
+        "sender_dns",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "sender_assign",
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
@@ -2600,7 +2607,9 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
     // Mail servers belong to the installation: only the operator manages them, superadmin gate (`tests/mandanten.rs`).
-    ("mail_server_default", "assistent.versenden", None),
+    ("sender_save", "assistent.versenden", None),
+    ("sender_default", "assistent.versenden", None),
+    ("sender_delete", "assistent.versenden", None),
     ("mail_server_save", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.

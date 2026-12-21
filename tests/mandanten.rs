@@ -222,6 +222,21 @@ impl Env {
     }
 
     /// Creates a mail server over the UI and assigns it to the chosen customer.
+    /// The sender created along with a mail server (card CE415332); `null` and unknown ids stay as they are.
+    async fn sender_for(&self, server: impl Into<Value>) -> Value {
+        let v = server.into();
+        let Some(id) = v.as_u64() else {
+            return Value::Null;
+        };
+        self.st
+            .senders()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|s| s.mail_server_id == id)
+            .map_or(v, |s| json!(s.id))
+    }
+
     async fn mailserver(&self, w: &Wer, absender: &str, name: &str) -> u64 {
         let id = self
             .post(
@@ -235,10 +250,11 @@ impl Env {
             .ok()["id"]
             .as_u64()
             .unwrap();
+        let sender = self.sender_for(id).await;
         self.post(
             Some(w),
-            "/verwaltung/api/mailserver/assignment",
-            json!({"mailserver": id}),
+            "/verwaltung/api/senders/assignment",
+            json!({"sender": sender}),
         )
         .await
         .ok();
@@ -534,13 +550,13 @@ async fn daten_der_kunden_sind_getrennt() {
         .post(
             Some(&zwei),
             &format!("/verwaltung/api/versaende/{v2}/mailserver"),
-            json!({"mailserver": 1}),
+            json!({"sender": e.sender_for(1).await}),
         )
         .await;
     assert!(!r.status.is_success(), "Wahl im Entwurf: {}", r.body);
-    let l = e.get(Some(&zwei), "/verwaltung/api/mailserver").await.ok();
-    assert_eq!(l["assignment"], json!(ms_verein), "{l}");
-    let l = e.get(Some(&chef), "/verwaltung/api/mailserver").await.ok();
+    let l = e.get(Some(&zwei), SENDERS).await.ok();
+    assert_eq!(l["assignment"], e.sender_for(ms_verein).await, "{l}");
+    let l = e.get(Some(&chef), SENDERS).await.ok();
     assert_eq!(l["assignment"], json!(null), "{l}");
 
     // Gruppen und Protokoll
@@ -668,13 +684,21 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         .await
         .ok()["id"]
         .clone();
-    e.post(
-        Some(&zwei),
-        &format!("/verwaltung/api/versaende/{v}/test"),
-        json!({}),
-    )
-    .await
-    .ok();
+    let r = e
+        .post(
+            Some(&zwei),
+            &format!("/verwaltung/api/versaende/{v}/test"),
+            json!({}),
+        )
+        .await
+        .ok();
+    // The sender's domain is not checked yet: the test mail says so, sending still works (card CE415332).
+    assert!(
+        r["sender_warning"]
+            .as_str()
+            .is_some_and(|w| w.contains("example.test") && w.contains("Absender")),
+        "{r}"
+    );
     let (_, test) = e.mail_an("chef@example.test").await;
     let code: String = test
         .body
@@ -693,6 +717,7 @@ async fn versand_nur_an_empfaenger_des_kunden_mit_dessen_absender_und_links() {
         .await
         .ok();
     assert_eq!(n["sendungen"], 1);
+    assert!(n["sender_warning"].is_string(), "{n}");
     versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), Utc::now())
         .await
         .unwrap();
@@ -1975,7 +2000,8 @@ async fn migrate_zieht_mitgliedschaft_fuer_benutzer_aus_dem_rueckweg_nach() {
 // (today: customer) may be assigned another one.
 
 const SERVERS: &str = "/verwaltung/api/mailserver";
-const ASSIGNMENT: &str = "/verwaltung/api/mailserver/assignment";
+const ASSIGNMENT: &str = "/verwaltung/api/senders/assignment";
+const SENDERS: &str = "/verwaltung/api/senders";
 
 fn server_body(extra: Value) -> Value {
     let mut v = json!({"bezeichnung": "Sammelpost", "host": "127.0.0.1", "port": 2525, "tls": "required",
@@ -2064,7 +2090,8 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
         assert_eq!(entry(&list, "Praxis")["standard"], true, "{list}");
         assert_eq!(entry(&list, "Praxis")["used_here"], true, "{list}");
         assert_eq!(entry(&list, "Sammelpost")["standard"], false, "{list}");
-        assert_eq!(list["assignment"], Value::Null, "{list}");
+        let senders = e.get(Some(&chef.bei(customer)), SENDERS).await.ok();
+        assert_eq!(senders["assignment"], Value::Null, "{senders}");
         for gone in ["global", "all_customers", "customers", "global_servers"] {
             assert!(
                 !list.to_string().contains(&format!("\"{gone}\"")),
@@ -2077,11 +2104,16 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
     let two_w = chef.bei(two);
     let open = new_draft(&e, &two_w, "Vorher angelegt").await;
     assert_eq!(draft_server(&e, &two_w, &open).await, first);
-    e.post(Some(&two_w), ASSIGNMENT, json!({"mailserver": id}))
-        .await
-        .ok();
+    e.post(
+        Some(&two_w),
+        ASSIGNMENT,
+        json!({"sender": e.sender_for(id).await}),
+    )
+    .await
+    .ok();
     let list = e.get(Some(&two_w), SERVERS).await.ok();
-    assert_eq!(list["assignment"], id, "{list}");
+    let senders = e.get(Some(&two_w), SENDERS).await.ok();
+    assert_eq!(senders["assignment"], e.sender_for(id).await, "{senders}");
     assert_eq!(entry(&list, "Sammelpost")["used_here"], true, "{list}");
     assert_eq!(entry(&list, "Praxis")["used_here"], false, "{list}");
     assert_eq!(draft_server(&e, &two_w, &open).await, id);
@@ -2098,9 +2130,14 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
     );
 
     // A new default reaches every newsletter without its own assignment; only one default exists.
-    e.post(Some(&chef), &format!("{SERVERS}/{id}/standard"), json!({}))
-        .await
-        .ok();
+    let sender = e.sender_for(id).await;
+    e.post(
+        Some(&chef),
+        &format!("{SENDERS}/{sender}/default"),
+        json!({}),
+    )
+    .await
+    .ok();
     let list = e.get(Some(&chef.bei(three)), SERVERS).await.ok();
     let defaults = list["mailserver"]
         .as_array()
@@ -2117,19 +2154,20 @@ async fn one_default_for_all_and_another_server_per_newsletter() {
     e.post(
         Some(&chef.bei(two)),
         ASSIGNMENT,
-        json!({"mailserver": first}),
+        json!({"sender": e.sender_for(first.clone()).await}),
     )
     .await
     .ok();
     e.post(
         Some(&chef.bei(two)),
         ASSIGNMENT,
-        json!({"mailserver": null}),
+        json!({"sender": Value::Null}),
     )
     .await
     .ok();
     let list = e.get(Some(&chef.bei(two)), SERVERS).await.ok();
-    assert_eq!(list["assignment"], Value::Null, "{list}");
+    let senders = e.get(Some(&chef.bei(two)), SENDERS).await.ok();
+    assert_eq!(senders["assignment"], Value::Null, "{senders}");
     assert_eq!(entry(&list, "Sammelpost")["used_here"], true, "{list}");
 
     // There is no draft-level choice any more: the server is chosen once, per newsletter.
@@ -2167,18 +2205,25 @@ async fn only_the_operator_manages_servers_and_others_never_see_access_data() {
     for secret in ["relay-konto", "geheim-4711", "127.0.0.1", "2525"] {
         assert!(!r.body.contains(secret), "{secret} visible: {}", r.body);
     }
+    let sender = e.sender_for(id).await;
     for path in [
         format!("{SERVERS}/{id}"),
         format!("{SERVERS}/{id}/loeschen"),
-        format!("{SERVERS}/{id}/standard"),
+        format!("{SENDERS}/{sender}/default"),
+        format!("{SENDERS}/{sender}/delete"),
+        format!("{SENDERS}/{sender}"),
     ] {
         let r = e.post(Some(&admin), &path, server_body(json!({}))).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
     }
     // Choosing the server of the own newsletter and sending a test mail over it is allowed.
-    e.post(Some(&admin), ASSIGNMENT, json!({"mailserver": id}))
-        .await
-        .ok();
+    e.post(
+        Some(&admin),
+        ASSIGNMENT,
+        json!({"sender": e.sender_for(id).await}),
+    )
+    .await
+    .ok();
     e.post(Some(&admin), &format!("{SERVERS}/{id}/test"), json!({}))
         .await
         .ok();
@@ -2187,7 +2232,11 @@ async fn only_the_operator_manages_servers_and_others_never_see_access_data() {
         "versand@example.test"
     );
     let r = e
-        .post(Some(&admin), ASSIGNMENT, json!({"mailserver": 999_999}))
+        .post(
+            Some(&admin),
+            ASSIGNMENT,
+            json!({"sender": e.sender_for(999_999).await}),
+        )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     // The operator sees the details, but never the password.
@@ -2201,38 +2250,52 @@ async fn only_the_operator_manages_servers_and_others_never_see_access_data() {
 }
 
 #[tokio::test]
-async fn neither_the_default_nor_an_assigned_server_can_be_deleted() {
+async fn a_server_with_senders_cannot_be_deleted() {
     let e = env().await;
     let chef = e.chef().await;
     let two = e.kunde(&chef, "Beispielverein").await;
-    let first = entry(&e.get(Some(&chef), SERVERS).await.ok(), "Praxis")["id"].clone();
     let id = e
         .post(Some(&chef), SERVERS, server_body(json!({})))
         .await
         .ok()["id"]
         .as_u64()
         .unwrap();
-    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"mailserver": id}))
+    let sender = e.sender_for(id).await;
+    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"sender": sender}))
         .await
         .ok();
+    // A server senders go out over: the message names them.
     let r = e
         .post(Some(&chef), &format!("{SERVERS}/{id}/loeschen"), json!({}))
         .await;
     assert!(r.status.is_client_error(), "{}", r.body);
-    assert!(r.body.contains("Beispielverein"), "{}", r.body);
+    assert!(r.body.contains("versand@example.test"), "{}", r.body);
+    // A sender a newsletter chose, and the default, cannot be deleted either.
     let r = e
         .post(
             Some(&chef),
-            &format!("{SERVERS}/{first}/loeschen"),
+            &format!("{SENDERS}/{sender}/delete"),
             json!({}),
         )
         .await;
     assert!(r.status.is_client_error(), "{}", r.body);
+    assert!(r.body.contains("Beispielverein"), "{}", r.body);
+    let default = e.get(Some(&chef), SENDERS).await.ok()["senders"][0]["id"].clone();
+    let r = e
+        .post(
+            Some(&chef),
+            &format!("{SENDERS}/{default}/delete"),
+            json!({}),
+        )
+        .await;
     assert!(r.body.contains("Standard"), "{}", r.body);
+    e.post(Some(&chef.bei(two)), ASSIGNMENT, json!({"sender": null}))
+        .await
+        .ok();
     e.post(
-        Some(&chef.bei(two)),
-        ASSIGNMENT,
-        json!({"mailserver": null}),
+        Some(&chef),
+        &format!("{SENDERS}/{sender}/delete"),
+        json!({}),
     )
     .await
     .ok();
@@ -2277,11 +2340,20 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     let (failed, text) = werkzeug(
         &s,
         Some(admin.id),
+        "sender_assign",
+        json!({"address": "versand@example.test"}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    // The mail server is no longer chosen directly.
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
         "mail_server_assign",
         json!({"name": "Sammelpost"}),
     )
     .await;
-    assert!(!failed, "{text}");
+    assert!(failed, "{text}");
     let (failed, text) = werkzeug(&s, Some(admin.id), "mail_servers", json!({})).await;
     assert!(!failed, "{text}");
     assert!(text.contains("Sammelpost"), "{text}");
@@ -2298,16 +2370,16 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     let (failed, text) = werkzeug(
         &s,
         Some(admin.id),
-        "mail_server_default",
-        json!({"name": "Sammelpost"}),
+        "sender_default",
+        json!({"address": "versand@example.test"}),
     )
     .await;
     assert!(failed, "{text}");
     let (failed, text) = werkzeug(
         &s,
         boss,
-        "mail_server_default",
-        json!({"name": "Sammelpost"}),
+        "sender_default",
+        json!({"address": "versand@example.test"}),
     )
     .await;
     assert!(!failed, "{text}");
@@ -2325,7 +2397,7 @@ async fn the_assistant_has_the_same_ways_and_rights() {
     let (failed, text) = werkzeug(
         &s,
         Some(admin.id),
-        "mail_server_assign",
+        "sender_assign",
         json!({"default": true}),
     )
     .await;
@@ -2335,6 +2407,14 @@ async fn the_assistant_has_the_same_ways_and_rights() {
         boss,
         "mail_server_delete",
         json!({"name": "Sammelpost"}),
+    )
+    .await;
+    assert!(failed && text.contains("versand@example.test"), "{text}");
+    let (failed, text) = werkzeug(
+        &s,
+        boss,
+        "sender_delete",
+        json!({"address": "versand@example.test"}),
     )
     .await;
     assert!(failed && text.contains("Standard"), "{text}");
@@ -2350,9 +2430,13 @@ async fn used_server(e: &Env, chef: &Wer) -> (u64, Wer, Value) {
         .ok()["id"]
         .as_u64()
         .unwrap();
-    e.post(Some(&who), ASSIGNMENT, json!({"mailserver": id}))
-        .await
-        .ok();
+    e.post(
+        Some(&who),
+        ASSIGNMENT,
+        json!({"sender": e.sender_for(id).await}),
+    )
+    .await
+    .ok();
     sqlx::query(
         "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
          VALUES (?, 'leser@example.test', 'subscribed', 'test', 'tok-leser')",
@@ -2519,35 +2603,6 @@ async fn an_outage_of_the_chosen_server_names_the_affected_send_and_the_reason()
     );
 }
 
-#[tokio::test]
-async fn the_assistant_switches_a_used_server_only_after_a_test_mail() {
-    let e = env().await;
-    let chef = e.chef().await;
-    used_server(&e, &chef).await;
-    let s = newsletter::mcp::Server {
-        store: e.st.clone(),
-        mailer: e.mail.clone(),
-        settings: settings(PUBLIC),
-        pruefadressen: vec![],
-        rueckmeldung: vec![],
-        import_dir: None,
-        installation: {
-            let i = Installation::neu(false, vec![], TrustedProxies::default());
-            i.interne_ziele_erlauben(true);
-            i
-        },
-        key: test_schluessel(),
-    };
-    *e.mail.down.lock().unwrap() = Some("127.0.0.1".into());
-    let change = json!({"name": "Sammelpost", "sender_address": "neu@example.test"});
-    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_save", change.clone()).await;
-    assert!(failed && text.contains("Nicht gespeichert"), "{text}");
-    *e.mail.down.lock().unwrap() = None;
-    let (failed, text) = werkzeug(&s, Some(chef.id), "mail_server_save", change).await;
-    assert!(!failed, "{text}");
-    assert_eq!(e.mail_an("chef@example.test").await.0, "neu@example.test");
-}
-
 // ---------------------------------------------------------------- Connection and DNS check of a mail server (535C313E)
 
 fn check_server(port: u16) -> Value {
@@ -2556,9 +2611,28 @@ fn check_server(port: u16) -> Value {
         "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0})
 }
 
+/// Sets the DKIM way of the sender created along with `server` (as the operator) and checks its DNS entries.
+async fn sender_check(e: &Env, chef: &Wer, who: &Wer, server: u64, dkim: Value) -> Resp {
+    let sender = e.sender_for(server).await;
+    if !dkim.is_null() {
+        let mut body = json!({"name": "Beispielpraxis", "address": "post@example.test", "mail_server": server});
+        body.as_object_mut()
+            .unwrap()
+            .extend(dkim.as_object().unwrap().clone());
+        let r = e
+            .post(Some(chef), &format!("{SENDERS}/{sender}"), body)
+            .await;
+        if !r.status.is_success() {
+            return r;
+        }
+    }
+    e.post(Some(who), &format!("{SENDERS}/{sender}/check"), json!({}))
+        .await
+}
+
 fn part(report: &Value, list: &str, id: &str) -> Value {
     let list = if list == "records" {
-        &report["dns"]["records"]
+        &report["records"]
     } else {
         &report["steps"]
     };
@@ -2615,35 +2689,149 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
         "a check must not send: {sent}"
     );
 
-    assert_eq!(r["dns"]["domain"], "example.test");
+    assert!(
+        r.get("dns").is_none(),
+        "the DNS entries are the sender's: {r}"
+    );
+
+    // The DNS entries of the sender's domain, each with the value to copy (card CE415332).
+    let w = chef.bei(1);
+    let r = sender_check(&e, &chef, &w, id, Value::Null).await.ok();
+    assert_eq!(r["domain"], "example.test");
     // The record does not name the server: present, but not proven to allow it.
-    assert_eq!(part(&r, "records", "spf")["status"], "unknown", "{r}");
+    let spf = part(&r, "records", "spf");
+    assert_eq!(spf["status"], "unknown", "{r}");
+    assert_eq!(spf["entry"]["value"], "v=spf1 mx a:127.0.0.1 -all", "{r}");
     assert_eq!(part(&r, "records", "mx")["status"], "ok", "{r}");
+    assert_eq!(part(&r, "records", "mx")["optional"], true, "{r}");
     let dmarc = part(&r, "records", "dmarc");
     assert_eq!(dmarc["status"], "missing", "{r}");
     assert_eq!(dmarc["entry"]["type"], "TXT");
     assert_eq!(dmarc["entry"]["name"], "_dmarc.example.test");
-    assert_eq!(dmarc["entry"]["value"], "v=DMARC1; p=none");
-    // Without the selector the DKIM key cannot be found: unknown, not reported as missing.
+    assert_eq!(
+        dmarc["entry"]["value"],
+        "v=DMARC1; p=none; rua=mailto:post@example.test"
+    );
+    // Without the selector the provider's key cannot be found: unknown, not reported as missing.
     assert_eq!(part(&r, "records", "dkim")["status"], "unknown", "{r}");
     // No name that could not be entered anywhere.
     assert!(part(&r, "records", "dkim")["entry"].is_null(), "{r}");
     assert!(!r.to_string().contains("<selector>"), "{r}");
+    assert_eq!(r["status"]["state"], "incomplete", "{r}");
+    assert_eq!(
+        r["status"]["missing"],
+        json!(["SPF", "DKIM", "DMARC"]),
+        "{r}"
+    );
+    // The list shows the stored state without asking the DNS again.
+    let list = e.get(Some(&w), SENDERS).await.ok();
+    let mine = list["senders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["address"] == "post@example.test")
+        .cloned()
+        .unwrap();
+    assert_eq!(mine["status"]["state"], "incomplete", "{list}");
 
-    let r = e
-        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "post"}))
-        .await
-        .ok();
+    let provider = |selector: &str| json!({"dkim_mode": "provider", "dkim_selector": selector});
+    let r = sender_check(&e, &chef, &w, id, provider("post")).await.ok();
     assert_eq!(part(&r, "records", "dkim")["status"], "ok", "{r}");
-    let r = e
-        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "weg"}))
+    let r = sender_check(&e, &chef, &w, id, provider("weg")).await.ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "missing", "{r}");
+    let r = sender_check(&e, &chef, &w, id, provider("a b")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+#[tokio::test]
+async fn an_own_key_shows_its_entry_and_only_exactly_that_key_is_right() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (port, _) = fake_net::smtp(false).await;
+    let server = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let created = e
+        .post(
+            Some(&chef),
+            SENDERS,
+            json!({"name": "Beispielverein", "address": "post@verein.example.test", "mail_server": server,
+                   "dkim_mode": "own"}),
+        )
         .await
         .ok();
-    assert_eq!(part(&r, "records", "dkim")["status"], "missing", "{r}");
-    let r = e
-        .post(Some(&chef.bei(1)), &path, json!({"dkim_selector": "a b"}))
-        .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let sender = created["id"].as_u64().unwrap();
+    let check = format!("{SENDERS}/{sender}/check");
+    e.installation.dns_server(Some(fake_net::dns(&[]).await));
+    let r = e.post(Some(&chef.bei(1)), &check, json!({})).await.ok();
+    let dkim = part(&r, "records", "dkim");
+    assert_eq!(dkim["status"], "missing", "{r}");
+    let name = format!("nl{sender}._domainkey.verein.example.test");
+    assert_eq!(dkim["entry"]["name"], name, "{r}");
+    let value = dkim["entry"]["value"].as_str().unwrap().to_string();
+    assert!(value.starts_with("v=DKIM1; k=rsa; p=MII"), "{value}");
+    // The private key never leaves the program.
+    assert!(!r.to_string().contains("PRIVATE"), "{r}");
+    let detail = e.get(Some(&chef), &format!("{SENDERS}/{sender}")).await;
+    assert!(
+        !detail.body.contains("PRIVATE") && !detail.body.contains("private"),
+        "{}",
+        detail.body
+    );
+
+    // Everything published: the domain is ready.
+    let txt_name = format!("TXT {name}");
+    let own = [value.as_str()];
+    let all: Vec<(&str, &[&str])> = vec![
+        ("TXT verein.example.test", &["v=spf1 ip4:127.0.0.1 -all"]),
+        ("TXT _dmarc.verein.example.test", &["v=DMARC1; p=none"]),
+        (txt_name.as_str(), &own),
+    ];
+    e.installation.dns_server(Some(fake_net::dns(&all).await));
+    let r = e.post(Some(&chef.bei(1)), &check, json!({})).await.ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "ok", "{r}");
+    assert_eq!(r["status"]["state"], "ready", "{r}");
+    assert_eq!(r["status"]["missing"], json!([]), "{r}");
+
+    // Another key under our name is wrong, not „in Ordnung“.
+    let other = "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAother";
+    let other = [other];
+    let wrong: Vec<(&str, &[&str])> = vec![(txt_name.as_str(), &other)];
+    e.installation.dns_server(Some(fake_net::dns(&wrong).await));
+    let r = e.post(Some(&chef.bei(1)), &check, json!({})).await.ok();
+    assert_eq!(part(&r, "records", "dkim")["status"], "failed", "{r}");
+
+    // Switching to the provider's key deletes the own key; switching back makes a new one.
+    let body = |mode: &str| {
+        json!({"name": "Beispielverein", "address": "post@verein.example.test",
+        "mail_server": server, "dkim_mode": mode})
+    };
+    e.post(
+        Some(&chef),
+        &format!("{SENDERS}/{sender}"),
+        body("provider"),
+    )
+    .await
+    .ok();
+    let key: Option<String> =
+        sqlx::query_scalar("SELECT dkim_private_key FROM senders WHERE id = ?")
+            .bind(sender)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert!(key.is_none());
+    e.post(Some(&chef), &format!("{SENDERS}/{sender}"), body("own"))
+        .await
+        .ok();
+    let r = e.post(Some(&chef.bei(1)), &check, json!({})).await.ok();
+    assert_ne!(
+        part(&r, "records", "dkim")["entry"]["value"],
+        value.as_str(),
+        "{r}"
+    );
 }
 
 #[tokio::test]
@@ -2657,7 +2845,7 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
         .ok()["id"]
         .as_u64()
         .unwrap();
-    let path = format!("{SERVERS}/{id}/check");
+    let w = chef.bei(1);
     let others: &[(&str, &[&str])] = &[
         ("MX example.test", &["10 mx.example.test"]),
         ("A mx.example.test", &["127.0.0.1"]),
@@ -2689,11 +2877,17 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
         let mut table = vec![("TXT example.test", value)];
         table.extend_from_slice(others);
         e.installation.dns_server(Some(fake_net::dns(&table).await));
-        let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
+        let r = sender_check(&e, &chef, &w, id, Value::Null).await.ok();
         let spf = part(&r, "records", "spf");
         assert_eq!(spf["status"], status, "{record}: {spf}");
-        // Whatever is not in order says what to enter.
-        assert_eq!(spf["entry"].is_null(), status == "ok", "{record}: {spf}");
+        // Every row says what to enter: the present record, with the server added if it is not named.
+        let value = spf["entry"]["value"].as_str().unwrap();
+        assert!(value.starts_with("v=spf1"), "{record}: {spf}");
+        assert_eq!(
+            value == record,
+            status == "ok" || record.contains("a:127.0.0.1"),
+            "{record}: {spf}"
+        );
         // An undecided record is described truthfully, also when it excludes the address on purpose.
         if status == "unknown" {
             let message = spf["message"].as_str().unwrap();
@@ -2733,6 +2927,8 @@ async fn the_check_names_the_failing_step_and_the_wrong_records() {
     let sender = part(&r, "steps", "sender");
     assert_eq!(sender["status"], "failed", "{r}");
     assert!(sender["problem"]["advice"].as_str().unwrap().len() > 10);
+    let w = chef.bei(1);
+    let r = sender_check(&e, &chef, &w, id, Value::Null).await.ok();
     assert_eq!(part(&r, "records", "spf")["status"], "warning", "{r}");
     assert_eq!(part(&r, "records", "mx")["status"], "missing", "{r}");
 
@@ -2760,8 +2956,8 @@ async fn the_check_names_the_failing_step_and_the_wrong_records() {
     let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     e.installation
         .dns_server(Some(silent.local_addr().unwrap()));
-    let r = e.post(Some(&chef.bei(1)), &path, json!({})).await.ok();
-    for record in r["dns"]["records"].as_array().unwrap() {
+    let r = sender_check(&e, &chef, &w, id, Value::Null).await.ok();
+    for record in r["records"].as_array().unwrap() {
         assert_eq!(record["status"], "unknown", "{r}");
     }
 }
@@ -2844,13 +3040,22 @@ async fn newsletter_admins_check_servers_without_seeing_access_data() {
     )
     .await;
     assert!(!failed, "{text}");
+    assert!(text.contains("Anmeldung"), "{text}");
+    assert!(!text.contains("127.0.0.1"), "access data shown: {text}");
+    let (failed, text) = werkzeug(
+        &s,
+        Some(admin.id),
+        "sender_dns",
+        json!({"id": e.sender_for(id).await}),
+    )
+    .await;
+    assert!(!failed, "{text}");
     for part in [
-        "Anmeldung",
         "SPF",
         "erlaubt keinem Server",
         "DKIM",
         "DMARC",
-        "v=DMARC1; p=none",
+        "v=DMARC1; p=none; rua=mailto:post@example.test",
     ] {
         assert!(text.contains(part), "{part} missing: {text}");
     }
@@ -3117,4 +3322,28 @@ async fn the_assistant_manages_newsletter_groups_and_asks_before_deleting() {
         .await
         .unwrap();
     assert_eq!(left, 2, "the newsletters stay");
+}
+
+/// A server without a sender has no address to send from: its test mail says what to do instead of failing
+/// somewhere inside (card CE415332).
+#[tokio::test]
+async fn a_server_without_sender_names_the_missing_sender_for_its_test_mail() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let id = e
+        .post(
+            Some(&chef),
+            SERVERS,
+            json!({"bezeichnung": "Leer", "host": "192.0.2.25", "port": 587, "tls": "none", "benutzer": "",
+                "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let r = e
+        .post(Some(&chef), &format!("{SERVERS}/{id}/test"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(r.body.contains("noch keinen Absender"), "{}", r.body);
 }
