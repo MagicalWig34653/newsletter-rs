@@ -228,8 +228,9 @@
     const r = await anfrage('POST', `mailserver/${m.id}/loeschen`);
     laeuft = false;
     loeschFrage = null;
-    meldung = r.status === 200 ? { art: 'ok', text: `„${m.bezeichnung}“ ist gelöscht.` } : { art: 'fehler', text: r.fehler ?? '' };
+    // List first, then the message: the message never stands next to the server it reports as deleted.
     await laden();
+    meldung = r.status === 200 ? { art: 'ok', text: `„${m.bezeichnung}“ ist gelöscht.` } : { art: 'fehler', text: r.fehler ?? '' };
   }
 
   const newsletterNamen = (namen: string[]) => namen.map((n) => `„${n}“`).join(', ');
