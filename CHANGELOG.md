@@ -37,6 +37,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
+- Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
+  wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
+  Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
+  Tag-Auswahl schließt Escape zuerst die Vorschlagsliste. Alte Links mit „zustellbar“ zeigen „Zustellbarkeit: …“.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
