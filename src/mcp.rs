@@ -185,6 +185,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_test"
         | "signup_mail_publish"
         | "signup_mail_reset"
+        | "signup_mail_restore"
         | "signup_mail_welcome" => Some("assistent.versenden"),
         _ => None,
     }
@@ -693,6 +694,7 @@ impl Server {
             "signup_mail_test" => s.signup_mail_test(args, &u, user).await,
             "signup_mail_publish" => s.signup_mail_publish(args, &u, user).await,
             "signup_mail_reset" => s.signup_mail_reset(args, &u, user).await,
+            "signup_mail_restore" => s.signup_mail_restore(args, &u, user).await,
             "signup_mail_welcome" => s.signup_mail_welcome(args, &u, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
