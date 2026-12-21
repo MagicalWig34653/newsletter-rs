@@ -41,8 +41,8 @@
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
-    /** "Text ändern": edit texts right in the mail, for any HTML. */
-    textEdit?: Snippet;
+    /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
+    textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
     footerNote?: string;
@@ -287,7 +287,7 @@
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
-    {#if mode === 'design' || (mode === 'preview' && (!editable || target === 'page'))}
+    {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
@@ -385,7 +385,7 @@
       </div>
     </div>
   {:else if mode === 'text' && textEdit}
-    {@render textEdit()}
+    {@render textEdit(width)}
   {:else if mode === 'html' && editable}
     <div class="grid min-w-0 gap-4 xl:grid-cols-2">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">

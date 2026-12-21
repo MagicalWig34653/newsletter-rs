@@ -264,6 +264,12 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
+        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
+        .route(
+            "/verwaltung/api/versaende/text-edit/apply",
+            post(text_edit::apply),
+        )
+        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
         .route(
             "/verwaltung/page-preview/{token}",
             get(page_preview_document),
@@ -720,6 +726,7 @@ mod people;
 mod signup_mails;
 mod tags;
 mod templates;
+mod text_edit;
 mod ways;
 pub(crate) use ways::way_with_snippet;
 
@@ -3350,26 +3357,9 @@ async fn stored_preview(
     token: &str,
     csp: Option<&'static str>,
 ) -> Response {
-    let jetzt = (a.o.clock)();
-    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
-        Err(e) => return failure("Sitzung lesen", e),
-    };
-    let html: Option<String> = match sqlx::query_scalar(
-        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
-    )
-    .bind(token)
-    .bind(s.benutzer.id)
-    .bind(jetzt.naive_utc())
-    .fetch_optional(a.o.store.pool())
-    .await
-    {
+    let html = match stored_html(a, h, token).await {
         Ok(h) => h,
-        Err(e) => return failure("Vorschau lesen", e),
-    };
-    let Some(html) = html else {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+        Err(r) => return r,
     };
     let mut r = Html(html).into_response();
     let k = r.headers_mut();
@@ -3381,6 +3371,29 @@ async fn stored_preview(
     }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+/// The HTML of a stored preview of the signed-in person (also the marked mail of "Text ändern").
+async fn stored_html(a: &App, h: &HeaderMap, token: &str) -> Result<String, Response> {
+    let jetzt = (a.o.clock)();
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
+        Err(e) => return Err(failure("Sitzung lesen", e)),
+    };
+    let html: Option<String> = match sqlx::query_scalar(
+        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
+    )
+    .bind(token)
+    .bind(s.benutzer.id)
+    .bind(jetzt.naive_utc())
+    .fetch_optional(a.o.store.pool())
+    .await
+    {
+        Ok(h) => h,
+        Err(e) => return Err(failure("Vorschau lesen", e)),
+    };
+    html.ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Nicht gefunden."))
 }
 
 #[derive(Deserialize, Default)]

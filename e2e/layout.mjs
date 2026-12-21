@@ -170,9 +170,13 @@ if (!LAYOUT_REPORT_ONLY) {
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
-    // This draft has pasted HTML: the mail editor opens on its HTML with the preview beside it (card 7B5355B7).
+    // This draft has pasted HTML: the mail editor opens on „Text ändern“ (card 51A9F673) with the mail on screen,
+    // and its HTML has the preview beside it (card 7B5355B7).
     await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
     const wanted = size.height >= 900 ? 298 : 260;
+    const mail = await p.getByRole('region', { name: 'Text ändern' }).locator('iframe').boundingBox();
+    assert.ok(Math.min(mail.y + mail.height, size.height) - mail.y >= wanted, `mail to change not ${wanted} px in view ${at}`);
+    await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
     for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })], ['preview', p.getByRole('region', { name: 'Vorschau' })]]) {
       const box = await part.boundingBox();
       const shown = Math.min(box.y + box.height, size.height) - box.y;
