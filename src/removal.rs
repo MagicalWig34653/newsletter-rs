@@ -124,6 +124,7 @@ pub(crate) async fn wipe_customer(
             "DELETE FROM campaigns WHERE mandant_id = ?",
             "DELETE FROM confirmation_queue WHERE mandant_id = ?",
             "DELETE FROM tag_anmeldungen WHERE mandant_id = ?",
+            "DELETE FROM contact_entries WHERE mandant_id = ?",
             "DELETE FROM former_form_customers WHERE customer_id = ? \
              OR public_id IN (SELECT public_id FROM optin_ways WHERE mandant_id = ?)",
             "DELETE FROM optin_ways WHERE mandant_id = ?",
@@ -358,6 +359,12 @@ pub async fn delete_contacts(
         .bind(crate::store::norm_key(&c.email))
         .execute(&mut *tx)
         .await?;
+        // The entries of an address that never became a contact (no cascade reaches them).
+        sqlx::query("DELETE FROM contact_entries WHERE mandant_id = ? AND email_norm = ?")
+            .bind(st.mandant())
+            .bind(crate::store::norm_key(&c.email))
+            .execute(&mut *tx)
+            .await?;
         // Takes subscriptions, tags, groups, history, proofs and waiting mails with it (cascade).
         // nl-frei: the recipients passed the scope of `kontakte.loeschen` above
         each(&mut tx, &["DELETE FROM contacts WHERE id = ?"], c.id).await?;

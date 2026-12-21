@@ -4387,17 +4387,17 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert!(app.store.contact_by_email(&neu).await.is_err());
     assert_eq!(anzahl(&mut mcp), 0);
 
-    // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
+    // Von Hand gesetzt, danach selbst vorgemerkt: Wer den Newsletter schon bestätigt hat, bekommt keine zweite
+    // Mail (Karte 2C527233), der Nachweis entsteht trotzdem.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
     legacy_hand_tag(&app, &hand, "Kurs").await;
     let r = vormerken(&hand, "198.51.100.81").await;
     assert_eq!(r["ok"], true, "{r}");
-    let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
-    let hand_mail = app.mail_text(&hand_mid).await;
+    assert_eq!(app.mail_count(&hand).await, 0, "no second confirmation");
 
     // Bestätigen wie auf der Seite hinter dem Link.
-    for text in [&mail, &hand_mail] {
+    for text in [&mail] {
         let l = link(text, "/vormerkung/bestaetigen");
         assert!(l.starts_with(&app.base), "{l}");
         assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
@@ -4433,7 +4433,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
     assert_eq!(s, 200, "{p}");
     let v = &p["vormerkungen"][0];
-    assert!(v["confirmed_at"].is_string(), "{p}");
+    // Confirmed the newsletter earlier: the proof is kept, marked as set without a second confirmation.
+    assert_eq!(v["ohne_bestaetigung"], true, "{p}");
     assert_eq!(v["einwilligung_version"], "PLATZHALTER_VERSION", "{p}");
     assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG", "{p}");
     let csv = app
@@ -6935,6 +6936,11 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
         let r = php_treiber("e2e_preregister.php", &args).await;
         assert_eq!(r["ok"], true, "{r}");
+        // The second tag of an address that confirmed the first one gets no further mail (card 2C527233).
+        if n == 1 {
+            assert_eq!(app.mail_count(email).await, 1, "no second confirmation");
+            continue;
+        }
         let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
         let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
         let l = link(&mail, "/vormerkung/bestaetigen");

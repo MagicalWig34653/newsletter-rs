@@ -122,6 +122,15 @@ async fn full_recipient(st: &Store, email: &str, campaign: u64, tag: u64) -> u64
     .execute(st.pool())
     .await
     .unwrap();
+    // An entry of the address before it was a contact (no cascade reaches it).
+    sqlx::query(
+        "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
+         VALUES (1, NULL, ?, 'form', NOW(3))",
+    )
+    .bind(email.to_lowercase())
+    .execute(st.pool())
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, offen, token, einwilligung_version, \
          quelle, signup_at, expires_at) VALUES (1, ?, 'Konzerte', ?, 1, ?, 'v1', 'formular', NOW(3), NOW(3))",
