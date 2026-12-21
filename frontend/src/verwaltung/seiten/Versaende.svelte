@@ -45,7 +45,7 @@
       {#each liste as v (v.id)}
         <li>
           <!-- Zustand rechts neben dem Betreff; am Handy laufen Datum und Zahlen darunter über die ganze Breite. -->
-          <a class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl border p-4 hover:bg-muted sm:items-center" href={href(`/campaigns/${v.id}`)}>
+          <a class="grid grid-cols-[minmax(0,1fr)_auto] list-row items-start gap-x-3 rounded-xl border p-4 sm:items-center" href={href(`/campaigns/${v.id}`)}>
             <span class="min-w-0 font-medium break-words sm:truncate">{v.betreff}</span>
             <span data-testid="zustand" class="inline-flex h-6 items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap sm:row-span-3 {stil[v.status] ?? ''}">{v.zustand}</span>
             <span class="col-span-2 text-xs text-muted-foreground sm:col-span-1">Freigegeben {zeit(v.freigegeben)}{v.fertig ? ` · fertig ${zeit(v.fertig)}` : ''}</span>

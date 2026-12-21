@@ -127,7 +127,7 @@
           </thead>
           <tbody>
             {#each tags as t (t.id)}
-              <tr class="border-t hover:bg-muted/40">
+              <tr class="list-row border-t">
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}

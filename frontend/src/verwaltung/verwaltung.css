@@ -503,6 +503,55 @@
 .platz-puls:nth-child(3n) {
   animation-delay: -1.6s;
 }
+/* One entry of any list: the whole entry (tick area and rounded corners included) turns grey under the pointer. */
+.list-row {
+  transition: background-color 150ms ease;
+}
+@media (hover: hover) {
+  .list-row:hover {
+    background-color: var(--muted);
+  }
+}
+
+/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. */
+html[data-slide] .app-main {
+  view-transition-name: page;
+}
+::view-transition-group(page) {
+  animation: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(page) {
+  animation: 120ms ease-in both page-out-forward;
+}
+::view-transition-new(page) {
+  animation: 200ms ease-out both page-in-forward;
+}
+html[data-slide='back']::view-transition-old(page) {
+  animation-name: page-out-back;
+}
+html[data-slide='back']::view-transition-new(page) {
+  animation-name: page-in-back;
+}
+@keyframes page-in-forward {
+  from { opacity: 0; transform: translateX(28px); }
+}
+@keyframes page-in-back {
+  from { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes page-out-forward {
+  to { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes page-out-back {
+  to { opacity: 0; transform: translateX(28px); }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
