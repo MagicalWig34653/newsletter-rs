@@ -145,6 +145,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("campaign.delete", Area::Drafts, "Entwurf gelöscht"),
     ("versand.aendern", Area::Drafts, "Entwurf geändert"),
     (
+        "versand.version_restore",
+        Area::Drafts,
+        "Frühere Fassung zurückgeholt",
+    ),
+    (
         "campaign.copy",
         Area::Drafts,
         "Versand als Entwurf übernommen",

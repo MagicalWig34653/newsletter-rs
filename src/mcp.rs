@@ -31,7 +31,8 @@ use std::sync::Arc;
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
-1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
+1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf); einzelne \
+Textstellen in einem vorhandenen Entwurf ändert draft_text_replace, ohne das übrige HTML anzufassen. Fotos stehen im HTML als <img src=\"https://…\">. \
 Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
 Satz, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. Schon \
 hochgeladene Bilder zeigt media_list (html je Bild über media_get); media_replace, media_delete und die übrigen \
@@ -167,6 +168,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match current_tool(werkzeug) {
         "bericht"
         | "check_draft"
+        | "draft_versions"
         | "campaign_list"
         | "newsletters"
         | "newsletter_groups"
@@ -191,6 +193,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
         | "anhalten"
@@ -232,6 +235,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_protection_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_version_restore"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -259,12 +263,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
-        | "template_list" => Some("versand.lesen"),
+        | "draft_versions" | "template_list" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "foto_uebernehmen"
         | "media_upload"
@@ -273,6 +278,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_restore_previous"
         | "media_delete"
         | "draft_copy"
+        | "draft_version_restore"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -747,12 +753,15 @@ impl Server {
             "template_delete" => s.template_delete(args, &u, user).await,
             "draft_create_from_template" => s.draft_create_from_template(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
+            "draft_text_replace" => s.draft_text_replace(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
+            "draft_versions" => s.draft_versions(args, &u).await,
+            "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
             "campaign_list" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args, user).await,
@@ -909,27 +918,37 @@ impl Server {
     async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let blocks = a.get("blocks").filter(|v| !v.is_null());
-        let given_html = a["html"].as_str();
-        if blocks.is_none() {
-            if let Some(h) = given_html {
-                fotos_pruefen(h, &self.settings.public_url)?;
+        let text_manual = a["text_manual"].as_bool().unwrap_or(false);
+        let given = match blocks {
+            // With blocks the text version follows them unless the assistant writes its own.
+            Some(_) if !text_manual => a["text"].as_str().unwrap_or_default(),
+            _ => text(a, "text")?,
+        };
+        if let Some(h) = a["html"].as_str() {
+            if blocks.is_some() {
+                return Err("Bitte entweder blocks oder html angeben, nicht beides.".into());
             }
-            text(a, "text")?;
+            fotos_pruefen(h, &self.settings.public_url)?;
         }
-        let accent = self
-            .store
-            .kunde()
-            .await
-            .map_err(|e| e.to_string())?
-            .farbe()
-            .to_string();
-        let content = crate::mail_blocks::content(
-            blocks,
-            a["text"].as_str().unwrap_or_default(),
-            given_html,
-            a["text_manual"].as_bool().unwrap_or(false),
-            &crate::mail_blocks::Context::new(&accent),
-        )?;
+        let content = match blocks {
+            Some(value) => {
+                let list: Vec<crate::mail_blocks::Block> = serde_json::from_value(value.clone())
+                    .map_err(|e| format!("Die Bausteine sind nicht lesbar: {e}"))?;
+                let ctx = self
+                    .store
+                    .mail_context(&list, &self.settings.public_url)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                crate::mail_blocks::content(Some(value), given, None, text_manual, &ctx)?
+            }
+            None => crate::mail_blocks::content(
+                None,
+                given,
+                a["html"].as_str(),
+                true,
+                &Default::default(),
+            )?,
+        };
         let inhalt = content.text.as_str();
         let html = content.html.as_deref();
         // Audience: missing = unchanged, [] = all subscribers, otherwise names or identifiers of tags.
@@ -987,6 +1006,17 @@ impl Server {
                     return Err("Beim angehaltenen Versand bleiben die Empfänger; nur betreff, text und html ändern.".into());
                 }
                 self.store
+                    .keep_version(
+                        id,
+                        crate::draft_versions::Reason::Save {
+                            by: user,
+                            drops_blocks: content.blocks.is_none(),
+                        },
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(|e| meldung(e, id))?;
+                self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
@@ -1010,6 +1040,10 @@ impl Server {
                 id
             }
         };
+        self.store
+            .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+            .await
+            .map_err(|e| meldung(e, id))?;
         if let Some(set) = &choice {
             self.store
                 .set_campaign_tags(id, set)
@@ -1037,6 +1071,62 @@ impl Server {
             message,
             json!({"id": id, "tags_all": bucket_names(&c, "all"), "tags_any": bucket_names(&c, "any"),
                    "tags_none": bucket_names(&c, "none")}),
+        ))
+    }
+
+    /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
+    async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let old = text(a, "old")?;
+        let new = a["new"]
+            .as_str()
+            .ok_or("new fehlt (der neue Wortlaut, leer zum Löschen)")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        // A mail from blocks is built again from them before it goes out: its texts change in the blocks.
+        let (blocks, _) = self
+            .store
+            .campaign_blocks(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if blocks.is_some() {
+            return Err(format!(
+                "Entwurf {id} ist aus Bausteinen gebaut; Texte darin ändert entwurf_speichern mit blocks \
+                 (die Bausteine zeigt draft_read)."
+            ));
+        }
+        let html = c
+            .body_html
+            .as_deref()
+            .filter(|h| !h.trim().is_empty())
+            .ok_or_else(|| {
+                format!("Entwurf {id} hat keine HTML-Fassung; den Text ändert entwurf_speichern.")
+            })?;
+        let html = crate::text_edit::replace(html, old, new)?;
+        let plain = crate::text_edit::replace_in_text(&c.body_text, old, new);
+        let text_changed = plain.is_some();
+        let plain = plain.unwrap_or(c.body_text.clone());
+        self.store
+            .update_campaign(id, &c.subject, &plain, Some(&html))
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        let version = if text_changed {
+            "Die Textfassung ist mitgeändert."
+        } else {
+            "In der Textfassung steht die Stelle nicht wörtlich; sie ist unverändert (bei Bedarf mit entwurf_speichern anpassen)."
+        };
+        Ok((
+            format!(
+                "Entwurf {id}: „{}“ ersetzt durch „{}“. Sonst ist die Mail unverändert. {version} Als Nächstes eine \
+                 Test-Mail senden.",
+                old.trim(),
+                new.trim()
+            ),
+            json!({"id": id, "text_changed": text_changed}),
         ))
     }
 
@@ -1114,6 +1204,70 @@ impl Server {
                 c.subject
             ),
             json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+        ))
+    }
+
+    async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let v = self
+            .store
+            .draft_versions(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let lines: Vec<String> = v
+            .iter()
+            .map(|v| {
+                let when = v
+                    .edited_at
+                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .unwrap_or_else(|| "ohne Zeit".into());
+                let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
+                format!(
+                    "- Fassung {}: {when}, {by}, „{}“: {}",
+                    v.id, v.subject, v.excerpt
+                )
+            })
+            .collect();
+        let text = if lines.is_empty() {
+            format!("Entwurf {id} hat noch keine früheren Fassungen.")
+        } else {
+            format!(
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                lines.join("\n")
+            )
+        };
+        Ok((text, json!({"id": id, "versions": v})))
+    }
+
+    async fn draft_version_restore(
+        &self,
+        a: &Value,
+        umfang: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let version = nummer(a, "version")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        self.store
+            .restore_version(id, version, chrono::Utc::now())
+            .await
+            .map_err(|e| match e {
+                crate::store::StoreError::NotFound => format!(
+                    "Fassung {version} gehört nicht zu Entwurf {id} oder ist nicht mehr da (draft_versions nennt die vorhandenen)."
+                ),
+                e => meldung(e, id),
+            })?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        Ok((
+            format!(
+                "Fassung {version} ist wieder der Inhalt von Entwurf {id}. Der Stand davor liegt als frühere Fassung \
+                 bereit. Vor der Freigabe braucht es eine neue Test-Mail."
+            ),
+            json!({"id": id, "version": version}),
         ))
     }
 
@@ -1519,15 +1673,51 @@ fn werkzeuge() -> Value {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
-                "blocks": {"type": "array", "items": {"type": "object"}, "description": "Optional: der Inhalt als Bausteine statt text/html (Überschrift, Text, Knopf, Hinweis, Trennlinie, Abstand, Bild). Das Programm baut daraus HTML und, wenn text_manual nicht gesetzt ist, die Textfassung. draft_read liefert sie zurück"},
-                "text_manual": {"type": "boolean", "description": "Mit blocks: true = text ist die eigene Textfassung der Person, sonst schreibt das Programm sie aus den Bausteinen"},
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
+                "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}. align: left|center", "items": {"type": "object"}},
+                "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
                 "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
                 "tags_any": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, von denen jede Person mindestens einen haben muss (Fach „Muss mindestens einen haben“)"},
                 "tags_none": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die keine Person haben darf (Fach „Darf keinen haben“). Nur dieses Fach gefüllt = alle Abonnenten ohne diese Tags. Ein Tag steht in höchstens einem Fach"}
             }, "required": ["betreff"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_versions",
+            "title": "Frühere Fassungen",
+            "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
+                            Betreff und Textanfang. Ändert nichts. Zurückholen mit draft_version_restore.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "draft_version_restore",
+            "title": "Frühere Fassung zurückholen",
+            "description": "Macht eine frühere Fassung (Nummer aus draft_versions) wieder zum Inhalt des Entwurfs: Betreff, \
+                            Text, HTML oder Bausteine. Der Stand davor bleibt als frühere Fassung erhalten. Danach ist \
+                            eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "version": {"type": "integer", "description": "Nummer der Fassung aus draft_versions"}
+            }, "required": ["id", "version"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_text_replace",
+            "title": "Textstelle im Entwurf ändern",
+            "description": "Ändert eine Stelle im HTML des Entwurfs wie „Text ändern“ in der Verwaltung, auch in HTML aus \
+                            einem anderen Programm: nur Text oder ein Link-Ziel, Aufbau und Gestaltung bleiben Zeichen für \
+                            Zeichen. Leerzeichen und Zeilenumbrüche zählen als ein Leerzeichen. Die Stelle muss genau \
+                            einmal vorkommen und darf nicht über Hervorhebungen oder Links hinweggehen; sonst wird \
+                            abgelehnt. Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
+                            Danach ist eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "old": {"type": "string", "description": "Bisheriger Wortlaut, so lang wie nötig, damit er nur einmal vorkommt"},
+                "new": {"type": "string", "description": "Neuer Wortlaut als reiner Text (HTML-Zeichen erscheinen als Text); leer löscht die Stelle"}
+            }, "required": ["id", "old", "new"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {

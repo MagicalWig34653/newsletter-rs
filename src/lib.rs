@@ -10,6 +10,7 @@ pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;
 pub mod customer_lifecycle;
+pub mod draft_versions;
 #[cfg(feature = "e2e")]
 pub mod e2e_seed;
 pub mod healthcheck;
@@ -43,6 +44,7 @@ pub mod spam_check;
 pub mod sperre;
 pub mod store;
 pub mod tags;
+pub mod text_edit;
 pub mod theme;
 pub mod versand;
 pub mod verwaltung;

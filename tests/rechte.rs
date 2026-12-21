@@ -2458,6 +2458,12 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("campaign_list", "assistent.lesen", Some("versand.lesen")),
     ("newsletters", "assistent.lesen", None),
     ("check_draft", "assistent.lesen", Some("versand.lesen")),
+    ("draft_versions", "assistent.lesen", Some("versand.lesen")),
+    (
+        "draft_version_restore",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
     // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
     ("people", "assistent.lesen", None),
     ("person_newsletters", "assistent.versenden", None),
@@ -2675,6 +2681,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "signup_mail_welcome",
         "assistent.versenden",
         Some("newsletter.verwalten"),
+    ),
+    (
+        "draft_text_replace",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
     ),
     ("media_list", "assistent.lesen", Some("versand.lesen")),
     ("media_get", "assistent.lesen", Some("versand.lesen")),
