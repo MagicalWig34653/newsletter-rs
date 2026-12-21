@@ -364,7 +364,11 @@ Werkzeuge:
 | `overview` | die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, unzustellbar) und die Reihen der drei Diagramme für `30d`, `12m` oder `all`; die Reihen der Versände nur mit Recht zum Lesen der Versände |
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
-| `foto_uebernehmen` | Foto aus dem Chat über den Download-Link des Anhangs übernehmen; liefert ein fertiges `<img>` für `entwurf_speichern` |
+| `media_upload` | Bild aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und ein fertiges `<img>` für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |
+| `media_list` / `media_get` | Bilder mit Link, Größe, Beschreibung, Abrufen und belegtem Speicher; je Bild die Newsletter, die es zeigen |
+| `media_update` | Beschreibung eines Bildes ändern |
+| `media_replace` / `media_restore_previous` | Datei austauschen (der Link bleibt; bei verschickten Mails nur mit `confirm`) und die frühere Fassung 30 Tage lang zurückholen |
+| `media_delete` | Bild löschen; bei verwendeten Bildern nur mit `confirm` |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | Formulare für Websites auflisten, anlegen oder ändern (mit Code und Einbauort) und löschen |
 | `optin_way_test` / `optin_way_publish` | Testadresse festlegen und nach erfolgreichem Eintrag für alle freischalten |
 | `optin_way_link_address` | Adresse für Bestätigungen je Formular setzen (Standard, Eigene Domain (DNS), Über Ihre Website (SDK)); lesen: `optin_ways` |
@@ -388,15 +392,20 @@ sind Fehler; der Newsletter bleibt dann Entwurf. `freigeben` und `fortsetzen` si
 (`destructiveHint`) markiert. Der Import speichert nur mit dem Code eines Probelaufs mit genau denselben
 Dateien (Inhalt) und Einstellungen.
 
-**Fotos aus dem Chat (Stufe 2):** Schickt die Person im Chat ein Foto, gibt der Assistent `foto_uebernehmen`
-den Download-Link des Anhangs und einen Satz, was zu sehen ist (Alternativtext, Pflicht). Das Programm lädt das
-Foto nur von Ursprüngen aus `NEWSLETTER_FOTO_QUELLEN` (ohne Umleitungen, höchstens 15 MB, 20 s), nimmt JPEG,
-PNG und WebP an, dreht es nach der Exif-Angabe, verkleinert es auf 1200 Pixel Breite und speichert es als JPEG
-neu – ohne Exif-Daten wie Aufnahmeort und Gerät. Abgelegt wird es in der Datenbank (Tabelle `fotos`) und
-öffentlich unter `<öffentliche Adresse>/fotos/<zufall>.jpg` ausgeliefert. Die Antwort enthält ein fertiges
-`<img>` (600 Pixel breit, auf dem Handy so breit wie die Mail), das der Assistent in den HTML-Teil setzt;
-die Test-Mail zeigt das Foto. Fotos, die in keinem Newsletter vorkommen, löscht das Programm nach 7 Tagen;
-Fotos in Newslettern bleiben, weil Mail-Programme sie auch später beim Öffnen laden.
+**Medien (Bilder für Mails):** Unter „Medien“ lädt man Bilder hoch und kopiert ihren festen Link; dasselbe geht
+über den Assistenten. Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
+gedreht, auf 1200 Pixel Breite verkleinert und als JPEG neu gespeichert – ohne Exif-Daten wie Aufnahmeort und
+Gerät. PNG mit Transparenz bleibt PNG, GIF bis 1 MB bleibt unverändert (größere: nur das erste Bild), HEIC wird mit
+einer Anleitung abgelehnt. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
+`<öffentliche Adresse>/media/<zufall>/<dateiname>` erreichbar; in Mails steht die „Adresse in E-Mails“ des Kunden.
+„Ersetzen“ behält den Link und hebt die bisherige Fassung 30 Tage auf. Gelöscht wird nur von Hand; steckt ein Bild in
+einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen Tag zwischenspeichern.
+
+Schickt die Person im Chat ein Foto, gibt der Assistent `media_upload` den Download-Link des Anhangs. Das Programm
+lädt nur von Ursprüngen aus `NEWSLETTER_FOTO_QUELLEN` (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
+vor den Medien (Tabelle `fotos`, Links `/fotos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
+funktionieren weiter. Wer die PHP-Bibliothek auf der eigenen Website nutzt: Die Bibliothek und `newsletter.php` neu
+herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp ankommen.
 
 Andere Bilder gehen weiter als Link auf ein öffentlich erreichbares Bild (`<img src="https://…">`, z. B. aus
 der Mediathek der Website). Eingebettete (`data:`), lokale oder `http://`-Bilder lehnt `entwurf_speichern` mit

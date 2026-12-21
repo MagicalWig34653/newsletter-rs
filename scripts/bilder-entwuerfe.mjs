@@ -62,10 +62,6 @@ const vorschauTab = async (p) => {
   const k = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await k.isVisible()) await k.click();
 };
-const schreibenTab = async (p, name = 'Schreiben') => {
-  const k = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name, exact: true });
-  if (await k.isVisible()) await k.click();
-};
 const VOR = '[aria-labelledby=vorschau-titel]';
 const UMSCHALTER = '[aria-label=Ansicht]';
 const mailBereit = async (p) => {

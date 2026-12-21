@@ -243,7 +243,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/benutzer/{id}/gruppen",
             post(benutzer_gruppen),
         )
-        .route("/verwaltung/api/protokoll", get(protokoll))
+        .route("/verwaltung/api/audit-log", get(audit_log))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -306,6 +306,26 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
+            "/verwaltung/api/customers/{id}/archive",
+            english(post(customers::archive)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/restore",
+            english(post(customers::restore)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/deletion",
+            english(get(customers::deletion)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/delete",
+            english(post(customers::delete)),
+        )
+        .route(
+            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            get(customers::consent_proofs),
+        )
+        .route(
             "/verwaltung/api/installation",
             get(installation_lesen).post(installation_speichern),
         )
@@ -338,6 +358,20 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}/mailserver",
             post(versand_mailserver),
         )
+        .route(
+            "/verwaltung/api/media",
+            get(media::list)
+                .post(media::upload)
+                .layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}", get(media::detail))
+        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route(
+            "/verwaltung/api/media/{id}/replace",
+            post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
+        )
+        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
+        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -593,7 +627,9 @@ macro_rules! koerper {
 mod assign;
 mod assignments;
 mod contact_groups;
+mod customers;
 mod link_address;
+mod media;
 mod people;
 mod tags;
 mod ways;
@@ -646,6 +682,8 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
         "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "paused": s.paused,
+        "operator": s.operator,
     })
 }
 
@@ -747,7 +785,7 @@ pub(crate) async fn passkey_anmelden(
         Err(crate::passkey::Fehler::Abgelehnt(grund)) => {
             tracing::info!(event = "anmelden.abgelehnt", %grund);
             let konto = konto.as_ref().map(|(_, k)| k.as_str());
-            Err(fehlschlag(a, &adresse, konto, besitzer).await)
+            Err(fehlschlag(a, &adresse, konto, besitzer, "Passkey").await)
         }
     }
 }
@@ -758,8 +796,16 @@ async fn fehlschlag(
     adresse: &str,
     konto: Option<&str>,
     user_id: Option<u64>,
+    weg: &str,
 ) -> Anmeldefehler {
     let now = (a.o.clock)();
+    // A known person: the customers see the attempt (the way, never the address). Unknown ones belong to nobody.
+    if let Some(id) = user_id
+        && let Err(e) =
+            benutzer::log_login(&a.o.store, id, None, "anmeldung.fehlgeschlagen", weg, now).await
+    {
+        tracing::error!("Fehlversuch protokollieren: {e}");
+    }
     let adresse_zu = a.sperren.fehlversuch(adresse, crate::sperre::ADRESSE, now);
     if let Some(k) = konto
         && let Some(bis) = a.sperren.fehlversuch(k, crate::sperre::KONTO, now)
@@ -894,10 +940,15 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    if let Err(e) =
-        benutzer::sitzung_geraet(&a.o.store, &token, benutzer::geraet_aus(kennung)).await
-    {
+    let geraet = benutzer::geraet_aus(kennung);
+    if let Err(e) = benutzer::sitzung_geraet(&a.o.store, &token, geraet).await {
         return failure("Gerät der Sitzung merken", e);
+    }
+    let was = format!("Gerät: {geraet}");
+    if let Err(e) =
+        benutzer::log_login(&a.o.store, uid, Some(uid), "anmeldung.erfolg", &was, now).await
+    {
+        return failure("Anmeldung protokollieren", e);
     }
     let s = match benutzer::sitzung(&a.o.store, &token, now).await {
         Ok(Some(s)) => s,
@@ -963,10 +1014,11 @@ async fn anmelden(
 }
 
 async fn abmelden(State(a): St, h: HeaderMap) -> Response {
-    let _s = tor!(a, h, true, None);
+    let s = tor!(a, h, true, None);
     if let Err(e) = benutzer::sitzung_beenden(&a.o.store, &cookie_token(&h)).await {
         return failure("Abmelden", e);
     }
+    log_login_event(&a, &s, "anmeldung.abgemeldet").await;
     let mut r = ok(json!({"ergebnis": "abgemeldet"}));
     if let Some(v) = sitzungs_cookie(&a, "", 0) {
         r.headers_mut().insert(header::SET_COOKIE, v);
@@ -1455,10 +1507,22 @@ async fn konto_sitzungen(State(a): St, h: HeaderMap) -> Response {
     }
 }
 
+/// Writes the event of the own login (sign-out) for the customers of the person; a failure is only logged.
+async fn log_login_event(a: &App, s: &Sitzung, action: &str) {
+    let now = (a.o.clock)();
+    let uid = s.benutzer.id;
+    if let Err(e) = benutzer::log_login(&a.o.store, uid, Some(uid), action, "", now).await {
+        tracing::error!("Anmeldung protokollieren: {e}");
+    }
+}
+
 async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, None);
     match benutzer::geraet_abmelden(&a.o.store, s.benutzer.id, id).await {
-        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Ok(()) => {
+            log_login_event(&a, &s, "anmeldung.sitzung_beendet").await;
+            ok(json!({"ergebnis": "abgemeldet"}))
+        }
         Err(e) => store_fehler("Gerät abmelden", e),
     }
 }
@@ -1466,7 +1530,10 @@ async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>)
 async fn konto_andere_abmelden(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, true, None);
     match benutzer::andere_abmelden(&a.o.store, s.benutzer.id, s.id).await {
-        Ok(()) => ok(json!({"ergebnis": "abgemeldet"})),
+        Ok(()) => {
+            log_login_event(&a, &s, "anmeldung.andere_beendet").await;
+            ok(json!({"ergebnis": "abgemeldet"}))
+        }
         Err(e) => failure("Geräte abmelden", e),
     }
 }
@@ -1925,7 +1992,7 @@ pub(crate) async fn contact_page(
 }
 
 /// Schutz vor Formeln beim Öffnen der CSV in einer Tabellenkalkulation.
-fn csv_feld(s: &str) -> String {
+pub(crate) fn csv_feld(s: &str) -> String {
     let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}")
     } else {
@@ -2612,6 +2679,61 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 // ---------------------------------------------------------------- Versände
 
+/// Who changed a draft last and when; `null` if nothing is recorded.
+fn saved_json(edit: Option<(chrono::NaiveDateTime, Option<String>)>) -> Value {
+    match edit {
+        Some((at, by)) => json!({"at": at.and_utc(), "by": by}),
+        None => Value::Null,
+    }
+}
+
+/// Records the person as the last one to change the draft. The change itself is already stored, so a failure here
+/// is only logged.
+async fn mark_edited(a: &App, s: &Sitzung, st: &crate::store::Store, id: u64) {
+    if let Err(e) = st.mark_edited(id, Some(s.benutzer.id), (a.o.clock)()).await {
+        tracing::error!("Record draft change: {e}");
+    }
+}
+
+/// What the draft view needs after a change: the new revision, who saved, and whether the last test mail still fits.
+async fn draft_state(st: &crate::store::Store, id: u64) -> Result<Value, StoreError> {
+    let revision = versand::fingerprint(&st.campaign(id).await?);
+    let tested: Option<String> =
+        // nl-frei: the caller checked the campaign against the scope (`versand_gate`)
+        sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ?")
+            .bind(id)
+            .fetch_one(st.pool())
+            .await?;
+    Ok(json!({
+        "ergebnis": "gespeichert",
+        "getestet": tested.as_deref() == Some(revision.as_str()),
+        "revision": revision,
+        "saved": saved_json(st.last_edit(id).await?),
+    }))
+}
+
+/// The automatic save writes after every pause in typing; one log entry per person and draft in half an hour says
+/// the same as fifty.
+async fn log_draft_change(a: &App, s: &Sitzung, id: u64) {
+    let since = (a.o.clock)() - chrono::Duration::minutes(30);
+    let last: Result<Option<(Option<u64>, String, chrono::NaiveDateTime)>, _> = sqlx::query_as(
+        "SELECT user_id, action, at FROM audit_log WHERE mandant_id = ? AND object_type = 'campaign' \
+         AND object_id = ? ORDER BY id DESC LIMIT 1",
+    )
+    .bind(s.mandant)
+    .bind(id)
+    .fetch_optional(a.o.store.pool())
+    .await;
+    if let Ok(Some((user, action, at))) = last
+        && user == Some(s.benutzer.id)
+        && action == "versand.aendern"
+        && at.and_utc() > since
+    {
+        return;
+    }
+    log(a, s, "versand.aendern", ("campaign", Some(id)), "").await;
+}
+
 fn versand_json(c: &versand::Campaign) -> Value {
     json!({
         "id": c.id,
@@ -2707,7 +2829,13 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
-    v["getestet"] = json!(getestet.as_deref() == Some(versand::fingerprint(&c).as_str()));
+    let revision = versand::fingerprint(&c);
+    v["getestet"] = json!(getestet.as_deref() == Some(revision.as_str()));
+    v["revision"] = json!(revision);
+    v["saved"] = match st.last_edit(id).await {
+        Ok(e) => saved_json(e),
+        Err(e) => return store_fehler("Letzte Änderung lesen", e),
+    };
     // nl-frei: oben durch `versand_gate` geprüft
     let (label, config, pause_reason): (Option<String>, Option<String>, Option<String>) =
         sqlx::query_as(
@@ -2998,6 +3126,8 @@ struct Entwurf {
     tags: Option<Vec<u64>>,
     /// Several tags: "all" (and) or "any" (or).
     tag_match: Option<String>,
+    /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
+    base: Option<String>,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
@@ -3115,11 +3245,11 @@ fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
         ));
     }
     if let Some(h) = &b.html
-        && !crate::fotos::images_allowed(h, public_url)
+        && !crate::media::images_allowed(h, public_url)
     {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"fehler": crate::fotos::IMAGE_RULE_MESSAGE, "feld": "html"}),
+            json!({"fehler": crate::media::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
     Ok(())
@@ -3153,6 +3283,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     match created {
         Ok(id) => {
+            mark_edited(&a, &s, &st, id).await;
             log(&a, &s, "versand.anlegen", ("campaign", Some(id)), "").await;
             ok(json!({"id": id}))
         }
@@ -3179,25 +3310,62 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         Ok(c) => c,
         Err(r) => return r,
     };
-    if choice.is_some() && matches!(st.campaign(id).await, Ok(c) if c.status == "paused") {
+    let current = match st.campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Entwurf ändern", e),
+    };
+    // Written on an older version: keep what is there and say who changed it.
+    if b.base
+        .as_deref()
+        .is_some_and(|base| base != versand::fingerprint(&current))
+    {
+        return draft_conflict(&st, id).await;
+    }
+    if choice.is_some() && current.status == "paused" {
         return fehler(
             StatusCode::CONFLICT,
             "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
         );
     }
+    let seen = b.base.is_some().then_some(&current);
     let mut saved = st
-        .update_campaign(id, b.betreff.trim(), &b.text, html)
+        .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
         .await;
-    if let (Ok(()), Some((tags, all))) = (&saved, &choice) {
-        saved = st.set_campaign_tags(id, tags, *all).await;
+    if matches!(saved, Ok(true))
+        && let Some((tags, all)) = &choice
+    {
+        saved = st.set_campaign_tags(id, tags, *all).await.map(|()| true);
     }
     match saved {
-        Ok(()) => {
-            log(&a, &s, "versand.aendern", ("campaign", Some(id)), "").await;
-            ok(json!({"ergebnis": "gespeichert"}))
-        }
-        Err(e) => store_fehler("Entwurf ändern", e),
+        Ok(true) => {}
+        Ok(false) => return draft_conflict(&st, id).await,
+        Err(e) => return store_fehler("Entwurf ändern", e),
     }
+    // Saving what is already there is no change: who saved last stays.
+    if !matches!(st.campaign(id).await, Ok(c) if versand::fingerprint(&c) == versand::fingerprint(&current))
+    {
+        mark_edited(&a, &s, &st, id).await;
+        log_draft_change(&a, &s, id).await;
+    }
+    match draft_state(&st, id).await {
+        Ok(state) => ok(state),
+        Err(e) => store_fehler("Entwurf lesen", e),
+    }
+}
+
+async fn draft_conflict(st: &crate::store::Store, id: u64) -> Response {
+    let saved = st
+        .last_edit(id)
+        .await
+        .map(saved_json)
+        .unwrap_or(Value::Null);
+    api(
+        StatusCode::CONFLICT,
+        json!({
+            "fehler": "Der Entwurf wurde inzwischen geändert. Ihre Fassung ist nicht gespeichert.",
+            "conflict": saved,
+        }),
+    )
 }
 
 #[derive(Default, Deserialize)]
@@ -3278,7 +3446,8 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             s,
             h,
             "versand-test",
-            id.to_string(),
+            // Per version: a test mail of the changed draft right after the last one is not a double click.
+            format!("{id}:{}", versand::fingerprint(&c)),
             MailFrage {
                 was: "Test-Mail",
                 inhalt: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
@@ -3537,7 +3706,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let mehrere = match mandanten::liste(&st).await {
+    let mehrere = match mandanten::active(&st).await {
         Ok(l) => l.len() > 1,
         Err(e) => return failure("Kunden lesen", e),
     };
@@ -3912,11 +4081,37 @@ async fn benutzer_gruppen(
     }
 }
 
-async fn protokoll(State(a): St, h: HeaderMap) -> Response {
+/// The audit log of the chosen customer, filtered and in pages.
+async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Query>) -> Response {
     let s = tor!(a, h, false, Some("benutzer.verwalten"));
-    match benutzer::protokoll(&a.o.store.fuer(s.mandant), 200).await {
-        Ok(z) => ok(json!({"zeilen": z})),
-        Err(e) => failure("Protokoll lesen", e),
+    let st = a.o.store.fuer(s.mandant);
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => return fehler(StatusCode::BAD_REQUEST, "Diese Person gibt es nicht."),
+        },
+        None => None,
+    };
+    let mut filter = match q.filter() {
+        Ok(f) => f,
+        Err(e) => return fehler(StatusCode::BAD_REQUEST, &e),
+    };
+    filter.person = person;
+    let object = filter.object.clone();
+    let page = crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await;
+    let object_label = match &object {
+        Some((kind, id)) => crate::audit::object_label(&st, kind, *id).await.map(Some),
+        None => Ok(None),
+    };
+    match (page, crate::audit::choices(&st).await, object_label) {
+        (Ok(page), Ok(filters), Ok(object_label)) => ok(json!({
+            "entries": page.entries,
+            "more": page.more,
+            "total": page.total,
+            "filters": filters,
+            "object_label": object_label,
+        })),
+        (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => failure("Protokoll lesen", e),
     }
 }
 
@@ -4238,6 +4433,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
     match mandanten::liste(&a.o.store).await {
         Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
             "id": m.id, "name": m.name, "kennung": m.kennung,
+            "first": m.id == crate::mailserver::MANDANT,
+            "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
             "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
         })).collect::<Vec<_>>()})),
         Err(e) => failure("Kunden lesen", e),
@@ -4400,7 +4597,7 @@ async fn global_servers_json(a: &App) -> Result<(Value, Value), StoreError> {
         v["customers"] = json!(releases);
         servers.push(v);
     }
-    let customers: Vec<Value> = mandanten::liste(st)
+    let customers: Vec<Value> = mandanten::active(st)
         .await?
         .iter()
         .map(|k| json!({"id": k.id, "name": k.name}))
@@ -4729,8 +4926,12 @@ async fn versand_mailserver(
     let st = a.o.store.fuer(s.mandant);
     match st.campaign_mailserver_setzen(id, b.mailserver).await {
         Ok(()) => {
+            mark_edited(&a, &s, &st, id).await;
             log(&a, &s, "versand.mailserver", ("campaign", Some(id)), "").await;
-            ok(json!({"ergebnis": "gespeichert"}))
+            match draft_state(&st, id).await {
+                Ok(state) => ok(state),
+                Err(e) => store_fehler("Entwurf lesen", e),
+            }
         }
         Err(e) => store_fehler("Mailserver wählen", e),
     }
