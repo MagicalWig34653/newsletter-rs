@@ -3781,7 +3781,15 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             }
         ));
     }
-    match versand::send_test(&st, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
+    let sent = versand::send_test(
+        versand::CodeEntry::DraftField,
+        &st,
+        a.o.mailer.as_ref(),
+        &a.o.versand,
+        id,
+        &an,
+    );
+    match sent.await {
         Ok((_, empfaenger)) => {
             if let Some(k) = klick {
                 k.fertig();

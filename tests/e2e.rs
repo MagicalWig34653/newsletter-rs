@@ -1659,7 +1659,12 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
-    let alter_code = code_aus(&app.mail_text(&mid).await);
+    let test_text = app.mail_text(&mid).await;
+    assert!(
+        test_text.contains("diesen Code im Chat nennen"),
+        "{test_text}"
+    );
+    let alter_code = code_aus(&test_text);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -6595,6 +6600,24 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
         overview["setup_tasks"],
         json!(["assistant_test_address", "report_address"])
     );
+}
+
+/// Card CBE35A29: the test mail from the web UI points to the code field on the draft, there is no chat.
+#[tokio::test]
+async fn test_mail_from_the_web_ui_names_the_code_field() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let subject = format!("Code field {}", unique("n"));
+    let id = app.newsletter(&subject);
+    let (status, result) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("„Code aus der Test-Mail“"), "{text}");
+    assert!(!text.contains("Chat"), "{text}");
+    assert_eq!(code_aus(&text).len(), 6, "{text}");
 }
 
 #[tokio::test]

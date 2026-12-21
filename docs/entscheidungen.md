@@ -2416,3 +2416,9 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
+
+## 2026-12-21 – Test-Mail: Hinweis zum Freigabe-Code je nach Weg (CBE35A29)
+
+- **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
+  beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
+  Verwaltung gibt es keinen Chat.
