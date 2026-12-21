@@ -2160,6 +2160,25 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
   Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
 
+## 2026-12-21 – Drei Fächer für die Tags im Entwurf (Karte 120147AB)
+
+- **Fächer wie auf „Empfänger“:** „Muss alle haben“ (`all`), „Muss mindestens einen haben“ (`any`), „Darf keinen
+  haben“ (`none`). `campaign_tags.bucket` (Migration 0054) hält das Fach; oder wird „mindestens einer“, und wird
+  „alle“, ohne Bedeutungsänderung. **Grund:** Konzept 8, Frage 2; die Regel steht einmal in `versand::audience_condition`.
+- **Alte Speicherung bleibt gültig:** Ein Tag im Fach „mindestens einer“ steht weiter nur in `campaigns.tag_id`, mehrere
+  oder andere Fächer in `campaign_tags` mit `tag_id = 0`. Der Fingerabdruck der Entwurfs (`fingerprint`) schreibt Wahlen,
+  die die alten Spalten ausdrücken konnten, wie bisher; schon getestete Entwürfe bleiben getestet. **Rückweg:** Ein
+  älteres Abbild liest „keiner davon“ als „oder“; Entwürfe mit diesem Fach vor einem Rückschritt prüfen.
+- **Nur „keiner davon“:** alle Abonnenten, außer wer einen dieser Tags trägt. Wer ihn trägt, gehört nicht zur Auswahl
+  und taucht deshalb auch nicht unter „Nicht dabei“ auf.
+- **Schnittstellen:** `tags_all`, `tags_any`, `tags_none` (Verwaltung und Assistent); `tags` mit `tag_match` gilt weiter
+  und wird „mindestens einer“ oder „alle“. Beides zusammen wird abgewiesen. Die Sätze („mit dem Tag …, ohne den Tag …“)
+  kommen vom Server (`audience_sentence`, `tags_label`), die Oberfläche baut keine eigenen.
+- **„Austragen“** nimmt nur Tags aus den ersten beiden Fächern (`campaign_tags.bucket <> 'none'`); wer einen
+  ausgeschlossenen Tag trägt, bekommt die Mail nicht und hat dort nichts zum Austragen.
+- **Auswahl im Entwurf:** Haken je Tag wie bisher; ein ausgewählter Tag hat darunter ein Auswahlfeld mit dem Fach
+  (Start: „Muss mindestens einen haben“). Ein Tag steht in genau einem Fach.
+
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
 - **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
