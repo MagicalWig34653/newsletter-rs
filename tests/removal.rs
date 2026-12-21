@@ -272,6 +272,13 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     }
     run(
         &st,
+        "INSERT INTO media_fetches (media_id, day, fetches, last_at) \
+         SELECT id, CURRENT_DATE, 3, CURRENT_TIMESTAMP(3) FROM media WHERE token = 'own-media'",
+        &[],
+    )
+    .await;
+    run(
+        &st,
         "UPDATE campaigns SET body_html = '<img src=\"/fotos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
          WHERE id = ?",
         &[first_campaign],
@@ -356,4 +363,14 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
             .await
             .unwrap();
     assert_eq!(media, vec![("shared-media".to_string(), 1)]);
+    // The fetch counts of a deleted medium go with it.
+    assert_eq!(
+        count(
+            &st,
+            "SELECT COUNT(*) FROM media_fetches WHERE fetches = ?",
+            3
+        )
+        .await,
+        0
+    );
 }

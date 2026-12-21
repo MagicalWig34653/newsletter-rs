@@ -102,7 +102,7 @@ pub(crate) async fn passwort_anmelden(
     let hash = z.as_ref().and_then(|z| z.passwort_hash.clone());
     if !anmeldung::stimmt(passwort, hash).await {
         tracing::info!(event = "anmelden.abgelehnt", grund = "Passwort");
-        return Err(fehlschlag(a, &adresse, Some(&konto), z.map(|z| z.id)).await);
+        return Err(fehlschlag(a, &adresse, Some(&konto), z.map(|z| z.id), "Passwort").await);
     }
     let Some(z) = z else {
         return Err(Anmeldefehler::Abgelehnt);
@@ -172,7 +172,7 @@ pub(crate) async fn code_anmelden(
         .map_err(Anmeldefehler::Store)?;
     let Some((id, uid, hash)) = offen else {
         let _versuch = gesperrt_pruefen(a, &adresse, "")?;
-        return Err(fehlschlag(a, &adresse, None, None).await);
+        return Err(fehlschlag(a, &adresse, None, None, "Code").await);
     };
     let konto = format!("konto:{uid}");
     let _versuch = gesperrt_pruefen(a, &adresse, &konto)?;
@@ -200,7 +200,7 @@ pub(crate) async fn code_anmelden(
     };
     if !passt {
         tracing::info!(event = "anmelden.abgelehnt", grund = "Code", user_id = uid);
-        return Err(fehlschlag(a, &adresse, Some(&konto), Some(uid)).await);
+        return Err(fehlschlag(a, &adresse, Some(&konto), Some(uid), "Code").await);
     }
     if !anmeldung::vorgang_einloesen(st, id, now)
         .await
@@ -410,7 +410,7 @@ pub(super) async fn zweite_stufe_fuer_link(
         .await
     {
         Ok(true) => Ok(()),
-        Ok(false) => match fehlschlag(a, &adresse, Some(&konto), Some(uid)).await {
+        Ok(false) => match fehlschlag(a, &adresse, Some(&konto), Some(uid), "Code").await {
             e @ Anmeldefehler::Gesperrt { .. } => Err(anmeldefehler(e, FALSCH)),
             _ => Err(am_codefeld("Der Code stimmt nicht.")),
         },
@@ -697,7 +697,7 @@ pub(super) async fn bestaetigen_mit_passwort(
     };
     if !anmeldung::stimmt(passwort, z.passwort_hash).await {
         return Err(falsch(
-            fehlschlag(a, &adresse, Some(&konto), Some(uid)).await,
+            fehlschlag(a, &adresse, Some(&konto), Some(uid), "Bestätigung").await,
         ));
     }
     if z.zweistufig
@@ -706,7 +706,7 @@ pub(super) async fn bestaetigen_mit_passwort(
             .map_err(|e| failure("Code prüfen", e))?
     {
         return Err(falsch(
-            fehlschlag(a, &adresse, Some(&konto), Some(uid)).await,
+            fehlschlag(a, &adresse, Some(&konto), Some(uid), "Bestätigung").await,
         ));
     }
     Ok(())

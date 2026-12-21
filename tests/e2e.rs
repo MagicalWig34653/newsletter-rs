@@ -17,12 +17,16 @@ mod access;
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/audit_log.rs"]
+mod audit_log;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
 mod customer_lifecycle;
 #[path = "e2e_teile/draft_delete.rs"]
 mod draft_delete;
+#[path = "e2e_teile/draft_editor.rs"]
+mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
 #[path = "e2e_teile/mail_blocks.rs"]

@@ -49,7 +49,7 @@ async function mail(to, subject) {
 const h1 = (p, text) => p.locator('h1').filter({ hasText: text }).first().waitFor();
 const stil = (ziel, eigenschaft) => ziel.evaluate((el, e) => getComputedStyle(el)[e], eigenschaft);
 const schriftgroesse = async (ziel) => parseFloat(await stil(ziel, 'fontSize'));
-/** Umschalter oben auf dem Handy (Schreiben bzw. Bericht / Vorschau). */
+/** Umschalter oben auf dem Handy (Inhalt bzw. Bericht / Vorschau). */
 const umschalter = (p, name) => p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name, exact: true });
 
 async function nav(p, name) {
@@ -158,7 +158,7 @@ await vorschau.waitFor();
   assert.ok(v.x >= t.x + t.width - 1, `Vorschau steht nicht rechts neben dem Text (Text ${JSON.stringify(t)}, Vorschau ${JSON.stringify(v)})`);
   assert.ok(v.y >= 0 && v.y < RECHNER.height / 2, `Vorschau beginnt nicht oben (y=${v.y})`);
 }
-assert.equal(await umschalter(p, 'Vorschau').isVisible(), false, 'Umschalter Schreiben/Vorschau auf dem Rechner sichtbar');
+assert.equal(await umschalter(p, 'Vorschau').isVisible(), false, 'Umschalter Inhalt/Vorschau auf dem Rechner sichtbar');
 
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
@@ -212,20 +212,22 @@ await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
 // ---------------------------------------------------------------- Handy 390×844: oben umschalten
 await p.setViewportSize(HANDY);
 {
-  const schreiben = umschalter(p, 'Schreiben');
+  const inhalt = umschalter(p, 'Inhalt');
   const vorschauTab = umschalter(p, 'Vorschau');
-  await schreiben.waitFor();
-  assert.equal(await schreiben.getAttribute('aria-pressed'), 'true');
-  assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Schreiben“ schon da');
-  assert.ok((await vorschauTab.boundingBox()).y < HANDY.height / 2, 'Umschalter nicht oben');
+  await inhalt.waitFor();
+  assert.equal(await inhalt.getAttribute('aria-pressed'), 'true');
+  assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Inhalt“ schon da');
+  // Below the column „Versand“, but on the first screen; a tap brings the chosen view to the top.
+  const tabBox = await vorschauTab.boundingBox();
+  assert.ok(tabBox.y + tabBox.height <= HANDY.height, `Umschalter nicht auf dem ersten Bildschirm (y=${tabBox.y})`);
   await vorschauTab.click();
   await vorschau.waitFor();
   const v = await vorschau.boundingBox();
   assert.ok(v.y < HANDY.height - 100, `Vorschau nach einem Tipp nicht im Bild (y=${v.y})`);
-  assert.equal(await p.getByLabel('Betreff').isVisible(), false, 'Schreibfelder bleiben unter „Vorschau“ stehen');
+  assert.equal(await textfeld.isVisible(), false, 'Schreibfelder bleiben unter „Vorschau“ stehen');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Seite läuft auf dem Handy quer');
-  await schreiben.click();
-  await p.getByLabel('Betreff').waitFor();
+  await inhalt.click();
+  await textfeld.waitFor();
 }
 // Auch bei „Neuer Entwurf“ auf dem Handy.
 await nav(p, 'Entwürfe');
@@ -296,6 +298,12 @@ await p.getByLabel('Betreff').fill(`${betreff} geändert`);
 await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 assert.equal(await erneut.count(), 0);
+// Saved by itself; back to the tested text the test mail counts again, also after a reload.
+const gespeichert = p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ });
+await gespeichert.waitFor();
+await p.getByLabel('Betreff').fill(betreff);
+await gespeichert.waitFor();
+await aktuell(2);
 await p.reload();
 await aktuell(2);
 const code = (await mail(REDAKTION, betreff)).match(/\b(\d{6})\b/)?.[1];
@@ -409,11 +417,14 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
       await p.setViewportSize(size);
       for (const scheme of ['light', 'dark']) {
         await p.emulateMedia({ colorScheme: scheme });
-        if (device === 'handy') await umschalter(p, 'Schreiben').click();
+        // On the phone the assessment is folded away in the column „Versand“.
+        const fold = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
+        if (device === 'handy' && (await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
         await assert_?.();
         assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name}: Seite läuft quer (${device})`);
         // The box starts a little below the sticky header, with the sender line above it.
-        await box.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 170));
+        if (device === 'handy') await box.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 170));
+        else await box.scrollIntoViewIfNeeded();
         // The preview beside the box must be there, not half loaded.
         if (device === 'rechner') {
           await vorschau.locator('iframe, pre').first().waitFor();
@@ -448,9 +459,9 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   // It only warns: the test mail can be sent as usual.
   assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich' }).isEnabled());
 
-  // Unsaved changes: no verdict for something that is not stored.
-  await p.getByLabel('Betreff').fill('Neue Termine im Januar');
-  await box.getByText('Gilt für den gespeicherten Stand. Bitte zuerst speichern.').waitFor();
+  // A change that cannot be saved: no verdict for something that is not stored.
+  await p.getByLabel('Betreff').fill('');
+  await box.getByText('Gilt erst wieder, wenn die letzte Änderung gespeichert ist.').waitFor();
   assert.equal(await box.getByText('Bitte ansehen').count(), 0);
   await shot('2-nicht-gespeichert');
 
@@ -458,7 +469,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   // After the reload of the saved draft the HTML section is closed again.
   if (!(await p.getByLabel('HTML', { exact: true }).isVisible())) await p.getByText('HTML-Fassung (freiwillig)').click();
   await p.getByLabel('HTML', { exact: true }).fill('');
-  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByLabel('Betreff').fill('Neue Termine im Januar');
   await box.getByText('Unauffällig', { exact: true }).waitFor();
   await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
   await shot('3-unauffaellig');
