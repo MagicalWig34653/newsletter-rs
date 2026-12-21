@@ -2165,6 +2165,11 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
 - **Keine Passkey-Bestätigung** für Gruppen in Schritt 1: Sie ändern keine Rechte und keinen Versand. Ab Schritt 2 (Gruppe
   als Ziel eines Zugangs) wird neu entschieden. Das Löschen fragt vorher und nennt die betroffenen Newsletter (MCP: Rückfrage mit Code).
 - **Protokoll:** Anlegen, Umbenennen und Löschen einer Gruppe stehen beim ersten Newsletter, das Zuordnen beim betroffenen Newsletter.
+- **Stilllegen und Löschen (Karte 2599BBF6) heißen jetzt** `newsletter_archive`, `newsletter_restore`, `newsletter_delete`,
+  `newsletter_consent_proofs`, `newsletter_create`; die `customer_*`-Namen gelten als Alias. Auch `media_*`,
+  `signup_protection*` und `audit_log` nehmen den Parameter `newsletter` statt `customer`. Ältere Protokollzeilen mit
+  „Letzter Kunde entfernt“ werden weiter gelesen. Die HTTP-Pfade `…/customers/…` und deutsche Feldnamen bleiben bis zum
+  Aufräum-Schritt (Schritt 5).
 
 ## 2026-12-20 – Abrufe je Medium (Karte 18296090)
 

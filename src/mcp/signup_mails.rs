@@ -293,11 +293,9 @@ fn state_text(v: &Value) -> &'static str {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe der einzige oder der Standard-Newsletter"});
+    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
     let kind = json!({"type": "string", "enum": ["confirm", "welcome"], "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail"});
-    let customer =
-        json!({"type": "string", "description": "Name des Newsletters (siehe newsletters)"});
-    let target = json!({"newsletter": newsletter, "kind": kind, "kunde": customer});
+    let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();
         if let (Some(p), Some(e)) = (p.as_object_mut(), extra.as_object()) {
@@ -311,7 +309,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_mails", "title": "Anmelde-Mails auflisten",
             "description": "Bestätigungs- und Willkommens-Mail je Newsletter, mit Stand (Standardtext, eigener Text, \
                             Änderung offen). Tags haben keine eigenen Mails.",
-            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe alle"}, "kunde": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe alle"}}},
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Anmelde-Mail lesen",
             "description": "Eine Anmelde-Mail: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
@@ -324,7 +322,7 @@ pub(super) fn tools() -> Vec<Value> {
                             Impressum und Datenschutz hängt das Programm selbst an.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile"},
-                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},
+                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},
                 "html": {"type": "string", "description": "Optional: HTML-Fassung"}
             })), "required": ["subject", "text"]},
             "annotations": change(false)}),
@@ -350,7 +348,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_mail_welcome", "title": "Willkommens-Mail an- oder ausschalten",
             "description": "Schaltet die Willkommens-Mail eines Newsletters an oder aus; gilt sofort.",
             "inputSchema": {"type": "object", "properties": {
-                "newsletter": newsletter, "kunde": customer,
+                "newsletter": newsletter,
                 "enabled": {"type": "boolean", "description": "true an, false aus"}
             }, "required": ["enabled"]},
             "annotations": change(false)}),

@@ -49,7 +49,7 @@ impl Area {
             Area::Website => "website",
             Area::People => "people",
             Area::Settings => "settings",
-            Area::Customers => "customers",
+            Area::Customers => "newsletters",
             Area::Logins => "logins",
         }
     }

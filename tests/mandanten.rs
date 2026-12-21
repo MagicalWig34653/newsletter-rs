@@ -3290,7 +3290,7 @@ async fn the_operator_groups_newsletters_and_the_switcher_shows_the_groups() {
         ["Standard", "Beispielverein Süd", "Beispielverein Nord"]
     );
     assert!(l["mandanten"][1]["group"].is_null(), "{l}");
-    let log = e.get(Some(&chef), &format!("{api}/protokoll")).await.ok();
+    let log = e.get(Some(&chef), &format!("{api}/audit-log")).await.ok();
     assert!(log.to_string().contains("newsletter_group.create"), "{log}");
 }
 
