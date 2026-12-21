@@ -399,7 +399,8 @@ async fn audit_log_csv_has_exactly_the_filtered_entries_and_needs_the_right() {
         .v_get(&w, "audit-log/last?object_type=campaign&object_id=999999")
         .await;
     assert_eq!(s, 200, "{last}");
-    assert!(last.is_null(), "{last}");
+    // An object answer, never a bare `null`: the shared client reads `.error` of every body.
+    assert!(last.is_object() && last["who"].is_null(), "{last}");
 
     let nobody = app.verwalter(&["Adresspflege"]).await;
     let (s, ..) = app.audit_csv(&nobody, "").await;

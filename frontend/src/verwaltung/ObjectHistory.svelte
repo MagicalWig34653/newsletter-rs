@@ -14,8 +14,8 @@
     last = null;
     if (!may || !id) return;
     let current = true;
-    void anfrage<{ who: string; at: string } | null>('GET', `audit-log/last?object_type=${type}&object_id=${id}`).then((r) => {
-      if (current && r.status === 200) last = r.daten;
+    void anfrage<{ who?: string; at?: string }>('GET', `audit-log/last?object_type=${type}&object_id=${id}`).then((r) => {
+      if (current && r.status === 200 && r.daten?.who && r.daten.at) last = { who: r.daten.who, at: r.daten.at };
     });
     return () => (current = false);
   });

@@ -4177,7 +4177,7 @@ async fn audit_log_export(
     r
 }
 
-/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; `null` if the log knows nothing.
+/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; an empty object if the log knows nothing.
 async fn audit_log_last(
     State(a): St,
     h: HeaderMap,
@@ -4195,7 +4195,7 @@ async fn audit_log_last(
     let st = a.o.store.fuer(s.mandant);
     match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
         Ok(p) => ok(p.entries.first().map_or(
-            Value::Null,
+            json!({}),
             |e| json!({"who": e.who, "at": e.at, "text": e.text}),
         )),
         Err(e) => store_fehler("Protokoll lesen", e),
