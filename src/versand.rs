@@ -666,6 +666,7 @@ impl Store {
         by: Option<u64>,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
+        // nl-frei: the caller saved this draft after `versand_gate`, the note only follows that save
         sqlx::query(
             "UPDATE campaigns SET edited_at = ?, edited_by = ? WHERE id = ? AND mandant_id = ?",
         )
@@ -684,6 +685,7 @@ impl Store {
         &self,
         id: u64,
     ) -> Result<Option<(NaiveDateTime, Option<String>)>, StoreError> {
+        // nl-frei: the caller read the draft after `versand_gate`; this adds who saved last
         let row: Option<(Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(
             "SELECT c.edited_at, u.name FROM campaigns c LEFT JOIN users u ON u.id = c.edited_by \
              WHERE c.id = ? AND c.mandant_id = ?",
