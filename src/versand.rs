@@ -1715,10 +1715,20 @@ fn check_subject(subject: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Where the reader of a test mail enters the approval code.
+#[derive(Debug, Clone, Copy)]
+pub enum CodeEntry {
+    /// Web UI: the code field on the draft (or on the paused newsletter).
+    DraftField,
+    /// Assistant and local command line: the code is named in the chat.
+    Chat,
+}
+
 /// Sendet den Newsletter als Test an genau eine Adresse; legt keine Sendungen an. Oben in der Mail
 /// stehen ein neuer Freigabe-Code für genau diese Fassung und die Zahl der Empfänger bei Freigabe;
 /// der Abmelde-Link ist durch einen Hinweis ersetzt. Liefert die Fassung und die Empfängerzahl.
 pub async fn send_test(
+    code_entry: CodeEntry,
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
@@ -1803,9 +1813,18 @@ pub async fn send_test(
             audience_phrase(&c, n)
         ),
     };
+    let enter = match code_entry {
+        CodeEntry::Chat => "diesen Code im Chat nennen",
+        CodeEntry::DraftField if paused => {
+            "diesen Code beim angehaltenen Newsletter in das Feld „Code aus der Test-Mail“ eintragen"
+        }
+        CodeEntry::DraftField => {
+            "diesen Code am Entwurf in das Feld „Code aus der Test-Mail“ eintragen"
+        }
+    };
     let hinweis = format!(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
-         Freigabe-Code: {code} – zum {} diesen Code im Chat nennen. Er gilt nur für \
+         Freigabe-Code: {code} – zum {} {enter}. Er gilt nur für \
          genau diese Fassung.\n\
          Der {} unten steht nur im echten Newsletter.",
         if paused {

@@ -1659,7 +1659,12 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
-    let alter_code = code_aus(&app.mail_text(&mid).await);
+    let test_text = app.mail_text(&mid).await;
+    assert!(
+        test_text.contains("diesen Code im Chat nennen"),
+        "{test_text}"
+    );
+    let alter_code = code_aus(&test_text);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -6595,6 +6600,72 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
         overview["setup_tasks"],
         json!(["assistant_test_address", "report_address"])
     );
+}
+
+/// Card CBE35A29: the test mail from the web UI points to the code field on the draft, there is no chat.
+#[tokio::test]
+async fn test_mail_from_the_web_ui_names_the_code_field() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let subject = format!("Code field {}", unique("n"));
+    let id = app.newsletter(&subject);
+    let (status, result) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("„Code aus der Test-Mail“"), "{text}");
+    assert!(!text.contains("Chat"), "{text}");
+    assert_eq!(code_aus(&text).len(), 6, "{text}");
+}
+
+/// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
+#[tokio::test]
+async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn history(app: &App, w: &Verwalter, email: &str) -> Vec<String> {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("empfaenger/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+    let sent = "Bestätigungs-Mail verschickt";
+
+    // Already confirmed: adding again sends nothing.
+    let confirmed = unique("confirmed");
+    app.subscribe(&confirmed).await;
+    let (status, j) = app
+        .v_post(&w, "empfaenger", json!({"email": confirmed}))
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    let h = history(&app, &w, &confirmed).await;
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(!h[0].contains(sent), "{h:?}");
+    assert!(h[0].contains("die Adresse ist schon bestätigt"), "{h:?}");
+
+    // Lock time: the second add right after the first one sends nothing either.
+    let recent = unique("recent");
+    for gesendet in [true, false] {
+        let (status, j) = app.v_post(&w, "empfaenger", json!({"email": recent})).await;
+        assert_eq!(status, 200, "{j}");
+        assert_eq!(j["bestaetigung_gesendet"], gesendet, "{j}");
+        app.wait_for_outbox().await;
+    }
+    let h = history(&app, &w, &recent).await;
+    assert_eq!(h.len(), 2, "{h:?}");
+    assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
+    assert!(!h[1].contains(sent), "{h:?}");
+    assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
 }
 
 #[tokio::test]

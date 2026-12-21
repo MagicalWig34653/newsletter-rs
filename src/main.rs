@@ -323,7 +323,15 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Some("test") => {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
             let mailer = SmtpMailer::new(cfg.schluessel.clone(), installation.clone());
-            versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
+            versand::send_test(
+                versand::CodeEntry::Chat,
+                &store,
+                &mailer,
+                &versand_settings(cfg),
+                id(1)?,
+                to,
+            )
+            .await?;
             eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
         Some("approve") => {
