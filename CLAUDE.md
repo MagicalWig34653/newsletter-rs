@@ -47,6 +47,8 @@
   a browser test
 - `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
   (`docs/bilder/draft-selection/`, not committed), also a browser test
+- `make mail-editor-images` – mail editor in a draft (blocks, image from „Medien“, HTML), all states, 390 px and desktop,
+  light and dark (`docs/bilder/mail-editor/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach

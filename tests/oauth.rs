@@ -570,6 +570,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "contact".to_string(),
             "contacts".to_string(),
             "draft_read".to_string(),
+            "draft_versions".to_string(),
             "groups".to_string(),
             "interessenten".to_string(),
             "mail_server_check".to_string(),

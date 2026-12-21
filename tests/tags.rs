@@ -1720,7 +1720,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     e.st.tag(tag).await.unwrap();
 }
 
-/// Migration 0064: a secret saved for the customer so far moves into every form with Turnstile, not into the others.
+/// Migration 0065: a secret saved for the customer so far moves into every form with Turnstile, not into the others.
 #[tokio::test]
 async fn migration_copies_the_customer_secret_into_forms_with_turnstile() {
     let e = env().await;
@@ -1742,7 +1742,7 @@ async fn migration_copies_the_customer_secret_into_forms_with_turnstile() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    let sql = include_str!("../migrations/0064_form_turnstile_secret.sql");
+    let sql = include_str!("../migrations/0065_form_turnstile_secret.sql");
     sqlx::query(&sql[sql.find("UPDATE").unwrap()..])
         .execute(e.st.pool())
         .await
