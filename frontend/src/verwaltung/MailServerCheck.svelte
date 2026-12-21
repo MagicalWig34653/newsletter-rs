@@ -26,6 +26,8 @@
     skipped: 'border-border bg-muted text-muted-foreground',
   };
   const WORD: Record<Status, string> = { ok: 'in Ordnung', warning: 'bitte prüfen', failed: 'fehlgeschlagen', missing: 'fehlt', unknown: 'offen', skipped: 'übersprungen' };
+  // A missing record is entered, a wrong one changed; an undecided one may already be right.
+  const ENTRY_HEADING: Partial<Record<Status, string>> = { warning: 'Bei der Domain ändern', failed: 'Bei der Domain ändern', unknown: 'Falls nötig, bei der Domain ergänzen' };
 
   let report = $state<Report | null>(null);
   let running = $state(false);
@@ -168,7 +170,7 @@
                 {#each record.found as found (found)}<p class="m-0 mt-1 text-xs break-all text-muted-foreground">Vorhanden: <code>{found}</code></p>{/each}
                 {#if record.entry}
                   <div class="mt-2 rounded-md bg-muted px-3 py-2 text-[13px]">
-                    <p class="m-0 mb-1 font-medium">Bei der Domain eintragen</p>
+                    <p class="m-0 mb-1 font-medium">{ENTRY_HEADING[record.status] ?? 'Bei der Domain eintragen'}</p>
                     <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5">
                       <dt class="text-muted-foreground">Typ</dt><dd class="m-0">{record.entry.type}</dd>
                       {@render value('Name', record.entry.name)}

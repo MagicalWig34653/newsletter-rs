@@ -235,8 +235,8 @@ for (const [modus, geraet] of alle) {
   await p.getByText('alt@example.test, Passwort gespeichert').waitFor();
 
   await geh(p, `/drafts/${entwurf.id}`, 'Neues aus dem Förderverein');
-  await p.getByLabel('Versenden über').waitFor();
-  await p.getByLabel('Versenden über').scrollIntoViewIfNeeded();
+  await p.getByText('Versendet über', { exact: false }).waitFor();
+  await p.getByText('Versendet über', { exact: false }).scrollIntoViewIfNeeded();
   await bild(p, 'newsletter-wahl', modus, geraet, false);
   await p.context().close();
 

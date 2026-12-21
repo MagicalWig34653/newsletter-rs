@@ -276,7 +276,8 @@ const STANDARD = {
   ueberschrift: 'Newsletter',
   einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
   knopf: 'Anmelden',
-  angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter. Zur',
+  // No sentence about a welcome mail: it can be switched off ("Mails an Leser").
+  angemeldet: 'Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter.',
 };
 const VEREIN = {
   base: BASE_TEXTE,
@@ -306,7 +307,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  // Die Frist kommt vom Server (`frist_tage`), wie die in der Mail.
+  // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
   await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
@@ -542,7 +543,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.getByText('Sie erhalten noch:').waitFor();
   await p.getByRole('listitem').filter({ hasText: 'Praxis-Neuigkeiten' }).waitFor();
   await p.getByRole('button', { name: 'Auch von allen anderen Newslettern abmelden' }).click();
-  await p.getByText('Sie erhalten von uns keine Newsletter mehr.').waitFor();
+  await p.getByText('Sie sind jetzt auch von allen anderen Newslettern abgemeldet.').waitFor();
   assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
 
   // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.

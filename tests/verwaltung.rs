@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
     ("POST", "/verwaltung/api/anmelden/passwort"),
@@ -448,6 +449,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/verwaltung/api/assign/targets"),
     ("POST", "/verwaltung/api/assign/preview"),
     ("POST", "/verwaltung/api/assign"),
+    // Mail servers belong to the installation (card 9BF35111).
+    ("POST", "/verwaltung/api/mailserver"),
+    ("POST", "/verwaltung/api/mailserver/{id}"),
+    ("POST", "/verwaltung/api/mailserver/{id}/standard"),
+    ("POST", "/verwaltung/api/mailserver/{id}/loeschen"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -467,6 +473,15 @@ async fn jede_route_genau_ein_recht() {
         e.st.create_campaign("Delete me", "Text", None, e.t())
             .await
             .unwrap();
+    // Two templates: one to read, rename and use, one to delete.
+    let tpl =
+        e.st.template_from_campaign(c, "Vorlage eins", e.t())
+            .await
+            .unwrap();
+    let tpl2 =
+        e.st.template_from_campaign(c, "Vorlage zwei", e.t())
+            .await
+            .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
     let gid = benutzer::gruppen(&e.st)
@@ -476,19 +491,15 @@ async fn jede_route_genau_ein_recht() {
         .find(|g| g.name == "Ziel")
         .unwrap()
         .id;
-    let ms: u64 = sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
     let ms2 =
         e.st.mailserver_anlegen(
-            newsletter::mailserver::MANDANT,
             &newsletter::mailserver::Eingabe {
                 standard: false,
+                // A public test address (RFC 5737): the test mail route checks the target before sending.
                 ..newsletter::mailserver::test_eingabe(
                     "Zweiter",
-                    "127.0.0.1",
-                    1025,
+                    "192.0.2.25",
+                    587,
                     "zweiter@example.test",
                 )
             },
@@ -538,10 +549,6 @@ async fn jede_route_genau_ein_recht() {
         media.push(e.st.add_medium(name, bytes, "", e.t()).await.unwrap().id);
     }
     let (medium, medium2) = (media[0], media[1]);
-    let server = |name: &str| {
-        json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
-               "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
-    };
     let entwurf = json!({"betreff": "Neu", "text": "Hallo"});
     let leer = json!({});
     const OK: StatusCode = StatusCode::OK;
@@ -583,19 +590,24 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
+        ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
-        ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("GET", "/verwaltung/api/templates", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
+        ("POST", "/verwaltung/api/templates/{id}", tpl, "versand.bearbeiten", json!({"name": "Vorlage eins neu"}), OK),
+        ("POST", "/verwaltung/api/templates/{id}/draft", tpl, "versand.bearbeiten", json!({"name": ""}), OK),
+        ("POST", "/verwaltung/api/templates/{id}/delete", tpl2, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/media", 0, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/media/{id}", medium, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/media", 0, "versand.bearbeiten", json!({"filename": "neu.png", "data": PIXEL}), OK),
@@ -646,12 +658,9 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -952,6 +961,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/signup-mails/{key}/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2283,6 +2293,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/verwaltung/api/mailserver/1".into()),
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
         ("POST", "/verwaltung/api/mailserver/1/standard".into()),
+        ("POST", "/verwaltung/api/mailserver/assignment".into()),
         ("POST", "/verwaltung/api/einstellungen".into()),
         ("POST", "/verwaltung/api/installation".into()),
         ("POST", "/verwaltung/api/mandanten".into()),
@@ -2747,6 +2758,70 @@ async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_al
 // Erst „Ja, senden“ (mit Header) führt aus; ein doppelter Klick schickt trotzdem nur eine Mail.
 
 /// Erster Klick: `428`, Angaben zur Mail, und es ist weder etwas angelegt noch verschickt.
+/// The block builder asks the server for the HTML: the same function the mail is built with, with the
+/// customer's accent colour, one piece per block for the canvas and a message naming a broken block.
+#[tokio::test]
+async fn mail_blocks_render_like_the_mail() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let blocks = json!([
+        {"type": "heading", "text": "Sommerfest"},
+        {"type": "button", "label": "Anmelden", "url": "https://example.test/fest"}
+    ]);
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": blocks}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    let parsed = newsletter::mail_blocks::parse(&blocks.to_string()).unwrap();
+    assert_eq!(
+        v["html"],
+        newsletter::mail_blocks::render_html(
+            &parsed,
+            &newsletter::mail_blocks::Context::new("#0054a3")
+        )
+    );
+    assert_eq!(v["text"], newsletter::mail_blocks::render_text(&parsed));
+    assert_eq!(v["parts"].as_array().unwrap().len(), 2);
+    assert!(v["parts"][1].as_str().unwrap().contains(">Anmelden</a>"));
+    assert!(v["error"].is_null(), "{v}");
+
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": [{"type": "divider"}, {"type": "button", "label": "x", "url": "javascript:alert(1)"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = r.json();
+    assert_eq!(v["error"]["index"], 1, "{v}");
+    assert!(
+        v["error"]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Baustein 2 (Knopf)")
+    );
+    // A broken link never reaches the canvas.
+    assert!(
+        !v["parts"][1].as_str().unwrap().contains("javascript:"),
+        "{v}"
+    );
+
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/mail-blocks/render",
+            json!({"blocks": [{"type": "video"}]}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
 async fn mail_frage(e: &Env, w: &Wer, uri: &str, body: Value) -> Value {
     let r = e.post_roh(Some(w), uri, body).await;
     assert_eq!(r.status.as_u16(), 428, "{}: {}", uri, r.body);

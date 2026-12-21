@@ -343,7 +343,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
-    // The mail text moved to the page "Anmelde-Mails" (card DD603CB1).
+    // The mail text moved to the page "Mails an Leser" (cards DD603CB1, 336C5489).
     let r = e
         .post(
             Some(&w),
@@ -356,7 +356,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         r.json()["fehler"]
             .as_str()
             .unwrap()
-            .contains("Anmelde-Mails")
+            .contains("Mails an Leser")
     );
     e.post(
         Some(&w),
@@ -1198,13 +1198,14 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
 async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let e = env().await;
     let w = e.verwalter().await;
-    // Vorgabe: Mail geht raus, die Antwort sagt es.
-    assert_eq!(
-        e.signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
-            .await
-            .ok(),
-        json!({"ergebnis": "danke"})
-    );
+    // Vorgabe: Mail geht raus, die Antwort sagt es (samt Seite „Bitte bestätigen“).
+    let v = e
+        .signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
+        .await
+        .ok();
+    assert_eq!(v["ergebnis"], json!("danke"), "{v}");
+    assert!(v.get("sofort").is_none(), "{v}");
+    assert!(v["page"]["html"].is_string(), "{v}");
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;

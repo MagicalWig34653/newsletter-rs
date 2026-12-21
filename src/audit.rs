@@ -149,6 +149,10 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Drafts,
         "Versand als Entwurf übernommen",
     ),
+    ("template.save", Area::Drafts, "Vorlage gespeichert"),
+    ("template.rename", Area::Drafts, "Vorlage umbenannt"),
+    ("template.delete", Area::Drafts, "Vorlage gelöscht"),
+    ("template.use", Area::Drafts, "Entwurf aus Vorlage angelegt"),
     (
         "versand.mailserver",
         Area::Drafts,
@@ -177,6 +181,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "mailserver.standard",
         Area::MailServers,
         "Mailserver als Standard gewählt",
+    ),
+    (
+        "mailserver.assign",
+        Area::MailServers,
+        "Mailserver des Newsletters gewählt",
     ),
     (
         "mailserver.check",
@@ -286,22 +295,22 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "signup_mail.save",
         Area::Settings,
-        "Anmelde-Mail gespeichert",
+        "Mail oder Seite an Leser gespeichert",
     ),
     (
         "signup_mail.test",
         Area::Settings,
-        "Test-Mail einer Anmelde-Mail geschickt",
+        "Mail oder Seite an Leser geprüft",
     ),
     (
         "signup_mail.publish",
         Area::Settings,
-        "Anmelde-Mail übernommen",
+        "Mail oder Seite an Leser übernommen",
     ),
     (
         "signup_mail.reset",
         Area::Settings,
-        "Anmelde-Mail auf Standard zurückgesetzt",
+        "Mail oder Seite an Leser auf Standard zurückgesetzt",
     ),
     (
         "signup_mail.restore",
@@ -524,6 +533,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "contact_group" => "Empfängergruppe",
         "mailserver" => "Mailserver",
         "media" => "Bild",
+        "template" => "Vorlage",
         "mandant" => "Kunde",
         "newsletter" => "Newsletter",
         "passkey" => "Passkey",
@@ -542,6 +552,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'form' THEN (SELECT name FROM optin_ways WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'contact_group' THEN (SELECT name FROM contact_groups WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
+    WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";
@@ -559,6 +570,7 @@ fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
         "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
         "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
         "media" => (format!("/media/{id}"), "versand.lesen"),
+        "template" => ("/templates".into(), "versand.lesen"),
         "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
         _ => return None,
     })
@@ -613,16 +625,21 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
         "form.link_address" => text.replace("customer default", "Standard des Kunden"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
         a if a.starts_with("signup_mail.") => {
+            // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".
             let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
-            let mail = if key.ends_with("-welcome") {
-                "Willkommens-Mail"
-            } else {
-                "Bestätigungs-Mail"
+            let kind = key
+                .splitn(3, '-')
+                .nth(2)
+                .and_then(crate::signup_mails::Kind::parse);
+            let mail = match kind {
+                Some(k) if k.is_page() => format!("Seite „{}“", k.label()),
+                Some(k) => k.label().to_string(),
+                None => "Mail an Leser".to_string(),
             };
             match state {
                 "an" => format!("{mail} eingeschaltet"),
                 "aus" => format!("{mail} ausgeschaltet"),
-                _ => mail.to_string(),
+                _ => mail,
             }
         }
         _ => text,
@@ -992,6 +1009,23 @@ mod tests {
                 "newsletter-3-welcome: aus"
             ),
             "Willkommens-Mail ausgeschaltet"
+        );
+        // The system mail and the pages of "Mails an Leser" (card 336C5489) are named, not taken for the confirmation mail.
+        assert_eq!(
+            readable(
+                "signup_mail.publish",
+                "newsletter",
+                "newsletter-3-page_confirmed"
+            ),
+            "Seite „Anmeldung bestätigt“"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.save",
+                "newsletter",
+                "newsletter-12-unsubscribe_link"
+            ),
+            "Neuer Abmelde-Link"
         );
     }
 

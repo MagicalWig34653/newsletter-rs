@@ -535,14 +535,6 @@ async fn matrix_versaende_je_newsletter_und_person() {
                 "Matrix"
             };
             assert_eq!(stand().await.subject, betreff, "{}", p.name);
-            let r =
-                w.e.post(
-                    &p.wer,
-                    &format!("{url}/mailserver"),
-                    json!({"mailserver": 1}),
-                )
-                .await;
-            pruefe("versand.bearbeiten", "mailserver", &r);
             let r = w.e.post(&p.wer, &format!("{url}/test"), json!({})).await;
             pruefe("versand.bearbeiten", "test", &r);
 
@@ -1284,7 +1276,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 | "customer_create" | "customer_archive" | "customer_restore"
                 | "customer_delete" | "customer_consent_proofs"
                 | "rights_groups" | "rights_group_edit" | "audit_log"
+                // Templates belong to the customer; the scope filter picks the newsletters.
+                | "draft_create_from_template"
         ) || name.starts_with("mail_server")
+            || name.starts_with("template_")
             || name.starts_with("tag")
             || name.starts_with("group")
             || name.starts_with("optin")
@@ -2584,7 +2579,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     (
-        "mail_server_default",
+        "mail_server_assign",
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
@@ -2594,9 +2589,9 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
-    // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
+    // Mail servers belong to the installation: only the operator manages them, superadmin gate (`tests/mandanten.rs`).
+    ("mail_server_default", "assistent.versenden", None),
     ("mail_server_save", "assistent.versenden", None),
-    ("mail_server_share", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("customer_rename", "assistent.versenden", None),
@@ -2710,6 +2705,28 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "draft_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    ("draft_read", "assistent.lesen", Some("versand.lesen")),
+    ("template_list", "assistent.lesen", Some("versand.lesen")),
+    (
+        "template_save",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_rename",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "draft_create_from_template",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),

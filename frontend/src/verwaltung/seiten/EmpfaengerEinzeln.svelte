@@ -121,13 +121,20 @@
   let wechsel = $state(false);
   let neueEmail = $state('');
   let wechselFehler = $state<string | null>(null);
+  /** The new address was deleted and blocked: it comes in only when the block is lifted on purpose. */
+  let blockedAddress = $state<{ email: string; mayLift: boolean } | null>(null);
 
-  async function adresse(email: string) {
+  async function adresse(email: string, unblock = false) {
     laeuft = true;
     ok = wechselFehler = aktionsfehler = null;
-    const r = await anfrage<{ ergebnis: string; email?: string }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, { email });
+    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, unblock ? { email, unblock: true } : { email });
     laeuft = false;
     if (r.abgebrochen) return;
+    blockedAddress = null;
+    if (r.status === 409 && r.daten.gesperrt) {
+      blockedAddress = { email, mayLift: !!r.daten.darf_aufheben };
+      return;
+    }
     if (r.status === 200) {
       const ersetzt = k?.status === 'pending';
       wechsel = false;
@@ -185,14 +192,14 @@
       <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch neues Vormerken. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
-          <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; }}>Adresse ändern</Button>
+          <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; blockedAddress = null; }}>Adresse ändern</Button>
         {/if}
         {#if app.darf('kontakte.abmelden')}
-          <Button variant="destructive" onclick={() => (frage = true)}>Empfänger abmelden</Button>
+          <Button variant="outline" onclick={() => (frage = true)}>Empfänger abmelden</Button>
         {/if}
       {/if}
       {#if app.darf('kontakte.loeschen')}
-        <DeleteContacts ids={[k.id]} count={1} emails={[k.email]} variant="outline" ondone={removed} />
+        <DeleteContacts ids={[k.id]} count={1} emails={[k.email]} ondone={removed} />
       {/if}
     </div>
   </div>
@@ -348,11 +355,21 @@
         </Dialog.Description>
       </Dialog.Header>
       <Feld id="wechsel-email" titel="Neue E-Mail-Adresse" fehler={wechselFehler}>
-        <Input id="wechsel-email" type="email" autocomplete="off" required bind:value={neueEmail} oninput={() => (wechselFehler = null)} aria-invalid={wechselFehler ? 'true' : undefined} aria-describedby={wechselFehler ? 'wechsel-email-fehler' : undefined} />
+        <Input id="wechsel-email" type="email" autocomplete="off" required bind:value={neueEmail} oninput={() => { wechselFehler = null; blockedAddress = null; }} aria-invalid={wechselFehler ? 'true' : undefined} aria-describedby={wechselFehler ? 'wechsel-email-fehler' : undefined} />
       </Feld>
+      {#if blockedAddress}
+        <Meldung art="warnung">
+          <p class="m-0 font-medium">{blockedAddress.email} wurde gelöscht und gesperrt, damit die Adresse nicht wieder eingetragen wird.</p>
+          <p class="mt-1 mb-0">{blockedAddress.mayLift ? 'Hat die Person selbst darum gebeten, diese Adresse wieder zu nutzen? Dann die Sperre aufheben. Sie bekommt wie immer eine Bestätigungs-Mail.' : 'Die Sperre aufheben darf nur, wer Empfänger löschen darf.'}</p>
+        </Meldung>
+      {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (wechsel = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neueEmail.trim()}>{laeuft ? 'Wird gesendet …' : 'Bestätigungs-Mail senden'}</Button>
+        {#if blockedAddress?.mayLift}
+          <Button type="button" disabled={laeuft} onclick={() => adresse(blockedAddress!.email, true)}>{laeuft ? 'Wird gesendet …' : 'Sperre aufheben und Mail senden'}</Button>
+        {:else}
+          <Button type="submit" disabled={laeuft || !neueEmail.trim() || !!blockedAddress}>{laeuft ? 'Wird gesendet …' : 'Bestätigungs-Mail senden'}</Button>
+        {/if}
       </Dialog.Footer>
     </form>
   </Dialog.Content>

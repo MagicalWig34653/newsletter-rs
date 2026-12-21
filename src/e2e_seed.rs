@@ -222,7 +222,7 @@ async fn apply_changes(
             ..Default::default()
         };
         store
-            .mailserver_anlegen(MANDANT, &server, key, now)
+            .mailserver_anlegen(&server, key, now)
             .await
             .map_err(|e| fail("mail server", &e))?;
     }
