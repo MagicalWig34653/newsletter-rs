@@ -2363,3 +2363,14 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
+
+## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
+
+- **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
+  Zeile (`SELECT … FOR UPDATE`) und speichern Bytes, Angaben und das Verwerfen der Test-Mail gemeinsam; das Aufräumen
+  der früheren Fassungen sperrt, was es löscht. Eine Ablage außerhalb der Datenbank kann nicht zurückrollen und muss
+  alte Dateien bis zum Abschluss behalten.
+- **Grund:** Mit der Speicherschicht (PR #211) waren daraus einzelne Schreibvorgänge geworden; ein Abbruch oder ein
+  zweiter Aufruf konnte eine Fassung zerstören.
+- **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
+  schreibt sie nicht).

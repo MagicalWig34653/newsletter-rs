@@ -680,7 +680,7 @@ async fn md_replace_and_restore_survive_an_abort_and_parallel_calls() {
     let (s, m) = app.upload(&chef, "praxis.jpg", &jpeg(300), "Praxis").await;
     assert_eq!(s, 200, "{m}");
     let id = m["id"].as_u64().unwrap();
-    let url = m["url"].as_str().unwrap().to_string();
+    let url = format!("{}{}", app.base, path_of(m["link"].as_str().unwrap()));
     let call = async |action: &str, body: Value| {
         app.k_post(&chef, 1, &format!("media/{id}/{action}"), body)
             .await
@@ -705,9 +705,9 @@ async fn md_replace_and_restore_survive_an_abort_and_parallel_calls() {
     .execute(app.store.pool())
     .await
     .unwrap();
-    assert_eq!(call("replace", new(500)).await.0, 500);
+    assert_eq!(call("replace", new(500)).await.0, 503);
     assert_eq!(state().await, (400, 300), "aborted replace");
-    assert_eq!(call("restore", json!({})).await.0, 500);
+    assert_eq!(call("restore", json!({})).await.0, 503);
     assert_eq!(state().await, (400, 300), "aborted way back");
     sqlx::raw_sql("DROP TRIGGER abort_media")
         .execute(app.store.pool())

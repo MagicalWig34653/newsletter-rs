@@ -53,6 +53,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Das Fenster „Endgültig löschen“ bei einem schon stillgelegten Newsletter bietet kein „Stilllegen“ mehr an,
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
+### Behoben
+- Medien: Bricht „Ersetzen“ oder „Frühere Fassung zurückholen“ ab oder laufen zwei Aufrufe gleichzeitig, bleibt der
+  alte oder der neue Stand ganz erhalten; keine Fassung geht mehr verloren. Nach einem Rückweg auf ein älteres Abbild
+  stimmen die Dateigrößen beim nächsten Start wieder.
+
 ## [0.17.0] – 2026-12-20
 
 ### Neu

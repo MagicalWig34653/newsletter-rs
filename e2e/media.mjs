@@ -247,10 +247,12 @@ await p.getByText('Die frühere Fassung ist zurück.', { exact: false }).waitFor
 // The way back breaks off half way (the database refuses the last write): picture and previous version stay.
 const served = async () => (await (await p.request.get(address)).body()).toString('base64');
 const beforeAbort = await served();
-sql("CREATE TRIGGER abort_media BEFORE UPDATE ON media FOR EACH ROW BEGIN IF NOT (NEW.replaced_at <=> OLD.replaced_at) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'abort'; END IF; END");
+// The delimiter keeps the client from cutting the trigger at its semicolons.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '--delimiter=//', '-e',
+  "CREATE TRIGGER abort_media BEFORE UPDATE ON media FOR EACH ROW BEGIN IF NOT (NEW.replaced_at <=> OLD.replaced_at) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'abort'; END IF; END"]);
 const refused = p.waitForResponse((r) => r.url().endsWith('/restore') && r.request().method() === 'POST');
 await p.getByRole('button', { name: 'Frühere Fassung zurückholen' }).click();
-assert.equal((await refused).status(), 500);
+assert.equal((await refused).status(), 503);
 sql('DROP TRIGGER abort_media');
 assert.equal(await served(), beforeAbort, 'the picture is unchanged after the broken way back');
 await shoot('media-restore-aborted', { target: p.getByRole('button', { name: 'Frühere Fassung zurückholen' }) });
