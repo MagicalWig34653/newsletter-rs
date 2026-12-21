@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
   import { anfrage } from '../api.svelte';
   import Feld from '../Feld.svelte';
@@ -19,7 +20,10 @@
   let internRelay = $state(false);
   let quellen = $state('');
   let proxys = $state('');
-  // Claude (KI-Hilfe im Mail-Editor): the key is only ever written here, never shown again.
+  // Claude (KI-Hilfe im Mail-Editor), set in its own dialog so the page stays one screen: the key is only ever written
+  // here, never shown again.
+  let claudeOpen = $state(false);
+  let claudeError = $state<string | null>(null);
   let claudeKey = $state('');
   let claudeModel = $state('');
   // A number input binds a number once typed in, so compare as text.
@@ -32,7 +36,6 @@
 
   const installChanged = $derived(!!d && (assistent !== d.assistent_http || internRelay !== d.interne_mailserver || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
   const claudeChanged = $derived(!!d && (claudeKey.trim() !== '' || claudeModel !== d.claude.model || String(claudeLimit).trim() !== String(d.claude.daily_limit)));
-  const geaendert = $derived(installChanged || claudeChanged);
 
   function uebernehmen(daten: Daten) {
     d = daten;
@@ -40,10 +43,20 @@
     internRelay = daten.interne_mailserver;
     quellen = daten.foto_quellen;
     proxys = daten.proxys;
+    resetClaude(daten);
+  }
+
+  function resetClaude(daten: Daten) {
     claudeKey = '';
     claudeModel = daten.claude.model;
     claudeLimit = String(daten.claude.daily_limit);
     askRemove = false;
+    claudeError = null;
+  }
+
+  function openClaude() {
+    if (d) resetClaude(d);
+    claudeOpen = true;
   }
 
   async function laden() {
@@ -54,15 +67,29 @@
   }
   onMount(laden);
 
-  async function removeKey() {
+  // Saves only the Claude settings; the rest of the page keeps what is typed there.
+  async function saveClaude(body: Record<string, unknown>, done: string) {
+    if (!d) return;
     laeuft = true;
-    meldung = null;
-    const r = await anfrage<Daten>('POST', 'installation', { claude_key_remove: true });
+    claudeError = null;
+    const r = await anfrage<Daten>('POST', 'installation', body);
     laeuft = false;
     if (r.status === 200) {
-      uebernehmen(r.daten);
-      meldung = { art: 'ok', text: 'Der Schlüssel ist entfernt. Die KI-Hilfe ist im Mail-Editor gesperrt, bis ein neuer eingetragen ist.' };
-    } else meldung = { art: 'fehler', text: r.fehler ?? '' };
+      d = { ...d, claude: r.daten.claude };
+      resetClaude(d);
+      claudeOpen = false;
+      meldung = { art: 'ok', text: done };
+    } else claudeError = r.fehler ?? '';
+  }
+
+  function submitClaude(e: SubmitEvent) {
+    e.preventDefault();
+    if (!d) return;
+    const body: Record<string, unknown> = {};
+    if (claudeKey.trim() !== '') body.claude_key = claudeKey.trim();
+    if (claudeModel !== d.claude.model) body.claude_model = claudeModel;
+    if (String(claudeLimit).trim() !== String(d.claude.daily_limit)) body.claude_daily_limit = Number(String(claudeLimit).trim());
+    void saveClaude(body, 'Gespeichert. Die KI-Hilfe nutzt die neuen Angaben ab sofort.');
   }
 
   async function speichern(e: SubmitEvent) {
@@ -70,13 +97,12 @@
     if (!d) return;
     laeuft = true;
     meldung = null;
-    // Only what changed goes along, so a Claude change does not touch the rest (and its log entry).
-    const body: Record<string, unknown> = {};
-    if (installChanged) Object.assign(body, { assistent_http: assistent, interne_mailserver: internRelay, foto_quellen: quellen.trim(), proxys: proxys.trim() });
-    if (claudeKey.trim() !== '') body.claude_key = claudeKey.trim();
-    if (claudeModel !== d.claude.model) body.claude_model = claudeModel;
-    if (String(claudeLimit).trim() !== String(d.claude.daily_limit)) body.claude_daily_limit = Number(String(claudeLimit).trim());
-    const r = await anfrage<Daten>('POST', 'installation', body);
+    const r = await anfrage<Daten>('POST', 'installation', {
+      assistent_http: assistent,
+      interne_mailserver: internRelay,
+      foto_quellen: quellen.trim(),
+      proxys: proxys.trim(),
+    });
     laeuft = false;
     if (r.status === 200) {
       uebernehmen(r.daten);
@@ -85,14 +111,19 @@
   }
 </script>
 
-<Kopf titel="Server" text="Einstellungen der ganzen Installation. Texte, Farben und Adressen eines Newsletters stehen unter „Einstellungen“." />
+<!-- „Speichern“ sits in the head so the page stays one screen; it saves the cards below (the AI help has its own dialog). -->
+<Kopf titel="Server" text="Einstellungen der ganzen Installation. Texte, Farben und Adressen eines Newsletters stehen unter „Einstellungen“.">
+  {#snippet aktionen()}
+    {#if d}<Button type="submit" form="server-form" disabled={laeuft || !installChanged}>Speichern</Button>{/if}
+  {/snippet}
+</Kopf>
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
   <Laden form="formular" />
 {:else}
-  <form class="grid max-w-3xl items-start gap-4 lg:max-w-none lg:grid-cols-2" onsubmit={speichern} novalidate>
+  <form id="server-form" class="grid max-w-3xl items-start gap-4 lg:max-w-none lg:grid-cols-2" onsubmit={speichern} novalidate>
     <section class="grid gap-3 rounded-xl border p-5" aria-labelledby="assistent-titel">
       <div>
         <h2 id="assistent-titel" class="text-base">Zugang für den Assistenten</h2>
@@ -129,37 +160,54 @@
       </Feld>
     </section>
 
-    <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="claude-titel" data-testid="claude-settings">
-      <div>
-        <h2 id="claude-titel" class="text-base">KI-Hilfe im Mail-Editor (Claude)</h2>
-        <p class="m-0 text-sm text-muted-foreground">Mit einem Schlüssel von Claude können alle, die Entwürfe bearbeiten dürfen, sich im Mail-Editor Texte vorschlagen lassen. Vorschläge ändern nichts von selbst. An Claude geht nur der Inhalt der Mail, nie eine Empfängeradresse.</p>
+    <section class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border px-5 py-3 lg:col-span-2" aria-labelledby="claude-titel" data-testid="claude-settings">
+      <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+        <h2 id="claude-titel" class="m-0 text-base">KI-Hilfe im Mail-Editor (Claude)</h2>
+        <p class="m-0 text-sm text-muted-foreground" data-testid="claude-state"><strong class="text-foreground">{d.claude.key_set ? 'Schlüssel gespeichert' : 'Noch kein Schlüssel eingetragen'}</strong>{d.claude.key_set ? ` · ${modelNames[d.claude.model] ?? d.claude.model} · ${d.claude.daily_limit} Vorschläge pro Person und Tag` : ' · KI-Hilfe gesperrt'}</p>
       </div>
-      <p class="m-0 text-sm" data-testid="claude-state"><strong>{d.claude.key_set ? 'Schlüssel gespeichert' : 'Noch kein Schlüssel eingetragen'}</strong>{d.claude.key_set ? '. Er wird verschlüsselt abgelegt und nie wieder angezeigt.' : '. Solange er fehlt, ist die KI-Hilfe im Mail-Editor gesperrt.'}</p>
-      <Feld id="claude-key" titel={d.claude.key_set ? 'Neuer Schlüssel (ersetzt den gespeicherten)' : 'Schlüssel von Claude'} hinweis="Aus der Claude-Konsole kopieren (Bereich „API keys“). Er wird nur hier eingegeben und nirgends angezeigt.">
-        <Input id="claude-key" type="password" autocomplete="off" spellcheck={false} bind:value={claudeKey} />
-      </Feld>
-      <Feld id="claude-model" titel="Modell" hinweis="Sonnet ist schneller und günstiger, Opus arbeitet gründlicher.">
-        <select id="claude-model" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={claudeModel}>
-          {#each d.claude.models as m (m)}<option value={m}>{modelNames[m] ?? m}</option>{/each}
-        </select>
-      </Feld>
-      <Feld id="claude-limit" titel="Vorschläge pro Person und Tag" hinweis="Begrenzt die Kosten. Wer das Limit erreicht hat, kann am nächsten Tag wieder fragen.">
-        <Input id="claude-limit" type="number" inputmode="numeric" min="1" max="1000" bind:value={claudeLimit} />
-      </Feld>
-      {#if d.claude.key_set}
-        {#if askRemove}
-          <div class="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 text-sm">
-            <span>Schlüssel wirklich entfernen? Die KI-Hilfe ist dann für alle gesperrt.</span>
-            <Button type="button" size="sm" variant="destructive" disabled={laeuft} onclick={removeKey}>Ja, entfernen</Button>
-            <Button type="button" size="sm" variant="outline" onclick={() => (askRemove = false)}>Abbrechen</Button>
-          </div>
-        {:else}
-          <div><Button type="button" size="sm" variant="outline" onclick={() => (askRemove = true)}>Schlüssel entfernen …</Button></div>
-        {/if}
-      {/if}
+      <Button type="button" variant="outline" onclick={openClaude}>{d.claude.key_set ? 'Ändern …' : 'Einrichten …'}</Button>
     </section>
 
     {#if meldung}<div class="lg:col-span-2"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
-    <div class="lg:col-span-2"><Button type="submit" disabled={laeuft || !geaendert}>Speichern</Button></div>
   </form>
+{/if}
+
+{#if d}
+  <Dialog.Root bind:open={claudeOpen}>
+    <Dialog.Content class="sm:max-w-lg" data-testid="claude-dialog">
+      <Dialog.Header>
+        <Dialog.Title>KI-Hilfe im Mail-Editor (Claude)</Dialog.Title>
+        <Dialog.Description>Mit einem Schlüssel von Claude können alle, die Entwürfe bearbeiten dürfen, sich im Mail-Editor Texte vorschlagen lassen. Vorschläge ändern nichts von selbst. An Claude geht nur der Inhalt der Mail, nie eine Empfängeradresse.</Dialog.Description>
+      </Dialog.Header>
+      <form class="grid gap-4" onsubmit={submitClaude} novalidate>
+        <Feld id="claude-key" titel={d.claude.key_set ? 'Neuer Schlüssel (ersetzt den gespeicherten)' : 'Schlüssel von Claude'} hinweis="Aus der Claude-Konsole kopieren (Bereich „API keys“). Er wird verschlüsselt abgelegt und nirgends wieder angezeigt.">
+          <Input id="claude-key" type="password" autocomplete="off" spellcheck={false} bind:value={claudeKey} />
+        </Feld>
+        <Feld id="claude-model" titel="Modell" hinweis="Sonnet ist schneller und günstiger, Opus arbeitet gründlicher.">
+          <select id="claude-model" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={claudeModel}>
+            {#each d.claude.models as m (m)}<option value={m}>{modelNames[m] ?? m}</option>{/each}
+          </select>
+        </Feld>
+        <Feld id="claude-limit" titel="Vorschläge pro Person und Tag" hinweis="Begrenzt die Kosten. Wer das Limit erreicht hat, kann am nächsten Tag wieder fragen.">
+          <Input id="claude-limit" type="number" inputmode="numeric" min="1" max="1000" bind:value={claudeLimit} />
+        </Feld>
+        {#if d.claude.key_set}
+          {#if askRemove}
+            <div class="flex flex-wrap items-center gap-2 rounded-md bg-muted p-2 text-sm">
+              <span>Schlüssel wirklich entfernen? Die KI-Hilfe ist dann für alle gesperrt.</span>
+              <Button type="button" size="sm" variant="destructive" disabled={laeuft} onclick={() => saveClaude({ claude_key_remove: true }, 'Der Schlüssel ist entfernt. Die KI-Hilfe ist im Mail-Editor gesperrt, bis ein neuer eingetragen ist.')}>Ja, entfernen</Button>
+              <Button type="button" size="sm" variant="outline" onclick={() => (askRemove = false)}>Abbrechen</Button>
+            </div>
+          {:else}
+            <div><Button type="button" size="sm" variant="outline" onclick={() => (askRemove = true)}>Schlüssel entfernen …</Button></div>
+          {/if}
+        {/if}
+        {#if claudeError}<Meldung art="fehler">{claudeError}</Meldung>{/if}
+        <Dialog.Footer>
+          <Button type="button" variant="outline" onclick={() => (claudeOpen = false)}>Abbrechen</Button>
+          <Button type="submit" disabled={laeuft || !claudeChanged}>Speichern</Button>
+        </Dialog.Footer>
+      </form>
+    </Dialog.Content>
+  </Dialog.Root>
 {/if}

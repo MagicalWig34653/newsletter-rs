@@ -2856,3 +2856,7 @@ habe.“
 - **Assistent-Zugang (OAuth):** `ai_assist` braucht den Scope „Im Chat arbeiten“ (`assistent.versenden`), nicht nur
   „ansehen“: Es ruft eine kostenpflichtige fremde API und verbraucht das Tageslimit, und ein Vorschlag ist nur zum Speichern
   nützlich. Grund: ein Token, das nur lesen darf, soll nichts verbrauchen.
+- **Seite „Server“ bleibt ein Bildschirm:** Die KI-Hilfe steht dort als flache Zeile (Zustand, Modell, Limit) mit
+  „Einrichten …“/„Ändern …“; Schlüssel, Modell, Limit und Entfernen liegen im Dialog mit eigenem „Speichern“. Das
+  „Speichern“ der übrigen Karten sitzt im Seitenkopf. Grund: Übersichtsseiten dürfen bei 1280×800 nicht scrollen
+  (Layout-Test); die Karte mit allen Feldern machte die Seite fast 500 px zu hoch.
