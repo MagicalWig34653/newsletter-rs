@@ -57,7 +57,7 @@ const frame = p.frameLocator('iframe[title="Mail zum Ändern"]');
 const place = (text) => frame.locator('[data-edit-text]').filter({ hasText: text });
 const changes = p.getByTestId('text-edit-changes');
 
-async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], show = null) {
+async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], show = null, block = 'center') {
   if (!IMAGES) return;
   const before = p.viewportSize();
   for (const [device, size] of sizes) {
@@ -65,7 +65,7 @@ async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], sho
     await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
     await frame.locator('[data-edit-text]').first().waitFor();
     // The part the picture is about in the middle of the screen.
-    if (show) await show.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    if (show) await show.evaluate((e, block) => e.scrollIntoView({ block }), block);
     for (const scheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: scheme });
       await warte(300);
@@ -98,20 +98,35 @@ assert.equal(await frame.locator('[data-edit-text]').first().getAttribute('conte
 assert.equal(await frame.locator('h1').evaluate((h) => getComputedStyle(h).color), 'rgb(0, 84, 163)', 'mail styles apply');
 assert.equal(await place('ab Montag gelten').evaluate((e) => getComputedStyle(e).whiteSpace), 'normal', 'source line breaks stay invisible');
 assert.notEqual(await frame.locator('html').evaluate((d) => d.ownerDocument.title), 'script ran', 'the mail script never runs');
-await image('text-aendern-offen');
+// The picture starts at the hint above the mail, so the mail itself is in view on the phone too.
+await image('text-aendern-offen', undefined, editRegion, 'start');
 
 // ---------------------------------------------------------------- Type into a text; markup typed in stays text
 const paragraph = place('ab Montag gelten');
 await paragraph.click();
 await p.keyboard.press('ControlOrMeta+A');
-await p.keyboard.press('ControlOrMeta+B'); // no bold: the text stays plain text
+await p.keyboard.press('ControlOrMeta+B'); // no bold: the text stays plain text, and the page says why
+const blocked = p.getByTestId('text-edit-blocked');
+await blocked.filter({ hasText: 'Fett, kursiv' }).waitFor();
+await p.keyboard.press('ControlOrMeta+I');
+await blocked.filter({ hasText: 'Fett, kursiv' }).waitFor();
+assert.equal(await blocked.getAttribute('role'), 'status', 'the reason is read out');
 await p.keyboard.type('Liebe Patientinnen & Patienten, ab Dienstag gelten <b>neue</b> Zeiten: vormittags 8 bis 12 Uhr.');
 await p.keyboard.press('Enter'); // one text stays one text
+await blocked.filter({ hasText: 'Zeilenumbrüche gehen hier nicht' }).waitFor();
 assert.equal(await frame.locator('[data-edit-text] :is(br, div, b, strong, span)').count(), 0, 'neither Enter nor bold adds markup');
 await changes.getByText('Geändert: 1 Text').waitFor();
 await saved();
 // The text version does not have this passage word for word: the page says so.
 await editRegion.getByText('so nicht in der Textfassung').waitFor();
+// Typing again clears the reason for the blocked key.
+await p.keyboard.type(' ');
+await p.keyboard.press('Backspace');
+await blocked.filter({ hasText: /^$/ }).waitFor();
+// The hint leads to the field it names.
+assert.equal(await editRegion.getByText('Feld „Text“').count(), 0, 'the field is called "Textfassung"');
+await editRegion.getByRole('button', { name: 'Zur Textfassung' }).click();
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'text', 'the text version has the focus');
 
 // ---------------------------------------------------------------- Change a heading and take it back
 await place('Sprechstunde im Winter').click();
@@ -136,7 +151,13 @@ await linkField.fill('https://example.test/winter');
 await changes.getByText('Geändert: 1 Text, 1 Link').waitFor();
 await p.getByRole('alert').filter({ hasText: 'keine Link-Adresse' }).waitFor({ state: 'detached' });
 await saved();
-await image('text-aendern-geaendert', undefined, changes);
+// A long address breaks at the edge only, never in the middle of "https".
+assert.equal(
+  await changes.getByRole('listitem').filter({ hasText: 'Link' }).locator('span').first().evaluate((e) => getComputedStyle(e).wordBreak),
+  'normal',
+);
+// The whole list with its hint about the text version in view.
+await image('text-aendern-geaendert', undefined, changes, 'end');
 await p.getByRole('button', { name: 'Fertig' }).click();
 
 // ---------------------------------------------------------------- The test mail shows the new text, the rest unchanged
