@@ -304,6 +304,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Angaben zum Kunden geändert",
     ),
     (
+        "signup_protection.save",
+        Area::Settings,
+        "Anmeldeschutz geändert",
+    ),
+    (
         "installation.einstellungen",
         Area::Settings,
         "Server-Einstellungen geändert",

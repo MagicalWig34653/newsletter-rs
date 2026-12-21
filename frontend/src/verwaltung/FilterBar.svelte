@@ -47,7 +47,7 @@
 
 <Dialog.Root bind:open>
   <Dialog.Content
-    class="max-h-[94dvh] overflow-y-auto sm:max-w-lg max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
+    class="max-h-[94dvh] overflow-y-auto sm:top-[8dvh] sm:max-h-[88dvh] sm:max-w-lg sm:translate-y-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none"
   >
     <Dialog.Header>
       <Dialog.Title>{kind?.name ?? 'Filter hinzufügen'}</Dialog.Title>
@@ -72,13 +72,13 @@
   <div class="flex w-full flex-wrap gap-2">
     {#each kinds as item (item.name)}
       {#if item.keys.some((k) => values[k])}
-        <span class="inline-flex max-w-full items-center rounded-full border bg-muted/50 text-sm">
+        <span class="inline-flex max-w-full items-stretch rounded-2xl border bg-muted/50 text-sm">
           {#if item.fixed}
             <span class="min-w-0 py-2 pl-3 pr-2 font-medium [overflow-wrap:anywhere]">{chip(item)}</span>
           {:else}
-            <button class="min-h-9 min-w-0 rounded-l-full pl-3 pr-2 text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => pick(item)}>{chip(item)}</button>
+            <button class="min-h-9 min-w-0 rounded-l-2xl py-1.5 pl-3 pr-2 text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => pick(item)}>{chip(item)}</button>
           {/if}
-          <button class="grid size-9 shrink-0 place-items-center rounded-full hover:bg-accent" aria-label={item.name + ' entfernen'} onclick={() => remove(item.keys)}><X size={15} /></button>
+          <button class="grid w-9 shrink-0 place-items-center rounded-r-2xl hover:bg-accent" aria-label={item.name + ' entfernen'} onclick={() => remove(item.keys)}><X size={15} /></button>
         </span>
       {/if}
     {/each}
