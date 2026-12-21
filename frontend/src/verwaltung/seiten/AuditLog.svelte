@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { Box, CalendarDays, ChevronDown, Shapes, User, Zap } from '@lucide/svelte';
+  import { ArrowLeft, Box, CalendarDays, ChevronDown, Download, Shapes, User, Zap } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -31,6 +31,14 @@
   /** The filters live in the address, so a filtered log can be linked and „Back“ works. */
   const values = $derived(Object.fromEntries(new URLSearchParams(app.suche)) as Record<string, string>);
   const filtered = $derived(kinds.some((k) => k.keys.some((key) => values[key])));
+  /** Where „Zurück“ leads (an object page that sent us here); only paths inside the administration. */
+  const backPath = $derived(values.back?.startsWith('/') && !values.back.startsWith('//') && values.back_label ? values.back : null);
+  /** The table of exactly what is shown: the same filters, no paging, no „Zurück“. */
+  const csvLink = $derived.by(() => {
+    const q = new URLSearchParams(Object.entries(values).filter(([k]) => kinds.some((x) => x.keys.includes(k))));
+    q.set('kunde', String(app.sitzung?.mandant.id));
+    return `${BASIS}/api/audit-log/export?${q}`;
+  });
 
   let log = $state<Log | null>(null);
   let error = $state<string | null>(null);
@@ -160,7 +168,14 @@
       .join('');
 </script>
 
-<Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Kunden. Ohne Adressen von Empfängern." />
+{#if backPath}
+  <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(backPath)}><ArrowLeft size={16} aria-hidden="true" />Zurück {values.back_label}</a>
+{/if}
+<Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Kunden. Ohne Adressen von Empfängern.">
+  {#snippet actions()}
+    <a class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
+  {/snippet}
+</Kopf>
 
 <div class="mb-3 flex flex-wrap items-center gap-2">
   <FilterBar {kinds} {values} {kind} bind:open {pick} {remove} {chip} offered={() => !!log} description={kind?.name === 'Zeitraum' ? 'Beide Tage zählen mit.' : 'Antippen wählt aus.'}>
