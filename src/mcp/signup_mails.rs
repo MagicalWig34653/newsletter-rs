@@ -1,0 +1,358 @@
+//! Tools for the signup mails (card DD603CB1): the same steps as the page "Anmelde-Mails", through
+//! `signup_mails::service`. Each needs the chat right and `newsletter.verwalten`; test mails go only to the
+//! customer's test addresses.
+
+use super::{Ergebnis, Server, text};
+use crate::rechte::Umfang;
+use crate::signup_mails::service::{self, Ctx};
+use crate::signup_mails::{Kind, Template};
+use serde_json::{Value, json};
+
+impl Server {
+    async fn signup_newsletters(&self, u: &Umfang) -> Result<Vec<u64>, String> {
+        Ok(crate::rechte::newsletter_im_umfang(&self.store, u)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect())
+    }
+
+    /// Which mail: `newsletter` (or the only/standard one) and `kind` confirm or welcome. Tags have none.
+    async fn signup_target(&self, a: &Value, u: &Umfang) -> Result<(u64, Kind), String> {
+        if !a["tag"].is_null() {
+            return Err(
+                "Tags haben keine eigenen Anmelde-Mails; es gibt sie nur je Newsletter (newsletter, kind)."
+                    .into(),
+            );
+        }
+        let kind = Kind::parse(a["kind"].as_str().unwrap_or("confirm"))
+            .ok_or("kind ist confirm oder welcome.")?;
+        Ok((self.newsletter_waehlen(u, a).await?, kind))
+    }
+
+    pub(super) async fn signup_mails(&self, a: &Value, u: &Umfang) -> Ergebnis {
+        let n = self.signup_newsletters(u).await?;
+        let ctx = self.signup_ctx(&n);
+        let mut l = service::list(&ctx).await.map_err(|e| e.to_string())?;
+        // Optional: only one newsletter, chosen like everywhere else.
+        if a.get("newsletter").is_some_and(|v| !v.is_null()) {
+            let only = self.newsletter_waehlen(u, a).await?;
+            l.retain(|m| m["newsletter_id"].as_u64() == Some(only));
+        }
+        let lines: Vec<String> = l
+            .iter()
+            .map(|m| {
+                let state = match m["state"].as_str() {
+                    Some("own") => "eigener Text",
+                    Some("draft") => "Änderung noch nicht übernommen",
+                    _ => "Standardtext",
+                };
+                let off = if m["enabled"] == false {
+                    ", ausgeschaltet"
+                } else {
+                    ""
+                };
+                format!(
+                    "- {} „{}“: {state}{off}",
+                    m["label"].as_str().unwrap_or_default(),
+                    m["name"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        Ok((
+            format!(
+                "Anmelde-Mails:\n{}\nÄndern: signup_mail_save, dann signup_mail_test, dann signup_mail_publish.",
+                lines.join("\n")
+            ),
+            json!({"mails": l}),
+        ))
+    }
+
+    fn signup_ctx<'a>(&'a self, newsletters: &'a [u64]) -> Ctx<'a> {
+        Ctx {
+            store: &self.store,
+            public_url: &self.settings.public_url,
+            newsletters,
+        }
+    }
+
+    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Umfang) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let n = self.signup_newsletters(u).await?;
+        let v = service::read(&self.signup_ctx(&n), newsletter, kind)
+            .await
+            .map_err(|e| e.to_string())?;
+        let current = &v["current"];
+        Ok((
+            format!(
+                "{} „{}“ ({}). Betreff: {}\n\n{}\n\nFeste Teile, die das Programm anhängt: {}",
+                v["label"].as_str().unwrap_or_default(),
+                v["name"].as_str().unwrap_or_default(),
+                state_text(&v),
+                current["subject"].as_str().unwrap_or_default(),
+                current["text"].as_str().unwrap_or_default(),
+                v["fixed_parts"].as_str().unwrap_or_default(),
+            ),
+            v,
+        ))
+    }
+
+    pub(super) async fn signup_mail_save(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let t = Template {
+            subject: text(a, "subject")?.to_string(),
+            text: text(a, "text")?.to_string(),
+            html: a["html"].as_str().map(str::to_string),
+        };
+        let n = self.signup_newsletters(u).await?;
+        let v = service::save(
+            &self.signup_ctx(&n),
+            newsletter,
+            kind,
+            t,
+            "Assistent",
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.protokoll(
+            user,
+            "signup_mail.save",
+            object(newsletter),
+            &service::key(newsletter, kind),
+        )
+        .await;
+        Ok((
+            "Als Änderung gespeichert; Leser bekommen weiter die bisherige Fassung. Nächster Schritt: \
+             signup_mail_test, danach mit Zustimmung der Person signup_mail_publish."
+                .into(),
+            v,
+        ))
+    }
+
+    pub(super) async fn signup_mail_test(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        if self.pruefadressen.is_empty() {
+            return Err(
+                "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
+            );
+        }
+        let to = match a["adresse"].as_str().map(str::trim) {
+            Some(x) if !x.is_empty() => x,
+            _ => self.pruefadressen[0].as_str(),
+        };
+        if !self.pruefadressen.contains(&to.to_lowercase()) {
+            return Err(format!(
+                "{to} ist keine eingetragene Prüfadresse. Test-Mails gehen nur an: {}",
+                self.pruefadressen.join(", ")
+            ));
+        }
+        let n = self.signup_newsletters(u).await?;
+        let (v, subject) = service::test(
+            &self.signup_ctx(&n),
+            &*self.mailer,
+            newsletter,
+            kind,
+            to,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.protokoll(
+            user,
+            "signup_mail.test",
+            object(newsletter),
+            &service::key(newsletter, kind),
+        )
+        .await;
+        Ok((
+            format!(
+                "Test-Mail „{subject}“ an {to} verschickt; ihre Links melden niemanden an. Übernehmen \
+                 (signup_mail_publish) erst, wenn die Person die Test-Mail gesehen hat und es ausdrücklich will."
+            ),
+            v,
+        ))
+    }
+
+    pub(super) async fn signup_mail_publish(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let n = self.signup_newsletters(u).await?;
+        let v = service::publish(
+            &self.signup_ctx(&n),
+            newsletter,
+            kind,
+            "Assistent",
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.protokoll(
+            user,
+            "signup_mail.publish",
+            object(newsletter),
+            &service::key(newsletter, kind),
+        )
+        .await;
+        Ok((
+            "Übernommen: Die nächste Anmeldung bekommt diese Fassung.".into(),
+            v,
+        ))
+    }
+
+    pub(super) async fn signup_mail_reset(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        if a["confirm"] != true {
+            return Err(
+                "Das entfernt den eigenen Text und eine offene Änderung. Erst nach Zustimmung der Person mit \
+                 confirm=true wiederholen."
+                    .into(),
+            );
+        }
+        let n = self.signup_newsletters(u).await?;
+        let v = service::reset(&self.signup_ctx(&n), newsletter, kind, chrono::Utc::now())
+            .await
+            .map_err(|e| e.to_string())?;
+        self.protokoll(
+            user,
+            "signup_mail.reset",
+            object(newsletter),
+            &service::key(newsletter, kind),
+        )
+        .await;
+        Ok(("Zurück auf den Standardtext.".into(), v))
+    }
+
+    pub(super) async fn signup_mail_welcome(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let Some(on) = a["enabled"].as_bool() else {
+            return Err("enabled muss true oder false sein.".into());
+        };
+        let id = self.newsletter_waehlen(u, a).await?;
+        let n = self.signup_newsletters(u).await?;
+        let v = service::enable(&self.signup_ctx(&n), id, on)
+            .await
+            .map_err(|e| e.to_string())?;
+        let what = if on { "an" } else { "aus" };
+        self.protokoll(
+            user,
+            "signup_mail.enabled",
+            object(id),
+            &format!("{}: {what}", service::key(id, Kind::Welcome)),
+        )
+        .await;
+        Ok((
+            if on {
+                "Willkommens-Mail an: Wer bestätigt, bekommt sie ab sofort."
+            } else {
+                "Willkommens-Mail aus: Wer bestätigt, bekommt ab sofort keine."
+            }
+            .into(),
+            v,
+        ))
+    }
+}
+
+fn object(newsletter: u64) -> (&'static str, u64) {
+    ("newsletter", newsletter)
+}
+
+fn state_text(v: &Value) -> &'static str {
+    match v["state"].as_str() {
+        Some("own") => "eigener Text",
+        Some("draft") if v["draft_tested"] == true => {
+            "Änderung mit Test-Mail, noch nicht übernommen"
+        }
+        Some("draft") => "Änderung ohne Test-Mail, noch nicht übernommen",
+        _ => "Standardtext",
+    }
+}
+
+pub(super) fn tools() -> Vec<Value> {
+    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe der einzige oder der Standard-Newsletter"});
+    let kind = json!({"type": "string", "enum": ["confirm", "welcome"], "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail"});
+    let customer =
+        json!({"type": "string", "description": "Name des Newsletters (siehe newsletters)"});
+    let target = json!({"newsletter": newsletter, "kind": kind, "kunde": customer});
+    let with = |extra: Value| {
+        let mut p = target.clone();
+        if let (Some(p), Some(e)) = (p.as_object_mut(), extra.as_object()) {
+            p.extend(e.clone());
+        }
+        p
+    };
+    let read = json!({"readOnlyHint": true, "openWorldHint": false});
+    let change = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": true, "openWorldHint": false});
+    vec![
+        json!({"name": "signup_mails", "title": "Anmelde-Mails auflisten",
+            "description": "Bestätigungs- und Willkommens-Mail je Newsletter, mit Stand (Standardtext, eigener Text, \
+                            Änderung offen). Tags haben keine eigenen Mails.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe alle"}, "kunde": customer}},
+            "annotations": read}),
+        json!({"name": "signup_mail_read", "title": "Anmelde-Mail lesen",
+            "description": "Eine Anmelde-Mail: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
+                            Teile, die das Programm immer anhängt.",
+            "inputSchema": {"type": "object", "properties": target},
+            "annotations": read}),
+        json!({"name": "signup_mail_save", "title": "Anmelde-Mail ändern",
+            "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test und signup_mail_publish. \
+                            Der Bestätigungslink {{confirm_link}} muss im Text (und im HTML) stehen; Abmeldelink, \
+                            Impressum und Datenschutz hängt das Programm selbst an.",
+            "inputSchema": {"type": "object", "properties": with(json!({
+                "subject": {"type": "string", "description": "Betreff, eine Zeile"},
+                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},
+                "html": {"type": "string", "description": "Optional: HTML-Fassung"}
+            })), "required": ["subject", "text"]},
+            "annotations": change(false)}),
+        json!({"name": "signup_mail_test", "title": "Test-Mail einer Anmelde-Mail",
+            "description": "Schickt die Änderung (sonst die gültige Fassung) als „[Test] …“ an eine Prüfadresse; ihre Links \
+                            melden niemanden an. Erst danach geht signup_mail_publish.",
+            "inputSchema": {"type": "object", "properties": with(json!({
+                "adresse": {"type": "string", "description": "Eine eingetragene Prüfadresse; ohne Angabe die erste"}
+            }))},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}}),
+        json!({"name": "signup_mail_publish", "title": "Anmelde-Mail übernehmen",
+            "description": "Die getestete Änderung gilt ab der nächsten Anmeldung. Nur auf ausdrücklichen Wunsch der Person, \
+                            nachdem sie die Test-Mail gesehen hat.",
+            "inputSchema": {"type": "object", "properties": target},
+            "annotations": change(false)}),
+        json!({"name": "signup_mail_reset", "title": "Anmelde-Mail auf Standard",
+            "description": "Entfernt eigenen Text und offene Änderung; danach gilt der Standardtext. Ohne confirm=true nur \
+                            die Rückfrage.",
+            "inputSchema": {"type": "object", "properties": with(json!({
+                "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: wirklich zurücksetzen"}
+            }))},
+            "annotations": change(true)}),
+        json!({"name": "signup_mail_welcome", "title": "Willkommens-Mail an- oder ausschalten",
+            "description": "Schaltet die Willkommens-Mail eines Newsletters an oder aus; gilt sofort.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": newsletter, "kunde": customer,
+                "enabled": {"type": "boolean", "description": "true an, false aus"}
+            }, "required": ["enabled"]},
+            "annotations": change(false)}),
+    ]
+}

@@ -57,9 +57,10 @@ fn way_error(what: &str, e: StoreError) -> Response {
 }
 
 /// A way with its embed code, as the UI and MCP show it.
-pub(crate) fn way_with_snippet(public_url: &str, w: &Way) -> Value {
+/// `protection`: the sitekey of the signup protection for forms, if the customer switched it on.
+pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&str>) -> Value {
     let mut v = json!(w);
-    v["snippet"] = json!(crate::ways::snippet(public_url, w));
+    v["snippet"] = json!(crate::ways::snippet(public_url, w, protection));
     v["install_instructions"] = json!(crate::ways::install_instructions(w.integration));
     v["status"] = json!(w.status());
     v
@@ -67,10 +68,12 @@ pub(crate) fn way_with_snippet(public_url: &str, w: &Way) -> Value {
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
+    let protection =
+        crate::signup_guard::forms_sitekey(&a.o.store, &a.o.public_url, s.mandant).await;
     match a.o.store.fuer(s.mandant).ways().await {
         Ok(l) => ok(json!(
             l.iter()
-                .map(|w| way_with_snippet(&a.o.public_url, w))
+                .map(|w| way_with_snippet(&a.o.public_url, w, protection.as_deref()))
                 .collect::<Vec<_>>()
         )),
         Err(e) => store_fehler("List opt-in forms", e),
@@ -152,9 +155,17 @@ pub(super) async fn publish(State(a): St, headers: HeaderMap, Path(id): Path<u64
 
 pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
-    match a.o.store.fuer(s.mandant).way_delete(id).await {
+    let st = a.o.store.fuer(s.mandant);
+    // The log keeps the name, the row is gone afterwards.
+    let name = st
+        .ways()
+        .await
+        .ok()
+        .and_then(|l| l.into_iter().find(|w| w.id == id));
+    match st.way_delete(id).await {
         Ok(()) => {
-            log(&a, &s, "form.delete", ("form", Some(id)), "").await;
+            let name = name.map(|w| w.name).unwrap_or_default();
+            log(&a, &s, "form.delete", ("form", Some(id)), &name).await;
             ok(json!({"ergebnis": "geloescht"}))
         }
         Err(e) => way_error("Delete opt-in form", e),

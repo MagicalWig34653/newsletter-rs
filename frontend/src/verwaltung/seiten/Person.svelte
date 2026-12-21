@@ -7,13 +7,13 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, href, sitzungLaden, zeit } from '../api.svelte';
-  import { AUDIT_LABELS, auditActor } from '../audit';
   import Assign from '../Assign.svelte';
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
 
   let { id }: { id: string } = $props();
 
@@ -37,7 +37,7 @@
     created_by: string | null;
     sign_in: { passkeys: { name: string; last_used_at: string | null }[]; password: boolean; second_step: boolean; invitation_until: string | null };
     devices: { sessions: { device: string; last_seen: string }[]; remembered: number; assistants: string[] };
-    activity: { at: string; by: string | null; way: string; action: string; details: string; customer: string | null }[];
+    activity: { at: string; who: string; action: string; text: string; details: string; customer: string | null }[];
     may: { account: string | null; lock: string | null; remove: boolean; manages_all: boolean };
   };
   type Confirm = { title: string; text: string; label: string; danger: boolean; run: () => Promise<void> };
@@ -72,10 +72,8 @@
   /** The customer, if the access was blocked because „Entfernen“ hit the last one. The membership stays then. */
   const lastRemoved = (reason: string) => /^Letzter (?:Kunde|Newsletter) entfernt: (.*)$/.exec(reason)?.[1]; // old-wording: stored by the earlier version
   function entry(a: Page['activity'][number]) {
-    const last = a.action === 'benutzer.sperren' ? lastRemoved(a.details) : undefined;
-    if (last) return { label: 'Beim letzten Newsletter entfernt, Zugang gesperrt', details: `Newsletter: ${last}` };
     const where = OF_CUSTOMER.includes(a.action) && a.customer && !/(Kunde|Newsletter):/.test(a.details) ? `Newsletter: ${a.customer}` : ''; // old-wording: earlier entries
-    return { label: AUDIT_LABELS[a.action] ?? 'Sonstige Änderung', details: [where, a.details].filter(Boolean).join('; ') };
+    return { label: a.text, details: [where, a.details].filter(Boolean).join('; ') };
   }
 
   async function load() {
@@ -482,7 +480,10 @@
       </section>
 
       <section class="min-w-0 rounded-xl border p-4" aria-label="Verlauf">
-        <h2 class="m-0 mb-2 text-base">Verlauf</h2>
+        <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+          <h2 class="m-0 text-base">Verlauf</h2>
+          <span class="text-sm"><ObjectHistory type="user" id={person.id} back={`/personen/person/${person.id}`} backLabel="zur Person" linkOnly /></span>
+        </div>
         {#if page.activity.length}
           <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">
             {#each allEntries ? page.activity : page.activity.slice(0, SHOWN) as a, i (i)}
@@ -490,7 +491,7 @@
               <li class="min-w-0 [overflow-wrap:anywhere]">
                 {e.label}
                 {#if e.details}<span class="block text-xs">{e.details}</span>{/if}
-                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
+                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {a.who}</span>
               </li>
             {/each}
           </ul>

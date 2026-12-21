@@ -144,20 +144,10 @@ pub struct Sitzung {
     pub mandant: u64,
     /// Alle Kunden, zu denen die Person wechseln darf: (ID, Name).
     pub mandanten: Vec<(u64, String)>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct Protokollzeile {
-    pub at: NaiveDateTime,
-    pub user_id: Option<u64>,
-    pub benutzer: Option<String>,
-    pub actor: String,
-    pub action: String,
-    pub object_type: String,
-    pub object_id: Option<u64>,
-    /// Erkennbarer Name des Objekts (Name, Gruppe, Betreff); bei Empfängern nie die Adresse.
-    pub objekt: Option<String>,
-    pub details: String,
+    /// Deactivated customers the person belongs to (they see nothing of them).
+    pub paused: Vec<String>,
+    /// Name of the first customer, who answers questions about a deactivated one.
+    pub operator: String,
 }
 
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, \
@@ -226,12 +216,12 @@ pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError
     rechte::is_superadmin(&mut conn, user_id, false).await
 }
 
-/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name).
+/// Die Kunden, zu denen die Person Zugang hat (Superadmin: alle), als (ID, Name). Nobody works in a deactivated one.
 pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)>, StoreError> {
     Ok(sqlx::query_as(
         "SELECT m.id, m.name FROM mandanten m JOIN users u ON u.id = ? AND u.disabled_at IS NULL \
-         WHERE u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
-           WHERE k.mandant_id = m.id AND k.user_id = u.id) ORDER BY m.id",
+         WHERE m.archived_at IS NULL AND (u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
+           WHERE k.mandant_id = m.id AND k.user_id = u.id)) ORDER BY m.id",
     )
     .bind(user_id)
     .fetch_all(st.pool())
@@ -561,6 +551,10 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     details: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    debug_assert!(
+        crate::audit::known(action),
+        "add {action} to the catalog in audit.rs"
+    );
     sqlx::query(
         "INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -578,36 +572,30 @@ pub async fn protokollieren<'e, E: sqlx::MySqlExecutor<'e>>(
     Ok(())
 }
 
-/// Letzte Protokollzeilen, neueste zuerst.
-pub async fn protokoll(st: &Store, limit: u32) -> Result<Vec<Protokollzeile>, StoreError> {
-    // nl-frei: Protokoll: Kundenrecht `benutzer.verwalten`, von Versänden nur die Bezeichnung
-    let rows = sqlx::query(
-        "SELECT a.at, a.user_id, u.name, a.actor, a.action, a.object_type, a.object_id, a.details, \
-         CASE a.object_type WHEN 'user' THEN ou.name WHEN 'group' THEN og.name WHEN 'campaign' THEN oc.subject END \
-         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id \
-         LEFT JOIN users ou ON a.object_type = 'user' AND ou.id = a.object_id \
-         LEFT JOIN user_groups og ON a.object_type = 'group' AND og.id = a.object_id \
-         LEFT JOIN campaigns oc ON a.object_type = 'campaign' AND oc.id = a.object_id \
-         WHERE a.mandant_id = ? ORDER BY a.id DESC LIMIT ?",
-    )
-    .bind(st.mandant())
-    .bind(limit)
-    .fetch_all(st.pool())
-    .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Protokollzeile {
-            at: r.get(0),
-            user_id: r.get(1),
-            benutzer: r.get(2),
-            actor: r.get(3),
-            action: r.get(4),
-            object_type: r.get(5),
-            object_id: r.get(6),
-            objekt: r.get(8),
-            details: r.get(7),
-        })
-        .collect())
+/// Writes a login event once for every customer of the person (the log of each customer shows it). Never takes an
+/// address of the network: `details` is the way or the device. `actor`: who did it; `None` for a failed attempt.
+pub async fn log_login(
+    st: &Store,
+    user_id: u64,
+    actor: Option<u64>,
+    action: &str,
+    details: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    for (mandant, _) in mandanten_von(st, user_id).await? {
+        protokollieren(
+            st.pool(),
+            mandant,
+            actor,
+            if actor.is_some() { "web" } else { "visitor" },
+            action,
+            ("user", Some(user_id)),
+            details,
+            now,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn gruppen_ids(
@@ -1481,6 +1469,7 @@ pub async fn sitzung(
         .await?;
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
+    let (paused, operator) = paused_of(st, uid).await?;
     let st = st.fuer(mandant);
     let zugriff = crate::rechte::zugriff(&st, uid).await?;
     Ok(Some(Sitzung {
@@ -1492,7 +1481,25 @@ pub async fn sitzung(
         csrf,
         mandant,
         mandanten,
+        paused,
+        operator,
     }))
+}
+
+/// Deactivated customers of a member, and who to ask about them.
+async fn paused_of(st: &Store, user_id: u64) -> Result<(Vec<String>, String), StoreError> {
+    let paused: Vec<String> = sqlx::query_scalar(
+        "SELECT m.name FROM mandanten m JOIN mandant_mitglieder k ON k.mandant_id = m.id AND k.user_id = ? \
+         WHERE m.archived_at IS NOT NULL ORDER BY m.id",
+    )
+    .bind(user_id)
+    .fetch_all(st.pool())
+    .await?;
+    let operator = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = ?")
+        .bind(crate::mailserver::MANDANT)
+        .fetch_one(st.pool())
+        .await?;
+    Ok((paused, operator))
 }
 
 pub async fn sitzung_beenden(st: &Store, token: &str) -> Result<(), StoreError> {

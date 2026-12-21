@@ -7,6 +7,7 @@
   import { anfrage, app, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
@@ -430,6 +431,7 @@
         <Dialog.Title>{bearbeitet ? `„${bearbeitet.bezeichnung}“ bearbeiten` : 'Mailserver anlegen'}</Dialog.Title>
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
+      {#if bearbeitet}<p class="m-0 text-sm"><ObjectHistory type="mailserver" id={bearbeitet.id} back="/mailserver" backLabel="zu den Mailservern" /></p>{/if}
       {#if operator && !bearbeitet?.global}
         <!-- The hint stays outside the label: otherwise its words (e.g. "Passwort") become part of the box's name. -->
         <div class="text-sm">

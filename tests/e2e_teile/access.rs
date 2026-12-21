@@ -73,6 +73,15 @@ async fn access_person_without_mail_gets_a_link_to_hand_over() {
     let again = v["link"].as_str().expect("link").to_string();
     assert_ne!(again, first);
     assert_eq!(link_of(&app, &again).await["replaces_access"], false);
+    // The rule: one change, one row in the log.
+    let shown: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'benutzer.link_shown' AND object_id = ?",
+    )
+    .bind(id)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(shown.0, 1, "one row for the link shown");
 
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(app.mail_count(&email).await, 0, "no mail");

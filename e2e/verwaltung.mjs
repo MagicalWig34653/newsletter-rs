@@ -891,7 +891,7 @@ await ohneKontaktLinks(p);
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
-    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
@@ -1101,7 +1101,7 @@ await ohneKontaktLinks(p);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
   await erneut('/personen/gruppen', 'gruppen');
-  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
   await erneut('/newsletter', 'mandanten');
@@ -1434,11 +1434,14 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
-await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
-assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
+await p.locator('li').filter({ hasText: 'Person gesperrt' }).first().waitFor();
+await p.locator('li').filter({ hasText: 'Versand freigegeben' }).first().waitFor();
+const logText = await p.locator('main').innerText();
+assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
+assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
+assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
-await p.getByRole('link', { name: 'Chef', exact: true }).click();
+await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();
@@ -1800,7 +1803,7 @@ await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
 await p.getByLabel('Akzentfarbe').fill('gruen');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Akzentfarbe: bitte in der Form').first().waitFor();
 assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Feld');
 // Farbe auch per Auswahlfeld; der Code daneben zieht mit.
@@ -1818,7 +1821,7 @@ await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
 const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
@@ -1904,7 +1907,7 @@ assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
-  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
   await p.getByText('Gespeichert.').waitFor();
   const s = await neueSeite();
   await s.goto(anmeldeseite);

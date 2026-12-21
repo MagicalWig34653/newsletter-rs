@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
+  import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
@@ -295,23 +296,6 @@
       </label>
     {/if}
   </div>
-  {#if mayAssign}
-    <SelectionBar count={selectedCount} onclear={clearSelection}>
-      {#snippet note()}
-        {#if everyHit}
-          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
-        {:else if d!.gesamt > selected.length}
-          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
-        {/if}
-      {/snippet}
-      {#snippet actions()}
-        {#if assignable && !everyHit}
-          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
-        {/if}
-        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
-      {/snippet}
-    </SelectionBar>
-  {/if}
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
@@ -320,8 +304,9 @@
         <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
         <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
       {/if}
+      <NoHits {values} search={suche.trim()} remove={(keys) => { const next = { ...values }; for (const key of keys) delete next[key]; values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} />
       {#if parameter}
-        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
+        <Button variant="outline" class="mt-4" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
       {/if}
     </div>
   {:else}
@@ -389,6 +374,23 @@
         <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
       </nav>
     {/if}
+  {/if}
+  {#if mayAssign}
+    <SelectionBar count={selectedCount} onclear={clearSelection}>
+      {#snippet note()}
+        {#if everyHit}
+          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
+        {:else if d!.gesamt > selected.length}
+          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
+        {/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
+        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+      {/snippet}
+    </SelectionBar>
   {/if}
   </div>
 {/if}

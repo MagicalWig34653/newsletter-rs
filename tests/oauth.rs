@@ -563,6 +563,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
     assert_eq!(
         w,
         vec![
+            "audit_log".to_string(),
             "bericht".to_string(),
             "campaign_list".to_string(),
             "check_draft".to_string(),
@@ -571,6 +572,8 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "interessenten".to_string(),
             "mail_server_check".to_string(),
             "mail_servers".to_string(),
+            "media_get".to_string(),
+            "media_list".to_string(),
             "newsletter_groups".to_string(),
             "newsletter_link_check".to_string(),
             "newsletter_settings".to_string(),
@@ -579,6 +582,9 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "people".to_string(),
             "person".to_string(),
             "rights_groups".to_string(),
+            "signup_mail_read".to_string(),
+            "signup_mails".to_string(),
+            "signup_protection".to_string(),
             "tags".to_string()
         ]
     );

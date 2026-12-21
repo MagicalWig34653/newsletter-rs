@@ -603,6 +603,21 @@ impl Store {
         text: &str,
         html: Option<&str>,
     ) -> Result<(), StoreError> {
+        self.update_campaign_if_unchanged(id, subject, text, html, None)
+            .await
+            .map(drop)
+    }
+
+    /// Like [`Store::update_campaign`], but with `seen` only while the content is still the one of `seen`:
+    /// `Ok(false)` means somebody else changed it in the meantime and nothing was written.
+    pub async fn update_campaign_if_unchanged(
+        &self,
+        id: u64,
+        subject: &str,
+        text: &str,
+        html: Option<&str>,
+        seen: Option<&Campaign>,
+    ) -> Result<bool, StoreError> {
         check_subject(subject)?;
         // The flags first: MariaDB assigns from left to right. `BINARY`: a changed capital letter counts too.
         let changed = "status = 'paused' AND NOT (BINARY subject <=> BINARY ? AND BINARY body_text <=> BINARY ? \
@@ -612,7 +627,8 @@ impl Store {
             "UPDATE campaigns SET release_pending = IF({changed}, TRUE, release_pending), \
              text_changed_at = IF({changed}, UTC_TIMESTAMP(3), text_changed_at), \
              subject = ?, body_text = ?, body_html = ? \
-             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')"
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused') AND (? OR (BINARY subject <=> BINARY ? \
+             AND BINARY body_text <=> BINARY ? AND BINARY body_html <=> BINARY ?))"
         )))
         .bind(subject)
         .bind(text)
@@ -625,15 +641,60 @@ impl Store {
         .bind(html)
         .bind(id)
         .bind(self.mandant())
+        .bind(seen.is_none())
+        .bind(seen.map(|c| &c.subject))
+        .bind(seen.map(|c| &c.body_text))
+        .bind(seen.and_then(|c| c.body_html.as_ref()))
         .execute(self.pool())
         .await?;
         if r.rows_affected() == 0 {
-            self.campaign(id).await?;
+            let status = self.campaign(id).await?.status;
+            if seen.is_some() && (status == "draft" || status == "paused") {
+                return Ok(false);
+            }
             return Err(StoreError::State(
                 "Nur Entwürfe und angehaltene Versände lassen sich ändern.".into(),
             ));
         }
+        Ok(true)
+    }
+
+    /// Notes who changed the draft last and when, for "saved … ago by …".
+    pub async fn mark_edited(
+        &self,
+        id: u64,
+        by: Option<u64>,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        // nl-frei: the caller saved this draft after `versand_gate`, the note only follows that save
+        sqlx::query(
+            "UPDATE campaigns SET edited_at = ?, edited_by = ? WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(millis(now))
+        .bind(by)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
         Ok(())
+    }
+
+    /// When the draft was changed last and by whom (name of the person, if it was one). `None` for drafts
+    /// nobody has changed since this is recorded.
+    pub async fn last_edit(
+        &self,
+        id: u64,
+    ) -> Result<Option<(NaiveDateTime, Option<String>)>, StoreError> {
+        // nl-frei: the caller read the draft after `versand_gate`; this adds who saved last
+        let row: Option<(Option<NaiveDateTime>, Option<String>)> = sqlx::query_as(
+            "SELECT c.edited_at, u.name FROM campaigns c LEFT JOIN users u ON u.id = c.edited_by \
+             WHERE c.id = ? AND c.mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.and_then(|(at, by)| at.map(|at| (at, by))))
     }
 
     pub async fn campaign(&self, id: u64) -> Result<Campaign, StoreError> {
@@ -1345,11 +1406,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let basis = store
-        .kunde()
-        .await
-        .map_err(|e| e.to_string())?
-        .basis(&s.public_url);
+    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
+    let basis = kunde.basis(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1379,9 +1437,10 @@ pub async fn send_test(
     let mut m = crate::mailer::campaign_mail(
         &ms.absender_name,
         newsletter.liste(),
-        &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
+        &crate::media::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
+        &crate::mailer::Legal::of(&kunde),
     );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
@@ -1469,6 +1528,7 @@ pub fn vorschau_mail(
     liste: Option<&str>,
     c: &Campaign,
     basis: &str,
+    legal: &crate::mailer::Legal,
 ) -> crate::mailer::Mail {
     let platzhalter = Contact {
         id: 0,
@@ -1485,7 +1545,7 @@ pub fn vorschau_mail(
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis)
+    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis, legal)
 }
 
 /// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
@@ -1891,15 +1951,15 @@ async fn pass(
             }
         }
         let ms = &newsletter.absender(&chosen);
-        let basis = kunden
-            .get(&campaign.mandant_id)
-            .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let kunde = kunden.get(&campaign.mandant_id);
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
         let mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
-            &crate::fotos::to_customer_address(&view, &s.public_url, &basis),
+            &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
+            &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
@@ -2017,8 +2077,10 @@ pub fn spawn(
     poll: std::time::Duration,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        // Unbenutzte Fotos aus dem Chat räumt derselbe Hintergrundlauf stündlich auf.
+        // The same background run tidies the media once an hour.
         let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
+        // Das Protokoll behält zwei Jahre; einmal am Tag werden ältere Einträge gelöscht.
+        let mut protokoll_bereinigt = DateTime::<Utc>::MIN_UTC;
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
@@ -2026,8 +2088,21 @@ pub fn spawn(
             }
             if jetzt - aufgeraeumt >= chrono::Duration::hours(1) {
                 aufgeraeumt = jetzt;
-                if let Err(e) = store.fotos_aufraeumen(jetzt - crate::fotos::frist()).await {
-                    tracing::error!("Fotos aufräumen: {e}");
+                if let Err(e) = store.adopt_photos().await {
+                    tracing::error!("adopting photos into media: {e}");
+                }
+                if let Err(e) = store.purge_previous_media(jetzt).await {
+                    tracing::error!("dropping previous media versions: {e}");
+                }
+            }
+            if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {
+                protokoll_bereinigt = jetzt;
+                match crate::audit::purge(store.pool(), jetzt).await {
+                    Ok(n) if n > 0 => {
+                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;

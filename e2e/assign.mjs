@@ -421,7 +421,7 @@ await images('person-removed');
 await p.unrouteAll({ behavior: 'wait' });
 
 // The audit log says it in words, at the old and at the new customer.
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/verwaltung/audit-log`);
 for (const entry of [
   `Versand „Frühlingsfest“; neuer Newsletter: ${NORTH}`,
   `Adresse in E-Mails „post.beispielpraxis.example.test“; neuer Newsletter: ${NORTH}`,

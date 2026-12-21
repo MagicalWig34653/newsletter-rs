@@ -177,7 +177,7 @@
               <p class="m-0 break-words text-sm text-muted-foreground">{g.beschreibung || 'Ohne Beschreibung'} · {g.mitglieder} {g.mitglieder === 1 ? 'Mitglied' : 'Mitglieder'}</p>
             </div>
             {#if g.changeable}
-              <Button variant="outline" size="sm" class="min-h-9 shrink-0" aria-label="Name und Beschreibung der Gruppe {g.name} ändern" onclick={() => openDialog(g)}><Pencil size={16} aria-hidden="true" />Umbenennen</Button>
+              <Button variant="outline" size="sm" class="min-h-9 shrink-0" aria-label="Name und Beschreibung der Gruppe {g.name} ändern" onclick={() => openDialog(g)}><Pencil size={16} aria-hidden="true" />Ändern</Button>
             {/if}
           </div>
           {#if !g.changeable}
@@ -288,7 +288,7 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={saveDialog} novalidate>
       <Dialog.Header>
-        <Dialog.Title>{edit ? 'Gruppe umbenennen' : 'Gruppe anlegen'}</Dialog.Title>
+        <Dialog.Title>{edit ? 'Gruppe ändern' : 'Gruppe anlegen'}</Dialog.Title>
         <Dialog.Description>{edit ? 'Mitglieder und Rechte bleiben wie sie sind.' : 'Eine neue Gruppe hat zunächst keine Rechte.'}</Dialog.Description>
       </Dialog.Header>
       <Feld id="gruppe-name" titel="Name" fehler={neuFehler}>

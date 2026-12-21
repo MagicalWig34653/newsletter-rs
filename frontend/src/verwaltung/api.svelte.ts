@@ -282,7 +282,11 @@ export function href(p: string): string {
   return p === '/' ? BASIS : `${BASIS}${p}`;
 }
 
+/** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
+export const leave: { ask: (() => boolean) | null } = { ask: null };
+
 export function geheZu(p: string, ersetzen = false) {
+  if (!ersetzen && leave.ask && !leave.ask()) return;
   const ziel = p.startsWith(BASIS) ? p : href(p);
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);

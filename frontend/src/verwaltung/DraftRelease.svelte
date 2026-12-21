@@ -1,0 +1,83 @@
+<script lang="ts">
+  // The bar "Test-Mail → Code → Freigabe" at the foot of the column "Versand"; for a paused send "Fortsetzen".
+  import { Check, Send } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { app } from './api.svelte';
+  import Feld from './Feld.svelte';
+  import Meldung from './Meldung.svelte';
+
+  let {
+    resume,
+    tested,
+    blocked,
+    busy,
+    message,
+    after,
+    label,
+    nobody,
+    code = $bindable(),
+    ontest,
+    onrelease,
+  }: {
+    resume: boolean;
+    /** The test mail shows the content as it is now. */
+    tested: boolean;
+    /** The content is not stored: no test mail and no release. */
+    blocked: boolean;
+    busy: boolean;
+    message: { art: 'ok' | 'fehler'; text: string } | null;
+    /** What happens after the release, in one sentence. */
+    after: string;
+    /** Text of the release button. */
+    label: string;
+    nobody: boolean;
+    code: string;
+    ontest: () => void;
+    onrelease: (e: SubmitEvent) => void;
+  } = $props();
+
+  const steps = $derived([
+    { name: 'Test-Mail', done: tested, current: !tested },
+    { name: 'Code', done: false, current: tested },
+    { name: resume ? 'Fortsetzen' : 'Freigabe', done: false, current: false },
+  ]);
+</script>
+
+<section class="draft-release flex flex-col gap-3 border-t p-4" aria-labelledby="release-title">
+  <h3 id="release-title" class="sr-only">{resume ? 'Test und Fortsetzen' : 'Test und Freigabe'}</h3>
+  <!-- After the test mail its confirmation stands as one line below, so the spam check above stays in view. -->
+  {#if message && !(tested && message.art === 'ok')}<Meldung art={message.art}>{message.text}</Meldung>{/if}
+  <ol class="m-0 flex list-none flex-wrap items-center justify-between gap-x-2 gap-y-1 p-0 text-xs">
+    {#each steps as step, i (step.name)}
+      <li class="flex items-center gap-1.5 {step.current ? 'font-semibold' : 'text-muted-foreground'}" aria-current={step.current ? 'step' : undefined}>
+        <span aria-hidden="true" class="flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold {step.done ? 'border-ok/40 text-ok' : step.current ? 'border-primary bg-primary text-primary-foreground' : ''}">
+          {#if step.done}<Check size={12} />{:else}{i + 1}{/if}
+        </span>
+        <span>{#if step.done}<span class="sr-only">Erledigt: </span>{/if}{step.name}</span>
+      </li>
+    {/each}
+  </ol>
+
+  {#if tested}
+    <p class="m-0 text-sm text-muted-foreground" role="status">
+      {message?.art === 'ok' ? message.text : 'Test-Mail verschickt.'}
+      <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={busy} onclick={ontest}>Erneut senden</button>
+    </p>
+  {:else}
+    <Button variant="outline" disabled={busy || blocked} onclick={ontest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+    <p class="m-0 text-xs text-muted-foreground">Geht nur an {app.sitzung?.benutzer.email}. Darin steht der Code für {resume ? 'das Fortsetzen' : 'die Freigabe'}.</p>
+  {/if}
+
+  {#if app.darf('versand.freigeben')}
+    <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
+      <Feld id="code" titel="Code aus der Test-Mail">
+        <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
+      </Feld>
+      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6}>{label}</Button>
+    </form>
+  {:else}
+    <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
+  {/if}
+  <p class="m-0 text-xs text-muted-foreground">{after}</p>
+</section>
