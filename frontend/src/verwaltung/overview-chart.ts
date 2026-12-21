@@ -38,6 +38,12 @@ export function longLabel(date: string, unit: Series['unit']): string {
 
 const spanYears = (dates: string[]) => new Set(dates.map((d) => d.slice(0, 4))).size > 1;
 
+/** "3 neu · 1 abgemeldet", or "keine Änderung" instead of two zeros. */
+export function changeSentence(signups: number, unsubscribes: number): string {
+  if (!signups && !unsubscribes) return 'keine Änderung';
+  return [signups && `${zahl(signups)} neu`, unsubscribes && `${zahl(unsubscribes)} abgemeldet`].filter(Boolean).join(' · ');
+}
+
 /** Subscribers over time as one line. */
 export function subscriberPoints(s: Series): Point[] {
   const years = s.unit === 'month' && spanYears(s.subscribers.map((p) => p.date));
@@ -49,7 +55,7 @@ export function subscriberPoints(s: Series): Point[] {
       axis: axisLabel(p.date, s.unit, years),
       title: longLabel(p.date, s.unit),
       values: [p.value],
-      extra: c ? `+${zahl(c.signups)} neu · −${zahl(c.unsubscribes)} abgemeldet` : undefined,
+      extra: c ? changeSentence(c.signups, c.unsubscribes) : undefined,
     };
   });
 }
@@ -69,7 +75,7 @@ export const unitWord = (s: Series) => (s.unit === 'day' ? 'Tag' : 'Monat');
 
 export const rangeText: Record<Range, string> = { '30d': 'den letzten 30 Tagen', '12m': 'den letzten 12 Monaten', all: 'der gesamten Zeit' };
 
-/** Nice axis values: a few round steps that cover `min`..`max`. */
+/** Nice axis values (whole numbers): a few round steps that cover `min`..`max`. */
 export function niceTicks(min: number, max: number, count = 3): number[] {
   if (min === max) {
     const pad = Math.max(1, Math.ceil(Math.abs(max) * 0.05));
@@ -78,7 +84,8 @@ export function niceTicks(min: number, max: number, count = 3): number[] {
   }
   const rough = (max - min) / Math.max(1, count - 1);
   const pow = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((f) => f * pow).find((s) => s >= rough) ?? 10 * pow;
+  // Everything counted here is whole people or mails, so the axis never shows "0,5".
+  const step = Math.max(1, Math.ceil([1, 2, 2.5, 5, 10].map((f) => f * pow).find((s) => s >= rough) ?? 10 * pow));
   const from = Math.floor(min / step) * step;
   const ticks: number[] = [];
   for (let v = from; v < max + step * 0.999; v += step) ticks.push(Math.round(v * 1000) / 1000);

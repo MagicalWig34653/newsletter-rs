@@ -43,7 +43,9 @@
   // About one label per 54 px, always including the last position.
   const every = $derived(Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotW / 54)))));
   const showLabel = (i: number) => (points.length - 1 - i) % every === 0;
-  const barW = $derived(Math.max(2, Math.min(18, (band * 0.7) / Math.max(1, names.length))));
+  const barW = $derived(Math.max(3, Math.min(18, (band * 0.8) / Math.max(1, names.length))));
+  // The second series of the columns is hatched: it stays tellable from the first without colour vision.
+  const uid = `hatch-${Math.random().toString(36).slice(2, 8)}`;
   const path = $derived(points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.values[0]).toFixed(1)}`).join(''));
   const fmt = (v: number) => zahl(v);
 
@@ -97,6 +99,12 @@
       onblur={() => (active = -1)}
       onkeydown={key}
     >
+      <defs>
+        <pattern id={uid} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="4" height="4" fill="var(--background)" />
+          <rect width="2" height="4" fill="var(--chart-2)" />
+        </pattern>
+      </defs>
       {#each ticks as t (t)}
         <line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} stroke="var(--border)" stroke-width="1" />
         <text x={pad.l - 6} y={y(t) + 4} text-anchor="end" class="fill-muted-foreground text-[11px]">{fmt(t)}</text>
@@ -113,7 +121,7 @@
           {#each p.values as v, s (s)}
             {@const bx = x(i) + (s - (names.length - 1) / 2) * (barW + 1) - barW / 2}
             {#if v > 0}
-              <rect x={bx} y={y(v)} width={barW} height={Math.max(1, y(lo) - y(v))} rx="2" fill="var(--chart-{s + 1})" opacity={active < 0 || active === i ? 1 : 0.45} />
+              <rect x={bx} y={y(v)} width={barW} height={Math.max(1, y(lo) - y(v))} rx="1.5" fill={s === 1 ? `url(#${uid})` : `var(--chart-${s + 1})`} stroke={s === 1 ? 'var(--chart-2)' : 'none'} stroke-width="1" opacity={active < 0 || active === i ? 1 : 0.45} />
             {/if}
           {/each}
         {/each}

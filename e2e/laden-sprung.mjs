@@ -20,8 +20,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   {
@@ -34,8 +34,8 @@ export const ansichten = ({ versandNr }) => [
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   ...[
@@ -54,8 +54,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   })),
   {

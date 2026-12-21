@@ -2,6 +2,7 @@
   import { CircleCheck, TriangleAlert } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import OverviewCharts from '../OverviewCharts.svelte';
@@ -103,7 +104,7 @@
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
   // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
-  const versandHoehe = 'min-h-[12.5rem] sm:min-h-[7.4rem]';
+  const versandHoehe = 'min-h-[16rem] sm:min-h-[10.8rem]';
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
@@ -149,7 +150,7 @@
   <section class="mb-3" aria-label="Warnungen" data-testid="warnings">
     <div class="flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm {warnings.length ? 'border-warn/40 bg-warn-soft text-warn' : 'text-muted-foreground'}">
       {#if !d}
-        <span class="laden-wert">Keine Hinweise</span>
+        <Skeleton class="h-4 w-40" />
       {:else if warnings.length === 0}
         <CircleCheck size={16} class="shrink-0" aria-hidden="true" /><span>Keine Hinweise</span>
       {:else}
@@ -211,39 +212,41 @@
     />
   </div>
 
-  <h2 class="mt-4 text-base font-semibold">Letzter Versand</h2>
-  {#if d.letzter_versand}
-    {@const l = d.letzter_versand}
-    <div class="{kachel} {versandHoehe} grid gap-4 sm:grid-cols-[1fr_auto]">
-      <div class="min-w-0">
-        <div class="truncate text-lg font-medium"><span class="laden-wert">{l.betreff}</span></div>
-        <div class="text-sm text-muted-foreground">Freigegeben am <span class="laden-wert">{datum(l.freigegeben)} · {l.zustand}</span></div>
-        {#if app.darf('versand.lesen')}
-          <a class="laden-wert mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
+  <section class="{kachel} {versandHoehe} mt-3 flex flex-col" aria-labelledby="last-send-title" data-testid="last-send">
+    <h2 id="last-send-title" class="m-0 mb-2 text-sm font-medium text-muted-foreground">Letzter Versand</h2>
+    {#if d.letzter_versand}
+      {@const l = d.letzter_versand}
+      <div class="grid gap-4 sm:grid-cols-[1fr_auto]">
+        <div class="min-w-0">
+          <div class="truncate text-lg font-medium"><span class="laden-wert">{l.betreff}</span></div>
+          <div class="text-sm text-muted-foreground">Freigegeben am <span class="laden-wert">{datum(l.freigegeben)} · {l.zustand}</span></div>
+          {#if app.darf('versand.lesen')}
+            <a class="laden-wert mt-2 inline-block text-sm font-medium text-brand underline-offset-4 hover:underline" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
+          {/if}
+        </div>
+        <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
+          <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
+          <div><dt class="text-xs text-muted-foreground">Zustellquote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
+          <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
+        </dl>
+      </div>
+    {:else if !d.hat_entwurf}
+      <div class="flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
+          {#if !mailServerMissing}
+            <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
+          {/if}
+        </div>
+        {#if !mailServerMissing && app.darf('versand.bearbeiten')}
+          <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
         {/if}
       </div>
-      <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
-        <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
-        <div><dt class="text-xs text-muted-foreground">Zustellquote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
-        <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
-      </dl>
-    </div>
-  {:else if !d.hat_entwurf}
-    <div class="{kachel} {versandHoehe} flex flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p class="m-0 font-medium">Noch kein Newsletter verschickt.</p>
-        {#if !mailServerMissing}
-          <p class="m-0 text-sm text-muted-foreground">Vor dem Versand kommt eine Test-Mail an Sie.</p>
-        {/if}
-      </div>
-      {#if !mailServerMissing && app.darf('versand.bearbeiten')}
-        <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
-      {/if}
-    </div>
-  {:else}
-    <div class="{kachel} {versandHoehe}"><p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p></div>
-  {/if}
-  <p class="mt-4 text-sm text-muted-foreground lg:mt-2 lg:mb-0">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+    {:else}
+      <p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p>
+    {/if}
+    <p class="mt-auto border-t pt-2 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+  </section>
 {/snippet}
 
 {#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}

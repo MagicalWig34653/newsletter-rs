@@ -160,6 +160,12 @@ const signups = s30.changes.reduce((n, c) => n + c.signups, 0);
 const leaves = s30.changes.reduce((n, c) => n + c.unsubscribes, 0);
 assert.match(await tile('changes').innerText(), new RegExp(`${de(signups)} neu · ${de(leaves)} abgemeldet`));
 assert.equal(await tile('sends').getByTestId('send-bar').count(), 4);
+// The names of the sends are readable in the tile without pointing at them.
+const cutNames = await tile('sends').locator('[data-testid="send-bar"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+assert.deepEqual(cutNames, [], 'names of the sends are cut off in the tile');
+// Whole numbers on the axes of the sign-up columns (no "0,5" people).
+const axisNumbers = await tile('changes').locator('svg text').allTextContents();
+assert.ok(axisNumbers.every((t) => !/,\d/.test(t)), `fractions on the axis: ${axisNumbers}`);
 assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(de(last(s30))));
 
 // Warnings are one line on top; the failed deliveries show up in it.
@@ -175,6 +181,28 @@ if (warnings.length) {
   assert.match(await line.innerText(), /Keine Hinweise/);
 }
 await images('overview', 'Hier prüfen: Warnungen in einer Zeile oben, darunter die Zahlen von heute und die drei Diagramme; alles ohne Scrollen auf dem Rechner. Die Linie beginnt nicht bei 0, Anmeldungen blau, Abmeldungen orange.');
+
+// ---------------------------------------------------------------- The warnings line with real warnings (closed and opened)
+// The data of the overview gets two warnings (the page itself is real): the line says how many, the list opens with "Ansehen".
+const WARNINGS = [
+  { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' },
+  { art: 'wartet', text: 'Der Versand „Newsletter Dezember“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.', versand: s30.sends[0].id },
+];
+await p.route(/\/verwaltung\/api\/uebersicht(\?|$)/, async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: { ...(await response.json()), warnungen: WARNINGS } });
+});
+await openOverview();
+const warnLine = p.getByTestId('warnings');
+await warnLine.getByText('2 Hinweise').waitFor();
+assert.match(await warnLine.innerText(), /2 Hinweise/);
+await assertFits('two warnings, closed');
+await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
+await warnLine.getByRole('button', { name: 'Ansehen' }).click();
+for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
+await images('warnings-open', 'Hier prüfen: Die Liste der Hinweise ist aufgeklappt, jeder Hinweis steht mit seinem Text da, „Schließen“ klappt sie wieder zu.');
+await p.unroute(/\/verwaltung\/api\/uebersicht(\?|$)/);
+await openOverview();
 
 // ---------------------------------------------------------------- The large view
 async function table(which) {
@@ -297,10 +325,21 @@ await p.getByTestId('chart-open-changes').waitFor();
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the phone scrolls sideways');
 const ys = await place();
 assert.ok(ys[0][1] < ys[1][1] && ys[1][1] < ys[2][1], 'the charts stand below each other on a phone');
-await p.getByTestId('chart-open-changes').click();
-await p.getByTestId('chart-dialog').getByTestId('chart-table').waitFor();
-assert.ok(await p.getByTestId('chart-dialog').evaluate((d) => d.scrollWidth <= d.clientWidth + 1), 'the large view scrolls sideways on a phone');
-await p.keyboard.press('Escape');
+for (const which of ['subscribers', 'changes', 'sends']) {
+  await p.getByTestId(`chart-open-${which}`).click();
+  const phoneDialog = p.getByTestId('chart-dialog');
+  await phoneDialog.getByTestId('chart-table').waitFor();
+  const cut = await phoneDialog.evaluate((d) => {
+    const box = d.getBoundingClientRect();
+    // Description, reading text, picture and every column head must lie inside the dialog, no wiping sideways.
+    const outside = [...d.querySelectorAll('p, svg, th, table, [data-testid="chart-big"]')].filter((e) => e.getBoundingClientRect().right > box.right + 1).map((e) => e.tagName + ':' + e.textContent.slice(0, 20));
+    const t = d.querySelector('table');
+    return { wider: d.scrollWidth - d.clientWidth, outside, dialog: Math.round(box.width), table: t && Math.round(t.getBoundingClientRect().width), cols: t && [...t.querySelectorAll('th[scope="col"]')].map((e) => Math.round(e.getBoundingClientRect().width)) };
+  });
+  assert.ok(cut.wider <= 1 && !cut.outside.length, `${which}: the large view is cut off on a phone: ${JSON.stringify(cut)}`);
+  await p.keyboard.press('Escape');
+  await phoneDialog.waitFor({ state: 'detached' });
+}
 await p.setViewportSize(DESKTOP);
 
 assert.deepEqual(misfits, [], 'the overview does not fit the screen');
