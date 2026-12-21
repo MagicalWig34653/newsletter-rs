@@ -7,7 +7,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Textarea } from '$lib/components/ui/textarea';
   import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
-  import { withTags, type AudienceTag, type TagChoice, type TagMatch } from '../audience';
+  import { withTags, type AudienceTag, type Excluded, type TagChoice, type TagMatch } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
   import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
@@ -29,7 +29,7 @@
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
   type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; tag_match: TagMatch | null; revision: string; saved: Saved };
-  type Daten = { versand: V; empfaenger_bei_freigabe: number; bericht: { sent: number; pending: number; release_pending: boolean } };
+  type Daten = { versand: V; empfaenger_bei_freigabe: number; excluded: Excluded[]; bericht: { sent: number; pending: number; release_pending: boolean } };
   type State = { revision: string; saved: Saved; getestet: boolean };
   type Content = { betreff: string; text: string; html: string | null; tags: number[]; match: TagMatch };
 
@@ -479,7 +479,7 @@
               </button>
             {/if}
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
-              <DraftRecipients bind:picked bind:match {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
+              <DraftRecipients bind:picked bind:match {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
                 {#if auswahl.length > 1}
                   <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>

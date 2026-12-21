@@ -2087,11 +2087,8 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
             )
             .await
             .ok();
-        assert_eq!(
-            r["selection"],
-            json!({"recipients": recipients, "without_proof": without_proof}),
-            "{mode}"
-        );
+        assert_eq!(r["selection"]["recipients"], recipients, "{mode}");
+        assert_eq!(r["selection"]["without_proof"], without_proof, "{mode}");
     }
     // Two tags need the word "and" or "or".
     let r = e

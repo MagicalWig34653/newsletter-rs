@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail } from '@lucide/svelte';
+  import { X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail, PencilLine } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -23,13 +23,15 @@
     ['tags_any', 'Muss mindestens einen haben'],
     ['tags_none', 'Darf keinen haben'],
   ];
-  const kinds = [
+  const kinds: FilterKind[] = [
     { name: 'Tags', hint: 'Alle, mindestens einen oder keinen der Tags', icon: Tags, keys: buckets.map((b) => b[0]) },
     { name: 'Gruppe', hint: 'Mitglieder einer Gruppe', icon: Users, keys: ['groups'] },
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin, keys: ['sources'] },
     { name: 'Status', hint: 'Zum Beispiel angemeldet oder unbestätigt', icon: CircleCheck, keys: ['statuses'] },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays, keys: ['signed_up_from', 'signed_up_to'] },
     { name: 'Zustellbarkeit', hint: 'Ob die letzte Zustellung fehlgeschlagen ist', icon: Mail, keys: ['deliverable'] },
+    // Set by the draft's send column: a chip that can only be removed.
+    { name: 'Entwurf', hint: 'Wer einen Entwurf bekommt', icon: PencilLine, keys: ['campaign', 'campaign_part'], fixed: true },
   ];
   const options: Record<string, string[][]> = {
     statuses: [
@@ -204,7 +206,7 @@
   pick={edit}
   {remove}
   offered={(item) => (item.name !== 'Gruppe' || groups.length > 0) && (item.name !== 'Herkunft' || !!app.sitzung?.all_contacts)}
-  chip={(item) => item.name + (item.name !== 'Zeitraum' ? ' · ' + item.keys.reduce((n, k) => n + (values[k]?.split(',').length ?? 0), 0) : '')}
+  chip={(item) => item.name === 'Entwurf' ? `Entwurf ${values.campaign}: ${values.campaign_part === 'excluded' ? 'nicht dabei' : 'bekommt ihn'}` : item.name + (item.name !== 'Zeitraum' ? ' · ' + item.keys.reduce((n, k) => n + (values[k]?.split(',').length ?? 0), 0) : '')}
   description={kind?.name === 'Tags'
     ? 'Wählen Sie für jedes Fach die passenden Tags. Leere Fächer zählen nicht.'
     : kind?.name === 'Zeitraum'
