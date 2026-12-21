@@ -119,6 +119,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "person"
         | "customer_settings"
+        | "signup_protection"
         | "rights_groups"
         | "interessenten"
         | "optin_ways"
@@ -164,6 +165,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "customer_consent_proofs"
         | "customer_delete"
         | "customer_settings_save"
+        | "signup_protection_save"
         | "rights_group_edit"
         | "draft_copy"
         | "draft_delete"
@@ -185,7 +187,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
             Some("versand.lesen")
         }
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
-        "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
+        "customer_link_check" | "customer_settings" | "signup_protection" => {
+            Some("einstellungen.lesen")
+        }
         "entwurf_speichern"
         | "test_mail_senden"
         | "foto_uebernehmen"
@@ -198,7 +202,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "customer_settings_save" => Some("kunde.verwalten"),
+        "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
@@ -244,6 +248,7 @@ mod groups;
 mod mail_servers;
 mod media;
 mod people;
+mod signup_protection;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -589,6 +594,8 @@ impl Server {
             "customer_link_check",
             "customer_settings",
             "customer_settings_save",
+            "signup_protection",
+            "signup_protection_save",
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
@@ -613,6 +620,8 @@ impl Server {
             "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
+            "signup_protection" => s.signup_protection().await,
+            "signup_protection_save" => s.signup_protection_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
@@ -1444,6 +1453,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",

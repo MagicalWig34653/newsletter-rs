@@ -2065,7 +2065,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** Im Entwurf entfällt die Auswahl „Versenden über“. Ein Entwurf verschickt über den Server seines
   Newsletters; eine neue Zuweisung stellt offene Entwürfe um (dann braucht es eine neue Test-Mail). Freigegebene
   Versände behalten den geprüften Server. **Grund:** Den Server zu wählen gibt es so genau einmal.
-- **Entscheidung (Umstellung, Migration 0049):** Nichts verschickt danach anders als vorher. Standard der
+- **Entscheidung (Umstellung, Migration 0050):** Nichts verschickt danach anders als vorher. Standard der
   Installation wird der Server, über den der erste Kunde (kleinste Nummer) bisher verschickt hat; jeder andere Kunde,
   der über einen anderen Server verschickt hat, bekommt diesen als Zuweisung. Ein eigener Absender eines Kunden auf
   einem gemeinsamen Server wird ein eigener Eintrag mit denselben Zugangsdaten und diesem Absender
@@ -2073,6 +2073,25 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   über den Standard.
 - **Rückweg:** Nur hinzufügen (expand); alte Spalten und `mailserver_customers` bleiben bis zum Aufräumen. Das vorige
   Abbild läuft weiter und sieht alle Server als gemeinsam; einen eigenen Server anlegen geht dort nicht mehr.
+
+## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
+
+- **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
+  eigener Dienst. Je Kunde unter „Einstellungen“ einschaltbar, dann je Eingangsweg: Anmeldeseite unter der
+  Systemadresse, Anmeldeseite unter der eigenen Domain, Formulare auf der Website. Jeder Weg eines Kunden ist eine
+  Einbindung des Kerns (`c<id>-<weg>`); dieselben Schalter und Zahlen per MCP (`signup_protection`,
+  `signup_protection_save`). **Grund:** Lino 20.12. 21:33/21:39 („Torwache als Modul im Newsletter System“); der Kern
+  entscheidet, zählt und summiert, das Programm hält nur Zeilen (keine zweite Rechnung).
+- **Entscheidung:** Schlüssel der Aufgaben zufällig je Installation (Tabelle `einstellungen`), die Prüf-Geheimnisse je
+  Weg daraus abgeleitet; benutzte Aufgaben, Zahlen und Schalter in eigenen Tabellen (Migration 0042). **Grund:** Mehrere
+  Repliken teilen die Datenbank; nichts davon verlässt das Programm.
+- **Entscheidung:** Ist der Schutz für Formulare an, ersetzt er im Formular-Code Cloudflare Turnstile; der Code muss dann
+  neu eingefügt werden (Hinweis in der Karte). Die PHP-Bibliothek (Server der Website) bleibt bei Turnstile: dort
+  rechnet kein Browser des Lesers für uns. **Grund:** Zwei Prüfungen im selben Formular wären zwei Lösungen für ein
+  Problem. Ob Turnstile ganz entfällt, entscheidet Lino (Review an der Karte).
+- **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
+  Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
+  „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
 
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
@@ -2163,3 +2182,14 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.

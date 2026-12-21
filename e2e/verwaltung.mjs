@@ -1808,7 +1808,7 @@ await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
 await p.getByLabel('Akzentfarbe').fill('gruen');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Akzentfarbe: bitte in der Form').first().waitFor();
 assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Feld');
 // Farbe auch per Auswahlfeld; der Code daneben zieht mit.
@@ -1826,7 +1826,7 @@ await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
 const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
@@ -1912,7 +1912,7 @@ assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
-  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
   await p.getByText('Gespeichert.').waitFor();
   const s = await neueSeite();
   await s.goto(anmeldeseite);

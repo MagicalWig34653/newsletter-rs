@@ -264,7 +264,7 @@ await zeile('Kartenverkauf').getByRole('link', { name: '1 Person' }).click();
 await h1(p, 'Empfänger');
 await p.waitForURL(/tags_all=\d+/);
 const filter = p.getByRole('button', {name:'Tags entfernen'});
-await p.getByText('Tags: Kartenverkauf', {exact:true}).waitFor();
+await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
 assert.match(await empfZeile.innerText(), /kein newsletter/);
