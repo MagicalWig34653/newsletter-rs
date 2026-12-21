@@ -10,6 +10,8 @@ pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;
 pub mod customer_lifecycle;
+#[cfg(feature = "e2e")]
+pub mod e2e_seed;
 pub mod healthcheck;
 pub mod hilfe;
 pub mod host_routing;
@@ -17,7 +19,9 @@ pub mod import;
 pub mod installation;
 pub mod link_address;
 pub mod links;
+pub mod mail_blocks;
 pub mod mail_check;
+pub mod mail_templates;
 pub mod mailer;
 pub mod mailfrage;
 pub mod mailserver;

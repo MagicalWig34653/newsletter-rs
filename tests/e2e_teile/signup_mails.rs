@@ -540,8 +540,19 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
             .as_array()
             .unwrap()
             .iter()
+            .filter(|m| m["kind"] == "confirm" || m["kind"] == "welcome")
             .all(|m| m["sent"] == false),
         "the welcome mail does not go out either: {list}"
+    );
+    // System mail and pages are not affected by the switch.
+    assert!(
+        list["mails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["kind"] != "confirm" && m["kind"] != "welcome")
+            .all(|m| m["sent"] == true),
+        "{list}"
     );
     let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
     assert!(!err, "{text}");

@@ -802,3 +802,60 @@ async fn without_the_rights_tags_stay_out_and_the_report_says_so() {
         "addresses still come"
     );
 }
+
+// ---------------------------------------------------------------- size limits
+
+const MANY_ROWS: &str = "die Datei hat zu viele Zeilen. Ein Import nimmt höchstens 400.000 Zeilen; bitte in kleinere Dateien aufteilen";
+
+fn rows(n: usize) -> String {
+    format!("Email Address\n{}", "x\n".repeat(n))
+}
+
+fn zip_of(entries: &[(&str, &str)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    for (name, content) in entries {
+        w.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        w.write_all(content.as_bytes()).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+/// Reading is linear: 100,000 rows take a moment even in a debug build.
+#[test]
+fn many_rows_are_read_quickly_with_their_line_numbers() {
+    let csv = rows(100_000);
+    let started = std::time::Instant::now();
+    let g = import::lesen(Art::Angemeldet, "a.csv", csv.as_bytes(), Tz::UTC).unwrap();
+    let took = started.elapsed();
+    assert!(took.as_secs() < 5, "{took:?}");
+    assert_eq!(g.uebersprungen.last().unwrap().zeile, 100_001);
+}
+
+#[test]
+fn a_file_with_more_than_400_000_rows_is_rejected() {
+    let ok = import::lesen(Art::Angemeldet, "a.csv", rows(400_000).as_bytes(), Tz::UTC).unwrap();
+    assert_eq!(ok.gelesen, 400_000);
+    let f = import::lesen(Art::Angemeldet, "a.csv", rows(400_001).as_bytes(), Tz::UTC).unwrap_err();
+    assert_eq!(f, format!("a.csv: {MANY_ROWS}"));
+}
+
+#[test]
+fn the_row_limit_counts_all_files_of_one_import() {
+    let half = rows(200_001);
+    let zip = zip_of(&[(SUBSCRIBED, &half), ("unsubscribed_x.csv", &half)]);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(f, format!("x.zip: {MANY_ROWS}"));
+}
+
+#[test]
+fn the_unpacked_size_limit_counts_all_files_in_the_zip() {
+    let big = format!("Email Address\n{}\n", "a".repeat(30 * 1024 * 1024));
+    let zip = zip_of(&[(SUBSCRIBED, &big), ("unsubscribed_x.csv", &big)]);
+    let f = import::zip_lesen("x.zip", &zip, BERLIN).unwrap_err();
+    assert_eq!(
+        f,
+        "x.zip: die Dateien im ZIP sind entpackt zusammen größer als 50 MB; bitte einzeln und in kleineren Teilen importieren"
+    );
+}

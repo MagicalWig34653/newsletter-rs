@@ -17,7 +17,10 @@
   import Feld from '../Feld.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
+  import MailEditor from '../mail-editor/MailEditor.svelte';
+  import { starter, type Block } from '../mail-editor/blocks';
   import Meldung from '../Meldung.svelte';
+  import SaveTemplate from '../SaveTemplate.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
 
@@ -29,10 +32,10 @@
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
-  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; buckets: Record<Bucket, AudienceTag[]>; audience_sentence: string | null; revision: string; saved: Saved };
+  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; blocks: Block[] | null; text_manual: boolean; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; buckets: Record<Bucket, AudienceTag[]>; audience_sentence: string | null; revision: string; saved: Saved };
   type Daten = { versand: V; empfaenger_bei_freigabe: number; excluded: Excluded[]; bericht: { sent: number; pending: number; release_pending: boolean } };
   type State = { revision: string; saved: Saved; getestet: boolean };
-  type Content = { betreff: string; text: string; html: string | null; tags: Picked };
+  type Content = { betreff: string; text: string; html: string | null; blocks: string; textManual: boolean; tags: Picked };
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -40,6 +43,9 @@
   let betreff = $state('');
   let text = $state('');
   let html = $state('');
+  // The mail built from blocks, or null for text and pasted HTML. Saved with the HTML the program builds from it.
+  let blocks = $state<Block[] | null>(null);
+  let textManual = $state(false);
   let picked = $state<Picked>(noTags());
   let mayChoose = $state<boolean | null>(null);
   let tagsFailed = $state(false);
@@ -49,11 +55,10 @@
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
   let code = $state('');
-  let auswahl = $state<MailServer[]>([]);
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   // What the server holds, as far as this page knows; `revision` is the version the fields were loaded from.
-  let base = $state<Content>({ betreff: '', text: '', html: null, tags: noTags() });
+  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: 'null', textManual: false, tags: noTags() });
   let revision = '';
   let saved = $state<Saved>(null);
   let failure = $state('');
@@ -78,16 +83,20 @@
     app.meldung = deletionMessage(result);
     geheZu('/drafts');
   }
+  function templateSaved(name: string) {
+    note = `Als Vorlage „${name}“ gespeichert. Unter „Entwürfe“ legt „Aus Vorlage“ daraus neue Entwürfe an.`;
+  }
   const audienceChanged = $derived(!resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
   const htmlContent = () => (html.trim() ? html : null);
-  const dirty = () => betreff !== base.betreff || text !== base.text || htmlContent() !== base.html || audienceChanged;
+  const blocksKey = () => JSON.stringify($state.snapshot(blocks));
+  const dirty = () => betreff !== base.betreff || text !== base.text || htmlContent() !== base.html || blocksKey() !== base.blocks || (blocks !== null && textManual !== base.textManual) || audienceChanged;
 
   const autosave = new Autosave(dirty, save);
   // A draft saves by itself; a paused send only on the button, each of its versions stops it until a new test mail.
   const automatic = $derived(!neu && !resume && editable);
   $effect(() => {
-    void [betreff, text, html, pickedKey(picked), mayChoose];
+    void [betreff, text, html, blocksKey(), textManual, pickedKey(picked), mayChoose];
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
@@ -116,7 +125,7 @@
     return `Gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
   });
 
-  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, tags: fromServer(v.buckets) });
+  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: JSON.stringify(v.blocks ?? null), textManual: v.text_manual, tags: fromServer(v.buckets) });
 
   /** Loads the draft. `fresh` puts the server's content into the fields; otherwise only what surrounds it changes. */
   async function laden(fresh = false) {
@@ -139,6 +148,8 @@
       betreff = base.betreff;
       text = base.text;
       html = base.html ?? '';
+      blocks = v.blocks ? structuredClone(v.blocks) : null;
+      textManual = v.text_manual;
       picked = structuredClone($state.snapshot(base.tags));
       revision = v.revision;
       saved = v.saved;
@@ -158,11 +169,11 @@
     mayChoose = r.daten.allowed;
   }
 
-  const payload = () => ({ betreff, text, html: htmlContent() });
+  const payload = () => ({ betreff, text, html: htmlContent(), blocks: $state.snapshot(blocks), text_manual: blocks ? textManual : undefined });
   const audience = () => ({ tags_all: picked.all, tags_any: picked.any, tags_none: picked.none });
 
   async function save(): Promise<SaveResult> {
-    const sent: Content = { betreff, text, html: htmlContent(), tags: structuredClone($state.snapshot(picked)) };
+    const sent: Content = { betreff, text, html: htmlContent(), blocks: blocksKey(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
     const tags = audienceChanged ? audience() : {};
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision });
@@ -268,26 +279,6 @@
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  async function chooseServer(e: Event) {
-    const mailserver = Number((e.currentTarget as HTMLSelectElement).value);
-    busy = true;
-    message = null;
-    if (!(await autosave.flush())) return void (busy = false);
-    const r = await anfrage<State>('POST', `versaende/${id}/mailserver`, { mailserver });
-    busy = false;
-    if (r.status === 200) {
-      revision = r.daten.revision;
-      saved = r.daten.saved;
-      message = { art: 'ok', text: 'Mailserver gewählt. Für die Freigabe bitte eine neue Test-Mail schicken.' };
-      await laden();
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
-  }
-
-  async function loadServers() {
-    const r = await anfrage<{ mailserver: MailServer[] }>('GET', 'mailserver/auswahl');
-    if (r.status === 200) auswahl = r.daten.mailserver;
-  }
-
   function setFullscreen(on: boolean) {
     fullscreen = on;
     // Navigation and top bar are behind the fullscreen view and must not get the keyboard.
@@ -302,7 +293,6 @@
     if (app.darf('versand.bearbeiten')) void loadTags();
     if (!neu) {
       void laden(true);
-      if (app.darf('versand.bearbeiten') && !resume) void loadServers();
     }
     const clock = setInterval(() => (now = Date.now()), 30000);
     const escape = (e: KeyboardEvent) => {
@@ -345,12 +335,15 @@
   const releaseLabel = $derived(
     resume ? `Fortsetzen an ${zahl(d?.bericht.pending ?? 0)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d?.empfaenger_bei_freigabe ?? 0)} Empfänger freigeben und versenden`,
   );
-  const msText = (m: MailServer) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
   const tab = 'inline-flex h-10 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm';
 </script>
 
 {#snippet back()}
   <a class="page-back inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(resume ? `/campaigns/${id}` : '/drafts')}><ArrowLeft size={16} aria-hidden="true" />{resume ? 'Zurück zum Versand' : 'Alle Entwürfe'}</a>
+{/snippet}
+
+{#snippet mailPreview()}
+  <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} fussnote={editable ? undefined : 'Mailprogramme stellen manches anders dar. Der Link am Ende ist in der Vorschau nur ein Platzhalter.'} />
 {/snippet}
 
 {#snippet fullscreenButton()}
@@ -385,6 +378,9 @@
           <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
         {#if d && !neu}<ObjectHistory linkOnly={editable} type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
+        {#if d && !neu && !resume && !fullscreen && editable}
+          <span class="ml-auto"><SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} /></span>
+        {/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">
@@ -441,28 +437,36 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]' : editable ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : ''}">
+    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? (blocks ? 'xl:grid-cols-[minmax(0,1fr)_16.5rem]' : 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]') : editable && !blocks ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : ''}">
       {#if editable}
-        <div class="order-2 flex scroll-mt-16 gap-1 rounded-lg bg-muted p-1 xl:hidden" role="group" aria-label="Ansicht">
+        <!-- With blocks the editor has its own tab "Vorschau": no second column, no second way. -->
+        <div class="order-2 flex scroll-mt-16 gap-1 rounded-lg bg-muted p-1 xl:hidden {blocks ? 'hidden' : ''}" role="group" aria-label="Ansicht">
           <button type="button" class={tab} aria-pressed={view === 'content'} onclick={(e) => show('content', e)}>Inhalt</button>
           <button type="button" class={tab} aria-pressed={view === 'preview'} onclick={(e) => show('preview', e)}>Vorschau</button>
         </div>
-        <div class="order-3 flex min-w-0 flex-col xl:order-1 {view === 'preview' ? 'max-xl:hidden' : ''}">
+        <div class="order-3 flex min-w-0 flex-col xl:order-1 {view === 'preview' && !blocks ? 'max-xl:hidden' : ''}">
           <form class="draft-form flex flex-col gap-4 rounded-xl border p-5" onsubmit={submit} novalidate>
             <h2 class="m-0 text-base">Inhalt</h2>
-            <div class="draft-text">
-              <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
-                <Textarea id="text" rows={14} bind:value={text} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
-              </Feld>
-            </div>
-            <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
-              <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
-              <div class="mt-3">
-                <Feld id="html" titel="HTML" hinweis="Leer lassen, dann geht nur der Text hinaus." fehler={feldFehler.html}>
-                  <Textarea id="html" rows={8} class="font-mono text-xs" bind:value={html} aria-invalid={feldFehler.html ? 'true' : undefined} aria-describedby="html-hinweis{feldFehler.html ? ' html-fehler' : ''}" />
+            {#if blocks}
+              <MailEditor bind:blocks bind:html bind:text bind:textManual {editable} preview={mailPreview} ownPreview htmlError={feldFehler.html ?? null} />
+            {:else}
+              <div class="draft-text">
+                <Feld id="text" titel="Text" hinweis="Reiner Text. Der Abmeldelink wird automatisch angehängt." fehler={feldFehler.text}>
+                  <Textarea id="text" rows={14} bind:value={text} aria-invalid={feldFehler.text ? 'true' : undefined} aria-describedby="text-hinweis{feldFehler.text ? ' text-fehler' : ''}" />
                 </Feld>
               </div>
-            </details>
+              <details class="rounded-lg border px-3 py-2" bind:open={htmlOpen}>
+                <summary class="cursor-pointer text-sm font-medium">HTML-Fassung (freiwillig)</summary>
+                <div class="mt-3">
+                  <Feld id="html" titel="HTML" hinweis="Leer lassen, dann geht nur der Text hinaus." fehler={feldFehler.html}>
+                    <Textarea id="html" rows={8} class="font-mono text-xs" bind:value={html} aria-invalid={feldFehler.html ? 'true' : undefined} aria-describedby="html-hinweis{feldFehler.html ? ' html-fehler' : ''}" />
+                  </Feld>
+                </div>
+              </details>
+              <div>
+                <Button type="button" variant="outline" size="sm" data-testid="use-blocks" onclick={() => (blocks = starter())}>Mit Bausteinen gestalten</Button>
+              </div>
+            {/if}
             {#if neu || resume}
               <div class="draft-save flex flex-wrap gap-2">
                 <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={busy || (!neu && !dirty()) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
@@ -471,7 +475,7 @@
           </form>
         </div>
       {/if}
-      <div class="min-w-0 {editable ? `order-4 xl:order-2 ${view === 'content' ? 'max-xl:hidden' : ''}` : ''}">
+      <div class="min-w-0 {editable ? `order-4 xl:order-2 ${view === 'content' ? 'max-xl:hidden' : ''}` : ''} {blocks ? 'hidden' : ''}">
         {#if neu || d}
           <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} fussnote={editable ? undefined : 'Mailprogramme stellen manches anders dar. Der Link am Ende ist in der Vorschau nur ein Platzhalter.'} />
         {/if}
@@ -488,14 +492,9 @@
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
               <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
-                {#if auswahl.length > 1}
-                  <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
-                    <select id="mailserver" class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={chooseServer} disabled={busy} aria-describedby="mailserver-hinweis">
-                      {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
-                    </select>
-                  </Feld>
-                {:else if d.versand.mailserver}
-                  <p class="m-0 text-sm break-words text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+                {#if d.versand.mailserver}
+                  <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
+                  <p class="m-0 text-sm break-words text-muted-foreground">Versendet über „{d.versand.mailserver.bezeichnung}“, Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
                 {:else}
                   <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
                 {/if}

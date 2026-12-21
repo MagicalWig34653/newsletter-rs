@@ -1,0 +1,103 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { anfrage } from './api.svelte';
+  import Meldung from './Meldung.svelte';
+  import Laden from './Laden.svelte';
+  import { Button } from '$lib/components/ui/button';
+  import type { Block } from './mail-editor/blocks';
+
+  // Preview of a confirmation page (card 336C5489): the reader app itself shows the page with its frame (sender,
+  // colours, imprint and privacy policy), so this is exactly what readers see. Nothing is saved. The width comes from
+  // the editor's switch (one switch for canvas and preview); the frame is as tall as the page.
+  let { pfad, title, blocks, width = 'phone' }: { pfad: string; title: string; blocks: Block[] | null; width?: 'phone' | 'desktop' } = $props();
+
+  let url = $state<string | null>(null);
+  let fehler = $state<string | null>(null);
+  /** Height of the page in the frame; until it is known, a modest one. */
+  let height = $state(480);
+  let observer: ResizeObserver | undefined;
+  /** Room for the frame; a desktop-wide page is shown smaller to fit, never cut off. */
+  let room = $state(0);
+  const frameWidth = $derived(width === 'phone' ? 390 : 1024);
+  const scale = $derived(room > 0 ? Math.min(1, room / frameWidth) : 1);
+
+  /** The preview runs on the program's own address, so its height can be read and followed when it changes. */
+  function onLoad(e: Event) {
+    observer?.disconnect();
+    const frame = e.currentTarget as HTMLIFrameElement;
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow as (Window & typeof globalThis) | null;
+    if (!doc || !win) return;
+    // The reader page fills at least the window; what counts is its card plus the space below it.
+    const main = doc.querySelector('main');
+    const card = main?.firstElementChild;
+    const measure = () => {
+      const end = card && main ? card.getBoundingClientRect().bottom + win.scrollY + parseFloat(win.getComputedStyle(main).paddingBottom) : doc.documentElement.scrollHeight;
+      height = Math.max(320, Math.ceil(end));
+    };
+    measure();
+    observer = new win.ResizeObserver(measure);
+    observer.observe(card ?? doc.documentElement);
+  }
+  let zaehler = 0;
+
+  async function laden() {
+    const mein = ++zaehler;
+    const r = await anfrage<{ url: string }>('POST', pfad, { subject: title, blocks });
+    if (mein !== zaehler) return;
+    if (r.status === 200) {
+      url = r.daten.url;
+      fehler = null;
+    } else {
+      url = null;
+      fehler = r.fehler ?? 'Die Vorschau lässt sich gerade nicht laden.';
+    }
+  }
+
+  const stand = $derived(JSON.stringify([pfad, title, blocks]));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void stand;
+    clearTimeout(timer);
+    timer = setTimeout(() => void laden(), 400);
+    return () => clearTimeout(timer);
+  });
+  onMount(() => () => {
+    clearTimeout(timer);
+    observer?.disconnect();
+  });
+</script>
+
+<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
+  <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
+
+  {#if fehler}
+    <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
+    <div><Button type="button" variant="outline" onclick={() => void laden()}>Erneut versuchen</Button></div>
+  {:else if !url}
+    <Laden form="vorschau" text="Vorschau wird geladen …" />
+  {:else}
+    <p class="m-0 text-xs text-muted-foreground" role="status">
+      {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : `So sieht die Seite am Rechner aus${scale < 1 ? ', verkleinert' : ''}`}, im Browser der Leser mit Ihrem
+      Absender und Ihren Farben.
+    </p>
+    <div class="preview-frame rounded-lg border bg-muted/40 p-2">
+      <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
+      <div class="[contain:inline-size]" bind:clientWidth={room}>
+        <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
+          <iframe
+            title="Vorschau der Seite"
+            src={url}
+            referrerpolicy="no-referrer"
+            class="block origin-top-left border-0 bg-background"
+            onload={onLoad}
+            style:width="{frameWidth}px"
+            style:height="{height}px"
+            style:transform={scale < 1 ? `scale(${scale})` : undefined}
+          ></iframe>
+        </div>
+      </div>
+    </div>
+  {/if}
+  <p class="m-0 text-xs text-muted-foreground">Rahmen, Absender und die Links zu Impressum und Datenschutz setzt das Programm selbst. Die Werte der Platzhalter sind Beispiele.</p>
+</section>

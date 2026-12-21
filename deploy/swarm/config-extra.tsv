@@ -1,6 +1,6 @@
 # Deploy-Variablen (Ausrollen, Datenbank, Secret-Namen, Compose) zusätzlich zu config-registry.tsv, gleiche Spalten:
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
-STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret.
+STACK	Abbild und Stack	text:stackname	newsletter			31		skript	0	Name des Swarm-Stacks; die Secrets heißen <STACK>_db_password und <STACK>_encryption_key.
 NEWSLETTER_IMAGE_TAG	Abbild und Stack	readonly				128		update	0	Laufender Stand (sha-<kurz> oder 1.2.3); setzt update.sh.
 NEWSLETTER_IMAGE_TAG_PREVIOUS	Abbild und Stack	readonly				128		update	0	Vorheriger Stand für den Rückweg; setzt update.sh.
 NEWSLETTER_MIGRATE_ON_START	Abbild und Stack	readonly				128		update	0	Nur Compose: „aus“ nach einem Rückweg (das ältere Abbild migriert nicht); setzt update.sh.
@@ -20,9 +20,6 @@ DB_PASSWORD	Geheimnisse	secret						rollout	1	Passwort des Datenbank-Benutzers; 
 DB_PASSWORD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem DB-Passwort (leer: <STACK>_db_password).
 ENCRYPTION_KEY_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Name des Swarm-Secrets mit dem Schlüssel der Mailserver-Passwörter.
 ENCRYPTION_KEY_OLD_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur während eines Schlüsselwechsels: Secret des bisherigen Schlüssels; setzt settings.sh, leert update.sh.
-WEBSITE_KEY_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Schlüssel der Website-Anbindung.
-TURNSTILE_SECRET_SECRET	Secret-Namen	text:secretname?				64		start	0	Name des Swarm-Secrets mit dem Turnstile-Geheimnis.
-DATABASE_URL_SECRET	Secret-Namen	text:secretname?				64		rollout	0	Nur Bestand: alte Datenbank-Adresse für den Rückweg; setzt update.sh.
 COMPOSE_PROJECT_NAME	Nur für Sonderfälle	text:stackname	newsletter			31		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Projektname für Docker Compose.
 NEWSLETTER_PLATFORM	Nur für Sonderfälle	choice	linux/amd64				linux/amd64|linux/arm64	compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Plattform des Abbilds unter Compose.
 MAILPIT_UI_PORT	Nur für Sonderfälle	int	8025		1	65535		compose	0	Nicht in der Vorlage; der Standard gilt für alle Installationen. Port der Mailpit-Oberfläche unter Compose.

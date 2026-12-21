@@ -1,0 +1,79 @@
+// Blocks of the mail builder, as the server reads them (`src/mail_blocks.rs`). The server builds the HTML; this
+// file only knows the shapes, the names people see and the defaults of a new block.
+
+export type Align = 'left' | 'center';
+export type SpacerSize = 'small' | 'medium' | 'large';
+
+export type Block =
+  | { type: 'heading'; text: string; align?: Align }
+  | { type: 'text'; text: string; align?: Align }
+  | { type: 'button'; label: string; url: string; align?: Align }
+  | { type: 'note'; text: string }
+  | { type: 'divider' }
+  | { type: 'spacer'; size?: SpacerSize }
+  | { type: 'image'; media: number; embed?: boolean; link?: string; align?: Align };
+
+export type BlockType = Block['type'];
+
+export const blockKinds: { type: BlockType; label: string; hint: string }[] = [
+  { type: 'heading', label: 'Überschrift', hint: 'Große Zeile oben oder zwischen Abschnitten' },
+  { type: 'text', label: 'Text', hint: 'Absätze mit fett, kursiv, Link und Liste' },
+  { type: 'image', label: 'Bild', hint: 'Bild aus „Medien“, über Link oder eingebettet' },
+  { type: 'button', label: 'Knopf', hint: 'Auffälliger Link, z. B. „Termin buchen“' },
+  { type: 'note', label: 'Hinweis-Kasten', hint: 'Hervorgehobener Absatz mit farbigem Rand' },
+  { type: 'divider', label: 'Trennlinie', hint: 'Feine Linie zwischen Abschnitten' },
+  { type: 'spacer', label: 'Abstand', hint: 'Leerer Raum, klein, mittel oder groß' },
+];
+
+export const blockLabel = (t: BlockType) => blockKinds.find((k) => k.type === t)?.label ?? t;
+
+export function newBlock(type: BlockType): Block {
+  switch (type) {
+    case 'heading':
+      return { type, text: 'Neue Überschrift', align: 'left' };
+    case 'text':
+      return { type, text: 'Ihr Text. Ein Klick hier, dann links ändern.', align: 'left' };
+    case 'button':
+      return { type, label: 'Mehr erfahren', url: 'https://', align: 'center' };
+    case 'note':
+      return { type, text: 'Wichtiger Hinweis' };
+    case 'divider':
+      return { type };
+    case 'spacer':
+      return { type, size: 'medium' };
+    case 'image':
+      return { type, media: 0, embed: false, link: '', align: 'center' };
+  }
+}
+
+/** The start of a new mail: what the empty canvas offers with one click. */
+export const starter = (): Block[] => [newBlock('heading'), newBlock('text')];
+
+/** Wraps the selection of a text field in a marker (`**`, `*`) or turns it into a link or list. */
+export function applyMarkup(
+  value: string,
+  start: number,
+  end: number,
+  kind: 'bold' | 'italic' | 'link' | 'list',
+): { value: string; start: number; end: number } {
+  const before = value.slice(0, start);
+  const picked = value.slice(start, end);
+  const after = value.slice(end);
+  if (kind === 'bold' || kind === 'italic') {
+    const m = kind === 'bold' ? '**' : '*';
+    const inner = picked || (kind === 'bold' ? 'fett' : 'kursiv');
+    return { value: before + m + inner + m + after, start: start + m.length, end: start + m.length + inner.length };
+  }
+  if (kind === 'link') {
+    const label = picked || 'Linktext';
+    const url = 'https://';
+    const v = `${before}[${label}](${url})${after}`;
+    const urlStart = start + label.length + 3;
+    return { value: v, start: urlStart, end: urlStart + url.length };
+  }
+  const lineStart = before.lastIndexOf('\n') + 1;
+  const lines = value.slice(lineStart, end || start).split('\n');
+  const listed = lines.map((l) => (l.startsWith('- ') ? l : `- ${l}`)).join('\n');
+  const v = value.slice(0, lineStart) + listed + value.slice(end || start);
+  return { value: v, start: lineStart, end: lineStart + listed.length };
+}
