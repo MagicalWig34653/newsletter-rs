@@ -6770,13 +6770,13 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert_eq!(r.status(), 200);
     }
 
-    // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
+    // The signup through the form made `shop` a subscriber, so the tag set by hand brings the mail too.
     legacy_hand_tag(&app, &shop, "Kurs").await;
 
     let mut unsubscribe = None;
     let mut by_hand = None;
     for (word, expected, phrase) in [
-        ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
+        ("all", vec![&both, &shop], "mit den Tags „Kurs“ und „Shop“"),
         (
             "any",
             vec![&both, &shop, &course],
@@ -6837,7 +6837,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
     }
 
-    // The page names exactly what the click removes; the tag set by hand stays.
+    // The page names exactly what the click removes: the tag set by hand would bring the mail again.
     let l = by_hand.unwrap();
     let t = l.split_once("token=").unwrap().1;
     let page: Value = app
@@ -6849,12 +6849,12 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .json()
         .await
         .unwrap();
-    assert_eq!(page["tag"], "Shop", "{page}");
+    assert_eq!(page["tag"], "Kurs und Shop", "{page}");
     let r = app
         .post_json("/api/interesse/abmelden", json!({ "token": t }))
         .await;
     assert_eq!(r.status(), 200);
-    for (tag, left) in [("Shop", 0), ("Kurs", 2)] {
+    for (tag, left) in [("Shop", 0), ("Kurs", 1)] {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
