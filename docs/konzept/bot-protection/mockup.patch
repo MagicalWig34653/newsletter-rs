@@ -39,10 +39,10 @@ index f136c199..e0fbd88a 100644
  
 diff --git a/frontend/src/verwaltung/seiten/BotProtection.svelte b/frontend/src/verwaltung/seiten/BotProtection.svelte
 new file mode 100644
-index 00000000..440e26ff
+index 00000000..20071ccd
 --- /dev/null
 +++ b/frontend/src/verwaltung/seiten/BotProtection.svelte
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,284 @@
 +<script lang="ts">
 +  // Concept mockup only (card 93BCF6BA): not wired to a server.
 +  import { onMount } from 'svelte';
@@ -202,9 +202,9 @@ index 00000000..440e26ff
 +          <div class="flex justify-between text-xs text-muted-foreground"><span>{dayLabel(shown.days[0].day)}</span><span>heute</span></div>
 +          <details class="text-xs">
 +            <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
-+            <table class="mt-2 w-full text-left">
-+              <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th></tr></thead>
-+              <tbody>{#each shown.days as day (day.day)}<tr><td>{dayLabel(day.day)}</td><td>{count(day.passed)}</td><td>{count(day.rejected)}</td></tr>{/each}</tbody>
++            <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
++              <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th><th scope="col">häufigster Grund</th></tr></thead>
++              <tbody>{#each [...shown.days].reverse() as day (day.day)}<tr class="border-t align-top"><td>{dayLabel(day.day)}</td><td>{count(day.passed)}</td><td>{count(day.rejected)}</td><td>{day.rejected === 0 ? '–' : REASONS[day.rejected > 50 ? 'rate_limited' : shown.reasons[0][0]]}</td></tr>{/each}</tbody>
 +            </table>
 +          </details>
 +        </section>
@@ -253,14 +253,13 @@ index 00000000..440e26ff
 +      <Field id="hosts" titel="Adressen Ihrer Website" hinweis="Eine Adresse je Zeile. Nur von dort nimmt Torwache Formulare an.">
 +        <Textarea id="hosts" rows={2} value={d.form_hosts.join('\n')} disabled={!editable} />
 +      </Field>
-+      {#if editable}<div><Button>Speichern</Button></div>{/if}
 +    </section>
 +    <section class="grid content-start gap-4 rounded-xl border p-5">
 +      <h2 class="text-base">Anmeldeseiten</h2>
 +      {@render toggle('system', 'Anmeldeseite unter der Systemadresse', `Schutz durch Torwache. ${d.system_url}`, d.system_page, !editable, '', (v) => (d!.system_page = v))}
 +      {@render toggle('domain', 'Anmeldeseite unter Ihrer Domain', d.has_domain ? 'Schutz durch Torwache.' : 'Sie haben noch keine eigene Domain. Einrichten unter Einstellungen, „Adresse in E-Mails“.', d.has_domain && d.domain_page, !editable || !d.has_domain, d.has_domain ? '' : 'Noch nicht eingerichtet', (v) => (d!.domain_page = v))}
-+      {#if editable}<div><Button>Speichern</Button></div>{/if}
 +    </section>
++    {#if editable}<div class="lg:col-span-2"><Button>Speichern</Button></div>{/if}
 +  </div>
 +{:else if tab === 'sensitivity'}
 +  <div class="grid gap-4" data-testid="sensitivity">
@@ -300,7 +299,7 @@ index 00000000..440e26ff
 +      <h2 class="text-base">Öffentliche Listen</h2>
 +      <p class="m-0 text-sm text-muted-foreground">Besucher aus diesen Netzen werden nicht abgewiesen, sie bekommen eine schwerere Aufgabe. Die Listen lädt das Programm täglich.</p>
 +      {@render toggle('tor', 'Tor-Netzwerk', 'Anonyme Ausgänge.', d.lists.tor, !editable, '', (v) => (d!.lists.tor = v))}
-+      {@render toggle('spamhaus', 'Bekannte Spam-Netze', 'Liste „DROP“ von Spamhaus.', d.lists.spamhaus, !editable, '', (v) => (d!.lists.spamhaus = v))}
++      {@render toggle('spamhaus', 'Bekannte Spam-Netze', 'Gepflegt von der Organisation Spamhaus.', d.lists.spamhaus, !editable, '', (v) => (d!.lists.spamhaus = v))}
 +      {@render toggle('datacenter', 'Rechenzentren', 'Kommt von einem Server statt von einem Anschluss.', d.lists.datacenter, !editable, '', (v) => (d!.lists.datacenter = v))}
 +    </section>
 +    {#if editable}<div class="lg:col-span-2"><Button>Speichern</Button></div>{/if}

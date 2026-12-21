@@ -25,6 +25,8 @@ Karte 93BCF6BA, Stand 21.12.2026. Noch nichts gebaut: Die Bilder zeigen die echt
 *Hier prüfen: Reichen Zahlen, Verlauf und Gründe?* Oben rechts lässt sich auf einen Eingang einschränken (Anmeldeseite,
 Formulare mit Torwache, Formulare mit Turnstile, PHP-Bibliothek). Turnstile-Ergebnisse zählt das Programm künftig selbst mit.
 
+Unter „Zahlen je Tag“ steht der Verlauf als Tabelle, je Tag mit dem häufigsten Grund.
+
 ![Überblick am Handy, dunkel](bot-protection/overview-phone-dark.webp)
 
 ## Formulare und Seiten

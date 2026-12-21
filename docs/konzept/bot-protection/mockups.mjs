@@ -30,7 +30,7 @@ const way = (key, label, series, shares) => {
 };
 const WAYS = [
   way('system', 'Anmeldeseite, Systemadresse', days(2, 1), [['no_solution', 0.7], ['expired', 0.3]]),
-  way('forms', 'Formulare mit Torwache', days(6, 4, 90), [['no_solution', 0.62], ['rate_limited', 0.2], ['used', 0.09], ['too_early', 0.06], ['bad_origin', 0.03]]),
+  way('forms', 'Formulare mit Torwache', days(6, 4, 90), [['no_solution', 0.38], ['rate_limited', 0.5], ['used', 0.06], ['too_early', 0.04], ['bad_origin', 0.02]]),
   way('turnstile', 'Formulare mit Turnstile', days(3, 1), [['turnstile', 1]]),
   way('php', 'PHP-Bibliothek ohne Formular', days(1, 0), [['no_solution', 1]]),
 ];
@@ -132,6 +132,11 @@ for (const [mode, dark] of [['light', false], ['dark', true]]) {
     await shot(`sensitivity-${s}`, '/verwaltung/bot-protection?tab=sensitivity', '[data-testid=sensitivity]', v);
     await shot(`addresses-${s}`, '/verwaltung/bot-protection?tab=addresses', '[data-testid=addresses]', v);
   }
+}
+for (const [mode, dark] of [['light', false], ['dark', true]]) {
+  await shot(`history-phone-${mode}`, '/verwaltung/bot-protection', '[data-testid=overview] svg', {
+    phone: true, dark, act: (p) => p.getByText('Zahlen je Tag').click(),
+  });
 }
 await shot('empty-desktop-light', '/verwaltung/bot-protection', '[data-testid=overview]', { data: EMPTY });
 const readOnly = session.rechte.filter((r) => r !== 'kunde.verwalten');
