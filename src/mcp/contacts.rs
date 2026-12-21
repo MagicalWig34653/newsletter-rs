@@ -6,13 +6,20 @@ use crate::{
 use serde_json::{Value, json};
 
 impl Server {
-    pub(super) async fn contacts(&self, args: &Value, scope: &Umfang) -> Ergebnis {
+    pub(super) async fn contacts(
+        &self,
+        args: &Value,
+        scope: &Umfang,
+        draft_scope: &Umfang,
+    ) -> Ergebnis {
         let filter: ContactFilter = serde_json::from_value(args.clone())
             .map_err(|_| "Bitte die Filterwerte prüfen.".to_string())?;
-        let page = contact_page(&self.store, scope, &filter, chrono::Utc::now())
+        let page = contact_page(&self.store, scope, draft_scope, &filter, chrono::Utc::now())
             .await
             .map_err(|error| {
-                if error.status().is_client_error() {
+                if error.status() == axum::http::StatusCode::NOT_FOUND {
+                    "Diesen Entwurf gibt es nicht."
+                } else if error.status().is_client_error() {
                     "Bitte die Filterwerte und den Zeitraum prüfen."
                 } else {
                     "Die Empfänger konnten nicht geladen werden."
@@ -55,7 +62,7 @@ pub(super) fn tool() -> Value {
         "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Gruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
         "inputSchema":{"type":"object","properties":{
             "customer":{"type":"string","description":"Name des Kunden (siehe kunden)"},
-            "search":{"type":"string"},"page":{"type":"integer","minimum":1},
+            "search":{"type":"string"},"campaign":{"type":"integer","minimum":1,"description":"Nummer eines Entwurfs: nur wer ihn bekommt (campaign_part included) oder nicht dabei ist (excluded)"},"campaign_part":{"type":"string","enum":["included","excluded"]},"page":{"type":"integer","minimum":1},
             "tags_all":ids,"tags_any":ids,"tags_none":ids,"groups":ids,
             "statuses":{"type":"array","items":{"type":"string","enum":["subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
             "sources":{"type":"array","items":{"type":"string","enum":["form","staff","import"]}},
