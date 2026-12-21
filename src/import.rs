@@ -726,6 +726,17 @@ pub async fn importieren(
         .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
+        if bestand.is_none()
+            && crate::removal::is_blocked(&mut tx, store.mandant(), &z.email).await?
+        {
+            b.uebersprungen.push(Hinweis {
+                datei: z.datei.clone(),
+                zeile: z.zeile,
+                adresse: maskieren(&z.email),
+                grund: "gesperrt, weil die Adresse gelöscht wurde".into(),
+            });
+            continue;
+        }
         let ziel = z.art.status();
         if let Some(c) = &bestand
             && umfang != crate::rechte::Umfang::Alle
