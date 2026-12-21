@@ -92,6 +92,8 @@ await saved();
 // ---------------------------------------------------------------- Switch to "Text ändern": only texts and links are marked
 await mode('Text ändern').click();
 await editRegion.waitFor();
+// Lino 21.12.: no bold or italics here; the page says where they are before anyone looks for them.
+await editRegion.getByText('Fett und Kursiv gehen unter „HTML“.').waitFor();
 await place('Sprechstunde im Winter').waitFor();
 assert.equal(await frame.locator('[data-edit-text]').count(), 4, 'heading, two paragraphs and the link label');
 assert.equal(await frame.locator('[data-edit-text]').first().getAttribute('contenteditable'), 'true');
