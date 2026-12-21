@@ -297,6 +297,10 @@ impl Server {
         .into_iter()
         .filter_map(|(name, label)| a[name].as_str().map(|v| format!("{label}: {v}")))
         .collect();
+        let mut sensitive = sensitive;
+        if input.bestaetigungsmail == Some(false) {
+            sensitive.push(super::MAIL_OFF_WARNING.into());
+        }
         let customer = self.store.kunde().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));

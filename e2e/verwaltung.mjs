@@ -136,6 +136,9 @@ async function nav(p, name) {
 
 /** Virtueller Authenticator für diese Seite (Plattform-Authenticator mit Benutzerprüfung). */
 async function geraet(p, schluessel = []) {
+  // The virtual authenticator picks an offered passkey at once, no real browser does. These steps use the button;
+  // the autofill offer has its own test in anmeldung.mjs.
+  await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
   const cdp = await p.context().newCDPSession(p);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -256,6 +259,7 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
@@ -471,8 +475,8 @@ await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
 await p.getByText(/Von Chef hinzugefügt/).waitFor();
-// Herkunft als Klartext, derselbe wie in der Liste; kein Rohwert, auch nicht im Verlauf.
-await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).waitFor();
+// Herkunft nur einmal und als Klartext: im Verlauf („Von Chef hinzugefügt“), kein eigenes Feld daneben, kein Rohwert.
+assert.equal(await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).count(), 0, 'Herkunft doppelt');
 assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
 // Pfad in der Kopfleiste nennt die Adresse.
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
@@ -542,7 +546,7 @@ await h1(p, lang);
 await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
 const einzeln = {
   begriffe: await p.locator('main dt').allTextContents(),
-  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^\S+ \(Herkunft:/ }).innerText(),
+  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^Von Hand eingetragen/ }).innerText(),
 };
 await p.setViewportSize(fenster);
 assert.deepEqual(
@@ -554,7 +558,7 @@ assert.deepEqual(
     handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
     lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
     adresseGanz,
-    einzelDatum: einzeln.begriffe[1],
+    einzelDatum: einzeln.begriffe[0],
     einzelVerlauf: einzeln.verlauf,
   },
   {
@@ -565,7 +569,7 @@ assert.deepEqual(
     lupeDaneben: [0, 0],
     adresseGanz: true,
     einzelDatum: 'Eingetragen am',
-    einzelVerlauf: 'Eingetragen (Herkunft: Von Mitarbeitern eingetragen)',
+    einzelVerlauf: 'Von Hand eingetragen',
   },
   'Empfängerliste bei 1280 und 390 px',
 );
@@ -1476,6 +1480,8 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
+  // The warnings are one line on top; the list opens with "Ansehen".
+  await warnung.getByRole('button', { name: 'Ansehen' }).click();
   await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
   await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
   await h1(p, 'Mailserver');
@@ -1853,28 +1859,11 @@ await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
-await p.getByLabel('Turnstile-Geheimnis').fill('verein-turnstile');
-await p.getByRole('button', { name: 'Speichern', exact: true }).click();
-await p.getByText('Gespeichert.').waitFor();
+// The Turnstile secret key belongs to each form (page "Formulare"), not to the settings.
+assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Geheimnis in den Einstellungen');
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
-// "Gespeichert." may still be the message of the previous save: wait for the field itself to be emptied.
-for (let i = 0; i < 100 && (await p.getByLabel('Turnstile-Geheimnis').inputValue()); i++) await p.waitForTimeout(100);
-assert.equal(await p.getByLabel('Turnstile-Geheimnis').inputValue(), '');
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
-// Der Hinweis in den leeren Geheimnis-Feldern passt auch aufs Handy.
-const desktop = p.viewportSize();
-await p.setViewportSize({ width: 390, height: 844 });
-for (const feld of ['Turnstile-Geheimnis']) {
-  const [text, platz] = await p.getByLabel(feld).evaluate((e) => {
-    const s = getComputedStyle(e);
-    const c = document.createElement('canvas').getContext('2d');
-    c.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
-    return [c.measureText(e.placeholder).width, e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)];
-  });
-  assert.ok(text <= platz, `${feld}: Hinweis abgeschnitten (${text} > ${platz})`);
-}
-await p.setViewportSize(desktop);
 const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
 
 // Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.

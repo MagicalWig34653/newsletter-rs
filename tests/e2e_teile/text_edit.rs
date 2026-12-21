@@ -284,3 +284,99 @@ async fn assistant_replaces_a_passage_and_the_test_mail_shows_it() {
         "{html}"
     );
 }
+
+/// Two equal passages: draft_read lists each place with its own name, and draft_text_replace changes exactly the
+/// named one (review of card 51A9F673: "draft_read (Textstellen mit Kennung)").
+#[tokio::test]
+async fn assistant_changes_one_of_two_equal_places_by_its_name() {
+    const TWICE: &str = "<html><body><table><tr><td style=\"padding:16px\">\n\
+<p>Grippeimpfung ab Oktober.</p>\n<p><a href=\"https://example.test/grippe\">Mehr erfahren</a></p>\n\
+<p>Neue Sprechzeiten im Winter.</p>\n<p><a href=\"https://example.test/zeiten\">Mehr erfahren</a></p>\n\
+</td></tr></table></body></html>";
+    let app = start().await;
+    let checker = unique("teplatz");
+    app.pruefadressen(&checker).await;
+    let mut mcp = app.mcp(&[("NEWSLETTER_MCP_TEST_ADDRESSES", checker.as_str())]);
+    let subject = format!("Herbst {}", unique("tp"));
+    let (err, text, d) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": subject, "text": "Grippeimpfung ab Oktober.", "html": TWICE}),
+    );
+    assert!(!err, "{text}");
+    let id = d["id"].as_u64().unwrap();
+
+    // By its words the passage is ambiguous.
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": id, "old": "Mehr erfahren", "new": "Zu den Sprechzeiten"}),
+    );
+    assert!(err && text.contains("2-mal"), "{text}");
+
+    // draft_read names every place: texts and link targets in the order of the mail.
+    let (err, text, read) = mcp.werkzeug("draft_read", json!({"id": id}));
+    assert!(!err, "{text}");
+    let places = read["places"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{read}"));
+    let named: Vec<(&str, &str)> = places
+        .iter()
+        .map(|p| {
+            let value = p["text"].as_str().or(p["link"].as_str()).unwrap();
+            (p["place"].as_str().unwrap(), value)
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("t0", "Grippeimpfung ab Oktober."),
+            ("t1", "Mehr erfahren"),
+            ("t2", "Neue Sprechzeiten im Winter."),
+            ("t3", "Mehr erfahren"),
+            ("l0", "https://example.test/grippe"),
+            ("l1", "https://example.test/zeiten"),
+        ],
+        "{read}"
+    );
+
+    // The second "Mehr erfahren" and its link change by name; the first stays.
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": id, "place": "t3", "new": "Zu den <Sprechzeiten>"}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": id, "place": "l1", "new": "https://example.test/winter"}),
+    );
+    assert!(!err, "{text}");
+    // A bad link and an unknown place are refused.
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": id, "place": "l0", "new": "javascript:alert(1)"}),
+    );
+    assert!(err, "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "draft_text_replace",
+        json!({"id": id, "place": "t9", "new": "x"}),
+    );
+    assert!(err && text.contains("t9"), "{text}");
+
+    let wanted = TWICE.replace(
+        "zeiten\">Mehr erfahren",
+        "winter\">Zu den &lt;Sprechzeiten&gt;",
+    );
+    let c = app.store.campaign(id).await.unwrap();
+    assert_eq!(c.body_html.as_deref().unwrap(), wanted);
+
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": id}));
+    assert!(!err, "{text}");
+    let html = mail_html(&app, &checker, &format!("[Test] {subject}")).await;
+    assert!(
+        html.contains("<a href=\"https://example.test/grippe\">Mehr erfahren</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<a href=\"https://example.test/winter\">Zu den &lt;Sprechzeiten&gt;</a>"),
+        "{html}"
+    );
+}

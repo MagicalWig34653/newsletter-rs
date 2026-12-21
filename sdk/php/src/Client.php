@@ -64,6 +64,7 @@ final class Client
      * @param string $honeypot content of a hidden field; filled means a bot, nothing happens
      * @param string|null $readerIp IP of the reader; null = from `$_SERVER` via {@see ReaderIp}
      * @param string $newsletter key of the newsletter; empty = the default newsletter
+     * @param string $form id of the form whose Secret Key checks Turnstile; empty = the earlier customer-wide key
      * @throws ConfigurationException|RejectedException|TransportException
      */
     public function subscribe(
@@ -74,13 +75,15 @@ final class Client
         string $honeypot = '',
         ?string $readerIp = null,
         string $newsletter = '',
+        string $form = '',
     ): Result {
         return $this->send('subscribe', [
             'email' => $email,
             'consent' => $consent,
             'website' => $honeypot,
             'source' => $source,
-        ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter]), $turnstile, $readerIp);
+        ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter])
+          + ($form === '' ? [] : ['form' => $form]), $turnstile, $readerIp);
     }
 
     /**
@@ -97,6 +100,7 @@ final class Client
      * @param string $source origin, e.g. `website-offer` (default `website`)
      * @param string $honeypot content of a hidden field; filled means a bot, nothing happens
      * @param string|null $readerIp IP of the reader; null = from `$_SERVER` via {@see ReaderIp}
+     * @param string $form id of the form whose Secret Key checks Turnstile; empty = the earlier customer-wide key
      * @throws ConfigurationException|RejectedException|TransportException
      */
     public function preregister(
@@ -109,6 +113,7 @@ final class Client
         string $source = '',
         string $honeypot = '',
         ?string $readerIp = null,
+        string $form = '',
     ): Result {
         return $this->send('preregister', [
             'tag' => $tag,
@@ -118,7 +123,7 @@ final class Client
             'consent_text' => $consentText,
             'website' => $honeypot,
             'source' => $source,
-        ], $turnstile, $readerIp);
+        ] + ($form === '' ? [] : ['form' => $form]), $turnstile, $readerIp);
     }
 
     public static function forWebsite(string $baseUrl, string $websiteKey): self
@@ -126,7 +131,10 @@ final class Client
         return new self($baseUrl, Key::fromText($websiteKey));
     }
 
-    /** @return array{ok: bool, immediate: bool, message: string} */
+    /**
+     * @param string $turnstile answer of the form's check (Turnstile or the signup protection); empty without one
+     * @return array{ok: bool, immediate: bool, message: string}
+     */
     public function submitForm(
         string $formId,
         string $email,

@@ -7,6 +7,7 @@
     auto,
     editable = true,
     error = null,
+    behind = false,
     note = 'Für Mailprogramme ohne HTML. Der Abmeldelink wird automatisch angehängt.',
   }: {
     text: string;
@@ -14,6 +15,8 @@
     auto: boolean;
     editable?: boolean;
     error?: string | null;
+    /** A block of the mail is incomplete; the text follows once it is complete. */
+    behind?: boolean;
     /** What happens to one's own text on the way out (each kind of mail adds a different footer). */
     note?: string;
   } = $props();
@@ -35,6 +38,7 @@
     {:else if textManual}Ihr eigener Text. Er ändert sich nicht mehr mit der Mail.
     {:else}Entsteht automatisch aus der Mail, für Mailprogramme ohne HTML.{/if}
   </p>
+  {#if behind && auto && !textManual}<p class="m-0 text-xs text-amber-700 dark:text-amber-400" role="status">Die Textfassung folgt der Mail, sobald alle Bausteine vollständig sind.</p>{/if}
   <textarea id="text" aria-labelledby="text-version-title" rows="8" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm {own ? '' : 'text-muted-foreground'}" readonly={!own || !editable} bind:value={text} aria-describedby="text-version-hinweis{error ? ' text-fehler' : ''}" aria-invalid={error ? 'true' : undefined}></textarea>
   {#if error}<p id="text-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 </section>

@@ -110,6 +110,12 @@ async fn run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
     if let Err(r) = target_gate(&a, &s, target, RIGHT).await {
         return r;
     }
+    if matches!(target, Target::Tag(_)) && confirmation == Confirmation::Email {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            crate::assignments::TAG_WITHOUT_MAIL,
+        );
+    }
     let st = a.o.store.fuer(s.mandant);
     let ids = match selected(&st, &s, RIGHT, &b.contacts, b.filter.as_ref()).await {
         Ok(ids) => ids,
@@ -220,6 +226,7 @@ pub(super) async fn retry(State(a): St, h: HeaderMap) -> Response {
             .await?;
         let mut queued = 0;
         for f in list {
+            // A tag has no confirmation any more: an old failed mail for one is only dropped.
             let target = match f.tag_id {
                 0 => Target::Newsletter,
                 id => Target::Tag(id),
@@ -228,7 +235,9 @@ pub(super) async fn retry(State(a): St, h: HeaderMap) -> Response {
                 continue;
             }
             st.forget_confirmation(f.contact_id, f.tag_id).await?;
-            // A tag deleted meanwhile has nothing to ask for.
+            if f.tag_id != 0 {
+                continue;
+            }
             match st
                 .assign(
                     target,

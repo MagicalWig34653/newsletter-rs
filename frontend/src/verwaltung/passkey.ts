@@ -23,14 +23,24 @@ export function passkeysMoeglich(): boolean {
 
 const mitBinaerId = (liste: unknown) => ((liste as Json[]) ?? []).map((c) => ({ ...c, id: zuBinaer(c.id as string) }));
 
-/** Anmelden und Bestätigen: `navigator.credentials.get()` mit den Optionen des Servers. */
-export async function passkeyHolen(o: Json): Promise<Json> {
+/** Whether the browser can offer passkeys in the autofill list of the email field. */
+export async function autofillAvailable(): Promise<boolean> {
+  return passkeysMoeglich() && (await window.PublicKeyCredential.isConditionalMediationAvailable?.()) === true;
+}
+
+/**
+ * Anmelden und Bestätigen: `navigator.credentials.get()` mit den Optionen des Servers.
+ * With `autofill` the request waits (conditional mediation) until a passkey is picked from the field's
+ * autofill list, or until the signal aborts it.
+ */
+export async function passkeyHolen(o: Json, autofill?: AbortSignal): Promise<Json> {
   const publicKey = {
     ...o,
     challenge: zuBinaer(o.challenge as string),
     allowCredentials: mitBinaerId(o.allowCredentials),
   } as unknown as PublicKeyCredentialRequestOptions;
-  const c = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential;
+  const conditional = autofill ? { mediation: 'conditional' as const, signal: autofill } : {};
+  const c = (await navigator.credentials.get({ publicKey, ...conditional })) as PublicKeyCredential;
   const r = c.response as AuthenticatorAssertionResponse;
   return {
     id: c.id,

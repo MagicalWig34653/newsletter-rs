@@ -175,6 +175,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "overview"
+        | "contact"
         | "people"
         | "person"
         | "newsletter_settings"
@@ -207,6 +209,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_delete"
         | "newsletter_aendern"
         | "tag_setzen"
+        | "contact_note_save"
         | "tag_speichern"
         | "tag_loeschen"
         | "group_save"
@@ -265,7 +268,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
+        | "optin_ways" => Some("kontakte.lesen"),
         "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
@@ -291,7 +295,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
-        "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "tag_setzen" | "contact_note_save" | "group_save" | "group_members" | "group_delete" => {
+            Some("kontakte.aendern")
+        }
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -337,6 +343,7 @@ mod groups;
 mod mail_servers;
 mod media;
 mod newsletter_groups;
+mod overview;
 mod people;
 mod signup_mails;
 mod signup_protection;
@@ -353,6 +360,11 @@ fn link_mode(m: &Mandant) -> &str {
 }
 
 type Ergebnis = Result<(String, Value), String>;
+
+/// Shown before the assistant switches the confirmation mail off.
+const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelten sofort. \
+     Schalten Sie für die Anmeldeseite unter „Schutz vor automatischen Anmeldungen“ die Sicherheitsprüfung ein. \
+     Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
     /// Liest JSON-RPC-Zeilen von `ein` und schreibt die Antworten nach `aus`, bis `ein` endet.
@@ -775,6 +787,9 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "overview" => s.overview(args, &u, &z).await,
+            "contact" => s.contact(args, &u).await,
+            "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
@@ -880,6 +895,15 @@ impl Server {
             }
         }
         let id = self.newsletter_waehlen(&umfang, a).await?;
+        if mail == Some(false)
+            && let Some(answer) = customers::ask(
+                MAIL_OFF_WARNING.into(),
+                &format!("newsletter {id}\n{MAIL_OFF_WARNING}"),
+                a,
+            )
+        {
+            return answer;
+        }
         crate::newsletter::aendern(
             &self.store,
             id,
@@ -1067,7 +1091,13 @@ impl Server {
     /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
     async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
-        let old = text(a, "old")?;
+        let place = a["place"].as_str().map(str::trim).filter(|p| !p.is_empty());
+        let old = match place {
+            Some(_) => "",
+            None => text(a, "old").map_err(
+                |_| "old oder place fehlt (die Stelle nach Wortlaut oder nach Name aus draft_read)",
+            )?,
+        };
         let new = a["new"]
             .as_str()
             .ok_or("new fehlt (der neue Wortlaut, leer zum Löschen)")?;
@@ -1093,7 +1123,14 @@ impl Server {
             .ok_or_else(|| {
                 format!("Entwurf {id} hat keine HTML-Fassung; den Text ändert entwurf_speichern.")
             })?;
-        let html = crate::text_edit::replace(html, old, new)?;
+        let (html, old) = match place {
+            Some(name) => {
+                let (html, former) = crate::text_edit::replace_named(html, name, new)?;
+                (html, former.value)
+            }
+            None => (crate::text_edit::replace(html, old, new)?, old.to_string()),
+        };
+        let old = old.as_str();
         let plain = crate::text_edit::replace_in_text(&c.body_text, old, new);
         let text_changed = plain.is_some();
         let plain = plain.unwrap_or(c.body_text.clone());
@@ -1159,15 +1196,22 @@ impl Server {
                 self.pruefadressen.join(", ")
             ));
         }
-        let (c, n) = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse)
-            .await
-            .map_err(|e| {
-                if e == "nicht gefunden" {
-                    nicht_da(id)
-                } else {
-                    e
-                }
-            })?;
+        let (c, n) = versand::send_test(
+            versand::CodeEntry::Chat,
+            &self.store,
+            &*self.mailer,
+            &self.settings,
+            id,
+            adresse,
+        )
+        .await
+        .map_err(|e| {
+            if e == "nicht gefunden" {
+                nicht_da(id)
+            } else {
+                e
+            }
+        })?;
         let folge = match (n, c.tag_id) {
             (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string(),
@@ -1664,7 +1708,7 @@ fn werkzeuge() -> Value {
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
-                "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}. align: left|center", "items": {"type": "object"}},
+                "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}, columns {media, embed?, text, image_right? (true = Bild rechts)} = zwei Spalten mit Bild und Text. align: left|center", "items": {"type": "object"}},
                 "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
@@ -1701,19 +1745,23 @@ fn werkzeuge() -> Value {
                             einem anderen Programm: nur Text oder ein Link-Ziel, Aufbau und Gestaltung bleiben Zeichen für \
                             Zeichen. Leerzeichen und Zeilenumbrüche zählen als ein Leerzeichen. Die Stelle muss genau \
                             einmal vorkommen und darf nicht über Hervorhebungen oder Links hinweggehen; sonst wird \
-                            abgelehnt. Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
+                            abgelehnt. Steht derselbe Wortlaut mehrmals da, die Stelle stattdessen mit place nennen \
+                            (Name aus draft_read, z. B. t3 für einen Text oder l1 für ein Link-Ziel). Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
                             Danach ist eine neue Test-Mail nötig.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "old": {"type": "string", "description": "Bisheriger Wortlaut, so lang wie nötig, damit er nur einmal vorkommt"},
+                "place": {"type": "string", "description": "Statt old: Name der Stelle aus draft_read (places), z. B. t3 oder l1"},
                 "new": {"type": "string", "description": "Neuer Wortlaut als reiner Text (HTML-Zeichen erscheinen als Text); leer löscht die Stelle"}
-            }, "required": ["id", "old", "new"]},
+            }, "required": ["id", "new"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
             "name": "draft_read",
             "title": "Entwurf lesen",
-            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands.",
+            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands. \
+                            Bei HTML ohne Bausteine stehen in places alle änderbaren Stellen mit Namen (t0, t1, … für \
+                            Texte, l0, … für Link-Ziele); draft_text_replace ändert eine davon mit place.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -1829,7 +1877,8 @@ fn werkzeuge() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
                 "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"},
-                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"}
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"},
+                "confirmation_code": {"type": "string", "description": "Code aus der Rückfrage, erst nach dem Ja der Person (nur beim Abschalten der Bestätigungs-Mail)"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
@@ -1843,6 +1892,8 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(overview::tool());
+        l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(audit::tool());
         l.extend(media::tools());
