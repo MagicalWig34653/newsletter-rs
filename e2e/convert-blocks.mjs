@@ -190,6 +190,11 @@ assert.ok(
   (await dialog.getByTestId('convert-intro').innerText()).includes('Oben zwischen Vorher und Nachher wechseln'),
   'on a phone the dialog does not speak of left and right',
 );
+// Pictures of a pasted mail stay in the HTML piece; the dialog says so and that they show in the editor.
+assert.ok(
+  (await dialog.getByTestId('convert-intro').innerText()).includes('Bilder und alles, was das Programm nicht sicher erkennt, bleiben als HTML-Stück, wie sie waren, und sind im Editor zu sehen.'),
+  'the dialog says where the pictures go',
+);
 if (IMAGES) {
   for (const scheme of ['light', 'dark']) {
     await setScreenshotColorScheme(p, scheme);

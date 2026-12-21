@@ -2321,6 +2321,10 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
 - **Nachher in der Gestaltung des Baukastens:** Schrift, Abstände und der weiße Kasten kommen vom Baukasten; Texte, Links
   und Bilder bleiben. Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
+- **Bilder fremder Mails bleiben im HTML-Stück:** Das Programm ruft keine fremden Adressen ab, um Bilder zu prüfen (die
+  Ausnahme für `NEWSLETTER_FOTO_QUELLEN` bleibt, wie sie ist). Der Dialog sagt, dass Bilder im HTML-Stück bleiben und im
+  Editor zu sehen sind.
+- **Hinweis bleibt unter „HTML“:** Er zieht erst zu „Text ändern“ um, wenn Bau 5 auf `main` ist (bewusst offen).
 
 ## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
 

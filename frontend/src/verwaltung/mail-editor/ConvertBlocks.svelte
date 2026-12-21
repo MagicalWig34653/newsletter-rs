@@ -104,8 +104,8 @@
         {:else}
           <span class="max-lg:hidden">Links die Mail, wie sie jetzt ist, rechts mit Bausteinen.</span>
           <span class="lg:hidden">Oben zwischen Vorher und Nachher wechseln.</span>
-          Texte, Links und Bilder bleiben; Schrift und Abstände folgen dem Baukasten. Was das Programm nicht sicher erkennt, bleibt
-          als HTML-Stück, wie es war. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
+          Texte und Links bleiben; Schrift und Abstände folgen dem Baukasten. Bilder und alles, was das Programm nicht sicher
+          erkennt, bleiben als HTML-Stück, wie sie waren, und sind im Editor zu sehen. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
           „Frühere Fassungen“.
         {/if}
       </Dialog.Description>
