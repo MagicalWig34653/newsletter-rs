@@ -278,17 +278,19 @@ const filter = p.getByRole('button', {name:'Tags entfernen'});
 await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
-assert.match(await empfZeile.innerText(), /kein newsletter/);
+// Wer sich über das Formular mit Tag einträgt und bestätigt, ist Abonnent (nicht mehr „kein Newsletter“).
+assert.match(await empfZeile.innerText(), /angemeldet/);
+assert.doesNotMatch(await empfZeile.innerText(), /kein newsletter/);
 assert.match(await empfZeile.innerText(), /Kartenverkauf/);
 await bilder(p, 'empfaenger-tag');
 // Am Handy: Tag-Marke auf der Karte.
 await p.setViewportSize(HANDY);
 await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkauf').waitFor();
 await p.setViewportSize(RECHNER);
-// Der Export folgt dem Filter; der Statusfilter kennt „kein newsletter“.
+// Der Export folgt dem Filter; der Statusfilter „Angemeldet“ findet die Person, „Kein Newsletter“ nicht.
 const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 assert.match(download.url(), /tags_all=\d+/);
-await setStatus(p, 'Kein Newsletter');
+await setStatus(p, 'Angemeldet');
 await p.getByText('1 Empfänger').waitFor();
 await p.getByRole('button', {name:'Status entfernen'}).click();
 await filter.click();
@@ -312,8 +314,9 @@ await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
 await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
-assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
-assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
+// Die Person ist Abonnent: Adresse ändern und Abmelden gibt es, wie bei jedem Abonnenten.
+assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1);
+assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 1);
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
 await setTag(p, 'Sommerfest', 'none');
 await tags.getByText('„Sommerfest“ wurde ohne Bestätigung zugeordnet.').waitFor();
@@ -638,7 +641,7 @@ try {
   await enter('blocked-before-release@example.test');
   await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
   await enter(testEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft: Bitte bestätigen Sie Ihre Adresse/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await bilder(guest, 'forms-website-confirmation');
 
   const testMail = await mail(testEmail, subject);
@@ -667,7 +670,7 @@ try {
   await guest.goto(websiteUrl);
   const publicEmail = 'kartenverkauf-leser@example.test';
   await enter(publicEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
   await guest.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(guest, 'Ihr Eintrag ist bestätigt.');
@@ -934,10 +937,9 @@ await anlegen('Herbstfest');
 await dialog(p).waitFor({ state: 'hidden' });
 // Both confirmed the tag „Kartenverkauf“ before: one confirmation per address, so the second tag comes without a mail.
 for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
-  const before = (await knownMessages(email, 'Bitte bestätigen: Shop-Eröffnung')).size;
+  // Both subscribed above: no confirmation, a short info mail instead, and the tag counts at once.
   await vormerken('shop-eroeffnung', email, '198.51.100.20');
-  await p.waitForTimeout(1500);
-  assert.equal((await knownMessages(email, 'Bitte bestätigen: Shop-Eröffnung')).size, before, `no second confirmation for ${email}`);
+  assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Shop-Eröffnung/);
 }
 // A third address gets the tag from the list, without confirmation: the next send reaches it too.
 await nav(p, 'Empfänger');
@@ -1097,9 +1099,8 @@ for (const [email, tag, name] of [
 ]) {
   await vormerken(tag, email, '198.51.100.30');
   if (email === DORA && tag === 'workshops') {
-    // One confirmation per address: Dora confirmed „Stammkunden“ a moment ago, so this tag comes without a mail.
-    await p.waitForTimeout(1500);
-    assert.equal((await knownMessages(email, `Bitte bestätigen: ${name}`)).size, 0, 'no second confirmation for Dora');
+    // Dora is a subscriber since her first entry: no confirmation, the info mail names the new tag.
+    assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Workshops/);
     continue;
   }
   await leser.goto(link(await mail(email, `Bitte bestätigen: ${name}`), '/vormerkung/bestaetigen'));

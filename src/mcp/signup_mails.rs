@@ -412,7 +412,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“; Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich über ein Formular erneut einträgt; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();

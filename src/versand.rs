@@ -140,8 +140,7 @@ pub fn match_all(tags: usize, word: Option<&str>) -> Result<bool, &'static str> 
     }
 }
 
-/// How many get the campaign, and (tag campaigns only) how many carry the tag but have neither subscribed nor entered
-/// themselves.
+/// How many get the campaign, and (tag campaigns only) how many carry the tag but did not subscribe to the newsletter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Audience {
     pub recipients: u64,
@@ -182,7 +181,7 @@ pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
 pub fn without_proof_phrase(c: &Campaign, n: u64) -> Option<String> {
     let several = c.tags.len() > 1;
     let tags = if several { "passende Tags" } else { "den Tag" };
-    let how = "weder den Newsletter abonniert noch sich selbst dafür eingetragen";
+    let how = "den Newsletter nicht abonniert";
     match n {
         0 => None,
         1 => Some(format!(
@@ -404,22 +403,13 @@ fn entered(tag: u64) -> String {
     )
 }
 
-/// A tag is a filter: whoever has it (from import, staff or the person) gets the mail as a subscriber of the
-/// newsletter. Without a subscription only an entry of their own for that tag counts.
+/// A tag is a filter: whoever has it (from import, staff or a form) and subscribed to the newsletter gets the mail.
+/// A signup through a form with a tag is a subscription; whoever left the newsletter gets nothing, whatever tags they have.
 fn reached(tags: &TagSet, newsletter: &str) -> String {
     let subscribed = subscriber(newsletter);
-    let wanted = wanted_part(tags, |t| {
-        format!(
-            "{} AND ({subscribed} OR EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {}))",
-            has_tag(t),
-            own_entry(t)
-        )
-    });
-    // Only excluded tags: everybody who subscribed, except those who have one.
-    let mut parts = vec![
-        "c.status <> 'cleaned'".to_string(),
-        wanted.unwrap_or(subscribed),
-    ];
+    let wanted = wanted_part(tags, has_tag);
+    let mut parts = vec!["c.status <> 'cleaned'".to_string(), subscribed];
+    parts.extend(wanted);
     parts.extend(none_part(tags));
     format!("({})", parts.join(" AND "))
 }
@@ -555,9 +545,9 @@ pub struct Report {
 }
 
 /// Who gets mail from a campaign with these tags (all of the first bucket, one of the second, none of the third) on
-/// `newsletter` (an SQL expression). Without a tag: subscribed people with an active subscription to the newsletter.
-/// With tags: those of them who have the tags, plus whoever entered the tags themselves without subscribing (separate
-/// consent); never permanently excluded addresses. Count, preview, list and release all use this one condition.
+/// `newsletter` (an SQL expression): subscribed people with an active subscription to the newsletter, of them those who
+/// have the tags. A signup through a form with a tag is a subscription, so nobody is reached without one; never
+/// permanently excluded addresses. Count, preview, list and release all use this one condition.
 // nl-frei: Baustein für Zählung, Liste und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 fn audience_condition(tags: &TagSet, newsletter: &str) -> String {
     if tags.is_empty() {
@@ -1554,8 +1544,7 @@ async fn approve_locked(
                 "Ein gewählter Tag ist gelöscht. Bitte die Empfänger neu wählen; der Newsletter bleibt Entwurf.".into()
             } else {
                 format!(
-                    "Niemand {} hat den Newsletter abonniert oder sich selbst dafür eingetragen. Der Newsletter \
-                     bleibt Entwurf.",
+                    "Niemand {} hat den Newsletter abonniert. Der Newsletter bleibt Entwurf.",
                     c.with_tags()
                 )
             },
@@ -1823,8 +1812,7 @@ pub async fn send_test(
                 .to_string()
         }
         (0, Some(_)) => format!(
-            "Zurzeit hat niemand {} den Newsletter abonniert oder sich selbst dafür eingetragen; freigeben geht \
-             erst, wenn es jemanden gibt.",
+            "Zurzeit hat niemand {} den Newsletter abonniert; freigeben geht erst, wenn es jemanden gibt.",
             c.with_tags()
         ),
         (n, _) => format!(
@@ -2286,7 +2274,7 @@ async fn pass(
             let wanted = !blocked
                 && got(&set.all) == set.all.len()
                 && (set.any.is_empty() || got(&set.any) > 0)
-                && (!set.all.is_empty() || !set.any.is_empty() || subscribed);
+                && subscribed;
             if mine.is_empty() {
                 // The tags only filtered the subscribers: footer and link of the newsletter.
                 view.set_tags(vec![]);

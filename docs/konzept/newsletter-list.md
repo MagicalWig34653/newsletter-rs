@@ -83,6 +83,9 @@ die ganze Gruppe.
 - Eine Gruppen-Rolle gilt für alle Newsletter in der Gruppe, auch für später hinzugefügte. Wird ein Newsletter
   herausgenommen, endet der Zugriff sofort.
 - Wer Personen verwalten darf, kann nur dort und nur bis zu den eigenen Rechten Zugriff geben (wie heute).
+- Die Rollen in Bild 3 sind Beispiele. Was eine Rolle darf, steht bei der Rolle selbst als kurze Liste in der Oberfläche
+  („Adresspflege: Empfänger ansehen, importieren, Tags setzen“; „Verwaltung: zusätzlich Einstellungen, Formulare und
+  Personen“). Die Namen und Rechte kommen aus den heutigen Rechte-Gruppen.
 - Alle bisherigen Kunden-Rechte werden Newsletter-Rechte. Gleiche Rechte-Gruppen verschiedener Kunden werden zu
   einer Rolle; abweichende behalten ihren Namen mit Zusatz. Ein Test vergleicht je Person vorher und nachher:
   **niemand gewinnt oder verliert ein Recht.**
@@ -111,7 +114,8 @@ niemanden neu anmelden.
 
 ## Empfänger verschieben
 
-Ersetzt „Anderem Kunden zuweisen“; die Regeln bleiben: nur der Betreiber, Haken zur Einwilligung, bei gleicher
+Ersetzt „Anderem Kunden zuweisen“; die Regeln bleiben: nur der Betreiber, Haken zur Einwilligung (nicht vorbelegt,
+Bild 6 zeigt ihn nur zur Ansicht gesetzt; ohne Haken geht das Verschieben nicht), bei gleicher
 Adresse ein Eintrag (eine Abmeldung bleibt eine Abmeldung, beide Nachweise bleiben), alte Links bleiben gültig, für
 eine ganze Liste den Namen eintippen. Entwürfe und andere Dinge lassen sich wie heute mitverschieben.
 
@@ -134,8 +138,14 @@ Abmeldelink, der den Server noch erreicht, zeigt: „Diese Liste gibt es nicht m
 
 ## Umstellung des Bestands
 
-Jeder Kunde wird eins zu eins ein Newsletter. Vorher prüft die Umstellung, dass jeder Kunde genau eine innere Liste
-hat; sonst bricht sie ab, ohne etwas zu ändern. Gebaut wird in Schritten, jeder für sich lauffähig: erst neue
+Jeder Kunde wird eins zu eins ein Newsletter. **Das ist eine Annahme, am Live-Bestand nicht geprüft** (auch nicht
+bei der Kubus-Instanz; Live-Systeme fasst das Konzept nicht an). Deshalb prüft die Umstellung vorher selbst: jeder Kunde
+hat genau eine innere Liste, und niemand ist nur vorgemerkt (die Kubus-Interessentenliste vom 18.12. ist das Beispiel,
+bei dem Vorgemerkte entstehen konnten). Die Prüfung ändert nichts und liefert einen Bericht mit Zahlen je Kunde, den
+du beim Update zuerst siehst. Findet sie etwas, **bricht die Umstellung ab, die Instanz bleibt auf dem alten Stand und
+läuft normal weiter**; der Bericht nennt, was vorher zu klären ist (z. B. zwei innere Listen eines Kunden zusammenlegen
+oder die Vorgemerkten bestätigen oder löschen). Erst danach wird neu gestartet. Der Trockenlauf ist die erste
+Aufgabe von Schritt 2. Gebaut wird in Schritten, jeder für sich lauffähig: erst neue
 Tabellen und Felder dazu, Altes erst ganz am Ende entfernen.
 
 | # | Inhalt (Größe) | Rückweg auf die alte Version |
@@ -148,6 +158,19 @@ Tabellen und Felder dazu, Altes erst ganz am Ende entfernen.
 
 **Vormerken** war nie in Verwendung und entfällt mit dem Umbau, samt eigener Mail. Die Umstellung prüft vorher, dass
 niemand nur vorgemerkt ist; sonst bricht sie ab, ohne etwas zu ändern (Frage 4).
+
+## Per MCP (Assistent)
+
+Alles, was die Oberfläche kann, kann der Assistent auch, mit denselben Grenzen: Er hat nie mehr Rechte als das Konto,
+mit dem er arbeitet. Eine Funktion gibt es nur einmal, die Oberfläche und der Assistent nutzen dieselbe Stelle im Programm.
+
+| Funktion | Per MCP | Grenze |
+|---|---|---|
+| Gruppen anlegen, umbenennen, Newsletter hineinlegen oder herausnehmen, Gruppe löschen | ja (`newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`; schon gebaut) | nur Betreiber; die Gruppe löschen zeigt zuerst die betroffenen Personen |
+| Rollen vergeben und entziehen (Person + Rolle + Newsletter oder Gruppe) | ja (Schritt 2) | nur bis zu den eigenen Rechten, wie in der Oberfläche |
+| Empfänger verschieben | ja (Schritt 3) | nur Betreiber; die Einwilligung muss ausdrücklich bestätigt werden, es gibt keine Voreinstellung |
+| Stilllegen und wieder aktivieren | ja (Schritt 3) | wie in der Oberfläche |
+| Endgültig löschen | ja (Schritt 3), aber zweistufig: erst die Zahlen und den Adress-Download abrufen, dann mit dem eingetippten Namen des Newsletters löschen | nur Betreiber; ein Assistent ohne Betreiberrecht wird abgewiesen; statt Passkey zählt der eingetippte Name (wer das strenger will, kann das Löschen für den Assistenten ganz sperren) |
 
 ## Website-Anbindung (SDK) und MCP
 

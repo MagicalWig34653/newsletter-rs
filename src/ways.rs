@@ -399,8 +399,7 @@ fn consent_text(way: &Way) -> &'static str {
     }
 }
 const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
-const PENDING_TEXT: &str =
-    "Fast geschafft: Bitte bestätigen Sie Ihre Adresse über den Link in der E-Mail.";
+const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
 const RETRY_TEXT: &str = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
 
 fn form_fields(widget: &str, consent_text: &str) -> String {

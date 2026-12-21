@@ -57,7 +57,7 @@ try {
     if ($e->ok && $e->immediate) {
         // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
     } elseif ($e->ok) {
-        // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
+        // „Danke! Bitte schauen Sie in Ihr Postfach.“
     } else {
         // $e->message dem Leser zeigen; $e->field nennt das Feld (email, consent, turnstile)
     }

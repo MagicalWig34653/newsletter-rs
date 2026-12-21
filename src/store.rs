@@ -536,6 +536,40 @@ pub(crate) async fn notify(
     Ok(true)
 }
 
+/// At most one mail of this kind per person in 24 hours (the info mail to a known address): `true` and noted when it
+/// may go out. Locks the person's row, so simultaneous requests count one after the other.
+pub(crate) async fn notify_daily(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    contact_id: u64,
+    kind: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, StoreError> {
+    // nl-frei: Öffentlicher Weg: Eintragung über ein Formular; die Nummer stammt aus der Suche nach der Adresse des Kunden
+    sqlx::query("SELECT id FROM contacts WHERE id = ? FOR UPDATE")
+        .bind(contact_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notify_log WHERE contact_id = ? AND kind = ? AND sent_at > ?",
+    )
+    .bind(contact_id)
+    .bind(kind)
+    .bind(millis(now - Duration::days(1)))
+    .fetch_one(&mut **tx)
+    .await?;
+    if recent > 0 {
+        return Ok(false);
+    }
+    // nl-frei: Öffentlicher Weg: Eintragung über ein Formular, keine Sicht der Verwaltung
+    sqlx::query("INSERT INTO notify_log (contact_id, kind, sent_at) VALUES (?, ?, ?)")
+        .bind(contact_id)
+        .bind(kind)
+        .bind(millis(now))
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
+}
+
 pub(crate) async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(
     ex: E,
     id: u64,

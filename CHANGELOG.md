@@ -5,6 +5,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
+  Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
+  neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
+  „Mails an Leser“ als „Schon angemeldet“ änderbar (Assistent: `signup_mail_read` mit `already_subscribed`) und geht
+  höchstens einmal in 24 Stunden an dieselbe Adresse. Die Antwort des Formulars ist für jede Adresse gleich: „Danke!
+  Bitte schauen Sie in Ihr Postfach.“; ob jemand schon bekannt ist, steht nur in der Mail.
+- Eintragung über ein Formular mit Tag meldet jetzt auch beim Newsletter an: Wer sich einträgt und bestätigt (oder ohne
+  Bestätigungs-Mail eingetragen wird), ist Abonnent und hat den Tag; die Oberfläche zeigt ihn nicht mehr als „kein
+  Newsletter“. Das Update macht bestehende, bestätigte Tag-Eintragungen mit Status „ohne“ zu Abonnenten (Migration 0062);
+  Abgemeldete, Bereinigte und Unbestätigte bleiben, wie sie sind. Sendungen an einen Tag erreichen nur noch Abonnenten:
+  wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
+
 ### Neu
 - Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
   (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
@@ -82,8 +95,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   die PHP-Bibliothek bei `subscribe` und `preregister` den Parameter `form`.
 - Mehrere Formulare auf einer Seite laden die Sicherheitsprüfung (`api.js`) nur einmal, und erst wenn jemand ein Formular
   benutzt. Zuvor hat jedes Formular sein eigenes Skript und sein eigenes Widget beim Laden der Seite gestartet.
-- Eine Adresse bekommt je Newsletter nur eine Bestätigungs-Mail. Ist sie schon bestätigt, wird ein weiterer Tag ohne Mail
-  gesetzt; läuft schon eine Bestätigung, gilt ein Klick für alles.
+- Eine Adresse bekommt je Newsletter nur eine Bestätigungs-Mail. Ist sie schon bestätigt, wird ein weiterer Tag ohne
+  Bestätigung gesetzt (Abonnenten bekommen die Info-Mail „Sie sind bereits angemeldet“); läuft schon eine Bestätigung, gilt ein Klick für alles.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.

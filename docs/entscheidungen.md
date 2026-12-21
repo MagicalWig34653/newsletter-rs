@@ -2232,6 +2232,24 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
+
+- **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
+  erneut einträgt, wartet nicht auf eine Bestätigung. Der Tag gilt sofort (Nachweis „ohne Bestätigung“, mit dem Text
+  und der Version des Formulars), und eine kurze Info-Mail sagt „Sie sind bereits angemeldet“, bei neuem Tag mit dem
+  Zusatz zum Tag. Wer abgemeldet, unbestätigt oder bereinigt ist oder den Tag selbst zurückgenommen hat, bekommt wie
+  bisher die Bestätigungs-Mail.
+- **Datenschutz:** Die Antwort des Formulars hängt nur von der Einstellung des Tags ab, nie von der Adresse („Danke!
+  Bitte schauen Sie in Ihr Postfach.“, wo eine Bestätigung nötig ist). Nur die Mail verrät den Unterschied, und die geht
+  an die Adresse selbst.
+- **Missbrauch:** Höchstens eine Info-Mail je Adresse in 24 Stunden (`notify_log`, Art `already`). Der Tag wird auch
+  dann gesetzt, wenn die Mail zurückgehalten wird.
+- **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
+  mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
+  ohne neuen Tag); ein eigener Text gilt für beide.
+- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
+  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
   (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version
@@ -2581,7 +2599,8 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
   Tag innerhalb 24 Stunden zählen als eine Eintragung. Bestand wird in der Migration aus Einwilligungstext und Quelle abgeleitet.
   **Verworfen:** die Herkunft in `contacts` überschreiben (ginge beim zweiten Formular verloren).
 - **Eine Bestätigung je Adresse und Newsletter, Tags nie:** Ist die Adresse schon bestätigt (Newsletter abonniert oder
-  bestätigte, nicht zurückgenommene Eintragung), wird der Tag sofort gesetzt, ohne Mail. Läuft schon eine Bestätigung
+  bestätigte, nicht zurückgenommene Eintragung), wird der Tag sofort gesetzt, ohne Bestätigung (wer Abonnent ist, bekommt die
+  Info-Mail „Sie sind bereits angemeldet“, siehe die Entscheidung zu Formularen mit Tag am 21.12.). Läuft schon eine Bestätigung
   (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
   bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
   **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
@@ -2630,6 +2649,26 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   dreimal das Skript und drei Widgets, bevor jemand etwas tat.
 - **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
   sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+
+## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
+- **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
+  sofort eingetragen wird), ist Abonnent des Newsletters und hat den Tag. Eine Person, die vorher nur vorgemerkt war
+  (Status „ohne“), wird dabei Abonnent; die Einwilligung der Eintragung (`tag_anmeldungen`) ist der Nachweis. Wer sich
+  abgemeldet hat, bereinigt oder noch unbestätigt ist, wird dadurch nicht wieder angemeldet. **Grund:** Tag-Personen sind
+  keine eigene Gruppe neben den Abonnenten (HITL 19:06, 19:18, 20:10); die Oberfläche zeigte sie als „kein Newsletter“.
+- **Wer eine Sendung bekommt:** nur Abonnenten, die die gewählten Tags haben (`reached` in `src/versand.rs`). Der
+  frühere Sonderweg „eigene Eintragung ohne Abo“ entfällt; auch der Versandlauf prüft das Abo vor jeder Mail. Wer sich
+  vom Newsletter abmeldet, bekommt keine Sendung mehr, auch keine an einen Tag.
+- **Das Austragen aus einer Tag-Mail** nimmt weiter die Tags der Mail weg und lässt das Abo; bei Abonnenten gehören
+  auch von Hand gesetzte Tags der Mail dazu (so war es schon für Abonnenten).
+- **Migration 0062:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
+  eingetragen) hat, den Eintrag nicht zurückgenommen hat und noch „ohne“ ist, wird Abonnent (Abo des Standard-Newsletters,
+  Nachweis aus dem Eintrag, `ohne_bestaetigung` falls ohne Mail). Nicht angefasst: Unbestätigte, Abgemeldete, Bereinigte,
+  von Mitarbeitern Zugewiesene (`staff`), Zurückgenommene. **Zahl** der betroffenen Adressen je Installation:
+  `SELECT COUNT(DISTINCT c.id) FROM contacts c JOIN tag_anmeldungen a ON a.contact_id = c.id JOIN contact_tags ct ON
+  ct.contact_id = c.id AND ct.tag_id = a.tag_id WHERE c.status = 'ohne' AND a.einwilligung_version <> 'staff' AND
+  a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1)` (vor dem Update zählbar).
+
 
 ## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
 
