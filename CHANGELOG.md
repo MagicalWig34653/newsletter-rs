@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
+  (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
+  Umbenennen und Löschen. Rechte wie bei „Versand bearbeiten“. Auch über den Assistenten (`template_save`,
+  `template_list`, `template_rename`, `template_delete`, `draft_create_from_template`, `draft_read`).
+- Entwürfe lassen sich mit Bausteinen gestalten („Mit Bausteinen gestalten“); die Bausteine werden mit dem Entwurf
+  gespeichert, auch über den Assistenten (`entwurf_speichern` mit `blocks`).
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.

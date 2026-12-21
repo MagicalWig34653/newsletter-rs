@@ -394,6 +394,9 @@
         {:else if d}
           <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
+        {#if d && !neu && !resume && !fullscreen && editable}
+          <span class="ml-auto"><SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} /></span>
+        {/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">
@@ -409,7 +412,6 @@
         {#if !neu}{@render fullscreenButton()}{/if}
         {#if d && !neu && !resume && !fullscreen}
           {#if app.darf('superadmin')}<Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />{/if}
-          {#if editable}<SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} />{/if}
           {#if editable}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
         {/if}
       </div>
