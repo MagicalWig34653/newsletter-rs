@@ -2,7 +2,7 @@
 # End-to-end test of deploy/common: real git repositories in a throwaway folder, no network, no Docker.
 #   scripts/test-deploy-common.sh            (SH=bash runs the library under bash instead of sh)
 # Helpers and variables are used inside eval strings.
-# shellcheck disable=SC2015,SC2016,SC2034,SC2329
+# shellcheck disable=SC2015,SC2016,SC2034,SC2317,SC2329
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 COMMON="$REPO/deploy/common"
