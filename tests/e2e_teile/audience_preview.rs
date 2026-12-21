@@ -81,7 +81,10 @@ async fn preview_number_is_the_number_of_mails_sent_and_each_reason_is_named() {
         left_out
     );
     let (s, v) = app
-        .v_get(&w, &format!("empfaenger?campaign={id}&campaign_part=included"))
+        .v_get(
+            &w,
+            &format!("empfaenger?campaign={id}&campaign_part=included"),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     assert!(
@@ -203,7 +206,10 @@ async fn preview_with_tags_names_whoever_only_has_the_tag() {
     );
     // The count of an unsaved choice comes from the same function.
     let (s, v) = app
-        .v_get(&w, &format!("versaende/tags?ids={tag}&match=any&versand={id}"))
+        .v_get(
+            &w,
+            &format!("versaende/tags?ids={tag}&match=any&versand={id}"),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["selection"]["recipients"], 1, "{v}");
@@ -237,7 +243,10 @@ async fn nobody_reached_says_why_and_the_list_needs_the_right_to_read_people() {
     assert_eq!(s, 200, "{v}");
     assert_eq!(reasons(&v["excluded"]).get("unsubscribed"), Some(&1), "{v}");
     let (s, _) = app
-        .v_get(&reader, &format!("empfaenger?campaign={id}&campaign_part=excluded"))
+        .v_get(
+            &reader,
+            &format!("empfaenger?campaign={id}&campaign_part=excluded"),
+        )
         .await;
     assert_eq!(s, 403);
 }

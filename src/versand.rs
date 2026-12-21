@@ -895,11 +895,7 @@ impl Store {
         .bind(self.mandant())
         .fetch_all(self.pool())
         .await?;
-        let count = |part: &str| {
-            rows.iter()
-                .find(|r| r.0 == part)
-                .map_or(0, |r| r.1 as u64)
-        };
+        let count = |part: &str| rows.iter().find(|r| r.0 == part).map_or(0, |r| r.1 as u64);
         let not_subscribed = if tags.is_empty() {
             "Newsletter nicht abonniert"
         } else {
