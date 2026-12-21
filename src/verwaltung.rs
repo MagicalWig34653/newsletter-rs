@@ -5074,7 +5074,22 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "contact_name": k.contact_name, "contact_street": k.contact_street,
             "contact_city": k.contact_city, "contact_phone": k.contact_phone,
             "contact_email": k.contact_email, "contact_website": k.contact_website,
+            "logo_media_id": k.logo_media_id,
         });
+        match o.store.fuer(s.mandant).media().await {
+            Ok(list) => {
+                v["logo_choices"] = json!(
+                    list.iter()
+                        .map(|m| json!({
+                            "id": m.id,
+                            "name": m.filename,
+                            "src": crate::media::path(&m.token, &m.filename),
+                        }))
+                        .collect::<Vec<_>>()
+                )
+            }
+            Err(e) => return failure("Medien lesen", e),
+        }
     }
     ok(v)
 }

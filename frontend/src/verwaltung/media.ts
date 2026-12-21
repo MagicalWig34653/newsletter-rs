@@ -25,6 +25,8 @@ export type ListedMedium = Medium & { uses: number; fetches_total: number };
 export type MediumDetail = Medium & {
   used_in: MediaUse[];
   hidden: number;
+  /** It is the logo in the signup mails and reader pages. */
+  logo?: boolean;
   in_sent: boolean;
   own_address: boolean;
   can_edit: boolean;

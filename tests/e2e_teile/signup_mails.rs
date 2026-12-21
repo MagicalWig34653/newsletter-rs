@@ -629,3 +629,50 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
     assert!(contact.get("phone").is_none(), "{contact}");
     assert_eq!(contact["city"], "54321 Beispielstadt", "{contact}");
 }
+
+/// A small PNG as base64 upload; returns the medium's id.
+async fn upload_logo(app: &App, chef: &Verwalter) -> u64 {
+    use base64::Engine;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(160, 64, image::Rgba([0, 84, 163, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    let (status, v) = app
+        .v_post(chef, "media", json!({"filename": "logo.png", "data": data, "alt_text": "Logo Beispielpraxis"}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    v["medium"]["id"].as_u64().or_else(|| v["id"].as_u64()).unwrap_or_else(|| panic!("{v}"))
+}
+
+#[tokio::test]
+async fn signup_mails_logo_is_chosen_from_media_and_counts_as_a_use() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = upload_logo(&app, &chef).await;
+
+    let (status, v) = app.v_post(&chef, "einstellungen", json!({"logo_media_id": "999999"})).await;
+    assert!(status == 409 || status == 422, "{status} {v}");
+
+    let (status, v) = app.v_post(&chef, "einstellungen", json!({"logo_media_id": id.to_string()})).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert_eq!(v["eigene"]["logo_media_id"], id, "{v}");
+    assert_eq!(v["logo_choices"][0]["id"], id, "{v}");
+
+    // Deleting the logo from "Medien" asks first and says why.
+    let (_, detail) = app.v_get(&chef, &format!("media/{id}")).await;
+    assert_eq!(detail["logo"], true, "{detail}");
+    let (status, v) = app.v_post(&chef, &format!("media/{id}/delete"), json!({})).await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["confirm_needed"], true, "{v}");
+
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(data["logo_media_id"], id, "{data}");
+    let (err, text, _) = mcp.werkzeug("newsletter_settings_save", json!({"logo_media_id": ""}));
+    assert!(!err, "{text}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert!(v["eigene"]["logo_media_id"].is_null(), "{v}");
+}
