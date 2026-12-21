@@ -27,39 +27,13 @@ services:
       <<: *umgebung
       NEWSLETTER_MIGRATE_ON_START: "aus"
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
-      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
-      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
-      NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
-      NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
-      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
-      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
-      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
       NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
-      # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
-      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-}
-      SMTP_TLS: ${SMTP_TLS:-}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
-      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
-      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
-      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
-      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
-      NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
-      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
-      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
-      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
-      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
     secrets:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
-      - { source: website_key, target: website_key }
-      - { source: turnstile_secret, target: turnstile_secret }
     networks: [intern]
     # Eigener Port für den Proxy (Routing Mesh wie beim allgemeinen Dienst: auch dieser Port ist nach außen zu sperren).
     ports:

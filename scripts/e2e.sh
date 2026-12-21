@@ -196,17 +196,17 @@ APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
 SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
 VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
 app_stopp
-# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
-# Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
+# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was in der Datenbank steht. Eigene Datenbank, denn
+# `e2e-seed` füllt sie einmal beim Start (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
-  NEWSLETTER_SIGNUP_HEADING="Neues aus dem Verein" \
-  NEWSLETTER_SIGNUP_INTRO="Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
-  NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
-  NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
+app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" -- \
+  --heading "Neues aus dem Verein" \
+  --intro "Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
+  --button "Eintragen" \
+  --topic "Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --mcp-http --proxies 127.0.0.1
 APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
 # Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
@@ -234,7 +234,7 @@ echo "Browser-E2E der Anmeldung mit Passwort …"
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" NEWSLETTER_MCP_HTTP=an
+app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" -- --mcp-http
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
@@ -292,8 +292,8 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TAGS:-browser_tags}"
 TURNSTILE_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 WEBSITE_KEY=website-schluessel-nur-fuer-tests-0123456789
-app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_WEBSITE_KEY="$WEBSITE_KEY" \
-  NEWSLETTER_TURNSTILE_SECRET=turnstile-geheim NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/"
+app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/" -- \
+  --website-key "$WEBSITE_KEY" --turnstile-secret turnstile-geheim
 TAGS_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$WEBSITE_KEY \
   TURNSTILE_PORT=$TURNSTILE_PORT node "$ROOT/e2e/tags.mjs" ||

@@ -17,11 +17,13 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
+    width = $bindable('desktop'),
     editable = true,
     allowHtml = true,
     target = 'mail',
     preview,
     textEdit,
+    head,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
@@ -30,6 +32,8 @@
     html: string;
     text: string;
     textManual: boolean;
+    /** Phone or desktop: for the canvas and, bound by the page, for its own preview (one switch for both). */
+    width?: 'phone' | 'desktop';
     editable?: boolean;
     /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
     allowHtml?: boolean;
@@ -39,6 +43,8 @@
     preview: Snippet;
     /** "Text ändern": edit texts right in the mail, for any HTML. */
     textEdit?: Snippet;
+    /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
+    head?: Snippet;
     footerNote?: string;
     htmlError?: string | null;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
@@ -48,7 +54,6 @@
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
-  let width = $state<'phone' | 'desktop'>('desktop');
   let selected = $state<number | null>(null);
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -282,7 +287,7 @@
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
-    {#if mode === 'design' || (!editable && mode === 'preview')}
+    {#if mode === 'design' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
@@ -321,7 +326,8 @@
       <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
+          {#if head}<div role="listitem">{@render head()}</div>{/if}
           {#if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
@@ -407,7 +413,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>In HTML umwandeln?</Dialog.Title>
-      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML oder mit „Text ändern“; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML{textEdit ? ' oder mit „Text ändern“' : ''}; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>

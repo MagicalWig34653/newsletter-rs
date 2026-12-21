@@ -59,21 +59,15 @@ wait_dienst() { # Dienstname ohne Stack-Präfix
   fail "$dienst: nach 10 Minuten nicht bereit (docker service ps $dienst)${WIEDERHOLEN:+; erneut ausführen: $WIEDERHOLEN}"
 }
 
-# Compose-Dateien des Stacks. Solange das alte Secret <STACK>_smtp_pass existiert, wird es mit eingebunden: für die
-# einmalige Übernahme des Postausgangs samt Passwort und für den Rückweg auf das Abbild davor.
+# Compose-Dateien des Stacks.
 stack_dateien() {
   STACK_DATEIEN=(-c "$SWARM_DIR/stack.yaml")
-  [[ -z "${DATABASE_URL_SECRET:-}" ]] || STACK_DATEIEN+=(-c "$SWARM_DIR/stack.database-url.yaml")
-  if docker secret inspect "${STACK}_smtp_pass" >/dev/null 2>&1; then
-    STACK_DATEIEN+=(-c "$SWARM_DIR/stack.smtp-pass.yaml")
-  fi
   # Schlüsselwechsel: solange der alte Schlüssel als Secret daliegt, bekommt ihn das Programm mit.
   if [[ -n "${ENCRYPTION_KEY_OLD_SECRET:-}" ]] || docker secret inspect "${STACK}_encryption_key_old" >/dev/null 2>&1; then
     export ENCRYPTION_KEY_OLD_SECRET="${ENCRYPTION_KEY_OLD_SECRET:-${STACK}_encryption_key_old}" # von Hand angelegt
     STACK_DATEIEN+=(-c "$SWARM_DIR/stack.schluessel-alt.yaml")
   fi
   node_einbinden
-  waechter_aufraeumen
 }
 
 # Verbindung des Migrationsjobs wie in .env (der Job behält sonst die des letzten Ausrollens).
@@ -82,14 +76,10 @@ verbindung_args() {
     --env-add "DB_USER=${DB_USER:-newsletter}" --env-add DB_PASSWORD_FILE=/run/secrets/db_password)
   local name ziel
   while read -r name ziel; do
-    case "$ziel" in db_password|database_url) VERBINDUNG+=(--secret-rm "$name") ;; esac
+    case "$ziel" in db_password) VERBINDUNG+=(--secret-rm "$name") ;; esac
   done < <(docker service inspect --format \
     '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{.SecretName}} {{.File.Name}}{{println}}{{end}}' "${STACK}_migrate")
   VERBINDUNG+=(--secret-add "source=$DB_PASSWORD_SECRET,target=db_password")
-  if [[ -n "${DATABASE_URL_SECRET:-}" ]]; then
-    VERBINDUNG+=(--secret-add "source=$DATABASE_URL_SECRET,target=database_url"
-      --env-add DATABASE_URL_FILE=/run/secrets/database_url)
-  else VERBINDUNG+=(--env-rm DATABASE_URL_FILE); fi
 }
 
 check_database_credentials() {
