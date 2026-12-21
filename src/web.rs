@@ -700,14 +700,38 @@ async fn asset(Path(path): Path<String>) -> Response {
 }
 
 /// A medium under its link (see `crate::media`). The name in the link is cosmetic; the token decides.
-async fn media_file(State(a): St, Path((token, _)): Path<(String, String)>) -> Response {
-    serve_medium(a.o.store.public_medium(&token).await)
+/// `?v=` is the thumbnail of the administration; it is no reader and is not counted.
+async fn media_file(
+    State(a): St,
+    Path((token, _)): Path<(String, String)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    serve_counted(
+        &a,
+        &token,
+        a.o.store.public_medium(&token).await,
+        !q.contains_key("v"),
+    )
+    .await
 }
 
 /// Photos from before the media library: `/fotos/<token>.jpg`.
 async fn photo(State(a): St, Path(file): Path<String>) -> Response {
     let token = file.strip_suffix(".jpg").unwrap_or_default();
-    serve_medium(a.o.store.public_medium(token).await)
+    serve_counted(&a, token, a.o.store.public_medium(token).await, true).await
+}
+
+/// Serves a medium and counts the fetch (see `Store::count_fetch`) when something was found.
+async fn serve_counted(
+    a: &App,
+    token: &str,
+    found: Result<Option<(String, Vec<u8>)>, sqlx::Error>,
+    count: bool,
+) -> Response {
+    if count && matches!(found, Ok(Some(_))) {
+        a.o.store.count_fetch(token).await;
+    }
+    serve_medium(found)
 }
 
 fn serve_medium(found: Result<Option<(String, Vec<u8>)>, sqlx::Error>) -> Response {
@@ -1963,7 +1987,8 @@ async fn website_photo(
     if b.token.len() != 43 {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     }
-    serve_medium(a.o.store.fuer(kunde.id).customer_medium(&b.token).await)
+    let found = a.o.store.fuer(kunde.id).customer_medium(&b.token).await;
+    serve_counted(&a, &b.token, found, true).await
 }
 
 async fn website_link(
