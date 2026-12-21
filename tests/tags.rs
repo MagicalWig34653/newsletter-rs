@@ -2065,6 +2065,85 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
     }
 }
 
+/// Card 58A2A8A5: Turnstile switched off at a form leaves nothing of it in the embed code, in the UI and in MCP.
+#[tokio::test]
+async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let no_turnstile = |label: &str, part: &str| {
+        let lower = part.to_lowercase();
+        assert!(
+            !lower.contains("turnstile")
+                && !lower.contains("cloudflare")
+                && !part.contains("0x4AAAA"),
+            "{label}: {part}"
+        );
+    };
+    for integration in ["domain", "php"] {
+        let name = format!("Formular {integration}");
+        let d = e
+            .post(
+                Some(&w),
+                "/verwaltung/api/ways",
+                json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": true,
+                       "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim",
+                       "publish": true}),
+            )
+            .await
+            .ok();
+        let id = d["id"].as_u64().unwrap();
+        let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+        let way = l
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == json!(id))
+            .unwrap();
+        assert!(
+            way["snippet"].as_str().unwrap().contains("nl-turnstile"),
+            "{way}"
+        );
+        // Lino switches Turnstile off at the form.
+        e.post(
+            Some(&w),
+            &format!("/verwaltung/api/ways/{id}"),
+            json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": false}),
+        )
+        .await
+        .ok();
+    }
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    assert_eq!(l.as_array().unwrap().len(), 2);
+    for way in l.as_array().unwrap() {
+        assert_eq!(way["turnstile"], json!(false), "{way}");
+        no_turnstile("UI code", way["snippet"].as_str().unwrap());
+        no_turnstile(
+            "UI instructions",
+            way["install_instructions"].as_str().unwrap(),
+        );
+    }
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    for way in d["ways"].as_array().unwrap() {
+        no_turnstile("MCP code", way["snippet"].as_str().unwrap());
+        no_turnstile(
+            "MCP instructions",
+            way["install_instructions"].as_str().unwrap(),
+        );
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Formular php", "name": "Formular php", "tag": "shop", "turnstile": false}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    no_turnstile("MCP save", &text);
+    no_turnstile("MCP save code", d["snippet"].as_str().unwrap());
+}
+
 #[tokio::test]
 async fn optin_ways_in_mcp() {
     let e = env().await;
