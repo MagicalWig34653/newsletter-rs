@@ -145,6 +145,39 @@ fn spam_first_and_vague_texts_need_a_status() {
     );
 }
 
+/// "Spam" counts only where the server's own words name it: the word inside an address or a server name is not the
+/// server saying the mail is spam (acceptance finding 1).
+#[test]
+fn spam_in_an_address_or_a_server_name_is_not_the_server_naming_spam() {
+    for (status, text) in [
+        ("5.1.1", "<spamfrei@example.test>: user unknown"),
+        ("5.1.1", "user unknown (antispam-gw3.example.test)"),
+        ("5.1.1", "user unknown at junkmail.example.test"),
+        ("5.1.1", "<spam.report@example.test> user unknown"),
+        ("5.1.1", "unsolicited.example.test says: user unknown"),
+    ] {
+        let raw = permanent(550, status, text);
+        assert_eq!(classify(&raw), Reason::MailboxMissing, "{raw}");
+    }
+    // A block list is named by its host name; that is not the server calling the mail spam either.
+    let raw = permanent(
+        554,
+        "5.7.1",
+        "Client host blocked using zen.spamlist.example.test",
+    );
+    assert_eq!(classify(&raw), Reason::Unrecognized, "{raw}");
+    // The words of the server itself still count, also next to a server name or an address.
+    for text in [
+        "Message rejected as spam",
+        "rejected as spam (antispam-gw3.example.test)",
+        "<anna@example.test>: looks like spam.",
+        "Unsolicited mail refused",
+    ] {
+        let raw = permanent(554, "5.7.1", text);
+        assert_eq!(classify(&raw), Reason::Spam, "{raw}");
+    }
+}
+
 /// No reason is guessed: a refusal that names nothing never lands in the spam group, and the sentence for a single
 /// address no longer says "for example as unwanted".
 #[test]

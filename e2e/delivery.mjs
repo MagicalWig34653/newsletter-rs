@@ -46,17 +46,21 @@ const CAPTIONS = {
   'no-refusals': 'Zustellung, anderer Versand gewählt · Hier prüfen: Ohne Ablehnungen steht „Keine Ablehnungen“; die Auswahl oben wechselt den Versand.',
   loading: 'Zustellung beim Laden · Hier prüfen: Platzhalter in der Form des Inhalts, nichts springt beim Eintreffen.',
   error: 'Zustellung, Laden fehlgeschlagen · Hier prüfen: Meldung in Alltagssprache mit „Erneut versuchen“.',
-  'unknown-send': 'Zustellung, Versand gibt es nicht · Hier prüfen: Die Meldung sagt, was los ist; kein Knopf zum Wiederholen, weil es nichts bringt.',
+  'unknown-send': 'Zustellung, Versand gibt es nicht · Hier prüfen: Die Meldung sagt, was los ist; kein Knopf zum Wiederholen, aber der Weg zum neuesten Versand.',
+  unclear: 'Zustellung, Versand mit unklaren Sendungen · Hier prüfen: „nicht angekommen“ und „unklar“ stehen getrennt; „Spam“ erscheint nicht, nur weil ein Adressteil so heißt.',
+  'report-unclear': 'Bericht desselben Versands · Hier prüfen: Dieselben Zahlen wie auf der Zustellung: „Nicht angekommen“ ohne die unklaren, „Unklar“ eigene Kachel.',
+  'list-unclear': 'Liste der Versände · Hier prüfen: In der Zeile des Versands stehen „nicht angekommen“ und „unklar“ getrennt, mit denselben Zahlen.',
+  'still-running': 'Zustellung, Versand läuft noch · Hier prüfen: Die Seite behauptet nicht, der Postausgang habe alles angenommen, solange noch nichts übergeben ist.',
   'no-rights': 'Zustellung ohne Berechtigung (Mia Muster) · Hier prüfen: Kein Menüpunkt „Zustellung“, die Seite nennt den Grund und den Weg.',
 };
 
 /** The current state in four versions; also checks that nothing scrolls sideways or, on a laptop, down the window. */
-async function images(name, { page = p, loading = false } = {}) {
+async function images(name, { page = p, loading = false, tall = false } = {}) {
   for (const wide of [false, true]) {
     for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
       await page.setViewportSize(viewport);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
-      if (device === 'desktop')
+      if (device === 'desktop' && !tall)
         await page.waitForFunction(() => document.documentElement.scrollHeight <= window.innerHeight, null, { timeout: 5000 })
           .catch(() => assert.fail(`${name} needs vertical scrolling at 1280x800`));
       if (!loading) await settled(page);
@@ -93,9 +97,9 @@ await images('empty');
 const addresses = Array.from({ length: 14 }, (_, i) => `leser${String(i + 1).padStart(2, '0')}@example.test`);
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: `Email Address\n${addresses.join('\n')}\n` }] });
 const contactId = (email) => sql(`SELECT id FROM contacts WHERE email = '${email}'`);
-function send(subject, hoursAgo) {
+function send(subject, hoursAgo, status = 'done') {
   sql(`INSERT INTO campaigns (mandant_id, newsletter_id, subject, body_text, status, approved_at)
-    VALUES (1, (SELECT id FROM newsletters WHERE mandant_id = 1 AND standard = 1), '${subject}', 'x', 'done', NOW() - INTERVAL ${hoursAgo} HOUR)`);
+    VALUES (1, (SELECT id FROM newsletters WHERE mandant_id = 1 AND standard = 1), '${subject}', 'x', '${status}', NOW() - INTERVAL ${hoursAgo} HOUR)`);
   return sql(`SELECT id FROM campaigns WHERE subject = '${subject}'`);
 }
 function delivery(campaign, email, status, error = null) {
@@ -112,11 +116,23 @@ delivery(december, addresses[11], 'failed', 'SMTP: permanent error (554): 5.7.1 
 delivery(december, addresses[12], 'failed', 'SMTP: transient error (451): 4.7.1 Please try again later');
 delivery(december, addresses[13], 'skipped');
 for (const a of addresses.slice(0, 4)) delivery(november, a, 'sent');
+// January: unclear mails, and an address that merely contains "spam" (the server only says "user unknown").
+const january = send('Januar-Brief', 100);
+for (const a of addresses.slice(0, 3)) delivery(january, a, 'sent');
+delivery(january, addresses[3], 'failed', 'SMTP: permanent error (550): 5.1.1 <spamfrei@example.test>: user unknown');
+delivery(january, addresses[4], 'failed', 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet');
+delivery(january, addresses[5], 'failed', 'SMTP: response error: unreadable');
+delivery(january, addresses[6], 'failed', 'SMTP: permanent error (552): 5.2.2 Mailbox full');
+// February: still running, nothing handed over yet.
+const february = send('Februar-Brief', 2000, 'sending');
+delivery(february, addresses[0], 'pending');
+delivery(february, addresses[1], 'pending');
 
 await p.reload();
 await h1('Zustellung');
 await message('8 von 14 an den Postausgang übergeben');
 const text = await p.locator('main').innerText();
+assert.doesNotMatch(text, /abgeholt\.Unten/, 'two sentences run together');
 assert.match(text, /5 nicht angekommen · 0 unklar · 1 übersprungen · 0 noch offen/);
 assert.doesNotMatch(text, /zugestellt|ohne Fehlermeldung|Abruf einrichten|Domain/, 'wording of a later package');
 assert.match(await reason('mailbox_missing').innerText(), /2 × Postfach gibt es nicht[\s\S]*Was tun\?[\s\S]*leser09@example\.test/);
@@ -141,6 +157,37 @@ await h1('Dezember-Brief');
 await p.getByRole('link', { name: 'Gründe und was zu tun ist' }).click();
 await message('Warum nicht?');
 assert.equal(new URL(p.url()).searchParams.get('campaign'), december);
+
+// ---------------------------------------------------------------- Unclear mails: the same numbers on the page, the report and the list
+await p.goto(`${BASE}/verwaltung/delivery?campaign=${january}`);
+await message('3 von 7 an den Postausgang übergeben');
+assert.match(await p.locator('main').innerText(), /2 nicht angekommen · 2 unklar · 0 übersprungen · 0 noch offen/);
+assert.equal(await reason('spam').count(), 0, '"spam" in an address is not the server naming spam');
+assert.match(await reason('mailbox_missing').innerText(), /1 × Postfach gibt es nicht/);
+assert.equal(await reason('unclear').count(), 1, 'the unclear mails are a group of their own');
+await images('unclear');
+await p.goto(`${BASE}/verwaltung/campaigns/${january}`);
+await h1('Januar-Brief');
+const tile = (label) => p.locator('dl > div').filter({ hasText: label }).first();
+await tile('Nicht angekommen').waitFor();
+assert.match(await tile('Nicht angekommen').innerText(), /Nicht angekommen\s*2/);
+assert.match(await tile('Unklar').innerText(), /Unklar\s*2/);
+assert.match(await tile('Übergeben').innerText(), /Übergeben\s*3/);
+await images('report-unclear', { tall: true });
+await p.goto(`${BASE}/verwaltung/campaigns`);
+const row = p.getByRole('link').filter({ hasText: 'Januar-Brief' }).first();
+await row.waitFor();
+assert.match(await row.innerText(), /3 übergeben[\s\S]*2 nicht angekommen[\s\S]*2 unklar/);
+await images('list-unclear', { tall: true });
+
+// ---------------------------------------------------------------- A send that still runs says nothing it cannot know
+await p.goto(`${BASE}/verwaltung/delivery?campaign=${february}`);
+await message('0 von 2 an den Postausgang übergeben');
+await message('Der Versand läuft noch');
+const running = await p.locator('main').innerText();
+assert.doesNotMatch(running, /jede Mail angenommen/, 'claims all mails were accepted although none was due');
+assert.doesNotMatch(running, /Unten stehen die Ablehnungen/, 'points to refusals that are not there');
+await images('still-running');
 
 // ---------------------------------------------------------------- Loading and error
 let release;
@@ -167,6 +214,8 @@ await message('8 von 14 an den Postausgang übergeben');
 await p.goto(`${BASE}/verwaltung/delivery?campaign=999999`);
 await message('Diesen Versand gibt es nicht');
 await images('unknown-send');
+await p.getByRole('link', { name: 'Neuesten Versand zeigen' }).click();
+await message('8 von 14 an den Postausgang übergeben');
 
 // ---------------------------------------------------------------- Without the right: no menu item, no numbers
 const { post: adminPost, get: adminGet } = { post, get };

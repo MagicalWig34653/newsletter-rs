@@ -145,12 +145,13 @@
         {#if b.versand.pause_reason === 'mail_server_changed'}<div class="mt-4"><Meldung art="warnung">Angehalten: Der Betreiber hat den Mailserver umgestellt und die neuen Angaben mit einer Test-Mail geprüft. Mit „Fortsetzen“ geht der Rest darüber hinaus.</Meldung></div>{/if}
         {#if b.bericht.outage && (b.versand.status === 'approved' || b.versand.status === 'sending')}<div class="mt-4"><Meldung art="warnung">Der Versand stockt. {b.bericht.outage} Neue Versuche laufen von selbst.</Meldung></div>{/if}
         {#if b.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {b.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
-        <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
+        <dl class="m-0 mt-4 grid grid-cols-2 gap-4 {b.bericht.unclear > 0 ? 'sm:grid-cols-6' : 'sm:grid-cols-5'}">
           <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.total)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Übergeben</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.sent)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.pending)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Nicht angekommen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.not_arrived + b.bericht.unclear)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Nicht angekommen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.not_arrived)}</dd></div>
+          {#if b.bericht.unclear > 0}<div><dt class="text-xs text-muted-foreground">Unklar</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.unclear)}</dd></div>{/if}
         </dl>
       </section>
       {#if b.bericht.not_arrived + b.bericht.unclear > 0}

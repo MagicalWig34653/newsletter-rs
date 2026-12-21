@@ -63,7 +63,7 @@
   {#if !sel}
     <div class="rounded-xl border border-dashed p-8 text-center">
       <h2 class="m-0 text-base font-semibold">Noch nichts verschickt</h2>
-      <p class="mt-1 mb-4 text-sm text-muted-foreground">Nach dem ersten Versand steht hier, was angekommen ist.</p>
+      <p class="mt-1 mb-4 text-sm text-muted-foreground">Nach dem ersten Versand steht hier, wie viele Mails an den Postausgang übergeben wurden und welche abgelehnt wurden.</p>
       <Button variant="outline" href={href('/drafts')}>Zu den Entwürfen</Button>
     </div>
   {:else}
@@ -92,13 +92,23 @@
       </p>
       <p class="mt-2 mb-0 text-sm text-muted-foreground">
         Übergeben heißt: Der Postausgang hat die Mail angenommen. Ob sie im Postfach der Person liegt, ist hier noch nicht zu sehen,
-        denn die Fehlermeldungen der Mailserver (Rückläufer) werden noch nicht abgeholt. Unten stehen die Ablehnungen, die schon beim Übergeben kamen.
+        denn die Fehlermeldungen der Mailserver (Rückläufer) werden noch nicht abgeholt.{#if s.groups.length > 0}{' '}Unten stehen die Ablehnungen, die schon beim Übergeben kamen.{/if}
       </p>
       <p class="mt-2 mb-0 text-sm"><a class="font-medium text-brand underline-offset-4 hover:underline" href={href(`/campaigns/${sel.id}`)}>Bericht des Versands ansehen</a></p>
 
       <h3 class="mt-6 mb-0 text-base font-semibold">Warum nicht?</h3>
       {#if s.groups.length === 0}
-        <p class="mt-2 mb-0 text-sm">Keine Ablehnungen: Der Postausgang hat jede Mail angenommen, die schon an der Reihe war.</p>
+        <p class="mt-2 mb-0 text-sm" data-testid="no-refusals">
+          {#if s.handed_over === 0 && s.pending > 0}
+            Der Versand läuft noch. Bisher ist keine Mail übergeben, darum gibt es noch nichts zu melden.
+          {:else if s.handed_over === 0}
+            Es wurde keine Mail übergeben, und es gibt auch keine Ablehnung.
+          {:else if s.pending > 0}
+            Bisher keine Ablehnungen. Der Versand läuft noch, es können weitere kommen.
+          {:else}
+            Keine Ablehnungen: Der Postausgang hat jede Mail angenommen.
+          {/if}
+        </p>
       {:else}
         <ul class="m-0 mt-2 flex list-none flex-col divide-y p-0">
           {#each s.groups as g (g.key)}
@@ -122,7 +132,11 @@
 
 <div class="page-scroll">
   {#if error}
-    <Ladefehler text={error} erneut={load} endgueltig={error.startsWith('Diesen Versand')} />
+    {@const unknown = error.startsWith('Diesen Versand')}
+    <Ladefehler text={error} erneut={load} endgueltig={unknown} />
+    {#if unknown}
+      <p class="mt-3"><Button variant="outline" href={href('/delivery')}>Neuesten Versand zeigen</Button></p>
+    {/if}
   {:else if !data}
     <Laden form="liste" karten={0}>{@render content(EXAMPLE)}</Laden>
   {:else}

@@ -898,6 +898,31 @@ impl Store {
         Ok(zahlen)
     }
 
+    /// How many failed deliveries of each send are "unclear" (nobody knows whether the mail left). They are
+    /// counted apart from "not arrived" on every page.
+    pub async fn unclear_counts(
+        &self,
+        ids: &[u64],
+    ) -> Result<std::collections::HashMap<u64, u64>, StoreError> {
+        use futures_util::TryStreamExt;
+        let mut counts = std::collections::HashMap::new();
+        if ids.is_empty() {
+            return Ok(counts);
+        }
+        let list = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        // nl-frei: the IDs come from `list_campaigns` and are therefore within the person's scope
+        let mut rows = sqlx::query_as::<_, (u64, Option<String>)>(sqlx::AssertSqlSafe(format!(
+            "SELECT campaign_id, last_error FROM deliveries WHERE campaign_id IN ({list}) AND status = 'failed'"
+        )))
+        .fetch(self.pool());
+        while let Some((id, error)) = rows.try_next().await? {
+            if crate::delivery::is_unclear(&error.unwrap_or_default()) {
+                *counts.entry(id).or_insert(0) += 1;
+            }
+        }
+        Ok(counts)
+    }
+
     /// Hält den Versand an (nur freigegebene oder laufende Newsletter).
     pub async fn pause_campaign(&self, id: u64) -> Result<(), StoreError> {
         self.set_status(id, "paused", &["approved", "sending"])

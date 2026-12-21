@@ -102,7 +102,7 @@
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
-      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
+      <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung nicht angekommen</div>
     </a>
   </div>
 

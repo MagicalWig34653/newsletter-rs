@@ -250,6 +250,20 @@ fn reply(text: &str, statuses: &[String]) -> Option<Reply> {
     }
 }
 
+/// The text without words that are an address (`a@b`) or a host name (a dot and a letter, as in
+/// `mx.example.test`). Status codes such as `5.7.1` have no letter and stay.
+fn without_addresses_and_hosts(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|word| {
+            let core = word
+                .trim_matches(|c: char| "<>()[],;:'\"".contains(c))
+                .trim_end_matches('.');
+            !(core.contains('@') || (core.contains('.') && core.chars().any(char::is_alphabetic)))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Classifies the stored error of one delivery (or the text of a bounce).
 pub fn classify(raw: &str) -> Reason {
     let r = raw.to_lowercase();
@@ -280,8 +294,13 @@ pub fn classify(raw: &str) -> Reason {
             Reason::Internal
         };
     };
-    // Spam only where the server names it, and that is checked first.
-    if has(&["spam", "unsolicited", "junk"]) {
+    // Spam only where the server names it, and that is checked first. Addresses and host names are
+    // left out: "<spamfrei@example.test>: user unknown" or "(antispam-gw3.example.test)" name no spam.
+    let prose = without_addresses_and_hosts(&r);
+    if ["spam", "unsolicited", "junk"]
+        .iter()
+        .any(|w| prose.contains(w))
+    {
         Reason::Spam
     } else if status_is(&["5.2.2", "4.2.2"])
         || has(&[
@@ -320,6 +339,11 @@ pub fn classify(raw: &str) -> Reason {
     } else {
         Reason::Unrecognized
     }
+}
+
+/// Whether nobody knows if the mail left (see [`Group::Unclear`]).
+pub fn is_unclear(error: &str) -> bool {
+    classify(error).group() == Group::Unclear
 }
 
 /// One reason with its count and (the first) addresses.

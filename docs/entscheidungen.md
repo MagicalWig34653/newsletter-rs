@@ -2217,4 +2217,9 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Die Seite sagt das offen und zeigt kein „ohne Fehlermeldung“. JSON-Schlüssel `zugestellt` → `handed_over`,
   `zustellquote` → `handed_over_rate`.
 - **Jede Sendung zählt genau einmal;** je Gruppe höchstens 200 Adressen, der Rest als „und N weitere“.
+- **Nach der Abnahme:** Spam wird nur im Text der Antwort gesucht, ohne Adressen und Servernamen (ein Wort mit `@` oder
+  mit Punkt und Buchstaben), sonst wäre „<spamfrei@…>: user unknown“ Spam. „Nicht angekommen“ zählt überall ohne „unklar“
+  (Zustellung, Bericht, Versandliste, Übersicht-Warnung und `UNZUSTELLBAR`); „unklar“ hat eine eigene Zahl. Die Übergabequote
+  rechnet weiter mit allen versuchten Mails, auch den unklaren.
+  Das folgt dem Konzept („Dieselben Zahlen überall“, „unklar“ getrennt).
 - **Nicht in Paket 1:** „Abruf einrichten“ (Rückläufer lesen) und der Hinweis aus dem Domain-Check (Pakete 2a und 3).

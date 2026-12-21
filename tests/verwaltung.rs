@@ -1950,7 +1950,7 @@ async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
     );
     assert_eq!(
         warnung("fehlschlaege"),
-        "1 Sendung von „Betreff“ ist endgültig gescheitert."
+        "1 Sendung von „Betreff“ ist nicht angekommen."
     );
     // Nothing says "delivered" that only the outgoing server accepted.
     assert!(u["letzter_versand"]["handed_over_rate"].is_number(), "{u}");
@@ -1964,6 +1964,84 @@ async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
     assert!(
         !history.contains("zugestellt") && !history.contains("zustellbar"),
         "{history}"
+    );
+}
+
+/// The same send shows the same numbers on the list, the report and the overview: "unclear" is counted
+/// apart from "not arrived" everywhere.
+#[tokio::test]
+async fn unclear_deliveries_are_counted_apart_from_not_arrived_everywhere() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let c =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    for (i, error) in [
+        "SMTP: permanent error (550): 5.1.1 user unknown",
+        "SMTP: permanent error (552): 5.2.2 mailbox full",
+        "Versand unterbrochen",
+        "SMTP: response error: unreadable",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = e.kontakt(&format!("person{i}@example.test")).await;
+        sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, last_error, next_attempt_at) VALUES (?, ?, 'failed', ?, ?)")
+            .bind(c)
+            .bind(id)
+            .bind(error)
+            .bind(e.t().naive_utc())
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE contacts SET status = 'subscribed' WHERE id = ?")
+            .bind(id)
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(e.t().naive_utc())
+        .bind(c)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let list = e.get(Some(&w), "/verwaltung/api/versaende").await.json();
+    assert_eq!(list["versaende"][0]["gescheitert"], 2, "{list}");
+    assert_eq!(list["versaende"][0]["unklar"], 2, "{list}");
+    let report = e
+        .get(Some(&w), &format!("/verwaltung/api/versaende/{c}"))
+        .await
+        .json();
+    assert_eq!(report["bericht"]["not_arrived"], 2, "{report}");
+    assert_eq!(report["bericht"]["unclear"], 2, "{report}");
+    let page = e
+        .get(Some(&w), &format!("/verwaltung/api/delivery?campaign={c}"))
+        .await
+        .json();
+    assert_eq!(page["selected"]["summary"]["not_arrived"], 2, "{page}");
+    assert_eq!(page["selected"]["summary"]["unclear"], 2, "{page}");
+    let overview = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    // Unreachable people are those whose mail did not arrive, not those where nobody knows.
+    assert_eq!(overview["unzustellbar"], 2, "{overview}");
+    let warning = |kind: &str| {
+        overview["warnungen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["art"] == kind)
+            .map(|x| x["text"].as_str().unwrap().to_string())
+    };
+    assert_eq!(
+        warning("fehlschlaege").as_deref(),
+        Some("2 Sendungen von „Betreff“ sind nicht angekommen."),
+        "{overview}"
+    );
+    assert_eq!(
+        warning("unklar").as_deref(),
+        Some("Bei 2 Sendungen von „Betreff“ ist unklar, ob die Mail rausging."),
+        "{overview}"
     );
 }
 

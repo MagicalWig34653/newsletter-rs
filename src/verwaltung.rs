@@ -1645,11 +1645,12 @@ async fn bestaetigen(
 // ---------------------------------------------------------------- Übersicht
 
 /// Bedingung „unzustellbar“: Die letzte abgeschlossene Sendung an den Kontakt ist endgültig gescheitert.
-/// Die letzte Sendung schlug endgültig fehl. Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
+/// Die letzte Sendung schlug endgültig fehl (nicht „unklar“: dort weiß niemand, ob die Mail raus ist). Sendungen vor der letzten Bestätigung (der Anmeldung oder einer
 /// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
 // nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Umfang::kontakte`
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
-     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
+     AND d.status = 'failed' AND COALESCE(d.last_error, '') NOT LIKE 'Versand unterbrochen%' \
+     AND COALESCE(d.last_error, '') NOT LIKE '%response error%' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
      AND d2.status IN ('sent', 'failed')))";
 
@@ -1776,9 +1777,16 @@ async fn uebersicht_daten(
             .bind(id)
             .fetch_one(st.pool())
             .await?;
-            let fehl = r.failed.len() as u64;
-            let handed_over_rate = if r.sent + fehl > 0 {
-                Some(r.sent as f64 / (r.sent + fehl) as f64)
+            let unclear = r
+                .failed
+                .iter()
+                .filter(|f| delivery::is_unclear(&f.error))
+                .count() as u64;
+            let fehl = r.failed.len() as u64 - unclear;
+            // The rate counts every mail that was tried, the unclear ones too.
+            let tried = r.sent + fehl + unclear;
+            let handed_over_rate = if tried > 0 {
+                Some(r.sent as f64 / tried as f64)
             } else {
                 None
             };
@@ -1797,12 +1805,16 @@ async fn uebersicht_daten(
                 } else {
                     ("Sendungen", "sind")
                 };
-                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} {sendung} von „{betreff}“ {ist} endgültig gescheitert."), "versand": id}));
+                warnungen.push(json!({"art": "fehlschlaege", "text": format!("{fehl} {sendung} von „{betreff}“ {ist} nicht angekommen."), "versand": id}));
+            }
+            if unclear > 0 {
+                let sendung = if unclear == 1 { "Sendung" } else { "Sendungen" };
+                warnungen.push(json!({"art": "unklar", "text": format!("Bei {unclear} {sendung} von „{betreff}“ ist unklar, ob die Mail rausging."), "versand": id}));
             }
             json!({
                 "id": id, "betreff": betreff, "status": status, "zustand": versand::zustand(&status),
                 "freigegeben": freigabe, "fertig": fertig, "gesendet": r.sent, "offen": r.pending,
-                "fehlgeschlagen": fehl, "handed_over_rate": handed_over_rate, "abmeldequote": abmelde,
+                "fehlgeschlagen": fehl, "unklar": unclear, "handed_over_rate": handed_over_rate, "abmeldequote": abmelde,
             })
         }
         None => Value::Null,
@@ -2814,6 +2826,10 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(z) => z,
         Err(e) => return failure("Versände zählen", e),
     };
+    let unclear = match st.unclear_counts(&ids).await {
+        Ok(u) => u,
+        Err(e) => return failure("Versände zählen", e),
+    };
     // Which drafts this person may also change and delete.
     let edit = s.zugriff.umfang("versand.bearbeiten");
     let editable: HashSet<u64> = if edit == Umfang::Alle {
@@ -2839,7 +2855,9 @@ async fn versand_liste(State(a): St, h: HeaderMap) -> Response {
                 let (n, ok_, fehl, offen) = zahlen.get(&c.id).copied().unwrap_or_default();
                 v["empfaenger"] = json!(n);
                 v["handed_over"] = json!(ok_);
-                v["gescheitert"] = json!(fehl);
+                let unclear = unclear.get(&c.id).copied().unwrap_or(0);
+                v["gescheitert"] = json!(fehl.saturating_sub(unclear));
+                v["unklar"] = json!(unclear);
                 v["offen"] = json!(offen);
             }
             v

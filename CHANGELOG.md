@@ -23,6 +23,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Geändert
 - Statt „zugestellt“ steht überall „übergeben“ (Übersicht, Versände, Bericht, Mail zum Versand, Assistent); „gescheitert“
   heißt „nicht angekommen“. Die Liste „Nicht zustellbar“ ist vom Bericht auf die Seite „Zustellung“ gezogen.
+- „Nicht angekommen“ ist auf der Seite „Zustellung“, im Bericht, in der Versandliste, in der Übersicht und in der
+  Warnung dieselbe Zahl. „Unklar“ (Versand unterbrochen, unverständliche Antwort) steht überall getrennt daneben
+  und zählt nicht als „nicht angekommen“ oder „unzustellbar“.
+- „Als Spam abgelehnt“ erscheint nicht mehr, nur weil „spam“ in einer Adresse oder einem Servernamen vorkommt.
+- Hat ein Versand noch nichts übergeben, sagt die Seite „Zustellung“ das und behauptet nicht, der Postausgang habe alles
+  angenommen. Bei einem unbekannten Versand führt ein Knopf zum neuesten.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.

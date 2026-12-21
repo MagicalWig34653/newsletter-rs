@@ -6,7 +6,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
 
-  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; handed_over?: number; gescheitert?: number; offen?: number; tags: AudienceTag[]; tag_match: TagMatch | null };
+  type V = { id: number; betreff: string; status: string; zustand: string; freigegeben: string | null; fertig: string | null; empfaenger?: number; handed_over?: number; gescheitert?: number; unklar?: number; offen?: number; tags: AudienceTag[]; tag_match: TagMatch | null };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
 
@@ -53,6 +53,9 @@
               {#if v.tags.length}{tagsLabel(v.tags, v.tag_match)} ·{' '}{/if}{zahl(v.empfaenger ?? 0)} Empfänger · {zahl(v.handed_over ?? 0)} übergeben
               {#if (v.gescheitert ?? 0) > 0}
                 · <span class="font-medium text-warn">{zahl(v.gescheitert ?? 0)} nicht angekommen</span>
+              {/if}
+              {#if (v.unklar ?? 0) > 0}
+                · <span class="font-medium text-warn">{zahl(v.unklar ?? 0)} unklar</span>
               {/if}
               {#if v.status === 'paused' && (v.offen ?? 0) > 0}
                 · noch {zahl(v.offen ?? 0)} offen
