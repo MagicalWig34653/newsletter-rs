@@ -119,6 +119,8 @@ await changes.getByText('Geändert: 1 Text').waitFor();
 await saved();
 // The text version does not have this passage word for word: the page says so.
 await editRegion.getByText('so nicht in der Textfassung').waitFor();
+await image('text-aendern-gesperrt', undefined, editRegion, 'start');
+if (IMAGES) await place('ab Dienstag gelten').click();
 // Typing again clears the reason for the blocked key.
 await p.keyboard.type(' ');
 await p.keyboard.press('Backspace');
