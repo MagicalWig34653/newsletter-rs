@@ -97,6 +97,7 @@
     bigRange = r;
     void fetchBig();
   }
+  const hasChart = (which: Which) => !!series && !loading && !error && !isEmpty(which, series);
   const pointsFor = (which: Which, s: Series) => (which === 'subscribers' ? subscriberPoints(s) : changePoints(s));
 </script>
 
@@ -178,12 +179,14 @@
         <p class="sr-only" id="chart-text-{which}">{srText(which, series)}</p>
       {/if}
     </div>
-    {#if which === 'changes' && series && !isEmpty(which, series) && !loading}
-      <div class="mt-1">{@render legend([['Anmeldungen', 'bg-chart-1'], ['Abmeldungen', 'bg-chart-2']])}</div>
-    {:else if which === 'subscribers' && series && !isEmpty(which, series) && !loading}
-      <div class="mt-1 text-xs text-muted-foreground">Die Achse beginnt nicht bei 0.</div>
-    {:else}
+    <!-- The footer line always holds its real text (hidden when there is no chart), so it wraps the same in every state. -->
+    {#if which === 'sends'}
       <div class="mt-1 text-xs">&nbsp;</div>
+    {:else}
+      <div class="mt-1 text-xs text-muted-foreground {hasChart(which) ? '' : 'invisible'}" aria-hidden={hasChart(which) ? undefined : 'true'}>
+        {#if which === 'changes'}{@render legend([['Anmeldungen', 'bg-chart-1'], ['Abmeldungen', 'bg-chart-2']])}
+        {:else}Die Achse beginnt nicht bei 0.{/if}
+      </div>
     {/if}
     {#if !loading && series && !error && !isEmpty(which, series)}
       <button
