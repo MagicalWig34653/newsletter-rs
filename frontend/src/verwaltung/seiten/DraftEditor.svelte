@@ -10,6 +10,7 @@
   import { withTags, type AudienceTag, type TagChoice, type TagMatch } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import DraftRecipients from '../DraftRecipients.svelte';
   import DraftRelease from '../DraftRelease.svelte';
@@ -355,6 +356,7 @@
         {:else if d}
           <span class="text-muted-foreground">Entwurf · angelegt {zeit(d.versand.angelegt)}</span>
         {/if}
+        {#if d && !neu}<ObjectHistory type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">
