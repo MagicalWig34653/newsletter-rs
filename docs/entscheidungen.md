@@ -2048,6 +2048,24 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
+
+- **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
+  eigener Dienst. Je Kunde unter „Einstellungen“ einschaltbar, dann je Eingangsweg: Anmeldeseite unter der
+  Systemadresse, Anmeldeseite unter der eigenen Domain, Formulare auf der Website. Jeder Weg eines Kunden ist eine
+  Einbindung des Kerns (`c<id>-<weg>`); dieselben Schalter und Zahlen per MCP (`signup_protection`,
+  `signup_protection_save`). **Grund:** Lino 20.12. 21:33/21:39 („Torwache als Modul im Newsletter System“); der Kern
+  entscheidet, zählt und summiert, das Programm hält nur Zeilen (keine zweite Rechnung).
+- **Entscheidung:** Schlüssel der Aufgaben zufällig je Installation (Tabelle `einstellungen`), die Prüf-Geheimnisse je
+  Weg daraus abgeleitet; benutzte Aufgaben, Zahlen und Schalter in eigenen Tabellen (Migration 0042). **Grund:** Mehrere
+  Repliken teilen die Datenbank; nichts davon verlässt das Programm.
+- **Entscheidung:** Ist der Schutz für Formulare an, ersetzt er im Formular-Code Cloudflare Turnstile; der Code muss dann
+  neu eingefügt werden (Hinweis in der Karte). Die PHP-Bibliothek (Server der Website) bleibt bei Turnstile: dort
+  rechnet kein Browser des Lesers für uns. **Grund:** Zwei Prüfungen im selben Formular wären zwei Lösungen für ein
+  Problem. Ob Turnstile ganz entfällt, entscheidet Lino (Review an der Karte).
+- **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
+  Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
+  „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
 - **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
@@ -2148,3 +2166,13 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
   und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
   „Muss alle haben“.
+
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).
