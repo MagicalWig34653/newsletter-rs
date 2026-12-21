@@ -328,6 +328,15 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     .await;
     let now = draft(&app, &w, id).await;
     assert_eq!(now["blocks"], second, "{now}");
+    // The rule: one change, one row in the log.
+    let logged: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM audit_log WHERE action = 'versand.version_restore' AND object_id = ?",
+    )
+    .bind(id)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged.0, 1, "one row for the restored version");
     assert!(
         now["html"]
             .as_str()

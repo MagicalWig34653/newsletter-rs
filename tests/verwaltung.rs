@@ -902,6 +902,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -918,6 +919,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/tag-assignments/retry",
         "failed_confirmation_mails_are_listed_and_can_be_sent_again",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/versions/restore",
+        "earlier_versions_come_back_in_the_ui_and_for_the_assistant",
     ),
     (
         "/verwaltung/api/versaende/{id}/freigeben",
