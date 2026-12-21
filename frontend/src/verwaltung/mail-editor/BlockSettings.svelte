@@ -76,6 +76,16 @@
         {/each}
       </div>
     </div>
+  {:else if block.type === 'html'}
+    <p class="m-0 text-sm text-muted-foreground">
+      Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war. Verschieben, kopieren oder löschen geht in der Mail.
+    </p>
+    <div class="flex flex-col gap-1.5">
+      <label for="block-html" class="text-sm font-medium">HTML dieses Stücks</label>
+      <textarea id="block-html" rows="10" spellcheck="false" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-xs" value={block.html} oninput={(e) => set({ html: e.currentTarget.value })} aria-invalid={error ? 'true' : undefined} aria-describedby="block-html-hinweis{error ? ' block-html-fehler' : ''}"></textarea>
+      <p id="block-html-hinweis" class="m-0 text-xs text-muted-foreground">Für Fachleute.</p>
+      {#if error}<p id="block-html-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+    </div>
   {:else}
     <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der Mail.</p>
   {/if}
