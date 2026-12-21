@@ -34,7 +34,7 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         .await
     {
         Ok(ctx) => ok(rendered(&blocks, &ctx)),
-        Err(e) => store_fehler("Kunde lesen", e),
+        Err(e) => store_fehler("read newsletter", e),
     }
 }
 
@@ -62,7 +62,7 @@ pub(super) async fn apply_blocks(
     let ctx = st
         .mail_context(&list, public_url)
         .await
-        .map_err(|e| store_fehler("Kunde lesen", e))?;
+        .map_err(|e| store_fehler("read newsletter", e))?;
     let c = mail_blocks::content(Some(value), text, None, text_manual, &ctx).map_err(invalid)?;
     *text = c.text;
     *html = c.html;

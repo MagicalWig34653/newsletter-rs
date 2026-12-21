@@ -71,10 +71,10 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "audit_log",
         "title": "Read the audit log",
-        "description": "Who did what and when with one customer, newest first: the same entries and filters as \
+        "description": "Who did what and when with one newsletter, newest first: the same entries and filters as \
                         the page \"Protokoll\" in the administration. Contains no addresses of recipients.",
         "inputSchema": {"type": "object", "properties": {
-            "customer": {"type": "string", "description": "Name of the customer (see kunden)"},
+            "newsletter": {"type": "string", "description": "Name of the newsletter (see newsletters)"},
             "person": {"type": "string", "description": "Name or sign-in address of who acted"},
             "area": {"type": "string", "enum": areas},
             "action": {"type": "string", "description": "One action key as returned in entries, e.g. versand.freigeben"},

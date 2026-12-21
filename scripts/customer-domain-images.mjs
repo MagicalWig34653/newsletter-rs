@@ -37,9 +37,9 @@ const HINTS = {
   '04': 'Hier prüfen: Nach dem Speichern steht die neue Adresse unter „Gilt gerade“.',
   '05': 'Hier prüfen: Das Formular kann für den Bestätigungslink eine eigene Adresse haben.',
   '06': 'Hier prüfen: Die Formularliste zeigt je Formular Weg und Adresse der Bestätigung, mit denselben Namen wie im Dialog.',
-  '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Kunden.',
+  '07': 'Hier prüfen: Die Anmeldeseite läuft auf der Adresse des Newsletters.',
   '08': 'Hier prüfen: Der Weg „Über Ihre Website (SDK)“ mit den Schritten: Dateien herunterladen, Schlüsseldatei erzeugen, Seite eintragen.',
-  '10': 'Hier prüfen: Beim neuen Formular steht die Adresse für Bestätigungen direkt nach dem Namen, vorgewählt ist der Standard des Kunden.',
+  '10': 'Hier prüfen: Beim neuen Formular steht die Adresse für Bestätigungen direkt nach dem Namen, vorgewählt ist der Standard des Newsletters.',
   '09': 'Hier prüfen: Bei falscher Seite steht die Meldung direkt am Feld und sagt, was zu tun ist.',
   '11': 'Hier prüfen: Im Dialog ist „Über Ihre Website (SDK)“ gewählt, darunter das Feld für die Seite.',
   '12': 'Hier prüfen: Ohne eigenen Standard ist die Adresse des Newsletter-Systems vorgewählt, ohne Warnung.',
@@ -116,7 +116,7 @@ for (const mode of ['hell', 'dunkel']) {
     await dlg.getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
     const choice = dlg.getByLabel('Adresse für Bestätigungen');
     await choice.waitFor();
-    assert.match(await choice.locator('option:checked').innerText(), /^Standard des Kunden \(news\.beispielpraxis\.example\.test, Eigene Domain \(DNS\)\)$/);
+    assert.match(await choice.locator('option:checked').innerText(), /^Standard des Newsletters \(news\.beispielpraxis\.example\.test, Eigene Domain \(DNS\)\)$/);
     assert.deepEqual(await choice.locator('option').allInnerTexts().then((t) => t.slice(1)), ['Eigene Domain (DNS)', 'Über Ihre Website (SDK)']);
     await choice.scrollIntoViewIfNeeded();
     await shot(p, '10-formular-neu-adresswahl', mode, device, '#form-address', 'center');

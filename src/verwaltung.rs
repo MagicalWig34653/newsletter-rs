@@ -8,6 +8,7 @@ use crate::benutzer::{self, Sitzung};
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
+use crate::newsletter_groups;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
@@ -381,6 +382,22 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
+            "/verwaltung/api/mandanten/{id}/group",
+            post(newsletter_group_assign),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups",
+            get(newsletter_groups_list).post(newsletter_group_create),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}",
+            post(newsletter_group_rename),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}/delete",
+            post(newsletter_group_delete),
+        )
+        .route(
             "/verwaltung/api/customers/{id}/archive",
             english(post(customers::archive)),
         )
@@ -617,7 +634,7 @@ async fn tor(
                     crate::rechte::zugriff(&st, s.benutzer.id).await?,
                 ))
             };
-            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("Kunde wechseln", e))?;
+            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("switch newsletter", e))?;
             s.rechte = s.zugriff.rechte();
             s.mandant = m;
         }
@@ -756,7 +773,11 @@ async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), de
     }
 }
 
-fn sitzung_json(s: &Sitzung) -> Value {
+/// The session for the page. Each newsletter names its group (`null`: none) so the switcher can sort them.
+async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+    let groups = newsletter_groups::of_newsletters(&a.o.store)
+        .await
+        .unwrap_or_default();
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
@@ -765,7 +786,7 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
-        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name, "group": groups.get(id).map(|(_, g)| g)})).collect::<Vec<_>>(),
         "paused": s.paused,
         "operator": s.operator,
     })
@@ -791,7 +812,7 @@ macro_rules! standard_ms {
 
 async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    ok(sitzung_json(&s))
+    ok(sitzung_json(&a, &s).await)
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
@@ -1040,7 +1061,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let mut r = ok(sitzung_json(&s));
+    let mut r = ok(sitzung_json(a, &s).await);
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
@@ -2455,7 +2476,7 @@ async fn empfaenger_anlegen(
     };
     let kunde = match st.kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
@@ -2738,7 +2759,7 @@ async fn empfaenger_adresse(
     };
     let kunde = match st.kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let standard = match st.newsletter_liste().await.map(|l| l.into_iter().next()) {
         Ok(Some(n)) => n,
@@ -3263,7 +3284,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             k.basis(&a.o.versand.public_url),
             crate::mailer::Legal::of(&k),
         ),
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
         Ok(m) => m,
@@ -3292,7 +3313,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Some(m) => m.absender_name.clone(),
         None => match st.kunde().await {
             Ok(k) => k.name,
-            Err(e) => return store_fehler("Kunde lesen", e),
+            Err(e) => return store_fehler("read newsletter", e),
         },
     };
     let view = match st.footer_view(&c).await {
@@ -4128,7 +4149,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
     };
     let mehrere = match mandanten::active(&st).await {
         Ok(l) => l.len() > 1,
-        Err(e) => return failure("Kunden lesen", e),
+        Err(e) => return failure("read newsletters", e),
     };
     // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
     let liste: Vec<Value> = liste
@@ -4137,7 +4158,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             let grund = if b.id == s.benutzer.id {
                 Some("Sich selbst kann man nicht sperren.")
             } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
-                Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
+                Some("Hat auch Zugang bei anderen Newslettern oder verwaltet alle.")
             } else if verwalter == [b.id] {
                 Some("Einzige Person, die Personen verwalten darf.")
             } else {
@@ -4247,7 +4268,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Die Adresse hat schon ein Konto bei einem anderen Kunden. Es geht nur ein Hinweis auf den \
+                    "Die Adresse hat schon ein Konto bei einem anderen Newsletter. Es geht nur ein Hinweis auf den \
                      weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
                         .into(),
                 ),
@@ -4316,7 +4337,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -4461,7 +4482,7 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Kunden.");
+    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Newsletter.");
     let st = a.o.store.fuer(s.mandant);
     match benutzer::remove_from_customer(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entfernt"})),
@@ -4843,7 +4864,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let o = &a.o;
     let k = match o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let texte = k.texte();
     let farbe = k.farbe();
@@ -5003,13 +5024,120 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
         return r;
     }
     match mandanten::liste(&a.o.store).await {
-        Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
-            "id": m.id, "name": m.name, "kennung": m.kennung,
-            "first": m.id == crate::mailserver::MANDANT,
-            "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-            "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
-        })).collect::<Vec<_>>()})),
-        Err(e) => failure("Kunden lesen", e),
+        Ok(l) => {
+            let groups = match newsletter_groups::of_newsletters(&a.o.store).await {
+                Ok(g) => g,
+                Err(e) => return failure("read newsletter groups", e),
+            };
+            ok(json!({"mandanten": l.iter().map(|m| json!({
+                "id": m.id, "name": m.name, "kennung": m.kennung,
+                "first": m.id == crate::mailserver::MANDANT,
+                "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
+                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
+            })).collect::<Vec<_>>()}))
+        }
+        Err(e) => failure("read newsletters", e),
+    }
+}
+
+async fn newsletter_groups_list(State(a): St, h: HeaderMap) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::list(&a.o.store).await {
+        Ok(groups) => ok(json!({"groups": groups})),
+        Err(e) => failure("read newsletter groups", e),
+    }
+}
+
+async fn newsletter_group_create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::create(
+        &a.o.store,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(id) => ok(json!({"id": id})),
+        Err(e) => store_fehler("create newsletter group", e),
+    }
+}
+
+async fn newsletter_group_rename(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::rename(
+        &a.o.store,
+        id,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("rename newsletter group", e),
+    }
+}
+
+/// Deleting a group deletes no newsletter; the answer names the ones that were in it.
+async fn newsletter_group_delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    match newsletter_groups::delete(&a.o.store, id, "web", Some(s.benutzer.id), (a.o.clock)()).await
+    {
+        Ok(names) => ok(json!({"newsletters": names})),
+        Err(e) => store_fehler("delete newsletter group", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct GroupChoice {
+    group: Option<u64>,
+}
+
+async fn newsletter_group_assign(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: GroupChoice = koerper!(body);
+    match newsletter_groups::assign(
+        &a.o.store,
+        id,
+        b.group,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("put newsletter into group", e),
     }
 }
 
@@ -5022,7 +5150,7 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Newsletter anlegen", e),
+        Err(e) => store_fehler("create newsletter", e),
     }
 }
 
@@ -5041,7 +5169,7 @@ async fn mandant_umbenennen(
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Newsletter umbenennen", e),
+        Err(e) => store_fehler("rename newsletter", e),
     }
 }
 
