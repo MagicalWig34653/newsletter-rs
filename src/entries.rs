@@ -54,7 +54,7 @@ impl Store {
     /// Keeps one entry. Never fails the entry itself: a problem is logged and the sign-up goes on.
     pub async fn record_entry(&self, e: &Entry<'_>) {
         if let Err(error) = self.try_record_entry(e).await {
-            tracing::warn!(%error, "Eintragsweg konnte nicht gespeichert werden");
+            tracing::warn!(%error, "could not store the entry way; the signup goes on");
         }
     }
 
