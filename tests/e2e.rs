@@ -25,6 +25,8 @@ mod draft_delete;
 mod editability;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
+#[path = "e2e_teile/newsletter_groups.rs"]
+mod newsletter_groups;
 #[path = "e2e_teile/people.rs"]
 mod people;
 

@@ -2077,3 +2077,17 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
+- **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
+  (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version
+  lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
+  eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
+- **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
+  Migration 0046, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
+  MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
+  Der Umschalter zeigt die Gruppen als Überschriften.
+- **Keine Passkey-Bestätigung** für Gruppen in Schritt 1: Sie ändern keine Rechte und keinen Versand. Ab Schritt 2 (Gruppe
+  als Ziel eines Zugangs) wird neu entschieden. Das Löschen fragt vorher und nennt die betroffenen Newsletter (MCP: Rückfrage mit Code).
+- **Protokoll:** Anlegen, Umbenennen und Löschen einer Gruppe stehen beim ersten Newsletter, das Zuordnen beim betroffenen Newsletter.

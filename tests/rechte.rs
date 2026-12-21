@@ -1231,6 +1231,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
             || name.starts_with("group")
+            || name.starts_with("newsletter_group")
             || name.starts_with("optin")
         {
             continue;
@@ -2543,6 +2544,10 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("newsletter_rename", "assistent.versenden", None),
+    ("newsletter_groups", "assistent.lesen", None),
+    ("newsletter_group_save", "assistent.versenden", None),
+    ("newsletter_group_assign", "assistent.versenden", None),
+    ("newsletter_group_delete", "assistent.versenden", None),
     (
         "newsletter_settings",
         "assistent.lesen",

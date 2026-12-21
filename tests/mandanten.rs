@@ -3173,3 +3173,265 @@ async fn customers_check_shared_servers_without_seeing_access_data() {
     }
     assert!(!text.contains("127.0.0.1"), "access data shown: {text}");
 }
+
+#[tokio::test]
+async fn the_operator_groups_newsletters_and_the_switcher_shows_the_groups() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let south = e.kunde(&chef, "Beispielverein Süd").await;
+    let north = e.kunde(&chef, "Beispielverein Nord").await;
+    let api = "/verwaltung/api";
+
+    // No group yet: every newsletter stands alone.
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert!(l["mandanten"][0]["group"].is_null(), "{l}");
+    assert_eq!(
+        e.get(Some(&chef), &format!("{api}/newsletter-groups"))
+            .await
+            .ok()["groups"],
+        json!([])
+    );
+
+    // Create a group; names are unique and never empty.
+    let g = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "Vereine"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    for name in ["vereine", "  "] {
+        let r = e
+            .post(
+                Some(&chef),
+                &format!("{api}/newsletter-groups"),
+                json!({"name": name}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    }
+    let r = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "vereine"}),
+        )
+        .await;
+    assert!(
+        r.json()["fehler"].as_str().unwrap().contains("Gruppe"),
+        "{}",
+        r.body
+    );
+
+    // Put two newsletters into it; the lists and the switcher name the group.
+    for id in [south, north] {
+        e.post(
+            Some(&chef),
+            &format!("{api}/mandanten/{id}/group"),
+            json!({"group": g}),
+        )
+        .await
+        .ok();
+    }
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(l["mandanten"][0]["group"], Value::Null, "{l}");
+    assert_eq!(l["mandanten"][1]["group"]["name"], "Vereine", "{l}");
+    let gl = e
+        .get(Some(&chef), &format!("{api}/newsletter-groups"))
+        .await
+        .ok();
+    assert_eq!(gl["groups"][0]["name"], "Vereine");
+    assert_eq!(gl["groups"][0]["newsletters"], 2, "{gl}");
+    let s = e.get(Some(&chef), &format!("{api}/sitzung")).await.ok();
+    assert_eq!(s["mandanten"][1]["group"], "Vereine", "{s}");
+    assert_eq!(s["mandanten"][0]["group"], Value::Null, "{s}");
+
+    // Rename: the newsletters keep their group.
+    e.post(
+        Some(&chef),
+        &format!("{api}/newsletter-groups/{g}"),
+        json!({"name": "Mitgliedsvereine"}),
+    )
+    .await
+    .ok();
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(l["mandanten"][2]["group"]["name"], "Mitgliedsvereine");
+
+    // Taking one out of the group leaves the other in.
+    e.post(
+        Some(&chef),
+        &format!("{api}/mandanten/{north}/group"),
+        json!({"group": null}),
+    )
+    .await
+    .ok();
+    let gl = e
+        .get(Some(&chef), &format!("{api}/newsletter-groups"))
+        .await
+        .ok();
+    assert_eq!(gl["groups"][0]["newsletters"], 1, "{gl}");
+
+    // Deleting a group never deletes a newsletter; the answer names who was in it.
+    let r = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups/{g}/delete"),
+            json!({}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["newsletters"], json!(["Beispielverein Süd"]), "{r}");
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(
+        namen(&l, "mandanten", "name"),
+        ["Standard", "Beispielverein Süd", "Beispielverein Nord"]
+    );
+    assert!(l["mandanten"][1]["group"].is_null(), "{l}");
+    let log = e.get(Some(&chef), &format!("{api}/protokoll")).await.ok();
+    assert!(log.to_string().contains("newsletter_group.create"), "{log}");
+}
+
+#[tokio::test]
+async fn only_the_operator_manages_newsletter_groups() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (id, _) = testgeraet::person(
+        &e.st,
+        &rp(PUBLIC),
+        "mia@example.test",
+        "Mia",
+        &["Verwaltung"],
+        Utc::now(),
+    )
+    .await;
+    let mia = e.sitzung(id).await;
+    let api = "/verwaltung/api";
+    let g = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "Vereine"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        e.get(Some(&mia), &format!("{api}/newsletter-groups"))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    for (uri, body) in [
+        (format!("{api}/newsletter-groups"), json!({"name": "Neu"})),
+        (
+            format!("{api}/newsletter-groups/{g}"),
+            json!({"name": "Neu"}),
+        ),
+        (format!("{api}/newsletter-groups/{g}/delete"), json!({})),
+        (format!("{api}/mandanten/1/group"), json!({"group": g})),
+    ] {
+        let r = e.post(Some(&mia), &uri, body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri} {}", r.body);
+    }
+}
+
+#[tokio::test]
+async fn the_assistant_manages_newsletter_groups_and_asks_before_deleting() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    let user = Some(chef.id);
+
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_save",
+        json!({"name": "Vereine"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_assign",
+        json!({"newsletter": "Beispielverein", "group": "Vereine"}),
+    )
+    .await;
+    assert!(!f && t.contains("Vereine"), "{t}");
+    let (f, t) = werkzeug(&s, user, "newsletter_groups", json!({})).await;
+    assert!(
+        !f && t.contains("Vereine") && t.contains("Beispielverein"),
+        "{t}"
+    );
+    let in_group: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mandanten WHERE id = ? AND newsletter_group_id IS NOT NULL",
+    )
+    .bind(second)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(in_group, 1);
+
+    // Rename through the same tool.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_save",
+        json!({"name": "Vereine", "new_name": "Mitgliedsvereine"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+
+    // Deleting asks first and names the affected newsletters; the answer to the code deletes.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_delete",
+        json!({"group": "Mitgliedsvereine"}),
+    )
+    .await;
+    assert!(
+        !f && t.contains("Beispielverein") && t.contains("Noch nichts geändert"),
+        "{t}"
+    );
+    let code = t
+        .split("confirmation_code ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletter_groups")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(still, 1, "nothing deleted before the yes");
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_delete",
+        json!({"group": "Mitgliedsvereine", "confirmation_code": code}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 2, "the newsletters stay");
+}

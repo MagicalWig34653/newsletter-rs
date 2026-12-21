@@ -8,6 +8,7 @@ use crate::benutzer::{self, Sitzung};
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
+use crate::newsletter_groups;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
@@ -304,6 +305,22 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(mandanten_liste).post(mandant_anlegen),
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
+        .route(
+            "/verwaltung/api/mandanten/{id}/group",
+            post(newsletter_group_assign),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups",
+            get(newsletter_groups_list).post(newsletter_group_create),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}",
+            post(newsletter_group_rename),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}/delete",
+            post(newsletter_group_delete),
+        )
         .route(
             "/verwaltung/api/installation",
             get(installation_lesen).post(installation_speichern),
@@ -635,7 +652,11 @@ async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), de
     }
 }
 
-fn sitzung_json(s: &Sitzung) -> Value {
+/// The session for the page. Each newsletter names its group (`null`: none) so the switcher can sort them.
+async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+    let groups = newsletter_groups::of_newsletters(&a.o.store)
+        .await
+        .unwrap_or_default();
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
@@ -644,7 +665,7 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
-        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name, "group": groups.get(id).map(|(_, g)| g)})).collect::<Vec<_>>(),
     })
 }
 
@@ -668,7 +689,7 @@ macro_rules! standard_ms {
 
 async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    ok(sitzung_json(&s))
+    ok(sitzung_json(&a, &s).await)
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
@@ -903,7 +924,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let mut r = ok(sitzung_json(&s));
+    let mut r = ok(sitzung_json(&a, &s).await);
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
@@ -4216,11 +4237,118 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
         return r;
     }
     match mandanten::liste(&a.o.store).await {
-        Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
-            "id": m.id, "name": m.name, "kennung": m.kennung,
-            "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
-        })).collect::<Vec<_>>()})),
+        Ok(l) => {
+            let groups = match newsletter_groups::of_newsletters(&a.o.store).await {
+                Ok(g) => g,
+                Err(e) => return failure("read newsletter groups", e),
+            };
+            ok(json!({"mandanten": l.iter().map(|m| json!({
+                "id": m.id, "name": m.name, "kennung": m.kennung,
+                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
+            })).collect::<Vec<_>>()}))
+        }
         Err(e) => failure("read newsletters", e),
+    }
+}
+
+async fn newsletter_groups_list(State(a): St, h: HeaderMap) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::list(&a.o.store).await {
+        Ok(groups) => ok(json!({"groups": groups})),
+        Err(e) => failure("read newsletter groups", e),
+    }
+}
+
+async fn newsletter_group_create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::create(
+        &a.o.store,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(id) => ok(json!({"id": id})),
+        Err(e) => store_fehler("create newsletter group", e),
+    }
+}
+
+async fn newsletter_group_rename(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::rename(
+        &a.o.store,
+        id,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("rename newsletter group", e),
+    }
+}
+
+/// Deleting a group deletes no newsletter; the answer names the ones that were in it.
+async fn newsletter_group_delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    match newsletter_groups::delete(&a.o.store, id, "web", Some(s.benutzer.id), (a.o.clock)()).await
+    {
+        Ok(names) => ok(json!({"newsletters": names})),
+        Err(e) => store_fehler("delete newsletter group", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct GroupChoice {
+    group: Option<u64>,
+}
+
+async fn newsletter_group_assign(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: GroupChoice = koerper!(body);
+    match newsletter_groups::assign(
+        &a.o.store,
+        id,
+        b.group,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("put newsletter into group", e),
     }
 }
 

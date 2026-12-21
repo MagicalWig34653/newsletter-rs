@@ -10,7 +10,7 @@ use crate::{benutzer, newsletter};
 use serde_json::{Value, json};
 
 /// Answer of a change that waits for the person's yes (same pattern as `person_edit`).
-fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
+pub(super) fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
     let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
     (a["confirmation_code"].as_str() != Some(code.as_str())).then(|| {
         Ok((

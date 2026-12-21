@@ -160,6 +160,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "check_draft"
         | "campaign_list"
         | "newsletters"
+        | "newsletter_groups"
         | "tags"
         | "groups"
         | "contacts"
@@ -197,6 +198,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
+        | "newsletter_group_save"
+        | "newsletter_group_assign"
+        | "newsletter_group_delete"
         | "newsletter_settings_save"
         | "rights_group_edit"
         | "draft_copy"
@@ -264,6 +268,7 @@ mod contacts;
 mod customers;
 mod groups;
 mod mail_servers;
+mod newsletter_groups;
 mod people;
 mod tags;
 
@@ -581,6 +586,10 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_groups" => return self.newsletter_groups(user).await,
+            "newsletter_group_save" => return self.newsletter_group_save(args, user).await,
+            "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
+            "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -1477,6 +1486,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(newsletter_groups::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "newsletter_link_check",

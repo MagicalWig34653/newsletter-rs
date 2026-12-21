@@ -571,6 +571,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "interessenten".to_string(),
             "mail_server_check".to_string(),
             "mail_servers".to_string(),
+            "newsletter_groups".to_string(),
             "newsletter_link_check".to_string(),
             "newsletter_settings".to_string(),
             "newsletters".to_string(),

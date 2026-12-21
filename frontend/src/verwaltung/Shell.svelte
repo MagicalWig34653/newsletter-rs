@@ -3,7 +3,7 @@
   import { Tooltip } from 'bits-ui';
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { abmelden, app, href, kundeWechseln, teilpfad } from './api.svelte';
+  import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
   import { BEREICHE, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
@@ -62,6 +62,13 @@
     const s = app.sitzung;
     if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
     return s.mandant.name;
+  });
+  // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
+  const ohneGruppe = $derived((app.sitzung?.mandanten ?? []).filter((m) => !m.group));
+  const gruppen = $derived.by(() => {
+    const nach = new Map<string, NewsletterShort[]>();
+    for (const m of app.sitzung?.mandanten ?? []) if (m.group) nach.set(m.group, [...(nach.get(m.group) ?? []), m]);
+    return [...nach].map(([name, newsletters]) => ({ name, newsletters }));
   });
   // Nur wer mehrere Newsletter hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
@@ -195,8 +202,15 @@
             class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
             onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
           >
-            {#each app.sitzung?.mandanten ?? [] as m (m.id)}
+            {#each ohneGruppe as m (m.id)}
               <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
+            {/each}
+            {#each gruppen as g (g.name)}
+              <optgroup label={g.name}>
+                {#each g.newsletters as m (m.id)}
+                  <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
+                {/each}
+              </optgroup>
             {/each}
           </select>
         </label>

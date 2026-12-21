@@ -29,7 +29,7 @@ export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
   return [...m.entries()];
 }
 
-export type NewsletterShort = { id: number; name: string };
+export type NewsletterShort = { id: number; name: string; /** Name of the group the operator put it in. */ group?: string | null };
 
 export type Sitzung = {
   all_contacts: boolean;
