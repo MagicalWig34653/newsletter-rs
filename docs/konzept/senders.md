@@ -53,7 +53,10 @@ Wert für DKIM.
 7. **DKIM (entschieden, Lino 21.12. 14:25):** Beim Anlegen wählbar:
    - **„Das Newslettersystem unterschreibt selbst“** (Vorschlag): RSA 2048 je Absender, der private Schlüssel liegt
      verschlüsselt wie die Mailserver-Passwörter und wird nie angezeigt. Jede Mail mit diesem Absender wird
-     unterschrieben (Bibliothek `lettre`, die das Programm schon nutzt). Selector `nl<Nummer des Absenders>`.
+     unterschrieben. Selector `nl<Nummer des Absenders>`. *Abweichung beim Bau:* nicht mit der DKIM-Funktion von
+     `lettre`, sondern mit einem eigenen kleinen Signierer (RFC 6376, `ring`): `lettre`s DKIM zog `rsa` 0.9 und
+     `curve25519-dalek` 4 mit offenen Sicherheitsmeldungen (RUSTSEC-2023-0071, RUSTSEC-2026-0620) herein, und
+     `cargo audit` in der CI schlug an. Für Lino ändert sich nichts: gleiche Unterschrift, gleicher DNS-Eintrag.
    - **„Schlüssel vom Mail-Anbieter“:** Selector eintragen (freiwillig, sonst die üblichen Namen), nur prüfen, nicht
      unterschreiben.
 8. **„Verbindung testen“ und Prüf-Mail:** „Verbindung testen“ auf „Mailserver“ prüft danach nur die Verbindung

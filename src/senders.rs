@@ -60,7 +60,10 @@ pub struct Sender {
     pub dkim_public_key: Option<String>,
     pub is_default: bool,
     pub dns_state: DnsState,
+    /// Records that are really absent or wrong.
     pub dns_missing: Vec<String>,
+    /// Records that are present but could not be confirmed from here (row „offen“): may still be right.
+    pub dns_unconfirmed: Vec<String>,
     pub dns_checked_at: Option<NaiveDateTime>,
 }
 
@@ -133,6 +136,7 @@ impl Sender {
         serde_json::json!({
             "state": self.dns_state,
             "missing": self.dns_missing,
+            "unconfirmed": self.dns_unconfirmed,
             "checked_at": self.dns_checked_at.map(|t| t.and_utc().to_rfc3339()),
         })
     }
@@ -141,11 +145,25 @@ impl Sender {
     pub fn warning(&self) -> Option<String> {
         match self.dns_state {
             DnsState::Ready => None,
-            DnsState::Incomplete => Some(format!(
-                "Bei {} fehlt noch: {}. Mails kommen dann seltener an. Die Einträge stehen unter „Absender“.",
-                self.domain(),
-                self.dns_missing.join(", ")
-            )),
+            DnsState::Incomplete => {
+                let mut parts = vec![];
+                if !self.dns_missing.is_empty() {
+                    parts.push(format!(
+                        "Bei {} fehlt noch: {}. Mails kommen dann seltener an.",
+                        self.domain(),
+                        self.dns_missing.join(", ")
+                    ));
+                }
+                if !self.dns_unconfirmed.is_empty() {
+                    parts.push(format!(
+                        "Nicht bestätigt: {}. Das kann trotzdem stimmen; die Kopfzeilen einer Test-Mail zeigen es \
+                         (zum Beispiel „spf=pass“).",
+                        self.dns_unconfirmed.join(", ")
+                    ));
+                }
+                parts.push("Die Einträge stehen unter „Absender“.".into());
+                Some(parts.join(" "))
+            }
             DnsState::Unchecked => Some(format!(
                 "Die DNS-Einträge von {} sind noch nicht geprüft. Unter „Absender“ steht, was einzutragen ist.",
                 self.domain()
@@ -175,6 +193,12 @@ fn invalid(t: &str) -> StoreError {
 impl Input {
     /// Checks and cleans the input; messages in plain words.
     pub fn check(&self) -> Result<Input, StoreError> {
+        self.check_field().map_err(|(_, t)| invalid(&t))
+    }
+
+    /// Like [`Input::check`], with the form field the message belongs to.
+    pub fn check_field(&self) -> Result<Input, (&'static str, String)> {
+        let invalid = |field: &'static str, t: &str| (field, t.to_string());
         let mut e = self.clone();
         e.name = e.name.trim().to_string();
         e.address = e.address.trim().to_string();
@@ -182,31 +206,35 @@ impl Input {
         if e.name.is_empty() || e.name.chars().count() > 200 || e.name.chars().any(char::is_control)
         {
             return Err(invalid(
+                "name",
                 "Bitte einen Namen mit höchstens 200 Zeichen eingeben.",
             ));
         }
         if name_mit_adresse(&e.name) {
             return Err(invalid(
+                "name",
                 "In den Namen gehört nur der Name, zum Beispiel „Praxis Muster“: keine E-Mail-Adresse und keine \
                  Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
             ));
         }
         if !adresse_ok(&e.address) || !domain_of(&e.address).contains('.') {
             return Err(invalid(
+                "address",
                 "Die E-Mail-Adresse ist nicht gültig, zum Beispiel newsletter@praxis.example.",
             ));
         }
         if !e.reply_to.is_empty() && !adresse_ok(&e.reply_to) {
             return Err(invalid(
+                "reply_to",
                 "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).",
             ));
         }
         if e.mail_server == 0 {
-            return Err(invalid("Bitte einen Mailserver auswählen."));
+            return Err(invalid("mail_server", "Bitte einen Mailserver auswählen."));
         }
         e.dkim_selector = match crate::mail_check::selector(&e.dkim_selector) {
             Ok(s) => s.unwrap_or_default(),
-            Err(t) => return Err(invalid(t)),
+            Err(t) => return Err(invalid("dkim_selector", t)),
         };
         Ok(e)
     }
@@ -432,18 +460,22 @@ pub async fn check_dns(
         show_access,
     )
     .await;
-    let missing: Vec<String> = records
-        .iter()
-        .filter(|r| !r.optional && r.status != crate::mail_check::Status::Ok)
-        .map(|r| r.id.to_ascii_uppercase())
-        .collect();
-    let state = if missing.is_empty() {
+    let open = |unknown: bool| -> Vec<String> {
+        records
+            .iter()
+            .filter(|r| !r.optional && r.status != crate::mail_check::Status::Ok)
+            .filter(|r| (r.status == crate::mail_check::Status::Unknown) == unknown)
+            .map(|r| r.id.to_ascii_uppercase())
+            .collect()
+    };
+    let (missing, unconfirmed) = (open(false), open(true));
+    let state = if missing.is_empty() && unconfirmed.is_empty() {
         DnsState::Ready
     } else {
         DnsState::Incomplete
     };
     store
-        .save_dns_state(sender.id, state, &missing, now)
+        .save_dns_state(sender.id, state, &missing, &unconfirmed, now)
         .await?;
     let sender = store.sender(sender.id).await?;
     Ok((crate::mail_check::Domain { domain, records }, sender))
@@ -473,9 +505,15 @@ fn row(r: &sqlx::mysql::MySqlRow) -> Result<Sender, StoreError> {
             "incomplete" => DnsState::Incomplete,
             _ => DnsState::Unchecked,
         },
+        // Stored in one column: not confirmed ones carry a leading „?“.
         dns_missing: missing
             .split(", ")
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.is_empty() && !s.starts_with('?'))
+            .map(str::to_string)
+            .collect(),
+        dns_unconfirmed: missing
+            .split(", ")
+            .filter_map(|s| s.strip_prefix('?'))
             .map(str::to_string)
             .collect(),
         dns_checked_at: r.try_get("dns_checked_at")?,
@@ -770,6 +808,7 @@ impl Store {
         id: u64,
         state: DnsState,
         missing: &[String],
+        unconfirmed: &[String],
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let state = match state {
@@ -781,7 +820,14 @@ impl Store {
             "UPDATE senders SET dns_state = ?, dns_missing = ?, dns_checked_at = ? WHERE id = ?",
         )
         .bind(state)
-        .bind(missing.join(", "))
+        .bind(
+            missing
+                .iter()
+                .cloned()
+                .chain(unconfirmed.iter().map(|u| format!("?{u}")))
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
         .bind(time(now))
         .bind(id)
         .execute(self.pool())
@@ -871,6 +917,37 @@ mod tests {
             ..ok
         };
         assert!(no_server.check().is_err());
+    }
+
+    fn incomplete(missing: &[&str], unconfirmed: &[&str]) -> Sender {
+        Sender {
+            id: 1,
+            name: "Beispielpraxis".into(),
+            address: "post@praxis.example.test".into(),
+            reply_to: String::new(),
+            mail_server_id: 1,
+            mail_server_label: "Postausgang".into(),
+            dkim_mode: DkimMode::Provider,
+            dkim_selector: None,
+            dkim_private_key: None,
+            dkim_public_key: None,
+            is_default: false,
+            dns_state: DnsState::Incomplete,
+            dns_missing: missing.iter().map(|s| (*s).to_string()).collect(),
+            dns_unconfirmed: unconfirmed.iter().map(|s| (*s).to_string()).collect(),
+            dns_checked_at: None,
+        }
+    }
+
+    #[test]
+    fn the_warning_tells_missing_from_not_confirmed() {
+        let w = incomplete(&["DMARC"], &["SPF"]).warning().unwrap();
+        assert!(w.contains("fehlt noch: DMARC."), "{w}");
+        assert!(w.contains("Nicht bestätigt: SPF"), "{w}");
+        assert!(!w.contains("fehlt noch: SPF"), "{w}");
+        let w = incomplete(&[], &["SPF"]).warning().unwrap();
+        assert!(!w.contains("fehlt"), "{w}");
+        assert!(w.contains("Das kann trotzdem stimmen"), "{w}");
     }
 
     /// An independent check as a receiving server does it (RFC 6376, relaxed/relaxed): body hash, then the

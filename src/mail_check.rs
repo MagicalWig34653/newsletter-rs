@@ -476,9 +476,19 @@ const KNOWN_SPF: [(&str, &str); 14] = [
     ("amazonaws.com", "include:amazonses.com"),
 ];
 
-/// The SPF term for the outgoing server `host`: the provider's `include:` if known, else `a:<host>`.
+/// The SPF term for the outgoing server `host`: `ip4:`/`ip6:` for an address, the provider's `include:` if known,
+/// else `a:<host>`.
 pub fn spf_term(host: &str) -> String {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
+    match host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        Ok(IpAddr::V4(ip)) => return format!("ip4:{ip}"),
+        Ok(IpAddr::V6(ip)) => return format!("ip6:{ip}"),
+        Err(_) => {}
+    }
     KNOWN_SPF
         .iter()
         .find(|(suffix, _)| host == *suffix || host.ends_with(&format!(".{suffix}")))
@@ -551,12 +561,12 @@ pub async fn sender_records(
         // only the operator sees a value made from it.
         value: match (spf.status, present.as_deref()) {
             (Status::Ok, Some(p)) => Some(p.to_string()),
-            _ if !show_access && term.starts_with("a:") => None,
+            _ if !show_access && !term.starts_with("include:") => None,
             (_, p) => Some(spf_value(p, &term)),
         },
         hint: match (spf.status, present.is_some()) {
             (Status::Ok, _) => None,
-            _ if !show_access && term.starts_with("a:") => {
+            _ if !show_access && !term.starts_with("include:") => {
                 Some("Den Wert für diesen Eintrag nennt der Betreiber der Installation.")
             }
             (_, true) => {
@@ -1101,6 +1111,13 @@ mod spf_tests {
             "include:spf.protection.outlook.com"
         );
         assert_eq!(spf_term("mail.example.test"), "a:mail.example.test");
+    }
+
+    #[test]
+    fn a_server_entered_as_ip_address_gets_ip4_or_ip6() {
+        assert_eq!(spf_term("192.0.2.10"), "ip4:192.0.2.10");
+        assert_eq!(spf_term("2001:db8::25"), "ip6:2001:db8::25");
+        assert_eq!(spf_term("[2001:db8::25]"), "ip6:2001:db8::25");
     }
 
     #[test]

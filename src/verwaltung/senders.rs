@@ -76,6 +76,12 @@ pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     }
     bestaetigt!(a, s, "Sie legen einen Absender an.");
     let b: Input = koerper!(body);
+    if let Err((field, text)) = b.check_field() {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": field}),
+        );
+    }
     match a
         .o
         .store
@@ -109,6 +115,12 @@ pub(super) async fn update(
     }
     bestaetigt!(a, s, "Sie ändern einen Absender.");
     let b: Input = koerper!(body);
+    if let Err((field, text)) = b.check_field() {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": text, "feld": field}),
+        );
+    }
     match a
         .o
         .store

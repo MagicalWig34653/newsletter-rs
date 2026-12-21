@@ -2701,7 +2701,8 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     // The record does not name the server: present, but not proven to allow it.
     let spf = part(&r, "records", "spf");
     assert_eq!(spf["status"], "unknown", "{r}");
-    assert_eq!(spf["entry"]["value"], "v=spf1 mx a:127.0.0.1 -all", "{r}");
+    // A server entered by its IP address gets ip4:, which the check itself accepts (not a:<IP>).
+    assert_eq!(spf["entry"]["value"], "v=spf1 mx ip4:127.0.0.1 -all", "{r}");
     assert_eq!(part(&r, "records", "mx")["status"], "ok", "{r}");
     assert_eq!(part(&r, "records", "mx")["optional"], true, "{r}");
     let dmarc = part(&r, "records", "dmarc");
@@ -2718,11 +2719,10 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     assert!(part(&r, "records", "dkim")["entry"].is_null(), "{r}");
     assert!(!r.to_string().contains("<selector>"), "{r}");
     assert_eq!(r["status"]["state"], "incomplete", "{r}");
-    assert_eq!(
-        r["status"]["missing"],
-        json!(["SPF", "DKIM", "DMARC"]),
-        "{r}"
-    );
+    // Only what is really absent counts as missing; a row that says "offen" (may still be right) is listed as
+    // not confirmed, so the summary and the send warning never contradict the row.
+    assert_eq!(r["status"]["missing"], json!(["DMARC"]), "{r}");
+    assert_eq!(r["status"]["unconfirmed"], json!(["SPF", "DKIM"]), "{r}");
     // The list shows the stored state without asking the DNS again.
     let list = e.get(Some(&w), SENDERS).await.ok();
     let mine = list["senders"]
@@ -2733,6 +2733,11 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
         .cloned()
         .unwrap();
     assert_eq!(mine["status"]["state"], "incomplete", "{list}");
+    assert_eq!(
+        mine["status"]["unconfirmed"],
+        json!(["SPF", "DKIM"]),
+        "{list}"
+    );
 
     let provider = |selector: &str| json!({"dkim_mode": "provider", "dkim_selector": selector});
     let r = sender_check(&e, &chef, &w, id, provider("post")).await.ok();
@@ -2741,6 +2746,44 @@ async fn the_check_shows_every_step_and_dns_record_without_sending() {
     assert_eq!(part(&r, "records", "dkim")["status"], "missing", "{r}");
     let r = sender_check(&e, &chef, &w, id, provider("a b")).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_form_error_names_its_field() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (port, _) = fake_net::smtp(false).await;
+    let server = e
+        .post(Some(&chef.bei(1)), SERVERS, check_server(port))
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    let good = json!({"name": "Beispielverein", "address": "post@verein.example.test", "mail_server": server});
+    for (change, field) in [
+        (json!({"name": ""}), "name"),
+        (json!({"name": "Verein <post@verein.example.test>"}), "name"),
+        (json!({"address": "post@"}), "address"),
+        (json!({"reply_to": "kein-at"}), "reply_to"),
+        (json!({"mail_server": 0}), "mail_server"),
+        (
+            json!({"dkim_mode": "provider", "dkim_selector": "a b"}),
+            "dkim_selector",
+        ),
+    ] {
+        let mut body = good.clone();
+        body.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let r = e.post(Some(&chef), SENDERS, body).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{change}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["feld"], field, "{change}: {}", r.body);
+    }
 }
 
 #[tokio::test]
@@ -2885,7 +2928,7 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
         assert!(value.starts_with("v=spf1"), "{record}: {spf}");
         assert_eq!(
             value == record,
-            status == "ok" || record.contains("a:127.0.0.1"),
+            status == "ok" || record.split_whitespace().any(|t| t == "ip4:127.0.0.1"),
             "{record}: {spf}"
         );
         // An undecided record is described truthfully, also when it excludes the address on purpose.
@@ -2899,6 +2942,20 @@ async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
                 !message.contains("nennt dessen Adresse nicht"),
                 "{record}: {message}"
             );
+        }
+        // Entering exactly the value shown makes the row green.
+        if status != "ok" {
+            let shown: &[&str] = &[value];
+            let mut table = vec![("TXT example.test", shown)];
+            table.extend_from_slice(others);
+            e.installation.dns_server(Some(fake_net::dns(&table).await));
+            let again = sender_check(&e, &chef, &w, id, Value::Null).await.ok();
+            let spf = part(&again, "records", "spf");
+            if record.contains('%') || record.contains("-ip4:127.0.0.1") || record.contains("+all")
+            {
+                continue;
+            }
+            assert_eq!(spf["status"], "ok", "{record} -> {value}: {spf}");
         }
     }
 }

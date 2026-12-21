@@ -2836,12 +2836,22 @@ habe.“
 - **DKIM, zwei Wege (entschieden):** „Newslettersystem signiert selbst“: RSA 2048 je Absender, privater Schlüssel
   verschlüsselt gespeichert, Selector `nl<id>`, signiert relaxed/relaxed über From, To, Subject, Date, Message-ID,
   Reply-To, List-Unsubscribe, List-Unsubscribe-Post. „Schlüssel vom Mail-Anbieter“: nur Prüfung, optional mit
-  Selector. Wechsel eigen → Anbieter löscht den Schlüssel, zurück erzeugt einen neuen.
+  Selector. Wechsel eigen → Anbieter löscht den Schlüssel, zurück erzeugt einen neuen. Signiert wird mit einem
+  eigenen Signierer auf `ring` (RFC 6376), nicht mit `lettre`s DKIM: dessen Abhängigkeiten (`rsa` 0.9,
+  `curve25519-dalek` 4) haben offene Sicherheitsmeldungen; Schlüssel erzeugt `rsa` 0.10. Ein Unit-Test prüft die
+  Unterschrift unabhängig mit dem veröffentlichten Schlüssel.
 - **DNS-Prüfung zieht vom Mailserver zum Absender** (ersetzt den DNS-Teil von 535C313E): „Verbindung testen“ prüft
-  nur noch die Verbindung. SPF-Vorschlag: bekannter Anbieter per `include:`, sonst `a:<host>`; ein vorhandener
+  nur noch die Verbindung. SPF-Vorschlag: bekannter Anbieter per `include:`, ein als IP-Adresse eingetragener
+  Server per `ip4:`/`ip6:` (`a:<IP>` wäre ungültig), sonst `a:<host>`; ein vorhandener
   Eintrag wird ergänzt, nie verdoppelt. Ohne Betreiberrecht kein Wert aus dem Host (Zugangsdaten). DMARC-Vorschlag
   `p=none` mit `rua` an „Antworten an“, sonst die Adresse. Der Stand je Absender (eingerichtet, fehlt noch, nicht
-  geprüft) wird gespeichert, damit Listen ohne DNS-Abfrage auskommen.
+  geprüft) wird gespeichert, damit Listen ohne DNS-Abfrage auskommen. Ein Eintrag im Zustand „offen“ (vorhanden,
+  aber von hier nicht zu bestätigen) zählt nicht als „fehlt“, sondern als „nicht bestätigt“; Kasten und Warnung
+  sagen dazu „kann trotzdem stimmen“ wie die Zeile selbst.
+- **Versandbericht nennt den Mailserver, nicht den Absender (entschieden nach der Abnahme f-5d82ede1):** Der Bericht
+  hält fest, über welchen Weg ein Versand hinausging; die Absenderadresse steht in jeder verschickten Mail und im
+  Entwurf. Den Absender zusätzlich im Bericht zu speichern hieße, ihn beim Versand festzuschreiben, damit ein später
+  geänderter Absender den alten Bericht nicht verfälscht. Das ist eine eigene kleine Karte, wenn Lino es möchte.
 - **Warnung beim Senden:** Test-Mail und Freigabe (Oberfläche und MCP) nennen, was bei der Domain fehlt; senden
   geht trotzdem. Grund: Lino setzt die DNS-Einträge selbst, und ein fehlender Eintrag soll keinen Versand sperren.
 - **MCP:** `mail_server_assign` und `mail_server_default` entfallen; neu `senders`, `sender_dns`, `sender_assign`

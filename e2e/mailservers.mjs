@@ -111,6 +111,14 @@ await post(`people/${member.id}/customers`, { action: 'add', customer: north, gr
 // ---------------------------------------------------------------- A mail server is only the way out
 await mailServers(p);
 await images(p, '01-operator-empty');
+// Both pages point at each other, and „Absender“ is in view in the sidebar on a 1280×800 screen.
+await p.locator('main').getByRole('link', { name: '„Absender“' }).waitFor();
+const viewport = p.viewportSize();
+await p.setViewportSize({ width: 1280, height: 800 });
+const nav = p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Absender', exact: true }).filter({ visible: true }).first();
+const box = await nav.boundingBox();
+assert.ok(box && box.y + box.height <= 800, `„Absender“ below the fold: ${JSON.stringify(box)}`);
+if (viewport) await p.setViewportSize(viewport);
 const [host, port] = SMTP_ADDR.split(':');
 const dialog = p.getByRole('dialog');
 async function addServer(name) {
@@ -133,7 +141,7 @@ async function addServer(name) {
 }
 
 /** A sender over `server`; `own`: the program signs with its own key, else the provider's selector. */
-async function createSender(name, address, server, own, selector = '') {
+async function createSender(name, address, server, own, selector = '', shoot = true) {
   await senders(p);
   await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ visible: true }).first().click();
   await dialog.locator('#sender-name').fill(name);
@@ -145,7 +153,7 @@ async function createSender(name, address, server, own, selector = '') {
     await dialog.locator('#sender-selector').fill(selector);
   }
   assert.ok(await dialog.getByRole('radio', { name: own ? /unterschreibt selbst/ : /Mail-Anbieter/ }).isChecked());
-  await images(p, own ? '04-sender-dialog-own' : '07-sender-dialog-provider');
+  if (shoot) await images(p, own ? '04-sender-dialog-own' : '07-sender-dialog-provider');
   await button(dialog, 'Anlegen').click();
   await dialog.waitFor({ state: 'detached' });
   // Straight to its DNS entries: that is the next thing to do.
@@ -155,6 +163,19 @@ async function createSender(name, address, server, own, selector = '') {
 
 await addServer(DEFAULT);
 await images(p, '03-operator-server-without-sender');
+// A form error marks its field, says why right there and puts the cursor into it.
+await senders(p);
+await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ visible: true }).first().click();
+await dialog.locator('#sender-address').fill('versand@example.test');
+await button(dialog, 'Anlegen').click();
+const nameField = dialog.locator('#sender-name');
+await dialog.locator('#sender-name-fehler').getByText('Bitte einen Namen', { exact: false }).waitFor();
+assert.equal(await nameField.getAttribute('aria-invalid'), 'true');
+assert.match(await nameField.getAttribute('aria-describedby'), /sender-name-fehler/);
+assert.ok(await nameField.evaluate((el) => el === document.activeElement), 'the field with the error has the focus');
+await images(p, '04a-sender-form-error');
+await button(dialog, 'Abbrechen').click();
+await dialog.waitFor({ state: 'detached' });
 await createSender('Beispielpraxis', 'versand@example.test', DEFAULT, true);
 const dkim = p.getByTestId('dns-record-dkim');
 const ownName = await dkim.locator('code').first().textContent();
@@ -326,9 +347,22 @@ assert.equal(await choice.locator('option:checked').textContent(), 'Standard (�
 await card(p, 'Beispielpraxis').getByText('noch keinem Newsletter').waitFor();
 await images(p, '17-operator-new-default');
 await button(card(p, 'Beispielpraxis'), 'Beispielpraxis löschen').click();
+// The program's own key goes with the sender: its DKIM entry may be removed afterwards.
+await dialog.getByText('löschen?').waitFor();
+assert.match((await dialog.textContent()).replace(/\s+/g, ' '), /Schlüssel, mit dem das Newslettersystem unterschreibt.*DKIM-Eintrag nl\d+\._domainkey\.example\.test bei der Domain können Sie danach löschen/);
+await images(p, '17b-sender-delete-own-key');
 await button(dialog, 'Löschen').click();
 await p.getByText('„Beispielpraxis“ ist gelöscht.').waitFor();
 await card(p, 'Beispielpraxis').waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted sender still listed'));
+// With the provider's key the DKIM entry is the provider's: deleting it would cost every mail of the domain its signature.
+await createSender('Sommerfest-Team', 'fest@example.test', DEFAULT, false, 'selector1', false);
+await senders(p);
+await button(card(p, 'Sommerfest-Team'), 'Sommerfest-Team löschen').click();
+await dialog.getByText('Den DKIM-Eintrag bei der Domain bitte nicht löschen: Er gehört Ihrem Mail-Anbieter', { exact: false }).waitFor();
+assert.equal(await dialog.getByText('Newslettersystem unterschreibt', { exact: false }).count(), 0);
+await images(p, '17c-sender-delete-provider-key');
+await button(dialog, 'Löschen').click();
+await p.getByText('„Sommerfest-Team“ ist gelöscht.').waitFor();
 // A single sender again: nothing to choose.
 assert.equal(await choice.count(), 0, 'choice with a single sender');
 // Its server has no sender left and can go.

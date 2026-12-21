@@ -6,6 +6,8 @@ export type SenderStatusInfo = {
   state: DnsState;
   /** Titles of the records still missing or wrong, e.g. „DKIM“. */
   missing: string[];
+  /** Records present but not confirmed from here (row „offen“); they may still be right. */
+  unconfirmed: string[];
   checked_at: string | null;
 };
 

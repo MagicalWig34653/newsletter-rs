@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { AtSign, Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -31,6 +31,10 @@
   let editing = $state<Sender | null>(null);
   let f = $state<Form>(empty());
   let formError = $state<string | null>(null);
+  /** The form field a message belongs to (from the server's „feld“): marked, described and focused. */
+  let errorField = $state<string | null>(null);
+  const FIELD_ID: Record<string, string> = { name: 'sender-name', address: 'sender-address', reply_to: 'sender-reply', mail_server: 'sender-server', dkim_selector: 'sender-selector' };
+  const fieldError = (field: string) => (errorField === field ? formError : null);
   let deleteAsk = $state<Sender | null>(null);
 
   function empty(): Form {
@@ -60,6 +64,7 @@
     f.mail_server = String(servers.find((s) => s.standard)?.id ?? servers[0]?.id ?? '');
     f.standard = !(list ?? []).length;
     formError = null;
+    errorField = null;
     open = true;
   }
 
@@ -67,6 +72,7 @@
     editing = s;
     f = { name: s.name, address: s.address, reply_to: s.reply_to, mail_server: String(s.mail_server.id), dkim_mode: s.dkim_mode, dkim_selector: s.dkim_selector ?? '', standard: s.standard };
     formError = null;
+    errorField = null;
     open = true;
   }
 
@@ -78,11 +84,18 @@
     e.preventDefault();
     busy = true;
     formError = null;
+    errorField = null;
     const payload = { ...f, mail_server: Number(f.mail_server), standard: !editing && f.standard };
     const r = editing ? await anfrage('POST', `senders/${editing.id}`, payload) : await anfrage<{ id: number }>('POST', 'senders', payload);
     busy = false;
     if (r.status !== 200) {
       formError = r.fehler;
+      const field = (r.daten as { feld?: unknown } | null)?.feld;
+      if (typeof field === 'string' && FIELD_ID[field]) {
+        errorField = field;
+        await tick();
+        document.getElementById(FIELD_ID[field])?.focus();
+      }
       return;
     }
     open = false;
@@ -142,7 +155,8 @@
   const DKIM_WORD = { own: 'Das Newslettersystem unterschreibt selbst', provider: 'Schlüssel vom Mail-Anbieter' } as const;
 </script>
 
-<Kopf titel="Absender" text="Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen Mailserver sie hinausgehen und was dafür bei der Domain eingetragen sein muss.">
+<Kopf titel="Absender">
+  {#snippet details()}Mit welchem Namen und welcher Adresse Newsletter ankommen, über welchen <a href={href('/mailserver')}>Mailserver</a> sie hinausgehen und was dafür bei der Domain eingetragen sein muss.{/snippet}
   {#snippet aktionen()}
     {#if operator && list && list.length}<Button onclick={create} disabled={!servers.length}><Plus size={16} aria-hidden="true" />Absender anlegen</Button>{/if}
   {/snippet}
@@ -162,7 +176,7 @@
       {#if !servers.length}
         <p class="m-0 max-w-md text-sm text-muted-foreground">Ein Absender braucht einen Mailserver, über den die Mails hinausgehen. Legen Sie zuerst unter <a href={href('/mailserver')}>„Mailserver“</a> einen an.</p>
       {:else if operator}
-        <p class="m-0 max-w-md text-sm text-muted-foreground">Ohne Absender gehen keine Mails hinaus. Sie brauchen den Namen, der im Postfach erscheinen soll, und die Adresse, z. B. „Praxis Muster“ und newsletter@praxis.example.test.</p>
+        <p class="m-0 max-w-md text-sm text-muted-foreground">Ohne Absender gehen keine Mails hinaus. Sie brauchen den Namen, der im Postfach erscheinen soll, die Adresse, z. B. „Praxis Muster“ und newsletter@praxis.example.test, und einen der <a href={href('/mailserver')}>Mailserver</a>.</p>
         <Button onclick={create}><Plus size={16} aria-hidden="true" />Ersten Absender anlegen</Button>
       {:else}
         <p class="m-0 max-w-md text-sm text-muted-foreground">Einen Absender legt an, wer alle Newsletter verwaltet.</p>
@@ -228,17 +242,17 @@
         <Dialog.Title>{editing ? `„${editing.name}“ bearbeiten` : 'Absender anlegen'}</Dialog.Title>
         <Dialog.Description>Danach zeigt die Seite des Absenders, was bei der Domain einzutragen ist.</Dialog.Description>
       </Dialog.Header>
-      <Feld id="sender-name" titel="Name" hinweis="So erscheint der Absender im Postfach. Nur der Name, z. B. „Praxis Muster“.">
-        <Input id="sender-name" autocomplete="off" bind:value={f.name} aria-describedby="sender-name-hinweis" />
+      <Feld id="sender-name" fehler={fieldError('name')} titel="Name" hinweis="So erscheint der Absender im Postfach. Nur der Name, z. B. „Praxis Muster“.">
+        <Input id="sender-name" autocomplete="off" bind:value={f.name} aria-describedby="sender-name-hinweis{fieldError('name') ? ' sender-name-fehler' : ''}" aria-invalid={fieldError('name') ? 'true' : undefined} />
       </Feld>
-      <Feld id="sender-address" titel="E-Mail-Adresse" hinweis={domain ? `Domain: ${domain}` : 'Die Domain ist der Teil nach dem @.'}>
-        <Input id="sender-address" type="email" autocomplete="off" bind:value={f.address} aria-describedby="sender-address-hinweis" />
+      <Feld id="sender-address" fehler={fieldError('address')} titel="E-Mail-Adresse" hinweis={domain ? `Domain: ${domain}` : 'Die Domain ist der Teil nach dem @.'}>
+        <Input id="sender-address" type="email" autocomplete="off" bind:value={f.address} aria-describedby="sender-address-hinweis{fieldError('address') ? ' sender-address-fehler' : ''}" aria-invalid={fieldError('address') ? 'true' : undefined} />
       </Feld>
-      <Feld id="sender-reply" titel="Antworten gehen an (freiwillig)" hinweis="Leer lassen, wenn Antworten an die Absenderadresse gehen sollen.">
-        <Input id="sender-reply" type="email" autocomplete="off" bind:value={f.reply_to} aria-describedby="sender-reply-hinweis" />
+      <Feld id="sender-reply" fehler={fieldError('reply_to')} titel="Antworten gehen an (freiwillig)" hinweis="Leer lassen, wenn Antworten an die Absenderadresse gehen sollen.">
+        <Input id="sender-reply" type="email" autocomplete="off" bind:value={f.reply_to} aria-describedby="sender-reply-hinweis{fieldError('reply_to') ? ' sender-reply-fehler' : ''}" aria-invalid={fieldError('reply_to') ? 'true' : undefined} />
       </Feld>
-      <Feld id="sender-server" titel="Mailserver" hinweis="Über diesen Postausgang gehen die Mails hinaus.">
-        <select id="sender-server" class="h-9 rounded-md border bg-background px-3 text-sm" bind:value={f.mail_server} aria-describedby="sender-server-hinweis">
+      <Feld id="sender-server" fehler={fieldError('mail_server')} titel="Mailserver" hinweis="Über diesen Postausgang gehen die Mails hinaus.">
+        <select id="sender-server" class="h-9 rounded-md border bg-background px-3 text-sm" bind:value={f.mail_server} aria-describedby="sender-server-hinweis{fieldError('mail_server') ? ' sender-server-fehler' : ''}" aria-invalid={fieldError('mail_server') ? 'true' : undefined}>
           {#each servers as m (m.id)}<option value={String(m.id)}>{m.bezeichnung}</option>{/each}
         </select>
       </Feld>
@@ -253,8 +267,8 @@
           <span><strong class="font-medium">Schlüssel vom Mail-Anbieter</strong><br /><span class="text-muted-foreground">Der Mail-Anbieter unterschreibt. Hier wird nur geprüft, ob sein Schlüssel bei der Domain steht.</span></span>
         </label>
         {#if f.dkim_mode === 'provider'}
-          <Feld id="sender-selector" titel="Selector laut Mail-Anbieter (freiwillig)" hinweis="Der erste Teil des DKIM-Namens, z. B. „selector1“ bei selector1._domainkey. Leer lassen: Dann werden die üblichen Namen geprüft.">
-            <Input id="sender-selector" autocomplete="off" autocapitalize="off" spellcheck={false} bind:value={f.dkim_selector} aria-describedby="sender-selector-hinweis" />
+          <Feld id="sender-selector" fehler={fieldError('dkim_selector')} titel="Selector laut Mail-Anbieter (freiwillig)" hinweis="Der erste Teil des DKIM-Namens, z. B. „selector1“ bei selector1._domainkey. Leer lassen: Dann werden die üblichen Namen geprüft.">
+            <Input id="sender-selector" autocomplete="off" autocapitalize="off" spellcheck={false} bind:value={f.dkim_selector} aria-describedby="sender-selector-hinweis{fieldError('dkim_selector') ? ' sender-selector-fehler' : ''}" aria-invalid={fieldError('dkim_selector') ? 'true' : undefined} />
           </Feld>
         {/if}
         {#if editing && editing.dkim_mode === 'own' && f.dkim_mode === 'provider'}
@@ -267,7 +281,7 @@
           Standard: alle Newsletter ohne eigene Auswahl versenden damit
         </label>
       {/if}
-      {#if formError}<div use:reveal><Meldung>{formError}</Meldung></div>{/if}
+      {#if formError && !errorField}<div use:reveal><Meldung>{formError}</Meldung></div>{/if}
       <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
         <Button type="submit" disabled={busy}>{editing ? 'Speichern' : 'Anlegen'}</Button>
@@ -280,7 +294,16 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>„{deleteAsk?.name}“ löschen?</Dialog.Title>
-      <Dialog.Description>Name, Adresse und ein Schlüssel des Newslettersystems werden entfernt. Fertige Newsletter behalten ihren Bericht. Den DKIM-Eintrag bei der Domain können Sie danach löschen.</Dialog.Description>
+      <Dialog.Description>
+        {#if deleteAsk?.dkim_mode === 'own'}
+          Name, Adresse und der Schlüssel, mit dem das Newslettersystem unterschreibt, werden entfernt. Fertige Newsletter
+          behalten ihren Bericht. Den DKIM-Eintrag {deleteAsk.dkim_selector}._domainkey.{deleteAsk.domain} bei der Domain
+          können Sie danach löschen.
+        {:else}
+          Name und Adresse werden entfernt. Fertige Newsletter behalten ihren Bericht. Den DKIM-Eintrag bei der Domain
+          bitte nicht löschen: Er gehört Ihrem Mail-Anbieter, der damit alle Mails von {deleteAsk?.domain} unterschreibt.
+        {/if}
+      </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (deleteAsk = null)}>Abbrechen</Button>

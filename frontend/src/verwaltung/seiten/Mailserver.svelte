@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, zahl } from '../api.svelte';
+  import { anfrage, href, zahl } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
@@ -234,7 +234,8 @@
   const grenze = (n: number) => (n > 0 ? zahl(n) : 'ohne Grenze');
 </script>
 
-<Kopf titel="Mailserver" text="Über welchen Postausgang Mails hinausgehen. Name, Adresse und DNS-Einträge stehen unter „Absender“.">
+<Kopf titel="Mailserver">
+  {#snippet details()}Über welchen Postausgang Mails hinausgehen. Name, Adresse und DNS-Einträge stehen unter <a href={href('/senders')}>„Absender“</a>.{/snippet}
   {#snippet aktionen()}
     {#if operator && liste && liste.length}<Button onclick={neu}><Plus size={16} aria-hidden="true" />Mailserver anlegen</Button>{/if}
   {/snippet}

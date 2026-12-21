@@ -73,11 +73,11 @@
   </span>
 {/snippet}
 
-{#snippet field(label: string, text: string)}
+{#snippet field(label: string, text: string, what: string)}
   <dt class="pt-1 text-muted-foreground">{label}</dt>
   <dd class="m-0 flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:gap-2">
     <code class="max-w-full min-w-0 rounded bg-muted px-1.5 py-1 break-all sm:flex-1">{text}</code>
-    <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren: {text}">
+    <Button variant="outline" size="sm" class="h-7 shrink-0 px-2" onclick={() => copy(text)} aria-label="{label} kopieren ({what})">
       {#if copied === text}<Check size={14} aria-hidden="true" />Kopiert{:else}<Copy size={14} aria-hidden="true" />Kopieren{/if}
     </Button>
   </dd>
@@ -125,13 +125,13 @@
               {#if record.entry}
                 <dl class="m-0 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px]">
                   <dt class="text-muted-foreground">Typ</dt><dd class="m-0 font-medium">{record.entry.type}</dd>
-                  {@render field('Name', record.entry.name)}
-                  {#if record.entry.value}{@render field('Wert', record.entry.value)}
+                  {@render field('Name', record.entry.name, record.id.toUpperCase())}
+                  {#if record.entry.value}{@render field('Wert', record.entry.value, record.id.toUpperCase())}
                   {:else}<dt class="text-muted-foreground">Wert</dt><dd class="m-0">siehe Hinweis darunter</dd>{/if}
                 </dl>
                 {#if record.entry.hint}<p class="m-0 mt-2 text-xs text-muted-foreground">{record.entry.hint}</p>{/if}
               {/if}
-              {#each record.found as found (found)}<p class="m-0 mt-2 text-xs break-all text-muted-foreground">Jetzt bei der Domain: <code>{found}</code></p>{/each}
+              {#each record.found.filter((f) => f !== record.entry?.value) as found (found)}<p class="m-0 mt-2 text-xs break-all text-muted-foreground">Jetzt bei der Domain: <code>{found}</code></p>{/each}
             </div>
           </li>
         {/each}

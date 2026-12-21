@@ -202,10 +202,14 @@ const dmarcValue = 'v=DMARC1; p=none; rua=mailto:praxis@example.test';
 await dnsRecord('dmarc').getByText(dmarcValue, { exact: true }).waitFor();
 await p.getByText('An einer echten Mail prüfen').waitFor();
 await p.getByText('spf=pass', { exact: false }).first().waitFor();
+// The summary says the same as the rows: SPF is "offen" (may still be right), not missing.
+await p.getByTestId('sender-state').filter({ hasText: 'fehlt noch' }).waitFor();
+assert.equal((await p.getByTestId('sender-state').textContent()).replace(/\s+/g, ' ').trim(), 'Bei example.test fehlt noch: DKIM, DMARC. Nicht bestätigt: SPF (kann trotzdem stimmen)');
 await images('03-sender-dns-missing');
 
 await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
-await button(dnsRecord('dmarc'), `Wert kopieren: ${dmarcValue}`).click();
+// A short name for screen readers, not the whole value (a DKIM key is ~400 characters).
+await button(dnsRecord('dmarc'), 'Wert kopieren (DMARC)').click();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), dmarcValue);
 
 // A record that forbids every server is wrong, not fine.
@@ -226,6 +230,8 @@ await p.locator('[data-testid="dns-record-dkim"][data-status="ok"]').waitFor({ t
 assert.equal(await dnsRecord('spf').getAttribute('data-status'), 'ok');
 assert.equal(await dnsRecord('dmarc').getAttribute('data-status'), 'ok');
 await p.getByTestId('sender-state').filter({ hasText: 'example.test ist eingerichtet' }).waitFor();
+// The key is shown once, not again as "Jetzt bei der Domain".
+assert.equal(await dnsRecord('dkim').getByText(dkimValue, { exact: true }).count(), 1);
 await images('05-sender-all-good');
 
 // The provider no longer accepts the stored password (e.g. the account is locked): the login step fails with advice,
