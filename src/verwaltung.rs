@@ -5032,6 +5032,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
+            "contact": k.contact(),
             "website": k.website_schluessel.is_some(),
         },
     });
@@ -5046,6 +5047,9 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
             "pruefadressen": k.pruefadressen, "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
+            "contact_name": k.contact_name, "contact_street": k.contact_street,
+            "contact_city": k.contact_city, "contact_phone": k.contact_phone,
+            "contact_email": k.contact_email, "contact_website": k.contact_website,
         });
     }
     ok(v)

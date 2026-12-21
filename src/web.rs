@@ -869,6 +869,9 @@ async fn settings(
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
     });
+    if !m.contact().is_empty() {
+        v["contact"] = json!(m.contact());
+    }
     let way = if host.is_some() {
         Way::Domain
     } else {
