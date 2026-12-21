@@ -2148,13 +2148,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   keine Füllung; Blau für Anmeldungen und Zugestellt, Orange für Abmeldungen und Gescheitert (hell `#257de0`/`#e0601c` (Orange auf Weiß mindestens 3 : 1; Abmeldungen zusätzlich schraffiert),
   dunkel `#338ced`/`#e76624`). Jedes Diagramm hat einen Text für Vorlesegeräte und die Tabelle in der Großansicht.
   Öffnungs- und Klickraten bleiben ungezählt.
-- **Erstes Einrichten:** Solange „Noch offen“ zu sehen ist, darf der Teil unter dem Kopf innen scrollen (wie bisher); die
-  Seite selbst nie. Sobald alles eingerichtet ist, passt alles auf den Bildschirm; das prüft `e2e/overview.mjs`.
+- **Erstes Einrichten:** „Noch offen“ ist zunächst eine Zeile („4 Schritte“, bei fehlendem Mailserver mit dem Knopf
+  „Mailserver einrichten“) mit „Alle anzeigen“ / „Zuklappen“. So bleiben Zahlen und die drei Diagramme bei 1280x800 ohne
+  Scrollen im Blick; nur die unterste Zeile der leeren Kachel „Letzter Versand“ braucht dann noch bis zu 46 px inneres
+  Scrollen. Aufgeklappt darf der Teil unter dem Kopf innen scrollen; die Seite selbst nie. Sobald alles eingerichtet ist,
+  passt alles auf den Bildschirm. Das prüft `e2e/overview.mjs`. **Grund:** Entscheidung von Lino (21.12.) zu Befund B7.
 - **Nachbesserung Runde 2:** Das Diagramm „Anmeldungen und Abmeldungen“ stapelt die Säulen (Anmeldungen unten, schraffierte
   Abmeldungen darüber), damit auch im 30-Tage-Standard erkennbare Säulen stehen. Die Zahl in der Hinweiszeile kommt aus dem
   Hinweis selbst, nicht aus der Kachel „Unzustellbar“; auf dem Handy steht nur „2 Hinweise“ mit Knopf, damit nichts mitten
   im Wort abgeschnitten wird. Der Punkt zwischen „Heute versendet“ und „Dauerhaft ausgeschlossen“ entfällt, wo beide
-  untereinander stehen. Die Liste „Noch offen“ bei neuen Kunden bleibt bewusst wie sie ist (Entscheidung bei Brain und Lino).
+  untereinander stehen.
 - **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
 
 ## 2026-12-20 – Abrufe je Medium (Karte 18296090)

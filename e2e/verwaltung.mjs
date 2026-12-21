@@ -256,6 +256,7 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });

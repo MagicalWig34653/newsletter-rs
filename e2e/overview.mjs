@@ -48,7 +48,7 @@ const openOverview = async (page = p) => {
 
 const misfits = [];
 /** The standard overview needs no scrolling: neither the page nor the long part inside it. */
-async function assertFits(name, { setupOpen = false } = {}) {
+async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) {
   await p.setViewportSize(DESKTOP);
   for (const wide of [false, true]) {
     if (wide) await useWideFont(p);
@@ -63,8 +63,15 @@ async function assertFits(name, { setupOpen = false } = {}) {
     console.log(`  fit ${name}${wide ? ' (wide font)' : ''}: page ${m.page}, inside ${m.inner}, sideways ${m.side}`);
     if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
     if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
-    // First start: the list "Noch offen" may make the part below the head scroll inside; the page itself never scrolls.
-    if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
+    // First start with the steps closed: the three charts must be fully in view; only the bottom line of the empty
+    // "Letzter Versand" tile may need a little scrolling inside.
+    if (chartsOnly) {
+      const chartsBottom = await p.evaluate(() => Math.max(...['subscribers', 'changes', 'sends'].map((k) => document.querySelector(`[data-testid="chart-${k}"]`)?.getBoundingClientRect().bottom ?? Infinity)));
+      const height = await p.evaluate(() => window.innerHeight);
+      if (!(chartsBottom <= height)) misfits.push(`${name}: the charts end at ${Math.round(chartsBottom)} px of ${height}${wide ? ' (wide font)' : ''}`);
+      if (m.inner > 60) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
+    } else if (m.inner > 1 && !setupOpen) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
     if (m.side > 0) misfits.push(`${name}: scrolls sideways${wide ? ' (wide font)' : ''}`);
   }
 }
@@ -99,8 +106,25 @@ for (const which of ['subscribers', 'changes', 'sends']) {
 }
 assert.match(await tile('subscribers').innerText(), /Noch niemand angemeldet/);
 assert.match(await tile('sends').innerText(), /Noch kein Newsletter verschickt/);
-await assertFits('empty (first start, setup open)', { setupOpen: true });
-await images('empty', 'Hier prüfen: Leere Übersicht. Statt Diagramm steht ein Satz mit dem nächsten Schritt, die Kacheln sind genauso hoch wie später.');
+// First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
+const setupRegion = p.getByRole('region', { name: 'Noch offen' });
+assert.equal(await setupRegion.count(), 1, 'the list of open steps is shown on a first start');
+const setupToggle = setupRegion.getByRole('button', { name: 'Alle anzeigen' });
+assert.equal(await setupToggle.getAttribute('aria-expanded'), 'false', 'the open steps start closed');
+assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step stays reachable in the closed line');
+assert.equal(await setupRegion.getByRole('listitem').count(), 0, 'closed: no single steps are listed');
+await assertFits('empty (first start, steps closed)', { chartsOnly: true });
+await images('empty', 'Hier prüfen: Leere Übersicht. „Noch offen“ ist eine Zeile mit dem ersten Schritt, darunter bleiben Zahlen und Diagramme ohne Scrollen sichtbar.');
+// Opening shows every step with its action; closing returns to the single line.
+await setupToggle.click();
+await setupRegion.getByRole('button', { name: 'Zuklappen' }).waitFor();
+assert.equal(await setupRegion.getByRole('listitem').count(), 4, 'opened: all four steps are listed');
+assert.equal(await setupRegion.getByRole('link', { name: 'Mailserver einrichten' }).count(), 1, 'the first step appears once when opened');
+await assertFits('empty (first start, steps open)', { setupOpen: true });
+await images('setup-open', 'Hier prüfen: „Noch offen“ aufgeklappt, jeder Schritt mit seinem Knopf. „Zuklappen“ macht wieder eine Zeile daraus.');
+await setupRegion.getByRole('button', { name: 'Zuklappen' }).click();
+await setupRegion.getByRole('button', { name: 'Alle anzeigen' }).waitFor();
+assert.equal(await setupRegion.getByRole('listitem').count(), 0);
 
 // ---------------------------------------------------------------- Seed: a year of sign-ups, five sends, one failure
 const [host, port] = SMTP_ADDR.split(':');

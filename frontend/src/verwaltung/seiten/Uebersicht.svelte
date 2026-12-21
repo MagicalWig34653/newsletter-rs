@@ -84,6 +84,8 @@
   // Warnings are always one line on top; "Ansehen" opens the list. The line is there with and without warnings,
   // so the page below never moves.
   let warningsOpen = $state(false);
+  // "Noch offen" starts as one line so the charts stay in view; the steps open on demand.
+  let setupOpen = $state(false);
   const warningLabels: Record<string, string> = {
     angehalten: 'Versand angehalten',
     fehlschlaege: 'Sendungen gescheitert',
@@ -254,21 +256,30 @@
 {/snippet}
 
 {#snippet setupChecklist(pendingTasks: SetupTask[], first: boolean)}
-  <section class={first ? 'mb-8 lg:mb-4' : 'mt-6 lg:mt-4'} aria-labelledby="setup-heading">
-    <h2 id="setup-heading" class="text-base font-semibold">Noch offen</h2>
-    <ul class="m-0 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
-      {#each pendingTasks as task (task)}
-        {@const details = setupTasks[task]}
-        <li class="py-3 text-sm lg:flex lg:items-center lg:justify-between lg:gap-4 lg:py-1.5">
-          <p class="m-0 text-muted-foreground">{details.text}</p>
-          {#if task === 'mail_server'}
-            <Button class="mt-2 lg:mt-0 lg:shrink-0" href={href(details.path)}>{details.label}</Button>
-          {:else}
-            <a class="mt-1 inline-flex min-h-8 items-center font-medium lg:mt-0 lg:shrink-0 text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
-          {/if}
-        </li>
-      {/each}
-    </ul>
+  <section class={first ? 'mb-3' : 'mt-3'} aria-labelledby="setup-heading">
+    <div class="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-card px-3 py-1 text-sm">
+      <h2 id="setup-heading" class="m-0 text-sm font-semibold">Noch offen</h2>
+      <span class="text-muted-foreground">{pendingTasks.length} {pendingTasks.length === 1 ? 'Schritt' : 'Schritte'}</span>
+      {#if !setupOpen && pendingTasks.includes('mail_server')}
+        <Button size="sm" href={href(setupTasks.mail_server.path)}>{setupTasks.mail_server.label}</Button>
+      {/if}
+      <button type="button" class="ml-auto inline-flex min-h-8 shrink-0 items-center font-medium text-brand underline underline-offset-4" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Alle anzeigen'}</button>
+    </div>
+    {#if setupOpen}
+      <ul id="setup-list" class="m-0 mt-2 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
+        {#each pendingTasks as task (task)}
+          {@const details = setupTasks[task]}
+          <li class="py-3 text-sm lg:flex lg:items-center lg:justify-between lg:gap-4 lg:py-1.5">
+            <p class="m-0 text-muted-foreground">{details.text}</p>
+            {#if task === 'mail_server'}
+              <Button class="mt-2 lg:mt-0 lg:shrink-0" href={href(details.path)}>{details.label}</Button>
+            {:else}
+              <a class="mt-1 inline-flex min-h-8 items-center font-medium lg:mt-0 lg:shrink-0 text-brand underline underline-offset-4" href={href(details.path)}>{details.label}</a>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </section>
 {/snippet}
 
