@@ -42,8 +42,10 @@
 
   const key = (t: Target) => (t.newsletter ? 'newsletter' : String(t.tag_id));
   const target = $derived(targets?.find((t) => key(t) === chosen));
+  // Only the newsletter is confirmed by mail; a tag applies at once.
+  const mode = $derived<Confirmation>(target?.newsletter ? confirmation : 'none');
   const body = $derived(
-    target && { target: target.newsletter ? { newsletter: true } : { tag_id: target.tag_id }, confirmation, contacts, ...(filter ? { filter } : {}) },
+    target && { target: target.newsletter ? { newsletter: true } : { tag_id: target.tag_id }, confirmation: mode, contacts, ...(filter ? { filter } : {}) },
   );
   const addresses = (n: number) => `${zahl(n)} ${n === 1 ? 'Adresse' : 'Adressen'}`;
 
@@ -87,7 +89,7 @@
     running = true;
     error = null;
     // Die Zahl der Mails steht im Dialog, der Knopf ist die Bestätigung.
-    const r = await anfrage<Outcome>('POST', 'tag-assignments', body, false, confirmation === 'email');
+    const r = await anfrage<Outcome>('POST', 'tag-assignments', body, false, mode === 'email');
     running = false;
     if (r.abgebrochen) return;
     if (r.status !== 200) {
@@ -95,7 +97,7 @@
       return;
     }
     open = false;
-    done(r.daten, confirmation);
+    done(r.daten, mode);
   }
 </script>
 
@@ -120,6 +122,7 @@
           </select>
         </div>
 
+        {#if target?.newsletter}
         <fieldset class="m-0 grid gap-2 border-0 p-0">
           <legend class="mb-2 p-0 text-sm font-medium">Soll die Person vorher zustimmen?</legend>
           {#each [{ value: 'email', title: 'Mit Bestätigungs-Mail', help: `Jede Person bekommt eine Mail und erhält „${target?.name}“ erst, wenn sie auf den Link klickt.` }, { value: 'none', title: 'Ohne Bestätigung', help: 'Gilt sofort, keine Mail. Nur wählen, wenn die Zustimmung schon vorliegt.' }] as option (option.value)}
@@ -132,6 +135,7 @@
             </label>
           {/each}
         </fieldset>
+        {/if}
 
         <div aria-live="polite">
           {#if error}
@@ -140,11 +144,16 @@
             <Laden form="liste" rows={1} text="Wird geprüft …" />
           {:else if preview.eligible === 0}
             <Meldung art="warnung">Für keine der Adressen lässt sich „{preview.name}“ so setzen.</Meldung>
-          {:else if confirmation === 'email'}
+          {:else if mode === 'email'}
             <div class="flex items-start gap-2.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
               <Mail size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
               <p class="m-0 font-medium">Beim Speichern {preview.eligible === 1 ? 'geht 1 Mail' : `gehen ${zahl(preview.eligible)} Mails`} raus.</p>
             </div>
+          {:else if !target?.newsletter}
+            <Meldung art="info">
+              {addresses(preview.eligible)} {preview.eligible === 1 ? 'erhält' : 'erhalten'} „{preview.name}“ sofort. Es geht keine Mail raus, ein Tag braucht keine Bestätigung.
+              Die Zuordnung steht im Protokoll, mit Ihrem Namen, Datum, Adresse und Tag.
+            </Meldung>
           {:else}
             <Meldung art="warnung">
               <strong>Es wird protokolliert:</strong> „Ohne Bestätigung zugeordnet von {app.sitzung?.benutzer.name || app.sitzung?.benutzer.email}“, mit Datum, Adresse und Tag.
@@ -160,7 +169,7 @@
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
         <Button type="submit" disabled={running || !preview?.eligible}>
-          {confirmation === 'none' ? 'Ohne Mail zuordnen' : preview?.eligible === 1 ? '1 Mail senden' : preview?.eligible ? `${zahl(preview.eligible)} Mails senden` : 'Mails senden'}
+          {mode === 'none' ? (target?.newsletter ? 'Ohne Mail zuordnen' : 'Tag setzen') : preview?.eligible === 1 ? '1 Mail senden' : preview?.eligible ? `${zahl(preview.eligible)} Mails senden` : 'Mails senden'}
         </Button>
       </Dialog.Footer>
     </form>
