@@ -304,6 +304,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Anmelde-Mail auf Standard zurückgesetzt",
     ),
     (
+        "signup_mail.restore",
+        Area::Settings,
+        "Frühere Fassung einer Anmelde-Mail zurückgeholt",
+    ),
+    (
         "signup_mail.enabled",
         Area::Settings,
         "Willkommens-Mail geschaltet",
@@ -972,6 +977,7 @@ mod tests {
     fn signup_mail_details_name_the_mail_not_its_key() {
         assert!(
             known("signup_mail.save")
+                && known("signup_mail.restore")
                 && known("signup_mail.publish")
                 && known("signup_mail.enabled")
         );
