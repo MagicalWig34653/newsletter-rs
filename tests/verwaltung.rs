@@ -951,6 +951,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/signup-mails/{key}/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named

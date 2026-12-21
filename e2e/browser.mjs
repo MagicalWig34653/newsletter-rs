@@ -445,7 +445,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.getByText('Sie erhalten noch:').waitFor();
   await p.getByRole('listitem').filter({ hasText: 'Praxis-Neuigkeiten' }).waitFor();
   await p.getByRole('button', { name: 'Auch von allen anderen Newslettern abmelden' }).click();
-  await p.getByText('Sie erhalten von uns keine Newsletter mehr.').waitFor();
+  await p.getByText('Sie sind jetzt auch von allen anderen Newslettern abgemeldet.').waitFor();
   assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
 
   // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.
