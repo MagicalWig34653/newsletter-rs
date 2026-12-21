@@ -41,9 +41,13 @@
     const root = doc?.documentElement;
     if (!root || !frame) return;
     // Measured at the smallest height, so the frame also gets smaller again (e.g. from phone to desktop width).
+    // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
+    const box = frame.parentElement;
+    if (box) box.style.minHeight = `${box.offsetHeight}px`;
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
+    if (box) box.style.minHeight = '';
   }
   // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
   $effect(() => {
@@ -56,6 +60,8 @@
   let textUnchanged = $state<number[]>([]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let round = 0;
+  // Said once a key does nothing here (a line break, bold, italics), so a key press is never silently lost.
+  let blocked = $state<string | null>(null);
 
   async function open() {
     const mine = ++round;
@@ -156,16 +162,25 @@
       const i = Number(el.dataset.editText);
       if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
     }
-    doc.addEventListener('input', changed);
+    doc.addEventListener('input', () => {
+      blocked = null;
+      changed();
+    });
     fit();
     // One text stays one text: a line break would only show as a space in most mails.
     doc.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') e.preventDefault();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        blocked = 'Ein Text bleibt ein Absatz: Zeilenumbrüche gehen hier nicht, neue Absätze unter „HTML“.';
+      }
     });
     // Plain text only, so line breaks and indents of the source stay invisible as in the mail itself
     // ("plaintext-only" would show them): no bold or italics, pasting and dropping bring only the text.
     doc.addEventListener('beforeinput', (e) => {
-      if (e.inputType.startsWith('format')) e.preventDefault();
+      if (e.inputType.startsWith('format')) {
+        e.preventDefault();
+        blocked = 'Fett und Kursiv gehen unter „HTML“; hier ändern Sie nur den Wortlaut.';
+      }
     });
     const plain = (e: Event, data: DataTransfer | null) => {
       e.preventDefault();
@@ -211,6 +226,12 @@
       .filter(Boolean)
       .join(', '),
   );
+  // The text version sits in "Versand" on wide screens and below the mail on narrow ones: go there either way.
+  function toTextVersion() {
+    const field = document.getElementById('text');
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus({ preventScroll: true });
+  }
   const tab = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
 
@@ -220,7 +241,7 @@
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
     Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse. Nur Texte und Links ändern
-    sich, Aufbau und Gestaltung der Mail bleiben genau so.
+    sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
   </p>
 
   {#if failure}
@@ -258,6 +279,7 @@
         {#if linkError}<p id="text-edit-link-error" class="m-0 text-sm text-destructive" role="alert">{linkError}</p>{/if}
       </div>
     {/if}
+    <p class="m-0 min-h-5 text-sm" role="status" data-testid="text-edit-blocked">{blocked ?? ''}</p>
     <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
       <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
       <iframe
@@ -286,7 +308,7 @@
           {/each}
           {#each linkChanges as c (`l${c.index}`)}
             <li class="flex items-start justify-between gap-2">
-              <span class="min-w-0 break-all">Link „{linkText(c.index)}“: {short(c.value)}</span>
+              <span class="min-w-0 break-words">Link „{linkText(c.index)}“: {short(c.value)}</span>
               <button type="button" class="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 underline underline-offset-4" onclick={() => revertLink(c.index)}><Undo2 size={14} aria-hidden="true" />Zurücknehmen</button>
             </li>
           {/each}
@@ -294,7 +316,8 @@
         {#if textUnchanged.length > 0}
           <Meldung art="info">
             {textUnchanged.length === 1 ? 'Eine geänderte Stelle steht' : `${textUnchanged.length} geänderte Stellen stehen`} so nicht in der
-            Textfassung. Bitte dort im Feld „Text“ selbst anpassen; sie geht an alle, deren Mailprogramm kein HTML zeigt.
+            Textfassung. Bitte dort selbst anpassen; die Textfassung geht an alle, deren Mailprogramm kein HTML zeigt.
+            <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={toTextVersion}>Zur Textfassung</button>
           </Meldung>
         {/if}
       </div>

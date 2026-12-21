@@ -19,6 +19,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 
 ### Neu
+- Übersicht: drei Diagramme (Angemeldete Empfänger, Anmeldungen und Abmeldungen, Letzte Versände) für 30 Tage oder
+  12 Monate. Ein Klick öffnet die Großansicht mit genauen Zahlen, dem Zeitraum „Alles“ und einer Tabelle; jedes
+  Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
+  „2 Hinweise … Ansehen“). Der Assistent kennt das Werkzeug `overview` mit denselben Zahlen und Reihen
+  (`GET /verwaltung/api/overview/series`). Keine neue Datenbank-Tabelle.
 - Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
   (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
   Umbenennen und Löschen. Rechte wie bei „Versand bearbeiten“. Auch über den Assistenten (`template_save`,
@@ -43,6 +48,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
   zwei Jahre sind, werden täglich gelöscht.
+- Ein Formular braucht keinen Tag mehr: „Kein Tag – nur zum Newsletter anmelden“ meldet Besucher direkt zum Newsletter an.
+- Bei jeder Adresse zeigt der Verlauf, über welchen Weg sie kam (Formular mit Namen, Anmeldeseite, Website, Import, von
+  Hand). Ein zweites Formular erscheint als eigene Zeile.
+- Notizen je Adresse: auf der Seite der Adresse und im Assistenten (`contact`, `contact_note_save`). Die Person sieht sie nie.
+- Ein Formular lässt sich auch ohne Test freischalten („Ohne Test freischalten? Eintragungen gehen sofort an alle.“). Der
+  Test bleibt freiwillig. Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt; im Assistenten gibt es dafür
+  `publish` bei `optin_way_save`, und `optin_way_publish` verlangt keinen Test mehr.
+- Der Code für die Website hat feste Klassen (`nl-form`, `nl-email`, `nl-consent`, `nl-turnstile`, `nl-submit`,
+  `nl-status`; kein CSS dabei, die Liste steht in der Einbau-Anleitung). Das E-Mail-Feld zeigt „E-Mail-Adresse“ als
+  Platzhalter und hat einen zugänglichen Namen statt eines sichtbaren Labels.
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.
@@ -60,6 +75,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `tags_none`). Rückweg: Ein älteres Abbild liest das Fach „Darf keinen haben“ als „oder“.
 - Im Entwurf steht, wer die Mail bekommt und wer nicht dabei ist, mit dem Grund (zum Beispiel abgemeldet oder noch
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
+
+### Sicherheit
+
+- Die Stundengrenze für Bestätigungs- und Link-Mails gilt je Kunde (200) und je Absenderadresse (30).
+  Wer sie erreicht, sieht einen Hinweis und kann es später erneut versuchen.
+- Ohne Bestätigungs-Mail brauchen gehostete Anmeldeseiten und eingebettete HTML-Formulare die vorhandene
+  Torwache-Prüfung. Bei PHP kann die vorhandene Turnstile-Prüfung übernehmen. Aktivieren Sie vor einem
+  Update den Schutz für die betroffenen Wege. Der Assistent fragt vor dem Abschalten der Bestätigungs-Mail nach.
 
 ### Geändert
 - Große Importe werden deutlich schneller gelesen. Ein Import nimmt höchstens 400.000 Zeilen und ein ZIP entpackt
@@ -79,6 +102,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
   Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
   Tag-Auswahl schließt Escape zuerst die Vorschlagsliste. Alte Links mit „zustellbar“ zeigen „Zustellbarkeit: …“.
+- Cloudflare Turnstile: Site Key und Secret Key gehören zum Formular und stehen im Formular-Dialog untereinander,
+  benannt wie in Cloudflare. Das Feld „Turnstile-Geheimnis“ in den Einstellungen entfällt; ein dort gespeicherter Wert
+  wird beim Update in jedes Formular mit Sicherheitsprüfung übernommen. `optin_way_save` kennt `turnstile_secret_key`,
+  die PHP-Bibliothek bei `subscribe` und `preregister` den Parameter `form`.
+- Mehrere Formulare auf einer Seite laden die Sicherheitsprüfung (`api.js`) nur einmal, und erst wenn jemand ein Formular
+  benutzt. Zuvor hat jedes Formular sein eigenes Skript und sein eigenes Widget beim Laden der Seite gestartet.
+- Eine Adresse bekommt je Newsletter nur eine Bestätigungs-Mail. Ist sie schon bestätigt, wird ein weiterer Tag ohne
+  Bestätigung gesetzt (Abonnenten bekommen die Info-Mail „Sie sind bereits angemeldet“); läuft schon eine Bestätigung, gilt ein Klick für alles.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
@@ -90,6 +121,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Formular-Code ohne Sicherheitsprüfung enthält nichts mehr zu Cloudflare Turnstile (vorher blieben ein leeres Feld,
+  ein Feldname im PHP-Beispiel und die Klasse `nl-turnstile` im Hinweis stehen). Mit dem Schutz vor automatischen
+  Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.
 - Medien: Bricht „Ersetzen“ oder „Frühere Fassung zurückholen“ ab oder laufen zwei Aufrufe gleichzeitig, bleibt der
   alte oder der neue Stand ganz erhalten; keine Fassung geht mehr verloren. Nach einem Rückweg auf ein älteres Abbild
   stimmen die Dateigrößen beim nächsten Start wieder.

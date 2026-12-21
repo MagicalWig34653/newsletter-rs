@@ -13,6 +13,7 @@ pub mod customer_lifecycle;
 pub mod draft_versions;
 #[cfg(feature = "e2e")]
 pub mod e2e_seed;
+pub mod entries;
 pub mod healthcheck;
 pub mod hilfe;
 pub mod host_routing;

@@ -77,6 +77,27 @@ await card.getByRole('button', { name: 'Schutz speichern' }).click();
 await card.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
 await images(admin, 'settings-on', card);
 
+// ---------------------------------------------------------------- The embed code of a form carries only the protection
+// Card 58A2A8A5: no script, class or site key of Cloudflare Turnstile next to it.
+await admin.goto(`${BASE}/verwaltung/formulare`);
+await admin.getByRole('button', { name: 'Neues Formular' }).click();
+const editor = admin.getByRole('dialog');
+await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Code für „Fußzeile“').waitFor();
+const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup"><\/div>/, 'the widget of the protection');
+assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
+assert.doesNotMatch(protectedCode, /nl-turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
+const instructions = await editor.innerText();
+assert.match(instructions, /nl-check \(Sicherheitsprüfung\)/);
+assert.doesNotMatch(instructions, /turnstile|cloudflare/i);
+await images(admin, 'form-code-protected', editor.getByLabel('Code für die Website'));
+await admin.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await admin.goto(`${BASE}/verwaltung/einstellungen`);
+await card.waitFor();
+
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
 const [, reader] = await newPage();
 await reader.goto(`${BASE}/anmelden`);
