@@ -260,7 +260,8 @@
           <Input id="signup-subject" bind:value={subject} maxlength={200} aria-invalid={fieldErrors.subject ? 'true' : undefined} aria-describedby={fieldErrors.subject ? 'signup-subject-fehler' : undefined} />
         </Field>
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'}
+            htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
         {#if !isPage}

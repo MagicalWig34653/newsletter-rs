@@ -228,6 +228,8 @@ async function changePage(name, title, firstText, image) {
   await h1(p, `Seite „${name}“`);
   assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 0, 'a page offers HTML');
   assert.equal(await p.getByRole('button', { name: 'Test-Mail an mich' }).count(), 0, 'a page offers a test mail');
+  // A page is a page in every word of the editor, not a mail.
+  await p.getByTestId('mail-editor').getByText('In die Seite ziehen oder antippen.').waitFor({ timeout: 5000 });
   await p.getByLabel('Überschrift', { exact: true }).first().fill(title);
   await p.getByTestId("mail-block").first().click();
   await p.locator('#block-text').fill(firstText);
