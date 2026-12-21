@@ -96,6 +96,7 @@ fn mail() -> Mail {
         body: "Guten Tag".into(),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 

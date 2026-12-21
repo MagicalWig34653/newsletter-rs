@@ -1,11 +1,11 @@
-//! Tools for the signup mails (card DD603CB1): the same steps as the page "Anmelde-Mails", through
+//! Tools for the mails and pages to readers (cards DD603CB1, 336C5489): the same steps as the page "Mails an Leser", through
 //! `signup_mails::service`. Each needs the chat right and `newsletter.verwalten`; test mails go only to the
 //! customer's test addresses.
 
 use super::{Ergebnis, Server, text};
 use crate::rechte::Umfang;
-use crate::signup_mails::service::{self, Ctx};
-use crate::signup_mails::{Kind, Template};
+use crate::signup_mails::Kind;
+use crate::signup_mails::service::{self, Ctx, Input};
 use serde_json::{Value, json};
 
 impl Server {
@@ -26,8 +26,12 @@ impl Server {
                     .into(),
             );
         }
-        let kind = Kind::parse(a["kind"].as_str().unwrap_or("confirm"))
-            .ok_or("kind ist confirm oder welcome.")?;
+        let kind = Kind::parse(a["kind"].as_str().unwrap_or("confirm")).ok_or_else(|| {
+            format!(
+                "kind ist eines von: {}.",
+                Kind::ALL.map(Kind::key).join(", ")
+            )
+        })?;
         Ok((self.newsletter_waehlen(u, a).await?, kind))
     }
 
@@ -62,7 +66,7 @@ impl Server {
             .collect();
         Ok((
             format!(
-                "Anmelde-Mails:\n{}\nÄndern: signup_mail_save, dann signup_mail_test, dann signup_mail_publish.",
+                "Mails und Seiten an Leser:\n{}\nÄndern: signup_mail_save, dann signup_mail_test, dann signup_mail_publish.",
                 lines.join("\n")
             ),
             json!({"mails": l}),
@@ -151,10 +155,13 @@ impl Server {
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
-        let t = Template {
+        let t = Input {
             subject: text(a, "subject")?.to_string(),
-            text: text(a, "text")?.to_string(),
+            text: a["text"].as_str().unwrap_or_default().to_string(),
             html: a["html"].as_str().map(str::to_string),
+            blocks: Some(a["blocks"].clone()).filter(|b| !b.is_null()),
+            text_manual: a["blocks"].is_null() || a["text"].is_string(),
+            revision: None,
         };
         let n = self.signup_newsletters(u).await?;
         let v = service::save(
@@ -190,6 +197,27 @@ impl Server {
         user: Option<u64>,
     ) -> Ergebnis {
         let (newsletter, kind) = self.signup_target(a, u).await?;
+        if kind.is_page() {
+            let n = self.signup_newsletters(u).await?;
+            let (v, title) = service::test(
+                &self.signup_ctx(&n),
+                &*self.mailer,
+                newsletter,
+                kind,
+                "",
+                chrono::Utc::now(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            return Ok((
+                format!(
+                    "Vorschau der Seite „{title}“ (so sehen Leser sie, ohne den festen Rahmen):\n\n{}\n\nÜbernehmen \
+                     (signup_mail_publish) erst, wenn die Person die Vorschau gesehen hat und es ausdrücklich will.",
+                    v["preview"]["text"].as_str().unwrap_or_default()
+                ),
+                v,
+            ));
+        }
         if self.pruefadressen.is_empty() {
             return Err(
                 "Keine Prüfadresse eingetragen (in der Verwaltung unter Einstellungen).".into(),
@@ -257,7 +285,12 @@ impl Server {
         )
         .await;
         Ok((
-            "Übernommen: Die nächste Anmeldung bekommt diese Fassung.".into(),
+            if kind.is_page() {
+                "Übernommen: Leser sehen ab sofort diese Fassung der Seite."
+            } else {
+                "Übernommen: Ab sofort geht diese Fassung hinaus."
+            }
+            .into(),
             v,
         ))
     }
@@ -379,7 +412,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": ["confirm", "welcome"], "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“; Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
     let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
     let target = json!({"newsletter": newsletter, "kind": kind, "kunde": customer});
     let with = |extra: Value| {
@@ -392,47 +425,51 @@ pub(super) fn tools() -> Vec<Value> {
     let read = json!({"readOnlyHint": true, "openWorldHint": false});
     let change = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "idempotentHint": true, "openWorldHint": false});
     vec![
-        json!({"name": "signup_mails", "title": "Anmelde-Mails auflisten",
-            "description": "Bestätigungs- und Willkommens-Mail je Newsletter, mit Stand (Standardtext, eigener Text, \
-                            Änderung offen). Tags haben keine eigenen Mails.",
+        json!({"name": "signup_mails", "title": "Mails und Seiten an Leser auflisten",
+            "description": "Je Newsletter Bestätigungs- und Willkommens-Mail, die Systemmail „Neuer Abmelde-Link“ und die \
+                            vier Bestätigungsseiten, mit Stand (Standardtext, eigener Text, Änderung offen). Tags haben \
+                            keine eigenen Mails.",
             "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe alle"}, "kunde": customer}},
             "annotations": read}),
-        json!({"name": "signup_mail_read", "title": "Anmelde-Mail lesen",
-            "description": "Eine Anmelde-Mail: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
+        json!({"name": "signup_mail_read", "title": "Mail oder Seite an Leser lesen",
+            "description": "Eine Mail oder Seite: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
                             Teile, die das Programm immer anhängt.",
             "inputSchema": {"type": "object", "properties": target},
             "annotations": read}),
-        json!({"name": "signup_mail_save", "title": "Anmelde-Mail ändern",
-            "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test und signup_mail_publish. \
-                            Der Bestätigungslink {{confirm_link}} muss im Text (und im HTML) stehen; Abmeldelink, \
-                            Impressum und Datenschutz hängt das Programm selbst an.",
+        json!({"name": "signup_mail_save", "title": "Mail oder Seite an Leser ändern",
+            "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test (bei Seiten: Vorschau) \
+                            und signup_mail_publish. Der Bestätigungslink {{confirm_link}} bzw. der Abmeldelink \
+                            {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
+                            Programm selbst an. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
             "inputSchema": {"type": "object", "properties": with(json!({
-                "subject": {"type": "string", "description": "Betreff, eine Zeile"},
-                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},
-                "html": {"type": "string", "description": "Optional: HTML-Fassung"},
+                "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten die Überschrift"},
+                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
+                "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
+                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image); Pflicht für Seiten", "items": {"type": "object"}},
                 "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
-            })), "required": ["subject", "text"]},
+            })), "required": ["subject"]},
             "annotations": change(false)}),
-        json!({"name": "signup_mail_test", "title": "Test-Mail einer Anmelde-Mail",
-            "description": "Schickt die Änderung (sonst die gültige Fassung) als „[Test] …“ an eine Prüfadresse; ihre Links \
-                            melden niemanden an. Erst danach geht signup_mail_publish.",
+        json!({"name": "signup_mail_test", "title": "Test-Mail oder Vorschau",
+            "description": "Mails: schickt die Änderung (sonst die gültige Fassung) als „[Test] …“ an eine Prüfadresse; \
+                            ihre Links melden niemanden an. Seiten: liefert die Vorschau. Erst danach geht \
+                            signup_mail_publish.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "adresse": {"type": "string", "description": "Eine eingetragene Prüfadresse; ohne Angabe die erste"}
             }))},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}}),
-        json!({"name": "signup_mail_publish", "title": "Anmelde-Mail übernehmen",
-            "description": "Die getestete Änderung gilt ab der nächsten Anmeldung. Nur auf ausdrücklichen Wunsch der Person, \
-                            nachdem sie die Test-Mail gesehen hat.",
+        json!({"name": "signup_mail_publish", "title": "Mail oder Seite übernehmen",
+            "description": "Die getestete Änderung gilt sofort für alle Leser. Nur auf ausdrücklichen Wunsch der Person, \
+                            nachdem sie die Test-Mail bzw. Vorschau gesehen hat.",
             "inputSchema": {"type": "object", "properties": target},
             "annotations": change(false)}),
-        json!({"name": "signup_mail_reset", "title": "Anmelde-Mail auf Standard",
+        json!({"name": "signup_mail_reset", "title": "Mail oder Seite auf Standard",
             "description": "Danach gilt der Standardtext; eigener Text und offene Änderung bleiben unter den früheren \
                             Fassungen (signup_mail_restore). Ohne confirm=true nur die Rückfrage.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: wirklich zurücksetzen"}
             }))},
             "annotations": change(true)}),
-        json!({"name": "signup_mail_restore", "title": "Frühere Fassung einer Anmelde-Mail zurückholen",
+        json!({"name": "signup_mail_restore", "title": "Frühere Fassung einer Mail oder Seite zurückholen",
             "description": "Holt eine frühere Fassung (Nummer aus signup_mail_read, „Frühere Fassungen“) als offene Änderung \
                             zurück; Leser bekommen sie erst nach signup_mail_test und signup_mail_publish. Eine offene \
                             Änderung bleibt unter den früheren Fassungen.",

@@ -209,6 +209,7 @@ impl Server {
             ),
             headers: vec![],
             html: None,
+            inline: vec![],
         };
         self.mailer
             .send(&server, mail)
