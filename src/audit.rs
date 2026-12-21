@@ -149,6 +149,10 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Drafts,
         "Versand als Entwurf übernommen",
     ),
+    ("template.save", Area::Drafts, "Vorlage gespeichert"),
+    ("template.rename", Area::Drafts, "Vorlage umbenannt"),
+    ("template.delete", Area::Drafts, "Vorlage gelöscht"),
+    ("template.use", Area::Drafts, "Entwurf aus Vorlage angelegt"),
     (
         "versand.mailserver",
         Area::Drafts,
@@ -549,6 +553,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "contact_group" => "Empfängergruppe",
         "mailserver" => "Mailserver",
         "media" => "Bild",
+        "template" => "Vorlage",
         "mandant" => "Newsletter",
         "newsletter" => "Newsletter",
         "passkey" => "Passkey",
@@ -567,6 +572,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'form' THEN (SELECT name FROM optin_ways WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'contact_group' THEN (SELECT name FROM contact_groups WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
+    WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";
@@ -584,6 +590,7 @@ fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
         "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
         "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
         "media" => (format!("/media/{id}"), "versand.lesen"),
+        "template" => ("/templates".into(), "versand.lesen"),
         "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
         _ => return None,
     })

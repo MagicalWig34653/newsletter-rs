@@ -684,6 +684,45 @@ pub fn content(
     })
 }
 
+impl crate::store::Store {
+    /// Blocks of a campaign (JSON) and whether its text is the person's own.
+    pub async fn campaign_blocks(
+        &self,
+        id: u64,
+    ) -> Result<(Option<String>, bool), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        let row: Option<(Option<String>, bool)> = sqlx::query_as(
+            "SELECT blocks, text_manual FROM campaigns WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        row.ok_or(crate::store::StoreError::NotFound)
+    }
+
+    /// Stores the blocks next to the HTML built from them; called right after saving subject, text and HTML.
+    pub async fn set_campaign_blocks(
+        &self,
+        id: u64,
+        blocks: Option<&str>,
+        text_manual: bool,
+    ) -> Result<(), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET blocks = ?, text_manual = ? \
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')",
+        )
+        .bind(blocks)
+        .bind(text_manual)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

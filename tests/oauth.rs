@@ -568,6 +568,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "campaign_list".to_string(),
             "check_draft".to_string(),
             "contacts".to_string(),
+            "draft_read".to_string(),
             "groups".to_string(),
             "interessenten".to_string(),
             "mail_server_check".to_string(),
@@ -585,7 +586,8 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
-            "tags".to_string()
+            "tags".to_string(),
+            "template_list".to_string()
         ]
     );
     let r = e

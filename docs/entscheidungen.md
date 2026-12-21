@@ -2207,7 +2207,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
   eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
 - **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
-  Migration 0058, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Migration 0060, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
   Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
   MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
   Der Umschalter zeigt die Gruppen als Überschriften.
@@ -2447,3 +2447,18 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
+
+## 2026-12-21 – Entwurf als Vorlage speichern (Karte 40418E4C)
+- **Vorlagen gehören zu einem Newsletter** (`mail_templates`, Name je Newsletter einmalig, Löschen des Newsletters oder
+  Kunden nimmt sie mit). Eine Vorlage hat Bausteine (oder eingefügtes HTML) und Text, einen Betreff als Vorschlag, aber
+  keine Empfänger und keinen Versandstand.
+- **Anlegen nur an einer Stelle:** „Als Vorlage speichern“ im Entwurf; „Aus Vorlage“ nur unter „Entwürfe“. Der Menüpunkt
+  „Vorlagen“ verwaltet (ansehen, umbenennen, löschen), er legt nichts an: kein zweiter Weg.
+- **Rechte:** ansehen mit „Versand ansehen“, alles andere mit „Versand bearbeiten“, je Newsletter im Umfang der Person.
+  Protokoll: `template.save`, `template.rename`, `template.delete`, `template.use`.
+- **Bausteine werden mit dem Entwurf gespeichert** (`campaigns.blocks`, `text_manual`), über Oberfläche und Assistent
+  gleich; „Entwurf kopieren“ nimmt sie mit. Der Entwurf mit Bausteinen zeigt die Vorschau im Editor selbst, nicht in
+  einer zweiten Spalte.
+- **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
+  Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
+- **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
