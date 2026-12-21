@@ -26,6 +26,19 @@ impl Server {
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(message)?;
         let (blocks, text_manual) = self.store.campaign_blocks(id).await.map_err(message)?;
+        // A mail without blocks lists its places by name for draft_text_replace (also two equal passages).
+        let places = match (&blocks, c.body_html.as_deref()) {
+            (None, Some(html)) if !html.trim().is_empty() => Value::from(
+                crate::text_edit::named_places(html)
+                    .into_iter()
+                    .map(|p| {
+                        let kind = if p.link { "link" } else { "text" };
+                        json!({"place": p.name, kind: p.value})
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            _ => Value::Null,
+        };
         Ok((
             format!("Newsletter {id} „{}“.", c.subject),
             json!({
@@ -34,6 +47,7 @@ impl Server {
                 "text": c.body_text,
                 "html": c.body_html,
                 "blocks": blocks.and_then(|b| serde_json::from_str::<Value>(&b).ok()),
+                "places": places,
                 "text_manual": text_manual,
                 "status": c.status,
             }),

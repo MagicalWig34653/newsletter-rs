@@ -73,6 +73,15 @@ pub enum Block {
         #[serde(default)]
         align: Align,
     },
+    /// "Zwei Spalten": an image from "Medien" beside a text; the image is on the left unless `image_right`.
+    Columns {
+        media: u64,
+        #[serde(default)]
+        embed: bool,
+        text: String,
+        #[serde(default)]
+        image_right: bool,
+    },
     /// A part of a pasted mail kept as it was, because converting found no block for it for sure.
     Html {
         html: String,
@@ -127,7 +136,7 @@ pub fn media_ids(blocks: &[Block]) -> Vec<u64> {
     let mut ids: Vec<u64> = blocks
         .iter()
         .filter_map(|b| match b {
-            Block::Image { media, .. } => Some(*media),
+            Block::Image { media, .. } | Block::Columns { media, .. } => Some(*media),
             _ => None,
         })
         .collect();
@@ -142,6 +151,9 @@ pub fn embedded<'a>(blocks: &[Block], ctx: &'a Context) -> Vec<&'a ImageRef> {
         .iter()
         .filter_map(|b| match b {
             Block::Image {
+                media, embed: true, ..
+            }
+            | Block::Columns {
                 media, embed: true, ..
             } => Some(*media),
             _ => None,
@@ -163,7 +175,7 @@ pub fn images_without_description(blocks: &[Block], ctx: &Context) -> Vec<usize>
         .iter()
         .enumerate()
         .filter_map(|(i, b)| match b {
-            Block::Image { media, .. } => ctx
+            Block::Image { media, .. } | Block::Columns { media, .. } => ctx
                 .images
                 .get(media)
                 .filter(|r| r.alt.trim().is_empty())
@@ -204,6 +216,7 @@ impl Block {
             Block::Divider => "Trennlinie",
             Block::Spacer { .. } => "Abstand",
             Block::Image { .. } => "Bild",
+            Block::Columns { .. } => "Zwei Spalten",
             Block::Html { .. } => "HTML-Stück",
         }
     }
@@ -259,6 +272,29 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
                 if !link.trim().is_empty() && !link_ok(link.trim()) {
                     return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
+            Block::Columns { media, text, .. } => {
+                if *media == 0 {
+                    return fail("Bitte ein Bild wählen.");
+                }
+                if !ctx.images.contains_key(media) {
+                    return fail(
+                        "Dieses Bild gibt es unter „Medien“ nicht (mehr). Bitte ein Bild wählen.",
+                    );
+                }
+                if text.trim().is_empty() {
+                    return fail("Bitte einen Text eintragen.");
+                }
+                if text.chars().count() > MAX_TEXT {
+                    return fail(&format!("Höchstens {MAX_TEXT} Zeichen."));
+                }
+                for (_, url) in links(text) {
+                    if !link_ok(&url) {
+                        return fail(&format!(
+                            "Der Link „{url}“ muss mit https://, http:// oder mailto: beginnen."
+                        ));
+                    }
                 }
             }
             Block::Html { html } => {
@@ -396,6 +432,43 @@ fn block_html(b: &Block, ctx: &Context) -> String {
                 "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
                  style=\"margin:0 0 16px\"><tr><td align=\"{}\">{inner}</td></tr></table>\n",
                 align_css(*align)
+            )
+        }
+        Block::Columns {
+            media,
+            embed,
+            text,
+            image_right,
+        } => {
+            let Some(r) = ctx.images.get(media) else {
+                return String::new();
+            };
+            let src = if *embed {
+                format!("cid:{}", r.cid())
+            } else {
+                crate::hilfe::html_escape(&r.link)
+            };
+            // Half the inner width of the mail, less the gap between the columns.
+            let w = r.width.clamp(1, 256);
+            let h = (u64::from(r.height) * u64::from(w) / u64::from(r.width.max(1))) as u32;
+            let image = format!(
+                "<td width=\"50%\" valign=\"top\" style=\"padding:0 12px 0 0\">\
+                 <img src=\"{src}\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
+                 style=\"display:block;width:100%;max-width:{w}px;height:auto;border:0\"></td>",
+                crate::hilfe::html_escape(&r.alt)
+            );
+            let words = format!(
+                "<td width=\"50%\" valign=\"top\" style=\"padding:0 0 0 12px\">\n{}</td>",
+                paragraphs_html(text, accent, "")
+            );
+            let (first, second) = if *image_right {
+                (words, image)
+            } else {
+                (image, words)
+            };
+            format!(
+                "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" \
+                 style=\"margin:0 0 16px\"><tr>{first}{second}</tr></table>\n"
             )
         }
         Block::Html { html } => format!("{}\n", html.trim()),
@@ -596,6 +669,31 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 };
                 format!("<p class=\"page-figure{}\">{inner}</p>\n", center(*align))
             }
+            Block::Columns {
+                media,
+                text,
+                image_right,
+                ..
+            } => {
+                let Some(r) = ctx.images.get(media) else {
+                    continue;
+                };
+                let img = format!(
+                    "<p class=\"page-figure\"><img class=\"page-image\" src=\"{}\" alt=\"{}\" width=\"{}\" \
+                     height=\"{}\"></p>",
+                    esc(&r.link),
+                    esc(&r.alt),
+                    r.width,
+                    r.height
+                );
+                let words = page_paragraphs(text, "");
+                let (first, second) = if *image_right {
+                    (words, img)
+                } else {
+                    (img, words)
+                };
+                format!("<div class=\"page-columns\">{first}{second}</div>\n")
+            }
             // A piece of a pasted mail: on a page only its visible words, never its markup (the page allows no
             // inline styles, and a public page takes no foreign HTML).
             Block::Html { html } => crate::html_read::plain_text(&crate::html_read::parse(html))
@@ -659,7 +757,7 @@ pub fn render_text(blocks: &[Block]) -> String {
         .iter()
         .filter_map(|b| match b {
             Block::Heading { text, .. } => Some(inline_text(text.trim())),
-            Block::Text { text, .. } | Block::Note { text } => Some(
+            Block::Text { text, .. } | Block::Note { text } | Block::Columns { text, .. } => Some(
                 split_paragraphs(text)
                     .iter()
                     .map(|p| p.lines().map(inline_text).collect::<Vec<_>>().join("\n"))

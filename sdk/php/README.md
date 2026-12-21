@@ -6,7 +6,8 @@ Newsletter-System weiter. Der Leser sieht die Adresse des Newsletter-Systems nie
 - **Schlüssel:** Jede Anfrage ist mit einem gemeinsamen Schlüssel signiert (HMAC-SHA256 über Zeit und Inhalt).
 - **Leser-IP:** Die IP des Lesers geht mit. Das Newsletter-System drosselt mit ihr und speichert sie als
   Einwilligungsnachweis, nicht die des Website-Servers.
-- **Turnstile:** Das Formular zeigt das Turnstile-Widget; das Newsletter-System prüft die Antwort selbst.
+- **Sicherheitsprüfung:** Ist am Formular Cloudflare Turnstile oder der Schutz vor automatischen Anmeldungen an, zeigt
+  das Formular dessen Widget; das Newsletter-System prüft die Antwort selbst. Ohne Prüfung gibt es nichts davon.
 - Danach Double-Opt-in: Der Leser bekommt eine Mail mit Bestätigungs-Link.
 
 PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
@@ -14,8 +15,12 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 ## Einrichten
 
 1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
-   Schlüsseldatei erzeugen. Für `subscribe` und `preregister` zusätzlich unter „Einstellungen“ das
-   Turnstile-Geheimnis (geheimer Schlüssel des Turnstile-Widgets) eintragen.
+   Schlüsseldatei erzeugen. Turnstile gehört zum Formular: Site Key und Secret Key des Widgets tragen Sie unter
+   „Formulare“ am jeweiligen Formular ein (in Cloudflare unter Turnstile beim Widget). `submitForm` prüft mit dem
+   Secret Key des Formulars; `subscribe` und `preregister` tun das, wenn Sie als letzten Parameter `form` die
+   Kennung des Formulars übergeben, sonst mit dem früheren, für den ganzen Kunden gespeicherten Schlüssel.
+   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer das Geheimnis für diese beiden
+   Aufrufe ändern will, muss die Kennung des Formulars mitgeben und dessen Secret Key ändern.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
 
@@ -46,7 +51,7 @@ try {
     $e = $client->subscribe(
         (string)($_POST['email'] ?? ''),
         isset($_POST['consent']),
-        (string)($_POST['cf-turnstile-response'] ?? ''),
+        (string)($_POST['cf-turnstile-response'] ?? ''),   // nur mit Turnstile; sonst ''
         source: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
     );
@@ -82,8 +87,11 @@ In einem bestehenden PHP-Handler können Sie denselben Aufruf verwenden. Die For
 Code-Dialog. Geben Sie den auf Ihrer Seite angezeigten Einwilligungstext mit:
 
 ```php
-$result = $client->submitForm($formId, $email, $consent, $consentText, $turnstile, $honeypot);
+$result = $client->submitForm($formId, $email, $consent, $consentText, $answer, $honeypot);
 ```
+
+`$answer` ist die Antwort der Sicherheitsprüfung des Formulars; aus welchem Formularfeld sie kommt, zeigt die Datei
+im Code-Dialog. Hat das Formular keine Prüfung, übergeben Sie `''`.
 
 `ok` zeigt einen angenommenen Eintrag an. `immediate` ist bei einem Formular ohne Bestätigungs-Mail
 wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf der Website. Stellen Sie
@@ -103,7 +111,7 @@ $e = $client->preregister(
     (string)($_POST['email'] ?? ''),
     isset($_POST['consent']),
     'CONSENT_VERSION',                    // Version der angezeigten Einwilligung
-    (string)($_POST['cf-turnstile-response'] ?? ''),
+    (string)($_POST['cf-turnstile-response'] ?? ''),   // nur mit Turnstile; sonst ''
     consentText: 'CONSENT_TEXT',   // der angezeigte Wortlaut
     source: 'website',
     honeypot: (string)($_POST['website'] ?? ''),
@@ -152,12 +160,12 @@ Alle Ausnahmen erben von `NewsletterException`.
 ## Protokoll
 
 `POST <Adresse>/api/website/subscribe` mit JSON
-`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"newsletter"`) und den Kopfzeilen
+`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"newsletter"` und `"form"`) und den Kopfzeilen
 `X-Newsletter-Time: <Unix-Sekunden>` und `X-Newsletter-Signature: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 
 Vormerken: `POST <Adresse>/api/website/preregister` mit JSON `{"tag", "email", "consent",
-"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` und denselben
+"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"form"`) und denselben
 Kopfzeilen.
 
 Antworten: `{"result": "accepted", "immediate": …}`, bei Ablehnung `{"error": …, "field": …}`.

@@ -186,8 +186,8 @@ pub fn campaign_mail(
             })
             .collect();
         let fuss = format!(
-            "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
+            "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
+             <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
             crate::hilfe::html_escape(&reason),
             crate::hilfe::html_escape(&link),
             crate::hilfe::html_escape(&label)
@@ -722,6 +722,13 @@ mod tests {
         );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(html.contains("<p>Hallo &amp; willkommen</p>"), "{html}");
+        // The footer has the mail's sans-serif type and stands under the 600 px mail, not at the left edge.
+        assert!(
+            html.contains(
+                "<p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">"
+            ),
+            "{html}"
+        );
         assert!(
             html.contains("href=\"https://n.example.test/abmelden?token=t\""),
             "{html}"

@@ -157,7 +157,6 @@ pub struct Angaben {
     pub rueckmeldung_an: Option<String>,
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
-    pub turnstile_secret: Option<String>,
     /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
     pub bestaetigungsmail: Option<bool>,
     pub signup_page: Option<bool>,
@@ -183,7 +182,6 @@ impl Angaben {
             (&mut self.einleitung, "Einleitung", MAX_TEXT),
             (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
             (&mut self.thema, "Thema", MAX_TEXT),
-            (&mut self.turnstile_secret, "Turnstile-Geheimnis", 200),
         ] {
             let Some(v) = feld else { continue };
             *v = v.trim().to_string();
@@ -464,7 +462,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 11] = [
+    let spalten: [(&str, &str, Option<String>); 10] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -483,18 +481,13 @@ pub async fn angaben_setzen_via(
             "Website-Schlüssel",
             geheim(&a.website_schluessel),
         ),
-        (
-            "turnstile_secret",
-            "Turnstile-Geheimnis",
-            geheim(&a.turnstile_secret),
-        ),
     ];
     let mut tx = st.pool().begin().await?;
     let mut geaendert = Vec::new();
     for (spalte, name, wert) in spalten {
         let Some(wert) = wert else { continue };
         // Wer die Website-Anbindung hier pflegt, den überschreibt die Umgebung nie mehr.
-        if matches!(spalte, "website_schluessel" | "turnstile_secret") {
+        if spalte == "website_schluessel" {
             sqlx::query(
                 "UPDATE mandanten SET website_uebernommen = COALESCE(website_uebernommen, ?) WHERE id = ?",
             )
@@ -503,12 +496,21 @@ pub async fn angaben_setzen_via(
             .execute(&mut *tx)
             .await?;
         }
+        let clears = wert.is_empty();
         let q = format!("UPDATE mandanten SET {spalte} = NULLIF(?, '') WHERE id = ?");
         sqlx::query(sqlx::AssertSqlSafe(q))
             .bind(wert)
             .bind(st.mandant())
             .execute(&mut *tx)
             .await?;
+        // Removing the connection also removes the customer-wide Turnstile secret of the earlier setup; the
+        // secret keys of the forms belong to the forms.
+        if spalte == "website_schluessel" && clears {
+            sqlx::query("UPDATE mandanten SET turnstile_secret = NULL WHERE id = ?")
+                .bind(st.mandant())
+                .execute(&mut *tx)
+                .await?;
+        }
         geaendert.push(name);
     }
     if let Some(on) = a.signup_page {
@@ -566,6 +568,8 @@ pub async fn schluessel_wechseln(
         // Je Newsletter eine eigene Website-Anbindung (Kopie von „Newsletter 1“, später eigene Werte).
         ("newsletters", "website_schluessel"),
         ("newsletters", "turnstile_secret"),
+        // The secret key of each form.
+        ("optin_ways", "turnstile_secret"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"

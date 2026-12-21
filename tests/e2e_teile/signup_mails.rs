@@ -247,7 +247,7 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
         "{list}"
     );
 
-    // An opt-in way of this tag still sends the standard mail with the fixed footer.
+    // An opt-in way of this tag sends the newsletter's confirmation with the fixed footer; the tag has no mail.
     let way = app
         .ok_post(
             &chef,
@@ -274,12 +274,15 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
         .await;
     assert_eq!(r.status(), 200);
     let mail = app
-        .mail_text(&app.mail_id(&reader, "Bitte bestätigen: Herbstkurs").await)
+        .mail_text(
+            &app.mail_id(&reader, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+                .await,
+        )
         .await
         .replace("\r\n", "\n");
-    assert!(mail.contains("„Herbstkurs“"), "{mail}");
     assert!(mail.contains("\n-- \nSie erhalten diese E-Mail"), "{mail}");
-    assert!(!link(&mail, "/vormerkung/abmelden").is_empty(), "{mail}");
+    assert!(!link(&mail, "/bestaetigen").is_empty(), "{mail}");
+    assert!(!mail.contains("/vormerkung/"), "{mail}");
 }
 
 #[tokio::test]
@@ -529,7 +532,11 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
         .await;
     assert_eq!(status, 200, "{v}");
     let mut mcp = app.mcp(&[]);
-    let (err, text, _) = mcp.werkzeug("newsletter_aendern", json!({"bestaetigungsmail": false}));
+    let mut args = json!({"bestaetigungsmail": false});
+    let (err, text, confirmation) = mcp.werkzeug("newsletter_aendern", args.clone());
+    assert!(!err && confirmation["changed"] == false, "{text}");
+    args["confirmation_code"] = confirmation["confirmation_code"].clone();
+    let (err, text, _) = mcp.werkzeug("newsletter_aendern", args);
     assert!(!err, "{text}");
     let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
     assert_eq!(v["missing_legal"], json!(["Datenschutzerklärung"]), "{v}");

@@ -311,23 +311,16 @@ async fn cd_two_customers_with_own_addresses() {
         let id = app.mail_id(email, "Bitte bestätigen").await;
         without_system_address(&app, &id).await;
         let text = app.mail_text(&id).await;
-        let confirm = link(&text, "/vormerkung/bestaetigen");
+        // A tag has no confirmation of its own: the one mail is the newsletter's, on the form's address.
+        let confirm = link(&text, "/bestaetigen");
         assert!(
-            confirm.starts_with(&format!(
-                "https://{confirm_host}/vormerkung/bestaetigen?token="
-            )),
+            confirm.starts_with(&format!("https://{confirm_host}/bestaetigen?token=")),
             "{confirm}"
-        );
-        // Unsubscribe links always use the customer's default address.
-        let leave = link(&text, "/vormerkung/abmelden");
-        assert!(
-            leave.starts_with(&format!("https://{PRAXIS_HOST}/vormerkung/abmelden?token=")),
-            "{leave}"
         );
         let r = app
             .host_post_json(
                 confirm_host,
-                "/api/interesse/bestaetigen",
+                "/api/bestaetigen",
                 json!({"token": token(&confirm)}),
             )
             .await;
@@ -468,15 +461,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
     app.store_website_key(verein, KEY_VEREIN).await;
-    let (s, a) = app
-        .k_post(
-            &chef,
-            verein,
-            "einstellungen",
-            json!({"turnstile_secret": "turnstile-geheim"}),
-        )
-        .await;
-    assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     let reader = unique("seite");
     let l = app.signup_link(&reader).await;
@@ -589,12 +574,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
     // Removing the connection stays possible.
     let (s, a) = app
-        .k_post(
-            &chef,
-            1,
-            "einstellungen",
-            json!({"website_schluessel": "", "turnstile_secret": ""}),
-        )
+        .k_post(&chef, 1, "einstellungen", json!({"website_schluessel": ""}))
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, _) = app
@@ -923,7 +903,7 @@ async fn cd_form_confirms_on_the_website_page() {
     let id = app.mail_id(&email, "Bitte bestätigen").await;
     let confirm = link_on(&app.mail_text(&id).await, &site.url);
     assert!(
-        confirm.starts_with(&format!("{}?action=preregister-confirm&token=", site.url)),
+        confirm.starts_with(&format!("{}?action=confirm&token=", site.url)),
         "{confirm}"
     );
 

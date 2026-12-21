@@ -415,6 +415,59 @@ pub fn replace_in_text(plain: &str, old: &str, new: &str) -> Option<String> {
     Some(out)
 }
 
+/// One place of a mail under its name, as the assistant reads it: `t0`, `t1`, … for texts and `l0`, … for link
+/// targets, numbered in document order like the marks in the administration.
+#[derive(Debug, PartialEq)]
+pub struct Named {
+    pub name: String,
+    pub link: bool,
+    /// The text as a reader sees it (whitespace as one space), or the link address.
+    pub value: String,
+}
+
+/// Every place of a mail under its name.
+pub fn named_places(html: &str) -> Vec<Named> {
+    let places = read(html);
+    let texts = places.texts.iter().enumerate().map(|(i, r)| Named {
+        name: format!("t{i}"),
+        link: false,
+        value: collapse(&text_of(html, r)),
+    });
+    let links = places.links.iter().enumerate().map(|(i, l)| Named {
+        name: format!("l{i}"),
+        link: true,
+        value: decode(&html[l.value.clone()]).trim().to_string(),
+    });
+    texts.chain(links).collect()
+}
+
+/// Changes the place with this name; returns the mail and the place's former value.
+pub fn replace_named(html: &str, name: &str, new: &str) -> Result<(String, Named), String> {
+    let unknown =
+        || format!("Eine Stelle „{name}“ hat die Mail nicht; die Stellen nennt draft_read.");
+    let place = named_places(html)
+        .into_iter()
+        .find(|p| p.name == name)
+        .ok_or_else(unknown)?;
+    let index = name[1..].parse().map_err(|_| unknown())?;
+    let change = vec![Change {
+        index,
+        value: new.to_string(),
+    }];
+    let changes = if place.link {
+        Changes {
+            links: change,
+            ..Default::default()
+        }
+    } else {
+        Changes {
+            texts: change,
+            ..Default::default()
+        }
+    };
+    Ok((apply(html, &changes)?, place))
+}
+
 /// The text of a place as a reader sees it (entities decoded).
 pub fn text_of(html: &str, range: &Range<usize>) -> String {
     decode(&html[range.clone()])
@@ -740,5 +793,33 @@ mod tests {
         );
         assert!(replace_in_text("neu und neu", "neu", "alt").is_none());
         assert!(replace_in_text("nichts", "neu", "alt").is_none());
+    }
+
+    #[test]
+    fn named_places_change_one_of_two_equal_texts() {
+        let html = "<p><a href=\"https://example.test/a\">Mehr</a></p>\n<p><a href=https://example.test/b>Mehr</a></p>";
+        let names: Vec<(String, String)> = named_places(html)
+            .into_iter()
+            .map(|p| (p.name, p.value))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("t0".into(), "Mehr".into()),
+                ("t1".into(), "Mehr".into()),
+                ("l0".into(), "https://example.test/a".into()),
+                ("l1".into(), "https://example.test/b".into()),
+            ]
+        );
+        let (out, old) = replace_named(html, "t1", "Weiter & <mehr>").unwrap();
+        assert_eq!(old.value, "Mehr");
+        let (out, _) = replace_named(&out, "l1", "https://example.test/c").unwrap();
+        assert_eq!(
+            out,
+            "<p><a href=\"https://example.test/a\">Mehr</a></p>\n<p><a href=\"https://example.test/c\">Weiter &amp; &lt;mehr&gt;</a></p>"
+        );
+        assert!(replace_named(html, "l0", "javascript:alert(1)").is_err());
+        assert!(replace_named(html, "t2", "x").unwrap_err().contains("t2"));
+        assert!(replace_named(html, "t01", "x").is_err());
     }
 }

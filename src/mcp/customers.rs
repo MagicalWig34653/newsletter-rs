@@ -304,6 +304,10 @@ impl Server {
                 .map(|on| format!("Anmeldeseite: {}", if on { "an" } else { "aus" })),
         )
         .collect();
+        let mut sensitive = sensitive;
+        if input.bestaetigungsmail == Some(false) {
+            sensitive.push(super::MAIL_OFF_WARNING.into());
+        }
         let customer = self.store.kunde().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));
