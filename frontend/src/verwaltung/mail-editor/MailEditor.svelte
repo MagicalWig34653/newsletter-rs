@@ -297,7 +297,7 @@
               <li>
                 <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
                   <span class="text-sm font-medium">{k.label}</span>
-                  <span class="hidden text-xs text-muted-foreground lg:block">{k.hint}</span>
+                  <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
                 </button>
               </li>
             {/each}
