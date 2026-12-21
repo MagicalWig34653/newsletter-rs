@@ -18,6 +18,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
+  import SaveTemplate from '../SaveTemplate.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
   import MailEditor from '../mail-editor/MailEditor.svelte';
@@ -84,6 +85,9 @@
     autosave.reset();
     app.meldung = deletionMessage(result);
     geheZu('/drafts');
+  }
+  function templateSaved(name: string) {
+    note = `Als Vorlage „${name}“ gespeichert. Unter „Entwürfe“ legt „Aus Vorlage“ daraus neue Entwürfe an.`;
   }
   const audienceChanged = $derived(!resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
@@ -379,6 +383,9 @@
           <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline underline-offset-4 hover:text-foreground" onclick={() => (versionsOpen = true)}>Frühere Fassungen</button>
         {/if}
         {#if d && !neu}<ObjectHistory linkOnly={editable} type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
+        {#if d && !neu && !resume && !fullscreen && editable}
+          <span class="ml-auto"><SaveTemplate campaign={d.versand.id} suggestion={d.versand.betreff} disabled={pending} ondone={templateSaved} /></span>
+        {/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">

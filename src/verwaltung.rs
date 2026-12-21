@@ -243,6 +243,23 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/mail-blocks/render",
             post(mail_editor::render),
         )
+        .route(
+            "/verwaltung/api/templates",
+            get(templates::list).post(templates::save),
+        )
+        .route("/verwaltung/api/templates/{id}", post(templates::rename))
+        .route(
+            "/verwaltung/api/templates/{id}/delete",
+            post(templates::delete),
+        )
+        .route(
+            "/verwaltung/api/templates/{id}/draft",
+            post(templates::create_draft),
+        )
+        .route(
+            "/verwaltung/api/templates/{id}/preview",
+            get(templates::preview),
+        )
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
@@ -685,6 +702,7 @@ mod media;
 mod people;
 mod signup_mails;
 mod tags;
+mod templates;
 mod ways;
 pub(crate) use ways::way_with_snippet;
 

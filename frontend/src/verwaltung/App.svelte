@@ -20,6 +20,7 @@
   import SignupMail from './seiten/SignupMail.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
   import DraftEditor from './seiten/DraftEditor.svelte';
+  import Templates from './seiten/Templates.svelte';
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
   import AlterVersandLink from './seiten/AlterVersandLink.svelte';
@@ -96,6 +97,8 @@
         {#if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
       {:else if bereich.id === 'entwuerfe'}
         {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
+      {:else if bereich.id === 'vorlagen'}
+        <Templates />
       {:else if bereich.id === 'versaende'}
         {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'media'}

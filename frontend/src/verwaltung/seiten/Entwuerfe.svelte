@@ -10,6 +10,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import PickTemplate from '../PickTemplate.svelte';
   import SelectableCard from '../SelectableCard.svelte';
   import SelectionBar from '../SelectionBar.svelte';
   import { Selection } from '../selection.svelte';
@@ -72,6 +73,7 @@
 <Kopf titel="Entwürfe" text="Newsletter schreiben, in der Vorschau ansehen, Test-Mail schicken und freigeben. Nach der Freigabe steht er unter „Versände“.">
   {#snippet aktionen()}
     {#if app.darf('versand.bearbeiten')}
+      <PickTemplate />
       <Button href={href('/drafts/neu')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
     {/if}
   {/snippet}

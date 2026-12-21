@@ -47,6 +47,8 @@ mod reader_pages;
 mod signup_mails;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
+#[path = "e2e_teile/templates.rs"]
+mod templates;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);

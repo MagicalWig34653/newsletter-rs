@@ -115,7 +115,6 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
     match werkzeug {
         "bericht"
         | "check_draft"
-        | "draft_read"
         | "draft_versions"
         | "newsletter_liste"
         | "kunden"
@@ -136,7 +135,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_get"
         | "audit_log"
         | "signup_mails"
-        | "signup_mail_read" => Some("assistent.lesen"),
+        | "signup_mail_read"
+        | "draft_read"
+        | "template_list" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -178,6 +179,10 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_copy"
         | "draft_version_restore"
         | "draft_delete"
+        | "template_save"
+        | "template_rename"
+        | "template_delete"
+        | "draft_create_from_template"
         | "contact_delete"
         | "mail_server_default"
         | "mail_server_test"
@@ -199,8 +204,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "draft_read" | "draft_versions"
-        | "media_list" | "media_get" => Some("versand.lesen"),
+        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get"
+        | "draft_read" | "draft_versions" | "template_list" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
@@ -215,7 +220,11 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_delete"
         | "draft_copy"
         | "draft_version_restore"
-        | "draft_delete" => Some("versand.bearbeiten"),
+        | "draft_delete"
+        | "template_save"
+        | "template_rename"
+        | "template_delete"
+        | "draft_create_from_template" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
@@ -269,6 +278,7 @@ mod people;
 mod signup_mails;
 mod signup_protection;
 mod tags;
+mod templates;
 
 /// Way of the address in mails as the assistant names it.
 fn link_mode(m: &Mandant) -> &str {
@@ -620,6 +630,11 @@ impl Server {
             "draft_copy",
             "audit_log",
             "draft_delete",
+            "template_save",
+            "template_list",
+            "template_rename",
+            "template_delete",
+            "draft_create_from_template",
             "contact_delete",
         ];
         let customer = if english.contains(&name)
@@ -646,6 +661,12 @@ impl Server {
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
+            "draft_read" => s.draft_read(args, &u).await,
+            "template_save" => s.template_save(args, &u, user).await,
+            "template_list" => s.template_list(&u).await,
+            "template_rename" => s.template_rename(args, &u, user).await,
+            "template_delete" => s.template_delete(args, &u, user).await,
+            "draft_create_from_template" => s.draft_create_from_template(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -653,7 +674,6 @@ impl Server {
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
-            "draft_read" => s.draft_read(args, &u).await,
             "draft_versions" => s.draft_versions(args, &u).await,
             "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
             "newsletter_liste" => s.liste(args, &u).await,
@@ -905,14 +925,24 @@ impl Server {
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
+                self.store
+                    .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+                    .await
+                    .map_err(|e| meldung(e, id))?;
                 id
             }
             None => {
                 let newsletter = self.newsletter_waehlen(umfang, a).await?;
-                self.store
+                let id = self
+                    .store
                     .create_campaign_fuer(betreff, inhalt, html, newsletter, chrono::Utc::now())
                     .await
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+                self.store
+                    .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+                    .await
+                    .map_err(|e| meldung(e, id))?;
+                id
             }
         };
         self.store
@@ -1023,40 +1053,6 @@ impl Server {
                 c.subject
             ),
             json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
-        ))
-    }
-
-    /// One draft as the administration shows it: subject, blocks or HTML, text version.
-    async fn draft_read(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
-        let id = nummer(a, "id")?;
-        self.versand_pruefen(id, a, umfang).await?;
-        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
-        let (blocks, text_manual) = self
-            .store
-            .campaign_blocks(id)
-            .await
-            .map_err(|e| meldung(e, id))?;
-        let blocks = blocks
-            .and_then(|b| serde_json::from_str::<Value>(&b).ok())
-            .unwrap_or(Value::Null);
-        let kind = if !blocks.is_null() {
-            format!("{} Bausteinen", blocks.as_array().map_or(0, Vec::len))
-        } else if c.body_html.is_some() {
-            "eingefügtem HTML".into()
-        } else {
-            "reinem Text".into()
-        };
-        Ok((
-            format!("Entwurf {id} „{}“ aus {kind}.", c.subject),
-            json!({
-                "id": id,
-                "betreff": c.subject,
-                "status": c.status,
-                "blocks": blocks,
-                "html": c.body_html,
-                "text": c.body_text,
-                "text_manual": text_manual,
-            }),
         ))
     }
 
@@ -1539,14 +1535,6 @@ fn werkzeuge() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
-            "name": "draft_read",
-            "title": "Entwurf lesen",
-            "description": "Liest einen Entwurf: Betreff, Bausteine (blocks, wenn er im Baukasten gestaltet ist) oder HTML, \
-                            Textfassung und ob sie selbst geschrieben ist. Ändert nichts.",
-            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
-        },
-        {
             "name": "draft_versions",
             "title": "Frühere Fassungen",
             "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
@@ -1565,6 +1553,13 @@ fn werkzeuge() -> Value {
                 "version": {"type": "integer", "description": "Nummer der Fassung aus draft_versions"}
             }, "required": ["id", "version"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_read",
+            "title": "Entwurf lesen",
+            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
             "name": "test_mail_senden",
@@ -1706,6 +1701,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(templates::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(signup_mails::tools());
