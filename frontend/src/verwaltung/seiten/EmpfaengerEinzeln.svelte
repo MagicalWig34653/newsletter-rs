@@ -286,8 +286,7 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
             <li class="text-sm [overflow-wrap:anywhere]">
-              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? (v.einwilligung_version === 'staff' ? 'ohne Bestätigung zugeordnet' : 'ohne Bestätigungs-Mail eingetragen') : 'noch nicht bestätigt'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
-              <p class="mt-1 mb-0 text-xs text-muted-foreground">Eingetragen am {zeit(v.signup_at)}</p>
+              <p class="m-0"><strong>{v.tag_name}</strong> · {v.confirmed_at ? `bestätigt am ${zeit(v.confirmed_at)}` : v.ohne_bestaetigung ? (v.einwilligung_version === 'staff' ? 'ohne Bestätigung zugeordnet' : 'ohne Bestätigungs-Mail eingetragen') : 'wartet auf die Bestätigung der Anmeldung'}{v.widerrufen_at ? ` · ausgetragen am ${zeit(v.widerrufen_at)}` : ''}</p>
               {#if !v.einwilligung_version.startsWith('weg-') && v.einwilligung_version !== 'staff'}<p class="m-0 text-xs text-muted-foreground">Fassung der Einwilligung: {v.einwilligung_version}</p>{/if}
               {#if v.einwilligung_text}<p class="m-0 text-xs text-muted-foreground">Wortlaut: {v.einwilligung_text}</p>{/if}
             </li>

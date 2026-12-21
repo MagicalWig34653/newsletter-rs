@@ -2481,6 +2481,38 @@ async fn an_address_gets_one_confirmation_mail_across_forms_and_tags() {
     assert_eq!(tags_of(c.id).await, ["Fest"]);
 }
 
+/// Card 2C527233: links from tag confirmation mails sent before the change keep working.
+#[tokio::test]
+async fn an_old_tag_confirmation_link_still_confirms_the_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    e.vormerken("old@example.test", "kurs").await.ok();
+    let token: String = sqlx::query_scalar(
+        "SELECT token FROM tag_anmeldungen WHERE email_norm = 'old@example.test' AND offen = 1",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        e.get(None, &format!("/api/interesse/bestaetigen?token={token}"))
+            .await
+            .ok()["tag"],
+        "Kurs"
+    );
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    assert_eq!(
+        e.post(None, "/api/interesse/bestaetigen", json!({"token": token}))
+            .await
+            .ok()["ergebnis"],
+        "bestaetigt"
+    );
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    let c = e.st.contact_by_email("old@example.test").await.unwrap();
+    // An old link only sets the tag; the newsletter signup waits for its own click.
+    assert_eq!(c.status, "pending");
+}
+
 /// Card 2C527233: a note per address, in the administration and for the assistant.
 #[tokio::test]
 async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assistant() {
