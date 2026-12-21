@@ -83,6 +83,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("kontakt.export", Area::Recipients, "Empfänger exportiert"),
     (
+        "kontakt.notiz",
+        Area::Recipients,
+        "Notiz zu einem Empfänger gespeichert",
+    ),
+    (
         "kontakt.tag_setzen",
         Area::Recipients,
         "Tag bei Empfänger gesetzt",
