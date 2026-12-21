@@ -366,6 +366,10 @@ impl Store {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
+            // Deleted and blocked since the change was asked for: the link no longer brings it in.
+            if crate::removal::is_blocked(&mut tx, self.mandant(), &neu).await? {
+                return Err(StoreError::NotFound);
+            }
             adresse_notieren(&mut tx, id, &alt, &neu, Some(ip), now).await?;
             // nl-frei: Öffentlicher Weg: Bestätigung, keine Sicht der Verwaltung
             sqlx::query(

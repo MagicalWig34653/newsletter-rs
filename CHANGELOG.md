@@ -16,6 +16,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nur auf, wer sie beim „Empfänger hinzufügen“ ausdrücklich aufhebt. Neues Recht „Empfänger endgültig löschen“ (bei
   bestehenden Kunden für die Gruppen, die Gruppen verwalten dürfen). Der Assistent kann dasselbe mit
   `contact_delete`. Neue Tabelle `blocked_addresses`; ein älteres Abbild ignoriert sie und die Sperre.
+- Empfänger löschen, nach der Abnahme: Die Sperre gilt auch für „Adresse ändern“ (Hinweis statt Mail, Aufheben nur
+  bewusst durch wer löschen darf), und ein Bestätigungs-Link für eine inzwischen gesperrte Adresse gilt nicht mehr. Beim
+  Löschen aller Treffer eines Filters wird nichts gelöscht, wenn inzwischen mehr Empfänger passen als bestätigt. Auf der
+  Seite eines Empfängers ist „Löschen“ jetzt hervorgehoben und „Empfänger abmelden“ zurückgenommen.
 - Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
