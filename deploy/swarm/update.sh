@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # Update des Newsletter-Stacks auf ein neues Abbild (Regelwerk für Server-Projekte, Vorlage server-projekt).
 #
-# Bestand mit dem alten Secret <STACK>_database_url (ganze Adresse) stellt jeder Lauf einmal selbst um: Host, Port,
-# Name und Benutzer nach .env, das Passwort in das Secret <STACK>_db_password (nie angezeigt).
-#
 # Vor jedem Update sichert scripts/backup-db.sh die Datenbank nach backups/; NEWSLETTER_BACKUP_COMMAND ersetzt das.
 #
 # Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Sicherung -> Migrationsjob mit neuem Abbild (hält die
@@ -95,70 +92,9 @@ confirm() { # eine Frage; mit --yes und im Trockenlauf ohne Rückfrage
   ui_yesno Bestätigen "$1" || fail "abgebrochen"
 }
 
-# Läuft in einem Einmal-Dienst auf diesem Manager (docker:cli): nur dort ist der Inhalt eines Secrets lesbar. Er gibt
-# nur Host, Port, Name und Benutzer aus; das Passwort geht per Pipe aus Shell-Bausteinen in das neue Secret und steht
-# damit weder in Ausgaben, Dienst-Logs, Dateien noch Prozesslisten.
-# shellcheck disable=SC2016
-UMSTELLEN_SKRIPT='
-set -eu
-ende() { echo "FEHLER $1"; exit 1; }
-u=""; IFS= read -r u </run/secrets/url || [ -n "$u" ] || ende "das alte Secret ist leer"
-u=${u%"$(printf "\r")"}
-case "$u" in mysql://*|mariadb://*) ;; *) ende "die alte Adresse beginnt nicht mit mysql://" ;; esac
-r=${u#*://}; r=${r%%\?*}
-case "$r" in *@*/*) ;; *) ende "die alte Adresse hat nicht die Form benutzer:passwort@host/datenbank" ;; esac
-c=${r%@*}; z=${r##*@}
-case "$c" in *:*) ;; *) ende "die alte Adresse hat kein Passwort" ;; esac
-hp=${z%%/*}; db=${z#*/}
-case "$hp" in
-  \[*\]:*) host=${hp%]:*}; host=${host#?}; port=${hp##*:} ;;
-  \[*\]) host=${hp%]}; host=${host#?}; port=3306 ;;
-  *:*) host=${hp%:*}; port=${hp##*:} ;;
-  *) host=$hp; port=3306 ;;
-esac
-klar() { v=${1//\\/\\\\}; v=${v//%/\\x}; printf "%b" "$v"; }
-name=$(klar "$db"); nutzer=$(klar "${c%%:*}")
-pruefe() { case "$2" in ""|*[!$3]*) ende "$1 der alten Adresse hat unerwartete Zeichen" ;; esac; }
-pruefe Host "$host" "A-Za-z0-9.:_-"; pruefe Port "$port" "0-9"
-pruefe Datenbankname "$name" "A-Za-z0-9_-"; pruefe Benutzer "$nutzer" "A-Za-z0-9_.-"
-[ -n "${c#*:}" ] || ende "die alte Adresse hat ein leeres Passwort"
-docker secret inspect "$PW_SECRET" >/dev/null 2>&1 || klar "${c#*:}" | docker secret create "$PW_SECRET" - >/dev/null ||
-  ende "Secret $PW_SECRET nicht angelegt"
-url=$ALT_SECRET
-case "$u" in *\?*) # Zusätze wie ssl-mode kann kein Abbild erfüllen: für den Rückweg eine Adresse ohne sie
-  url=$NEU_SECRET
-  docker secret inspect "$url" >/dev/null 2>&1 || printf "%s" "${u%%\?*}" | docker secret create "$url" - >/dev/null ||
-    ende "Secret $url nicht angelegt" ;;
-esac
-printf "WERT DB_HOST %s\nWERT DB_PORT %s\nWERT DB_NAME %s\nWERT DB_USER %s\nWERT DATABASE_URL_SECRET %s\nFERTIG\n" \
-  "$host" "$port" "$name" "$nutzer" "$url"
-'
-
-db_umstellen() {
-  [[ -z "${DB_HOST:-}" ]] || return 0
-  local alt="${STACK}_database_url" job="${STACK}_db_umstellung" k v
-  docker secret inspect "$alt" >/dev/null 2>&1 ||
-    { [[ $DRY == 1 ]] && return 0; fail "DB_HOST fehlt in $ENV_FILE: deploy/swarm/settings.sh (Gruppe Datenbank)"; }
-  step "Datenbank-Angaben umstellen: aus dem Secret $alt nach $ENV_FILE, das Passwort in das Secret $DB_PASSWORD_SECRET"
-  if [[ $DRY == 1 ]]; then
-    trocken "Einmal-Dienst $job liest $alt (ohne Ausgabe des Passworts)"
-    export DB_HOST="<aus $alt>"
-    return 0
-  fi
-  einmal_dienst "$job" --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock \
-    --secret "source=$alt,target=url" --env "PW_SECRET=$DB_PASSWORD_SECRET" --env "ALT_SECRET=$alt" \
-    --env "NEU_SECRET=${alt}_ohne_tls" "${NEWSLETTER_HELFER_IMAGE:-docker:29-cli}" sh -c "$UMSTELLEN_SKRIPT" ||
-    fail "Umstellung nicht gestartet; an den Diensten ist nichts geändert"
-  grep -q '^FERTIG' <<<"$DIENST_LOG" || fail "Umstellung abgebrochen ($(grep '^FEHLER' <<<"$DIENST_LOG" || echo "${DIENST_STAND:-keine Antwort}")); \
-an den Diensten ist nichts geändert, erneut ausführen"
-  # DB_HOST zuletzt: erst damit gilt die Umstellung als fertig.
-  for k in DATABASE_URL_SECRET DB_PORT DB_NAME DB_USER DB_HOST; do
-    v="$(sed -n "s/^WERT $k //p" <<<"$DIENST_LOG")"
-    set_env "$k" "$v"
-    export "$k=$v"
-  done
-  set_env DB_PASSWORD_SECRET "$DB_PASSWORD_SECRET"
-  echo "    umgestellt: $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME (Passwort im Secret $DB_PASSWORD_SECRET)"
+# Ohne DB_HOST gibt es nichts auszurollen; im Trockenlauf reicht der Hinweis später.
+db_pruefen() {
+  [[ -n "${DB_HOST:-}" ]] || [[ $DRY == 1 ]] || fail "DB_HOST fehlt in $ENV_FILE: deploy/swarm/settings.sh (Gruppe Datenbank)"
 }
 
 if [[ $REDEPLOY == 1 ]]; then
@@ -169,7 +105,7 @@ if [[ $REDEPLOY == 1 ]]; then
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
   step "Neu ausrollen: $IMAGE:$CUR mit den Werten aus $ENV_FILE"
   confirm "Stack $STACK mit den aktuellen Werten neu ausrollen?"
-  db_umstellen
+  db_pruefen
   stack_dateien
   schluessel_sicherstellen
   if [[ $DRY == 1 ]]; then deploy_stack; step "fertig (Trockenlauf)"; exit 0; fi
@@ -183,7 +119,7 @@ if [[ $ROLLBACK == 1 ]]; then
   rueckweg_ziel
   step "Rollback: $IMAGE:${NEWSLETTER_IMAGE_TAG:-?} -> $IMAGE:$PREV (ohne Migration; expand/contract hält das Schema passend)"
   confirm "Zurück auf $PREV?"
-  db_umstellen
+  db_pruefen
   stack_dateien
   if [[ $DRY == 1 ]]; then trocken "prüfen: trennt $PREV die Kunden? Sonst nur bei genau einem Kunden"
   elif trennung_entfaellt "$IMAGE:$PREV" "$IMAGE:${NEWSLETTER_IMAGE_TAG:-}"; then
@@ -230,7 +166,7 @@ fi
 [[ -z "$SICHERUNG" ]] || step "$SICHERUNG"
 confirm "$FRAGE $SICHERUNG"
 # Vor jeder Änderung an den Diensten: scheitert hier etwas, läuft alles wie zuvor.
-db_umstellen
+db_pruefen
 if [[ $SKIP_BACKUP == 0 && ( -n "$CUR" || -n "${NEWSLETTER_BACKUP_COMMAND:-}" ) ]]; then
   step "Backup der Datenbank vor dem Update"
   if [[ -n "${NEWSLETTER_BACKUP_COMMAND:-}" ]]; then run bash -c "$NEWSLETTER_BACKUP_COMMAND"

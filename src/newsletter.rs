@@ -3,22 +3,9 @@
 //! Ab Stufe C arbeiten die öffentlichen Wege auf `abos` (`abos.rs`), `contacts` spiegelt die Person. Bei nur
 //! einem Newsletter sind beide eins zu eins: Was die Verwaltung an `contacts` ändert, folgt in derselben
 //! Transaktion nach `abos` (`abo_abgleichen`), ebenso nach jeder Migration (`abgleichen`).
-use crate::store::{Store, StoreError, millis};
+use crate::store::{Store, StoreError};
 use chrono::{DateTime, Utc};
 use sqlx::MySqlConnection;
-
-/// Werte der Umgebung, die einmalig in „Newsletter 1“ des ersten Kunden wandern.
-#[derive(Debug, Clone)]
-pub struct EnvWerte {
-    pub ueberschrift: String,
-    pub einleitung: String,
-    pub knopf: String,
-    pub thema: String,
-    pub akzentfarbe: String,
-    pub einwilligung_version: String,
-    pub rueckmeldung_an: Vec<String>,
-    pub pruefadressen: Vec<String>,
-}
 
 #[derive(Debug, Default)]
 pub struct Pruefung {
@@ -350,72 +337,4 @@ pub async fn bestaetigungsmail(st: &Store) -> Result<bool, StoreError> {
     .fetch_optional(st.pool())
     .await?;
     Ok(v.unwrap_or(true))
-}
-
-/// Übernimmt Werte der Umgebung einmalig in „Newsletter 1“ und in die Angaben des ersten Kunden (seine Vorgabe
-/// für alle Newsletter); leere Felder werden gefüllt, gesetzte bleiben. Danach gilt nur noch die Verwaltung,
-/// auch wenn die Umgebung noch Werte trägt. Zwei Marker, weil Installationen nach Stufe B Newsletter 1 schon
-/// gefüllt haben, der Kunde aber bis jetzt dauerhaft auf die Umgebung zurückfiel; er bekommt dann die Werte von
-/// Newsletter 1. `true`: es wurde etwas übernommen.
-pub async fn env_uebernehmen(
-    st: &Store,
-    env: &EnvWerte,
-    now: DateTime<Utc>,
-) -> Result<bool, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    newsletter_1_anlegen(&mut tx, crate::mailserver::MANDANT).await?;
-    let (id, schon): (u64, Option<chrono::NaiveDateTime>) = sqlx::query_as(
-        "SELECT id, env_uebernommen FROM newsletters WHERE mandant_id = ? AND standard = 1 FOR UPDATE",
-    )
-    .bind(crate::mailserver::MANDANT)
-    .fetch_one(&mut *tx)
-    .await?;
-    let kunde_schon: Option<chrono::NaiveDateTime> =
-        sqlx::query_scalar("SELECT angaben_uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(crate::mailserver::MANDANT)
-            .fetch_one(&mut *tx)
-            .await?;
-    if schon.is_some() && kunde_schon.is_some() {
-        return Ok(false);
-    }
-    if schon.is_none() {
-        let fuellen = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
-        sqlx::query(
-            "UPDATE newsletters SET ueberschrift = COALESCE(ueberschrift, ?), einleitung = COALESCE(einleitung, ?), \
-               knopf = COALESCE(knopf, ?), thema = COALESCE(thema, ?), akzentfarbe = COALESCE(akzentfarbe, ?), \
-               einwilligung_version = COALESCE(einwilligung_version, ?), \
-               rueckmeldung_an = COALESCE(rueckmeldung_an, ?), pruefadressen = COALESCE(pruefadressen, ?), \
-               env_uebernommen = ? WHERE id = ?",
-        )
-        .bind(fuellen(&env.ueberschrift))
-        .bind(fuellen(&env.einleitung))
-        .bind(fuellen(&env.knopf))
-        .bind(fuellen(&env.thema))
-        .bind(fuellen(&env.akzentfarbe))
-        .bind(fuellen(&env.einwilligung_version))
-        .bind(fuellen(&env.rueckmeldung_an.join(", ")))
-        .bind(fuellen(&env.pruefadressen.join(", ")))
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    }
-    if kunde_schon.is_none() {
-        sqlx::query(
-            "UPDATE mandanten m JOIN newsletters n ON n.id = ? SET \
-               m.ueberschrift = COALESCE(m.ueberschrift, n.ueberschrift), \
-               m.einleitung = COALESCE(m.einleitung, n.einleitung), m.knopf = COALESCE(m.knopf, n.knopf), \
-               m.thema = COALESCE(m.thema, n.thema), m.akzentfarbe = COALESCE(m.akzentfarbe, n.akzentfarbe), \
-               m.rueckmeldung_an = COALESCE(m.rueckmeldung_an, n.rueckmeldung_an), \
-               m.pruefadressen = COALESCE(m.pruefadressen, n.pruefadressen), m.angaben_uebernommen = ? \
-             WHERE m.id = ?",
-        )
-        .bind(id)
-        .bind(millis(now))
-        .bind(crate::mailserver::MANDANT)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
-    Ok(true)
 }
