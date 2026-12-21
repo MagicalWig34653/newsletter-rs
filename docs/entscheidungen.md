@@ -2191,6 +2191,25 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
   Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
 
+## 2026-12-21 – Drei Fächer für die Tags im Entwurf (Karte 120147AB)
+
+- **Fächer wie auf „Empfänger“:** „Muss alle haben“ (`all`), „Muss mindestens einen haben“ (`any`), „Darf keinen
+  haben“ (`none`). `campaign_tags.bucket` (Migration 0054) hält das Fach; oder wird „mindestens einer“, und wird
+  „alle“, ohne Bedeutungsänderung. **Grund:** Konzept 8, Frage 2; die Regel steht einmal in `versand::audience_condition`.
+- **Alte Speicherung bleibt gültig:** Ein Tag im Fach „mindestens einer“ steht weiter nur in `campaigns.tag_id`, mehrere
+  oder andere Fächer in `campaign_tags` mit `tag_id = 0`. Der Fingerabdruck der Entwurfs (`fingerprint`) schreibt Wahlen,
+  die die alten Spalten ausdrücken konnten, wie bisher; schon getestete Entwürfe bleiben getestet. **Rückweg:** Ein
+  älteres Abbild liest „keiner davon“ als „oder“; Entwürfe mit diesem Fach vor einem Rückschritt prüfen.
+- **Nur „keiner davon“:** alle Abonnenten, außer wer einen dieser Tags trägt. Wer ihn trägt, gehört nicht zur Auswahl
+  und taucht deshalb auch nicht unter „Nicht dabei“ auf.
+- **Schnittstellen:** `tags_all`, `tags_any`, `tags_none` (Verwaltung und Assistent); `tags` mit `tag_match` gilt weiter
+  und wird „mindestens einer“ oder „alle“. Beides zusammen wird abgewiesen. Die Sätze („mit dem Tag …, ohne den Tag …“)
+  kommen vom Server (`audience_sentence`, `tags_label`), die Oberfläche baut keine eigenen.
+- **„Austragen“** nimmt nur Tags aus den ersten beiden Fächern (`campaign_tags.bucket <> 'none'`); wer einen
+  ausgeschlossenen Tag trägt, bekommt die Mail nicht und hat dort nichts zum Austragen.
+- **Auswahl im Entwurf:** Haken je Tag wie bisher; ein ausgewählter Tag hat darunter ein Auswahlfeld mit dem Fach
+  (Start: „Muss mindestens einen haben“). Ein Tag steht in genau einem Fach.
+
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
 - **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
@@ -2293,3 +2312,24 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Formatierung blockt die Seite; Einfügen und Ziehen bringen nur den Text. Gelesen wird ohnehin nur der Text.
 - **Der Rahmen ist so hoch wie die Mail:** keine leere Fläche darunter und keine zweite Bildlaufleiste, auch auf dem
   Handy; nach Eingaben und bei anderer Breite wird neu gemessen.
+
+## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
+
+- **Ein Löschpfad:** `removal::delete_contacts` für Liste, Seite des Empfängers und Assistent (`contact_delete`). Ohne
+  Bestätigung passiert nichts (Oberfläche: Dialog mit Anzahl; Assistent: Probelauf, dann `confirm`). Weg sind
+  Kontakt, Abos, Tags, Gruppen, Verlauf, Nachweise, offene Bestätigungen und Vormerkungen derselben Adresse. Berichte
+  behalten Sendungen ohne Person und ohne Fehlertext (er nennt oft die Adresse); nie verschickte Sendungen gehen mit.
+  Protokolleinträge zur Person verlieren ihren Bezug, der neue Eintrag nennt nur die Anzahl. **Grund:** Löschanfragen
+  nach DSGVO; die Zahlen alter Versände bleiben stimmig.
+- **Recht `kontakte.loeschen`** je Newsletter, bei bestehenden Kunden für Gruppen mit `gruppen.verwalten`, nicht für
+  „Adresspflege“. Wer auch bei einem Newsletter ohne dieses Recht angemeldet ist, bleibt und wird genannt; ebenso, wer
+  gerade eine Mail bekommt. **Grund:** Löschen wirkt über alle Newsletter des Kunden und ist nicht umkehrbar.
+- **Sperre nur als SHA-256 von „Kunde:Adresse“** (Standard aus), je Kunde eigene Liste. Sie greift bei Anmeldung
+  (Antwort wie immer, keine Mail), Vormerken, Import („übersprungen“) und Zuweisen (Vorschau nennt sie). Aufheben
+  nur bewusst beim „Empfänger hinzufügen“ durch wer löschen darf, erst nach der Rückfrage zur Mail. **Grund:** Karte
+  („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
+- **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
+  Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
+  `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
+  Adresse oder `contact_id`.
