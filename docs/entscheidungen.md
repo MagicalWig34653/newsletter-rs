@@ -2232,6 +2232,48 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Übersicht mit drei Diagrammen: eine Quelle, Warnungen als feste Zeile oben (Karte BB3B43B3, Bau 8)
+
+- **Entschieden (Lino, 20.12., Konzepte `overview-charts.md` und `overview-widgets.md`):** Die Übersicht zeigt oben eine
+  Zeile mit den Warnungen, darunter die Zahlen von heute, drei Diagramme (Angemeldete Empfänger, Anmeldungen und
+  Abmeldungen, Letzte Versände) und „Letzter Versand“. Ein Klick auf ein Diagramm öffnet die Großansicht mit genauen
+  Zahlen beim Darüberfahren oder mit den Pfeiltasten und einer Tabelle mit denselben Zahlen. Der Standard passt am
+  Rechner (1280 × 800) ohne Scrollen, auch in der breiteren Schrift der CI.
+- **Ersetzt die Entscheidung von f-c4b59d57 (Warnungen unter dem Inhalt):** Damals stand die Warnung unten, damit beim Laden
+  nichts springt. Jetzt gibt es die Zeile immer, auch im Platzhalter („Keine Hinweise“, bei Hinweisen „2 Hinweise: … ·
+  Ansehen“); sie ist immer eine Zeile hoch, also verschiebt auch eine späte Warnung nichts. „Ansehen“ klappt die
+  vollständigen Meldungen mit den Links auf.
+- **Eine Quelle, ein Weg:** `GET /verwaltung/api/overview/series?range=30d|12m|all` rechnet in SQL aus `contacts`,
+  `campaigns` und `deliveries`; es gibt keine neue Tabelle. Die Oberfläche und das MCP-Werkzeug `overview` lesen
+  dieselbe Funktion (`verwaltung::overview`), die Zahlen oben (`counts`) kommen auch von dort. Ein E2E-Test vergleicht
+  API, MCP und Tabelle der Oberfläche.
+- **Wann jemand „angemeldet“ zählt:** Zu einem Stichtag zählt, wer bis dahin bestätigt und nicht abgemeldet war.
+  Tage und Monate sind UTC. Es werden keine Nullen vor dem ersten Eintrag erfunden; vor dem ersten Eintrag fehlt die
+  Linie (Leerzustand). „Bereinigt“, „unbestätigt“ und ohne Bestätigung zählen nie mit.
+- **Wer was sieht:** Die Reihen der Versände nur mit `versand.lesen`; ohne das Recht gibt es die Kachel nicht und im
+  MCP `sends: null`. Bei „Kunden“ mit Auswahl zählt nur, was im Umfang liegt (`Umfang::kontakte`, `Umfang::versaende`).
+  Wer zu einem anderen Kunden verschoben wurde, fehlt in der Vergangenheit des alten Kunden.
+- **Zeiträume:** 30 Tage (täglich) und 12 Monate (monatlich) schaltet der Knopf oben um; „Alles“ gibt es nur in der
+  Großansicht (monatlich, ab dem ersten Eintrag).
+- **Darstellung:** reines SVG ohne Bibliothek. Die Achse der Linie beginnt nicht bei 0 (und der Satz darunter sagt das),
+  keine Füllung; Blau für Anmeldungen und Zugestellt, Orange für Abmeldungen und Gescheitert (hell `#257de0`/`#e0601c` (Orange auf Weiß mindestens 3 : 1; Abmeldungen zusätzlich schraffiert),
+  dunkel `#338ced`/`#e76624`). Jedes Diagramm hat einen Text für Vorlesegeräte und die Tabelle in der Großansicht.
+  Öffnungs- und Klickraten bleiben ungezählt.
+- **Erstes Einrichten:** „Noch offen“ ist zunächst eine Zeile („4 Schritte“, bei fehlendem Mailserver mit dem Knopf
+  „Mailserver einrichten“) mit „Alle anzeigen“ / „Zuklappen“. So bleiben Zahlen und die drei Diagramme bei 1280x800 ohne
+  Scrollen im Blick; nur die unterste Zeile der leeren Kachel „Letzter Versand“ braucht dann noch bis zu 46 px inneres
+  Scrollen. Aufgeklappt darf der Teil unter dem Kopf innen scrollen; die Seite selbst nie. Sobald alles eingerichtet ist,
+  passt alles auf den Bildschirm. Das prüft `e2e/overview.mjs`. **Grund:** Entscheidung von Lino (21.12.) zu Befund B7.
+- **Nachbesserung Runde 2:** Das Diagramm „Anmeldungen und Abmeldungen“ stapelt die Säulen (Anmeldungen unten, schraffierte
+  Abmeldungen darüber), damit auch im 30-Tage-Standard erkennbare Säulen stehen. Die Zahl in der Hinweiszeile kommt aus dem
+  Hinweis selbst, nicht aus der Kachel „Unzustellbar“; auf dem Handy steht nur „2 Hinweise“ mit Knopf, damit nichts mitten
+  im Wort abgeschnitten wird. Der Punkt zwischen „Heute versendet“ und „Dauerhaft ausgeschlossen“ entfällt, wo beide
+  untereinander stehen.
+- **Nachbesserung Runde 3:** Ist die Hinweisliste aufgeklappt, steht in der Zeile oben nur „2 Hinweise“; die Einzelheiten
+  stehen in der Liste und nicht doppelt. In der Tabelle der Großansicht bleibt jedes Datum auf dem Handy in einer Zeile
+  („So., 22.11.2026“, bei den Versänden „19. Dez.“).
+- **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
+
 ## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
 
 - **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
@@ -2654,8 +2696,8 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
   Info-Mail „Sie sind bereits angemeldet“, siehe die Entscheidung zu Formularen mit Tag am 21.12.). Läuft schon eine Bestätigung
   (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
   bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
-  **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
-  trotzdem raus. **Grund:** Die Tag-Bestätigung gilt dem Tag, nicht dem Newsletter.
+  **Überholt** durch die Entscheidung „Tags haben nie eine eigene Bestätigung“ (21.12., Nachforderung der Abnahme): Es gibt
+  keine Tag-Bestätigung mehr, also auch keine „Ecke“ mit zwei Mails.
 - **Notizen:** `contacts.note` (höchstens 2000 Zeichen), in der Oberfläche auf der Seite der Adresse, im Assistenten über
   `contact` (lesen) und `contact_note_save` (Recht „Kontakte ändern“); jede Änderung steht im Protokoll. Die Person sieht die
   Notiz nie.
@@ -2688,7 +2730,7 @@ Lino 20.12.: „wäre schön wenn man den aufwändigen Formulartest überspringe
 Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 
 - **Freischalten ohne Test:** `way_publish` verlangt den Testeintrag nicht mehr. Der Knopf „Freischalten“ am Formular
-  fragt kurz („Ohne Test freischalten? Eintragungen gehen sofort an alle.“); der Test bleibt ein freiwilliger Weg davor
+  fragt kurz („Sie haben dieses Formular noch nicht getestet. Nach dem Freischalten kann sich jeder über das Formular eintragen …“); der Test bleibt ein freiwilliger Weg davor
   („Erst testen“). Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt (Oberfläche); im Assistenten und in der
   Schnittstelle bleibt der Standard der Test, außer `publish` ist gesetzt. **Grund:** Der Test ist ein Angebot, keine Pflicht.
 - **Schnipsel:** E-Mail-Feld mit Platzhalter und `aria-label` statt sichtbarem Label; die Einwilligung bleibt sichtbarer
@@ -2698,8 +2740,8 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Turnstile laden:** `api.js?render=explicit` wird nur einmal je Seite nachgeladen, und erst beim ersten Fokus im
   Formular; das Widget erscheint nur bei Bedarf (`interaction-only`). **Grund:** Drei Formulare auf einer Seite luden
   dreimal das Skript und drei Widgets, bevor jemand etwas tat.
-- **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
-  sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+- **Mails an die Bestätigten:** *Überholt* (21.12.): Ein Tag hat nie eine eigene Bestätigung, auch nicht bei der Zuordnung
+  durch das Personal (siehe unten).
 
 ## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
 - **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
@@ -2781,3 +2823,57 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   Regeln für den angehängten Fuß dort nicht greifen.
 - **Grund:** Alles Kundenspezifische ist Konfiguration (Leitplanke des Repos); die Wege für Änderung, Prüfung und
   Übernahme gibt es schon (Karten DD603CB1, 336C5489).
+
+## 2026-12-21 – Tags haben nie eine eigene Bestätigung (Nachforderung der Abnahme f-52a053f2, Karte 2C527233)
+
+Nachforderung der Abnahme: Linos Wunsch 3 („Eine Adresse soll pro Newsletter nur eine Bestätigung bekommen. Also keine
+Bestätigung für ein Tag, auch wenn das durch ein zweites Formular kommt“) und die Entscheidung vom 20.12. 19:18 („Tags
+werden ohne eigene Bestätigung zugewiesen, auch über Formular/SDK“) gelten ohne Ausnahme. Meine frühere Fassung ließ
+Tag-Formulare und die Zuordnung durch das Personal weiter eigene Bestätigungs-Mails schicken; das ist behoben.
+
+- **Formular oder Schnittstelle mit Tag:** Ist die Adresse schon angemeldet (bestätigt), gilt der Tag sofort, und die Info-Mail
+  „Sie sind bereits angemeldet“ sagt es (höchstens eine in 24 Stunden). Alle anderen (unbekannt, noch unbestätigt, früher
+  abgemeldet, bereinigt) werden zum Newsletter angemeldet: **eine** Mail „Bitte bestätigen Sie Ihre Newsletter-Anmeldung“.
+  Der Tag liegt bis dahin still als offene Anfrage (`tag_anmeldungen.offen`) und wird mit demselben Klick gesetzt. Läuft schon
+  eine Bestätigung (auch über ein zweites Formular), geht keine zweite raus (Mindestabstand je Adresse und Newsletter).
+- **Schalter „Bestätigungs-Mail“ am Tag aus:** Die Person wird sofort angemeldet und bekommt den Tag; wer sich früher
+  abgemeldet hat, bestätigt weiterhin per Mail.
+- **Zurückgenommener Tag:** Wer den Tag selbst zurückgenommen hat (Link in einer Mail), bekommt ihn über ein Formular nicht
+  wieder und keine Mail; nur die Verwaltung setzt ihn wieder. **Grund:** Jeder könnte die Adresse in ein Formular tippen, und
+  ein Klick wird für Tags nicht mehr verlangt.
+- **Zuordnung durch das Personal (Oberfläche, Assistent):** Ein Tag gilt immer sofort und schickt nie eine Mail. „Mit
+  Bestätigungs-Mail“ gibt es nur noch beim Newsletter als Ziel; für einen Tag antwortet die Schnittstelle mit 422 und dem
+  Satz, dass ein Tag keine Bestätigung braucht. Der Dialog zeigt für Tags keine Wahl mehr, nur den Hinweis, was protokolliert wird.
+  Für den Assistenten ist der Standard beim Tag „ohne Mail“, beim Newsletter „mit Mail“.
+- **Altbestand:** Bestätigungs-Mails zu Tags, die vor dem Umbau in der Warteschlange standen, werden beim erneuten Senden nur
+  verworfen. Alte Links `/vormerkung/bestaetigen` funktionieren weiter.
+- **Test:** `an_address_gets_one_confirmation_mail_across_forms_and_tags` deckt Wunsch 3 über alle Wege ab: Abonnent mit Tag,
+  wartende Newsletter-Bestätigung, unbekannte Adresse über ein Tag-Formular, zwei Formulare, offene Tag-Anfrage plus
+  Newsletter-Anmeldung, Zuordnung durch das Personal. Dazu `assigning_a_tag_never_sends_a_mail_and_never_waits_for_a_click`.
+- **Wortwahl:** Der Satz „Eintragungen gehen sofort an alle.“ (Freischalten ohne Test) ist ersetzt: „Der Testeintrag war
+  erfolgreich. Nach dem Freischalten kann sich jeder über das Formular eintragen, überall, wo der Code eingebaut ist.“
+- **Adressseite:** Die Herkunft steht nur noch im „Verlauf“ der Adresse; die Karte „Einwilligung“ nennt sie nicht mehr, die
+  Vormerkungen zeigen nur „Eingetragen am …“. Der Verlauf des Objekts heißt „Im Protokoll ansehen“, damit nicht zwei Dinge
+  „Verlauf“ heißen.
+- **Code auf Englisch:** Route `/note`, JSON-Feld `note`, Protokoll-Schlüssel `contact.note`, Bezeichner im Frontend.
+- **Offen:** Keine Migration; alte Tag-Anmeldungen mit offener Bestätigung (`offen = 1`) werden beim Newsletter-Klick der
+  Adresse mitbestätigt, sonst laufen sie nach 7 Tagen ab.
+
+## 2026-12-21 – Formular-Code nur mit der Prüfung, die an ist (Karte 58A2A8A5)
+
+Lino (HITL 12:45): „Bei den Opt-in-Formularen im Code steht noch was mit Turnstile, obwohl ich Turnstile bei dem deaktiviert
+habe.“
+
+- **Ursache:** Der Code-Erzeuger (`src/ways.rs`) ließ ohne Prüfung Reste stehen: das leere Feld `turnstile: ""` im Skript,
+  `$field('cf-turnstile-response')` im PHP-Beispiel und die Klasse `nl-turnstile` im Einbau-Hinweis, der für jedes Formular
+  gleich war.
+- **Entscheidung:** Eine Stelle (`Check::of`) entscheidet je Formular „keine Prüfung“, „Turnstile“ oder „Schutz vor
+  automatischen Anmeldungen“; Code und Hinweis folgen ihr (Verwaltung, MCP, PHP-Beispiel). Ohne Prüfung steht nichts davon
+  im Code. Mit dem Schutz heißt das Feld `nl-check` (Hinweis nennt es so), kein Cloudflare-Skript, keine Cloudflare-Klasse,
+  kein Site Key. Die Ladefunktion heißt neutral (`window.nlCheck`). **Grund:** Turnstile-Teile nur bei „an“ (Karte).
+- **Nachtrag aus der Abnahme (Befund B1):** Mit dem Schutz steht im Code gar nichts mehr, das nach Turnstile heißt
+  (Linos Wortlaut „mit Torwache nur Torwache-Teile“). Das ausgelieferte Skript des Schutzes bietet seine Schnittstelle
+  zusätzlich als `window.nlProtection` an; das HTML-Formular schickt die Antwort als `check` (die Schnittstelle nimmt
+  `check` und `turnstile`), die PHP-Seite trägt sie in ein eigenes Feld `check` ein. Der Kern (Torwache) bleibt
+  unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
+  `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).

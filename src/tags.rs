@@ -2,7 +2,7 @@
 //! Vormerkung mit eigenem Double-Opt-in. Eine Vormerkung setzt nur einen Tag, nie ein Newsletter-Abo.
 
 use crate::rechte::Umfang;
-use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key, notify_gap};
+use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -66,8 +66,9 @@ pub fn kennung_pruefen(k: &str) -> Result<(), Feldfehler> {
 /// What an entry from a public form comes to (`Store::public_entry`).
 #[derive(Debug)]
 pub enum Entry {
-    /// A confirmation mail goes out with this token.
-    Confirm(String),
+    /// Not a confirmed subscriber yet: the entry waits for the one newsletter confirmation, which the caller
+    /// requests as for any signup. A tag never has a confirmation of its own.
+    Newsletter,
     /// A confirmed subscriber: the tag is set. `mail`: the info mail may go out (once in 24 hours).
     Known {
         contact: Box<crate::store::Contact>,
@@ -281,14 +282,30 @@ impl Store {
             .collect())
     }
 
-    /// The entry from a public form. A confirmed subscriber needs no new confirmation: the tag is set at once and
-    /// the caller sends the info mail (at most one per person in 24 hours). Everybody else is asked to confirm, as
-    /// with `vormerken`; whoever took this tag back, left or was never confirmed only returns by click.
+    /// The entry from a public form. A confirmed subscriber needs no confirmation: the tag is set at once and the
+    /// caller sends the info mail (at most one per person in 24 hours). Everybody else signs up for the newsletter
+    /// (one confirmation mail, sent by the caller) and the tag follows with the same click; a tag never asks for a
+    /// confirmation of its own. Whoever took this tag back does not get it again from a form.
     pub async fn public_entry(&self, tag: &Tag, v: &Vormerkung) -> Result<Entry, StoreError> {
-        let confirm = |token: Option<String>| token.map_or(Entry::Nothing, Entry::Confirm);
         let contact = match self.contact_by_email(&v.email).await {
             Ok(c) if c.status == "subscribed" => c,
-            Ok(_) | Err(StoreError::NotFound) => return Ok(confirm(self.vormerken(tag, v).await?)),
+            Ok(_) | Err(StoreError::NotFound) => {
+                if crate::removal::is_blocked(
+                    &mut *self.pool().acquire().await?,
+                    self.mandant(),
+                    &v.email,
+                )
+                .await?
+                {
+                    return Ok(Entry::Nothing);
+                }
+                let waiting = self.keep_request(tag, v).await?;
+                return Ok(if waiting {
+                    Entry::Newsletter
+                } else {
+                    Entry::Nothing
+                });
+            }
             Err(e) => return Err(e),
         };
         if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
@@ -310,8 +327,10 @@ impl Store {
         .bind(norm_key(&v.email))
         .fetch_one(self.pool())
         .await?;
+        // Whoever took the tag back (or whom the tag was taken from) only gets it again from the administration:
+        // anybody could type the address into a form, and a click is not asked for any more.
         if had_tag == 0 && taken_back > 0 {
-            return Ok(confirm(self.vormerken(tag, v).await?));
+            return Ok(Entry::Nothing);
         }
         // Sets the tag when it is missing and writes the proof of this entry when there is none yet.
         self.vormerken_sofort(tag, v).await?;
@@ -325,25 +344,19 @@ impl Store {
         })
     }
 
-    /// Hält eine Vormerkung als offene Anfrage fest. Liefert das Token für die Bestätigungs-Mail, oder `None`,
-    /// wenn keine Mail rausgeht: Die Adresse hat den Tag schon nachweislich, die letzte Mail ist eben erst
-    /// verschickt, oder der Tag braucht keine Bestätigung (dann gilt der Eintrag sofort). Ein Newsletter-Abo
-    /// entsteht nie.
-    pub async fn vormerken(&self, tag: &Tag, v: &Vormerkung) -> Result<Option<String>, StoreError> {
+    /// Keeps an entry for a tag. Returns `true` when it waits as an open request: the click on the newsletter
+    /// confirmation of the address sets the tag and turns the request into the proof. Returns `false` when
+    /// nothing waits: the tag is set at once (the tag needs no confirmation), the address has the tag with proof,
+    /// or it was blocked. No mail is sent from here: a tag never has a confirmation of its own.
+    pub async fn keep_request(&self, tag: &Tag, v: &Vormerkung) -> Result<bool, StoreError> {
         let key = norm_key(&v.email);
         let now = millis(v.now);
-        // A deleted and blocked address: nothing is kept and no mail goes out.
-        if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
-            .await?
-        {
-            return Ok(None);
-        }
         sqlx::query("DELETE FROM tag_anmeldungen WHERE offen = 1 AND expires_at < ? LIMIT 100")
             .bind(millis(v.now - Duration::days(AUFHEBEN_TAGE)))
             .execute(self.pool())
             .await?;
-        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
-        let nachgewiesen: i64 = sqlx::query_scalar(
+        // nl-frei: Öffentlicher Weg: an entry of the person, not a view of the administration
+        let proven: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contacts c JOIN contact_tags ct ON ct.contact_id = c.id AND ct.tag_id = ? \
              JOIN tag_anmeldungen a ON a.contact_id = c.id AND a.tag_id = ct.tag_id \
              WHERE c.mandant_id = ? AND c.email_norm = ? AND a.widerrufen_at IS NULL \
@@ -355,11 +368,11 @@ impl Store {
         .bind(tag.bestaetigungsmail)
         .fetch_one(self.pool())
         .await?;
-        if nachgewiesen > 0 {
-            return Ok(None);
+        if proven > 0 {
+            return Ok(false);
         }
-        // Wer sich ausgetragen hat, kommt nur per Klick zurück.
-        let ausgetragen: i64 = sqlx::query_scalar(
+        // Whoever left this tag only returns through the newsletter confirmation, never by a form alone.
+        let withdrawn: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? \
              AND widerrufen_at IS NOT NULL",
         )
@@ -367,30 +380,23 @@ impl Store {
         .bind(&key)
         .fetch_one(self.pool())
         .await?;
-        // One confirmation per newsletter (card 2C527233): an address that has confirmed here already gets the
-        // tag from a further form without a second mail.
-        // Staff who ask for a confirmation by mail get that mail whatever the address confirmed before.
-        let asked_by_staff = v.version == crate::assignments::STAFF_VERSION;
-        if ausgetragen == 0
-            && (!tag.bestaetigungsmail || (!asked_by_staff && self.confirmed_here(&key).await?))
-        {
+        if withdrawn == 0 && !tag.bestaetigungsmail {
             self.vormerken_sofort(tag, v).await?;
-            return Ok(None);
+            return Ok(false);
         }
         let token = crate::links::new_token();
         let exp = millis(v.now + confirm_ttl());
-        let offen: Option<(u64, NaiveDateTime)> = sqlx::query_as(
-            "SELECT id, signup_at FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? AND offen = 1",
+        let open: Option<u64> = sqlx::query_scalar(
+            "SELECT id FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? AND offen = 1",
         )
         .bind(tag.id)
         .bind(&key)
         .fetch_optional(self.pool())
         .await?;
-        if let Some((id, zuletzt)) = offen {
-            // Die Bedingung im UPDATE entscheidet bei gleichzeitigen Anfragen: nur eine schickt die Mail.
-            let r = sqlx::query(
+        if let Some(id) = open {
+            sqlx::query(
                 "UPDATE tag_anmeldungen SET token = ?, email = ?, einwilligung_version = ?, einwilligung_text = ?, \
-                 quelle = ?, signup_at = ?, signup_ip = ?, expires_at = ? WHERE id = ? AND signup_at = ? AND signup_at <= ?",
+                 quelle = ?, signup_at = ?, signup_ip = ?, expires_at = ? WHERE id = ?",
             )
             .bind(&token)
             .bind(&v.email)
@@ -401,15 +407,10 @@ impl Store {
             .bind(&v.ip)
             .bind(exp)
             .bind(id)
-            .bind(zuletzt)
-            .bind(millis(v.now - notify_gap()))
             .execute(self.pool())
             .await?;
-            return Ok((r.rows_affected() == 1).then_some(token));
+            return Ok(true);
         }
-        // A confirmation mail for this address is already out (another tag or the newsletter): this request
-        // waits for the same click and sends no mail of its own.
-        let silent = !asked_by_staff && self.confirmation_out(&key, v.now).await?;
         let r = sqlx::query(
             "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, email, offen, token, einwilligung_version, \
              einwilligung_text, quelle, signup_at, signup_ip, expires_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
@@ -428,53 +429,16 @@ impl Store {
         .execute(self.pool())
         .await;
         match r {
-            Ok(_) => Ok((!silent).then_some(token)),
-            // Gleichzeitig angelegt: die andere Anfrage schickt die Mail.
+            // A parallel request created the same open entry: it waits all the same.
             Err(e)
                 if e.as_database_error()
                     .is_some_and(|d| d.is_unique_violation()) =>
             {
-                Ok(None)
+                Ok(true)
             }
             Err(e) => Err(e.into()),
+            Ok(_) => Ok(true),
         }
-    }
-
-    /// Whether the address has confirmed something in this customer: the newsletter or a tag.
-    async fn confirmed_here(&self, key: &str) -> Result<bool, StoreError> {
-        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
-        let n: i64 = sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? AND status = 'subscribed') \
-                  + (SELECT COUNT(*) FROM tag_anmeldungen WHERE mandant_id = ? AND email_norm = ? \
-                     AND confirmed_at IS NOT NULL AND widerrufen_at IS NULL)",
-        )
-        .bind(self.mandant())
-        .bind(key)
-        .bind(self.mandant())
-        .bind(key)
-        .fetch_one(self.pool())
-        .await?;
-        Ok(n > 0)
-    }
-
-    /// Whether a confirmation link for this address is out and still valid (a tag request or the newsletter).
-    async fn confirmation_out(&self, key: &str, now: DateTime<Utc>) -> Result<bool, StoreError> {
-        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
-        let n: i64 = sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM tag_anmeldungen WHERE mandant_id = ? AND email_norm = ? AND offen = 1 \
-                     AND expires_at > ?) \
-                  + (SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? AND status = 'pending' \
-                     AND confirm_expires_at > ?)",
-        )
-        .bind(self.mandant())
-        .bind(key)
-        .bind(millis(now))
-        .bind(self.mandant())
-        .bind(key)
-        .bind(millis(now))
-        .fetch_one(self.pool())
-        .await?;
-        Ok(n > 0)
     }
 
     /// Setzt den Tag ohne Bestätigungs-Mail und schreibt den Nachweis. Die gesperrte Zeile der Person reiht
@@ -819,7 +783,7 @@ async fn confirm_request(
         signup_ip: a.signup_ip.as_deref(),
     };
     let person = add_person_with_tag(tx, new, tag, millis(now), Some((millis(now), ip))).await?;
-    // nl-frei: Öffentlicher Weg: Eintrag der eben bestätigten Person
+    // nl-frei: Öffentlicher Weg: entry of the person just confirmed
     sqlx::query(
         "UPDATE contact_entries SET contact_id = ? WHERE mandant_id = ? AND email_norm = ? AND contact_id IS NULL",
     )

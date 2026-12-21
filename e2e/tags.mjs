@@ -7,11 +7,16 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
-assert.ok(BASE && API && VERWALTER_LINK && WEBSITE_KEY && TURNSTILE_PORT, 'Umgebung unvollständig');
+const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && API && VERWALTER_LINK && WEBSITE_KEY && TURNSTILE_PORT && DB_CONTAINER && DB_NAME, 'Umgebung unvollständig');
+/** Reads from the test database (the token of an entry is not in any mail any more: a tag has no mail of its own). */
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement]).toString().trim();
 const RECHNER = { width: 1280, height: 800 };
 const HANDY = { width: 390, height: 844 };
 const lauf = Date.now().toString(36);
@@ -81,32 +86,32 @@ const FORM_HINTS = {
   'send-no-rights': 'Hier prüfen: Ohne Recht für alle Newsletter gibt es keine Knöpfe zum Ändern oder Senden, nur die Erklärung.',
   'send-tag-deleted': 'Hier prüfen: Wurde der Tag gelöscht, muss neu gewählt werden. Es geht nie an alle.',
   'assign-selection': 'Hier prüfen: Kästchen an jeder Zeile; oben erscheint die Leiste mit „Tag setzen“.',
-  'assign-with-mail': 'Hier prüfen: Vor dem Senden steht, wie viele Mails rausgehen und wer übersprungen wird.',
-  'assign-without-mail': 'Hier prüfen: Ohne Bestätigung nennt der Dialog, was protokolliert wird.',
+  'assign-without-mail': 'Hier prüfen: Bei einem Tag gibt es keine Wahl zur Bestätigung. Der Dialog sagt, dass sofort gesetzt wird, keine Mail rausgeht und was im Protokoll steht.',
   'assign-loading': 'Hier prüfen: Beim Laden der Tags steht ein Platzhalter im Dialog.',
   'assign-load-error': 'Hier prüfen: Laden die Tags nicht, steht das da, mit „Erneut versuchen“.',
   'assign-no-tags': 'Hier prüfen: Gibt es noch keinen Tag, führt ein Link zum Anlegen.',
-  'assign-done': 'Hier prüfen: Meldung über der Liste nach „Ohne Mail zuordnen“; es ging keine Mail raus.',
-  'assign-one': 'Hier prüfen: Eine Adresse aus der Liste: Der Dialog nennt sie und kündigt genau eine Mail an.',
-  'assign-waiting': 'Hier prüfen: Meldung über der Liste; „wartet“ bis die Person auf den Link klickt.',
+  'assign-done': 'Hier prüfen: Meldung über der Liste nach „Tag setzen“; es ging keine Mail raus.',
+  'assign-one': 'Hier prüfen: Eine Adresse aus der Liste: Der Dialog nennt sie und sagt, dass der Tag sofort gilt.',
   'assign-failed': 'Hier prüfen: Nicht angenommene Mails lassen sich erneut senden.',
   'forms-loading': 'Hier prüfen: Beim Laden steht ein Platzhalter statt einer leeren Seite.',
   'forms-error': 'Hier prüfen: Der Ladefehler sagt verständlich, was passiert ist.',
   'forms-empty': 'Hier prüfen: Ohne Formulare erklärt die Seite, wie es losgeht.',
+  'forms-tag-mail-on': 'Hier prüfen: Bei einem Formular mit Tag steht, dass es nur die eine Mail zum Newsletter gibt, der Tag danach gesetzt wird und Angemeldete ihn sofort bekommen.',
   'forms-php-setup': 'Hier prüfen: Einbau (HTML-Code oder PHP-Bibliothek), Tag und Mail-Schalter im Dialog.',
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
+  'forms-code-turnstile-switched-off': 'Hier prüfen: Turnstile war mit Site Key gespeichert und ist jetzt aus. Nach „website: …“ endet die Eintragung (früher stand dort die Turnstile-Antwort), der Hinweis oben nennt keine Klasse dafür.',
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
-  'forms-delivered-mail': 'Hier prüfen: Bestätigungs-Mail eines Formulars. Der Link zum Bestätigen führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
+  'forms-delivered-mail': 'Hier prüfen: Die eine Bestätigungs-Mail eines Formulars mit Tag ist die zum Newsletter; der Tag hat keine eigene. Der Link führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
   'forms-turnstile-keys': 'Hier prüfen: Site Key und Secret Key stehen untereinander, benannt wie in Cloudflare, mit Hinweis wo man sie findet.',
   'forms-publish-now-setup': 'Hier prüfen: Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt und der Hinweis dazu verständlich.',
-  'forms-publish-without-test': 'Hier prüfen: Der Hinweis „Ohne Test freischalten? Eintragungen gehen sofort an alle.“ ist klar; „Erst testen“ führt zurück.',
+  'forms-publish-without-test': 'Hier prüfen: Der Hinweis sagt klar, dass sich nach dem Freischalten jeder eintragen kann; „Erst testen“ führt zurück.',
   'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
-  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Herkunft und Wortlaut, ohne interne Kennung.',
+  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
@@ -137,6 +142,25 @@ async function zeileTag(p) {
   await p.getByRole('row', { name: /@example\.test/ }).first().waitFor();
 }
 
+/** Scrolls the code box so the lines just above `marker` are in view. */
+async function showCodeAt(p, marker) {
+  await dialog(p).getByLabel('Code für die Website').evaluate((el, m) => {
+    // Measures the text before the marker in a hidden copy of the box, then scrolls so the lines above it are in view.
+    const at = el.value.indexOf(m);
+    const cs = getComputedStyle(el);
+    const copy = document.createElement('div');
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight',
+      'paddingTop', 'tabSize', 'wordBreak', 'overflowWrap']) copy.style[k] = cs[k];
+    Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', boxSizing: 'border-box',
+      width: `${el.clientWidth}px` });
+    copy.textContent = el.value.slice(0, at);
+    document.body.append(copy);
+    const height = copy.scrollHeight;
+    copy.remove();
+    el.scrollTop = Math.max(0, height - el.clientHeight + 2 * parseFloat(cs.lineHeight));
+  }, marker);
+}
+
 async function bilder(p, name) {
   // The preview arrives after the page; its local address has to be there before it gets replaced.
   if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
@@ -150,10 +174,12 @@ async function bilder(p, name) {
       if (name === 'forms-delivered-mail') {
         await p.evaluate((theme) => localStorage.setItem('theme', theme), scheme);
         await p.reload();
-        await p.getByText('Bitte bestätigen: Kartenverkauf', { exact: true })
+        await p.getByText('Bitte bestätigen Sie Ihre Newsletter-Anmeldung', { exact: true })
           .filter({ visible: true }).first().waitFor();
       }
       await hint(p, name);
+      // Code pictures show the lines where the check used to be.
+      if (name === 'forms-code-turnstile-switched-off') await showCodeAt(p, 'body: JSON.stringify(entry)');
       const offen = await dialog(p).isVisible();
       await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
       await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy', caption: FORM_HINTS[name] });
@@ -165,10 +191,11 @@ async function bilder(p, name) {
 }
 
 /** The dialog „Tag setzen“: choose the tag and the way, then send. */
-async function setTag(p, name, confirmation) {
+async function setTag(p, name) {
   await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: name });
-  if (confirmation === 'none') await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
-  await dialog(p).getByRole('button', { name: confirmation === 'none' ? 'Ohne Mail zuordnen' : /Mails? senden/ }).click();
+  // A tag has no confirmation: there is nothing to choose and nothing is mailed.
+  assert.equal(await dialog(p).getByRole('radio').count(), 0);
+  await dialog(p).getByRole('button', { name: 'Tag setzen' }).click();
   await dialog(p).waitFor({ state: 'hidden' });
 }
 
@@ -188,6 +215,18 @@ async function vormerken(tag, email, readerIp = '198.51.100.7') {
   });
   assert.equal(r.status, 200, `Vormerkung: ${r.status} ${await r.text()}`);
 }
+
+/** The reader confirms the one newsletter mail (a tag has none of its own); the same click sets the tag. */
+async function newsletterBestaetigen(seite, email) {
+  const text = await mail(email, 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung');
+  assert.doesNotMatch(text, /vormerkung/, 'ein Tag hat keine eigene Bestätigung');
+  await seite.goto(link(text, '/bestaetigen'));
+  await seite.locator('button[type=submit]').click();
+  await h1(seite, 'Sie sind angemeldet');
+}
+/** Link to leave the tag of an entry (it is in every mail to the tag; read from the test database here). */
+const austragenLink = (email, tag) =>
+  `${BASE}/vormerkung/abmelden?token=${sql(`SELECT token FROM tag_anmeldungen WHERE email_norm = '${email}' AND tag_name = '${tag}' AND widerrufen_at IS NULL ORDER BY id DESC LIMIT 1`)}`;
 
 const p = await neueSeite();
 await passkeyEinrichten(p, VERWALTER_LINK);
@@ -260,18 +299,11 @@ await dialog(p).waitFor({ state: 'hidden' });
 
 // ---------------------------------------------------------------- Vormerken, Mail-Link: bestätigen
 await vormerken('kartenverkauf', LESER);
-const text = await mail(LESER, 'Bitte bestätigen: Kartenverkauf');
-const jaLink = link(text, '/vormerkung/bestaetigen');
-const neinLink = link(text, '/vormerkung/abmelden');
 const leser = await neueSeite();
-await leser.goto(jaLink);
-await h1(leser, 'Eintrag bestätigen');
-await leser.getByText('Kartenverkauf', { exact: true }).waitFor();
-await bilder(leser, 'link-bestaetigen');
-assert.equal(await leser.locator('input, textarea, select').count(), 0, 'Auf der Link-Seite steht ein Formularfeld');
-await leser.getByRole('button', { name: 'Bestätigen' }).click();
-await h1(leser, 'Ihr Eintrag ist bestätigt.');
-await bilder(leser, 'link-bestaetigt');
+// One mail, the newsletter's; the tag waits for the same click and has no confirmation page of its own.
+await newsletterBestaetigen(leser, LESER);
+assert.equal((await knownMessages(LESER, 'Bitte bestätigen:')).size, 0, 'kein Mail zum Tag');
+const neinLink = austragenLink(LESER, 'Kartenverkauf');
 
 // ---------------------------------------------------------------- Zahl und gefilterte Liste
 await nav(p, 'Übersicht');
@@ -323,7 +355,7 @@ await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert w
 assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1);
 assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 1);
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
-await setTag(p, 'Sommerfest', 'none');
+await setTag(p, 'Sommerfest');
 await tags.getByText('„Sommerfest“ wurde ohne Bestätigung zugeordnet.').waitFor();
 await bilder(p, 'einzeln');
 await tags.getByRole('button', { name: 'Tag „Sommerfest“ entfernen' }).click();
@@ -401,7 +433,7 @@ await bilder(leser, 'link-austragen-ungueltig');
 
 // Störung auf der Link-Seite: ein Satz, kein Weg zur Newsletter-Anmeldung.
 await leser.route('**/api/interesse/**', (route) => route.fulfill({ status: 500, json: {} }));
-await leser.goto(jaLink);
+await leser.goto(`${BASE}/vormerkung/bestaetigen?token=irgendeiner`);
 await h1(leser, 'Das hat leider nicht geklappt');
 assert.equal(await leser.locator('a[href*="/anmelden"]').count(), 0);
 await bilder(leser, 'link-stoerung');
@@ -415,10 +447,7 @@ for (const [tag, name, email] of [
   ['sommerfest', 'Sommerfest', 'tags-dana@example.test'],
 ]) {
   await vormerken(tag, email);
-  const betreff = tag === 'kartenverkauf' ? 'Bitte bestätigen: Kartenverkauf' : `Bitte bestätigen: ${name}`;
-  await leser.goto(link(await mail(email, betreff), '/vormerkung/bestaetigen'));
-  await leser.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+  await newsletterBestaetigen(leser, email);
 }
 await nav(p, 'Übersicht');
 await nav(p, 'Tags');
@@ -592,6 +621,7 @@ const fillForm = async (name, integration, { immediate = false } = {}) => {
 await fillForm(phpName, 'php');
 const mailSwitch = editor.getByRole('switch', { name: 'Bestätigungs-Mail', exact: true });
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'true');
+await bilder(p, 'forms-tag-mail-on');
 await mailSwitch.focus();
 await p.keyboard.press('Space');
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
@@ -602,6 +632,12 @@ await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
 const phpCode = await editor.getByLabel('Code für die Website').inputValue();
 assert.match(phpCode, /^<\?php/);
 assert.match(phpCode, /submitForm/);
+// Card 58A2A8A5: without Turnstile the code and its instructions say nothing about it.
+const noTurnstile = async (label, codeText) => {
+  assert.doesNotMatch(codeText, /turnstile|cloudflare/i, `${label}: code`);
+  assert.doesNotMatch(await editor.innerText(), /turnstile|cloudflare/i, `${label}: dialog`);
+};
+await noTurnstile('PHP form without Turnstile', phpCode);
 await bilder(p, 'forms-php-code');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
@@ -619,6 +655,7 @@ await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
+await noTurnstile('Turnstile switched off again', code);
 await editor.getByRole('button', { name: 'Code kopieren' }).click();
 await editor.getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), code);
@@ -633,8 +670,8 @@ await editor.getByLabel('Name', { exact: true }).waitFor();
 assert.equal(await editor.getByRole('link', { name: /Bestätigungs-Mail bearbeiten/ }).count(), 0);
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
-const subject = 'Bitte bestätigen: Kartenverkauf';
-const mailText = 'Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“.';
+const subject = 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung';
+const mailText = 'Bitte bestätigen Sie Ihre Anmeldung';
 
 const testEmail = 'kartenverkauf-test@example.test';
 await openForm(domainName);
@@ -679,9 +716,9 @@ try {
     await bilder(message, 'forms-delivered-mail');
     await mailbox.close();
   }
-  await guest.goto(link(testMail, '/vormerkung/bestaetigen'));
-  await guest.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+  await guest.goto(link(testMail, '/bestaetigen'));
+  await guest.locator('button[type=submit]').click();
+  await h1(guest, 'Sie sind angemeldet');
 
   await editor.getByRole('button', { name: 'Test prüfen' }).click();
   await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
@@ -695,9 +732,9 @@ try {
   const publicEmail = 'kartenverkauf-leser@example.test';
   await enter(publicEmail);
   await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
-  await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
-  await guest.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(guest, 'Ihr Eintrag ist bestätigt.');
+  await guest.goto(link(await mail(publicEmail, subject), '/bestaetigen'));
+  await guest.locator('button[type=submit]').click();
+  await h1(guest, 'Sie sind angemeldet');
   await guest.context().close();
 
   await formRow(domainName).getByRole('link', { name: /Kartenverkauf/ }).click();
@@ -825,7 +862,7 @@ await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 await formRow(skipTest).getByText('Test', { exact: true }).waitFor();
 await formRow(skipTest).getByRole('button', { name: `„${skipTest}“ freischalten` }).click();
-await editor.getByText('Ohne Test freischalten? Eintragungen gehen sofort an alle.').waitFor();
+await editor.getByText('Sie haben dieses Formular noch nicht getestet.').waitFor();
 await bilder(p, 'forms-publish-without-test');
 await editor.getByRole('button', { name: 'Freischalten', exact: true }).click();
 await formRow(skipTest).getByText('Für alle frei', { exact: true }).waitFor();
@@ -851,6 +888,9 @@ const securedCode = await editor.getByLabel('Code für die Website').inputValue(
 if (process.env.SNIPPET_OUT) writeFileSync(process.env.SNIPPET_OUT, securedCode);
 assert.doesNotMatch(securedCode, /<script[^>]*\ssrc=/, 'the snippet has no script tag that loads api.js on its own');
 assert.doesNotMatch(securedCode, /class="cf-turnstile"/, 'no implicit widget');
+assert.match(securedCode, /<div class="nl-turnstile" data-sitekey="0x4AAAA-e2e"><\/div>/, 'Turnstile on: its widget');
+assert.match(securedCode, /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, 'Turnstile on: its script');
+assert.match(await editor.innerText(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 {
@@ -906,6 +946,20 @@ await editor.waitFor({ state: 'hidden' });
   console.log(`MEASUREMENT before: api.js requests ${before.atLoad.apiRequests}, widgets started at load ${before.atLoad.renders}; after: api.js requests ${after.atLoad.apiRequests}, widgets started at load ${after.atLoad.renders} (3 forms)`);
   await after.guest.context().close();
 }
+// Card 58A2A8A5: saved with Site Key and Secret Key, later switched off: the code says nothing about Turnstile any more.
+await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
+await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await editor.getByText('Cloudflare Turnstile ist für dieses Formular ausgeschaltet.').waitFor();
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await editor.waitFor({ state: 'hidden' });
+await formRow(secured).getByRole('button', { name: `Code für „${secured}“ anzeigen` }).click();
+await editor.getByText(`Code für „${secured}“`).waitFor();
+const switchedOffCode = await editor.getByLabel('Code für die Website').inputValue();
+await noTurnstile('saved with keys, then switched off', switchedOffCode);
+assert.ok(!switchedOffCode.includes('0x4AAAA-e2e'), 'the saved Site Key is not in the code');
+await bilder(p, 'forms-code-turnstile-switched-off');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
 await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
 await editor.getByRole('button', { name: 'Löschen' }).click();
 await editor.getByRole('button', { name: 'Löschen' }).click();
@@ -997,7 +1051,7 @@ for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
 await nav(p, 'Empfänger');
 await p.getByRole('row', { name: /tags-cem@example\.test/ }).getByRole('checkbox').click();
 await p.getByRole('button', { name: 'Tag setzen' }).click();
-await setTag(p, 'Shop-Eröffnung', 'none');
+await setTag(p, 'Shop-Eröffnung');
 await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging keine Mail raus.').waitFor();
 
 const SUBJECT = 'Unser Shop ist eröffnet';
@@ -1155,9 +1209,7 @@ for (const [email, tag, name] of [
     assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Workshops/);
     continue;
   }
-  await leser.goto(link(await mail(email, `Bitte bestätigen: ${name}`), '/vormerkung/bestaetigen'));
-  await leser.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+  await newsletterBestaetigen(leser, email);
 }
 
 /** New draft to both tags, test mail, release; returns the subject. */
@@ -1269,7 +1321,14 @@ await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).w
 await bilder(leser, 'send-several-unsubscribe');
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+// The new draft above has a ticked tag: leaving it asks first (card 3200D68D).
+let question = '';
+p.once('dialog', (d) => {
+  question = d.message();
+  void d.accept();
+});
 await nav(p, 'Entwürfe');
+assert.match(question, /noch nicht angelegt/);
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
@@ -1347,39 +1406,32 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 await p.getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Stammkunden' });
-await dialog(p).getByText(/Beim Speichern (geht 1 Mail|gehen \d+ Mails) raus\./).waitFor();
-await bilder(p, 'assign-with-mail');
-await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
-await dialog(p).getByText('Es wird protokolliert:').waitFor();
+// A tag has no confirmation of its own: nothing to choose, and the dialog says that no mail goes out.
+await dialog(p).getByText(/Es geht keine Mail raus, ein Tag braucht keine Bestätigung\./).waitFor();
+await dialog(p).getByText(/Die Zuordnung steht im Protokoll/).waitFor();
+assert.equal(await dialog(p).getByRole('radio').count(), 0);
 await bilder(p, 'assign-without-mail');
-await dialog(p).getByRole('radio', { name: /Mit Bestätigungs-Mail/ }).check();
-await dialog(p).getByRole('button', { name: /Mails? senden/ }).click();
+// Only the newsletter as target is asked about a confirmation mail.
+await dialog(p).getByLabel('Tag', { exact: true }).selectOption('newsletter');
+await dialog(p).getByRole('radio', { name: /Mit Bestätigungs-Mail/ }).waitFor();
+await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).waitFor();
+await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Stammkunden' });
+await dialog(p).getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
-await p.getByText(/Bestätigungs-Mails? für „Stammkunden“ (ist|sind) unterwegs/).waitFor();
+await p.getByText(/„Stammkunden“ gilt jetzt für \d+ Adress(en|e)\. Es ging keine Mail raus\./).waitFor();
 await p.getByText('Stammkunden').filter({ visible: true }).first().waitFor();
-await bilder(p, 'assign-waiting');
-
-// Without confirmation: the success message says that no mail went out.
-await p.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).filter({ visible: true }).click();
-await p.getByRole('button', { name: 'Tag setzen' }).click();
-await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
-await dialog(p).getByRole('radio', { name: /Ohne Bestätigung/ }).check();
-await dialog(p).getByText('Es wird protokolliert:').waitFor();
-await dialog(p).getByRole('button', { name: 'Ohne Mail zuordnen' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
-await p.getByText(/Es ging keine Mail raus/).waitFor();
 await bilder(p, 'assign-done');
 
-// One address from the list: the dialog names it and counts one mail.
+// One address from the list: the dialog names it and says that the tag applies at once.
 await p.getByRole('checkbox', { name: 'tags-dora@example.test auswählen' }).filter({ visible: true }).click();
 await p.getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).getByText('Tag setzen für tags-dora@example.test').waitFor();
 await dialog(p).getByLabel('Tag', { exact: true }).selectOption({ label: 'Shop-Eröffnung' });
-await dialog(p).getByText('Beim Speichern geht 1 Mail raus.').waitFor();
+await dialog(p).getByText(/1 Adresse erhält „Shop-Eröffnung“ sofort\./).waitFor();
 await bilder(p, 'assign-one');
-await dialog(p).getByRole('button', { name: '1 Mail senden' }).click();
+await dialog(p).getByRole('button', { name: 'Tag setzen' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
-await p.getByText(/Die Bestätigungs-Mail|1 Bestätigungs-Mail für „Shop-Eröffnung“ ist unterwegs/).waitFor();
+await p.getByText(/„Shop-Eröffnung“ gilt jetzt für 1 Adresse\. Es ging keine Mail raus\./).waitFor();
 await p.getByRole('button', { name: 'Auswahl aufheben' }).waitFor({ state: 'hidden' });
 
 // A mail the server did not accept stays listed with a button to send it again.

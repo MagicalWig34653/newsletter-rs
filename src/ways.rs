@@ -376,13 +376,73 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(String::from)
 }
 
-pub fn install_instructions(integration: Integration) -> &'static str {
-    match integration {
-        Integration::Domain => {
-            "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie den ganzen Ausschnitt hinein. Bei einer HTML-Datei kommt der Ausschnitt innerhalb von <body> direkt an die Stelle für das Formular. Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), nl-turnstile (Sicherheitsprüfung), nl-submit (Knopf) und nl-status (Meldung). Es wird kein CSS mitgeliefert."
+pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
+    match (way.integration, Check::of(way, protection)) {
+        (Integration::Domain, Check::Off) => concat!(domain_steps!(), classes!("")),
+        (Integration::Domain, Check::Turnstile) => concat!(
+            domain_steps!(),
+            classes!("nl-turnstile (Sicherheitsprüfung), ")
+        ),
+        (Integration::Domain, Check::Protection) => {
+            concat!(domain_steps!(), classes!("nl-check (Sicherheitsprüfung), "))
         }
-        Integration::Php => {
-            "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), nl-turnstile (Sicherheitsprüfung), nl-submit (Knopf) und nl-status (Meldung). Es wird kein CSS mitgeliefert."
+        (Integration::Php, Check::Off) => concat!(php_steps!(), classes!("")),
+        (Integration::Php, Check::Turnstile) => concat!(
+            php_steps!(),
+            classes!("nl-turnstile (Sicherheitsprüfung), ")
+        ),
+        (Integration::Php, Check::Protection) => {
+            concat!(php_steps!(), classes!("nl-check (Sicherheitsprüfung), "))
+        }
+    }
+}
+
+macro_rules! domain_steps {
+    () => {
+        "Öffnen Sie die Zielseite im Website-Editor. Fügen Sie im Seiteninhalt an der gewünschten Stelle einen HTML-Codeblock ein und kopieren Sie den ganzen Ausschnitt hinein. Bei einer HTML-Datei kommt der Ausschnitt innerhalb von <body> direkt an die Stelle für das Formular. "
+    };
+}
+use domain_steps;
+
+macro_rules! php_steps {
+    () => {
+        "Legen Sie im öffentlichen Webordner Ihrer Website die Datei signup.php an. Kopieren Sie den ganzen Ausschnitt ab der ersten Zeile hinein. Legen Sie die PHP-Bibliothek als newsletter-sdk/src neben den Webordner und hinterlegen Sie den Inhalt der Schlüsseldatei als NEWSLETTER_WEBSITE_KEY in der Serverumgebung. Die Datei erzeugen Sie unter „Einstellungen“ bei „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“; gibt es schon eine, verwenden Sie diese. Verlinken Sie signup.php von der gewünschten Seite. "
+    };
+}
+use php_steps;
+
+/// The class list names the class of the check only when the form has one.
+macro_rules! classes {
+    ($check:literal) => {
+        concat!(
+            "Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), ",
+            $check,
+            "nl-submit (Knopf) und nl-status (Meldung). Es wird kein CSS mitgeliefert."
+        )
+    };
+}
+use classes;
+
+/// Which check a form's embed code carries: none, Cloudflare Turnstile, or the signup protection of this installation
+/// (it replaces Turnstile). Embed code and instructions follow the same answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Check {
+    Off,
+    Turnstile,
+    Protection,
+}
+
+impl Check {
+    fn of(way: &Way, protection: bool) -> Check {
+        if protection {
+            Check::Protection
+        } else if way.turnstile
+            && way.turnstile_site_key.is_some()
+            && (way.confirmation_mail || way.integration == Integration::Php)
+        {
+            Check::Turnstile
+        } else {
+            Check::Off
         }
     }
 }
@@ -414,29 +474,29 @@ fn form_fields(widget: &str, consent_text: &str) -> String {
 }
 
 /// Turnstile runs only once someone uses the form (focus), and `api.js` is loaded once per page however many forms
-/// the page has: the loader is shared through `window.nlTurnstile`. Explicit rendering keeps Cloudflare's script
+/// the page has: the loader is shared through `window.nlCheck`. Explicit rendering keeps Cloudflare's script
 /// from starting a widget for every form while the page loads.
-const LOADER_TEMPLATE: &str = r#"  const loadTurnstile = () => (window.nlTurnstile ??= new Promise((resolve, reject) => {
+const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= new Promise((resolve, reject) => {
     let tries = 0;
     const done = () => {
-      if (window.turnstile) return resolve(window.turnstile);
-      if (++tries > 200) { window.nlTurnstile = null; return reject(new Error("turnstile")); }
+      if (__GLOBAL__) return resolve(__GLOBAL__);
+      if (++tries > 200) { window.nlCheck = null; return reject(new Error("check")); }
       setTimeout(done, 50);
     };
-    if (window.turnstile || [...document.scripts].some((s) => s.src.startsWith(__SRC_BASE__))) return done();
+    if (__GLOBAL__ || [...document.scripts].some((s) => s.src.startsWith(__SRC_BASE__))) return done();
     const script = document.createElement("script");
     script.src = __SRC__;
     if (__API_BASE__) script.dataset.apiBase = __API_BASE__;
     script.async = true;
     script.onload = done;
-    script.onerror = () => { window.nlTurnstile = null; reject(new Error("turnstile")); };
+    script.onerror = () => { window.nlCheck = null; reject(new Error("check")); };
     document.head.appendChild(script);
   }));
-  const box = form.querySelector(".nl-turnstile");
+  const box = form.querySelector(__BOX__);
   let widget = null;
   let token = "";
   let waiting = null;
-  const start = () => (widget ??= loadTurnstile().then((ts) => ({
+  const start = () => (widget ??= loadCheck().then((ts) => ({
     ts,
     id: ts.render(box, {
       sitekey: box.dataset.sitekey,
@@ -459,11 +519,18 @@ const LOADER_TEMPLATE: &str = r#"  const loadTurnstile = () => (window.nlTurnsti
   };
 "#;
 
-/// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation
-/// (it speaks the same `turnstile` interface).
+/// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation.
+/// The protection speaks Turnstile's interface; its script also offers it as `window.nlProtection`, so the embed code
+/// with the protection names nothing after Turnstile (card 58A2A8A5).
 struct CheckScript {
     src: String,
     api_base: Option<String>,
+    /// Class of the box the widget renders into.
+    class: &'static str,
+    /// Global object of the loaded script.
+    global: &'static str,
+    /// Name of the answer: key in the JSON of the HTML form, form field of the PHP page.
+    field: &'static str,
 }
 
 fn js_string(value: &str) -> String {
@@ -473,7 +540,7 @@ fn js_string(value: &str) -> String {
 }
 
 impl CheckScript {
-    /// The loader code of a form; every form of a page shares one script through `window.nlTurnstile`.
+    /// The loader code of a form; every form of a page shares one script through `window.nlCheck`.
     fn loader(&self) -> String {
         let base = self.src.split('?').next().unwrap_or_default();
         LOADER_TEMPLATE
@@ -483,39 +550,57 @@ impl CheckScript {
                 "__API_BASE__",
                 &self.api_base.as_deref().map_or("null".into(), js_string),
             )
+            .replace("__BOX__", &js_string(&format!(".{}", self.class)))
+            .replace("__GLOBAL__", self.global)
     }
 }
 
 /// `protection`: sitekey of the signup protection for forms; it replaces Cloudflare Turnstile in the embed code.
 pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String {
     let base = public_url.trim_end_matches('/');
-    let widget = |key: &str, action: Option<&str>| {
-        let action = action.map_or(String::new(), |a| format!(" data-action=\"{a}\""));
-        format!(
-            "\n  <div class=\"nl-turnstile\" data-sitekey=\"{}\"{action}></div>",
-            html_escape(key)
-        )
-    };
-    let (widget, check) = match (protection, way.turnstile, way.turnstile_site_key.as_deref()) {
-        (Some(key), _, _) => (
-            Some(widget(key, Some(crate::signup_guard::ACTION))),
-            Some(CheckScript {
+    let check = match (Check::of(way, protection.is_some()), protection) {
+        (Check::Protection, Some(key)) => Some((
+            key,
+            Some(crate::signup_guard::ACTION),
+            CheckScript {
                 src: format!("{base}{}?render=explicit", crate::signup_guard::SCRIPT_PATH),
                 api_base: Some(format!("{base}{}", crate::signup_guard::API_PATH)),
-            }),
-        ),
-        (None, true, Some(key)) if way.confirmation_mail || way.integration == Integration::Php => {
+                class: "nl-check",
+                global: crate::signup_guard::SCRIPT_GLOBAL,
+                field: "check",
+            },
+        )),
+        (Check::Turnstile, _) => way.turnstile_site_key.as_deref().map(|key| {
             (
-                Some(widget(key, None)),
-                Some(CheckScript {
+                key,
+                None,
+                CheckScript {
                     src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
                         .into(),
                     api_base: None,
-                }),
+                    class: "nl-turnstile",
+                    global: "window.turnstile",
+                    field: "cf-turnstile-response",
+                },
             )
-        }
-        _ => (None, None),
+        }),
+        _ => None,
     };
+    let widget = check.as_ref().map(|(key, action, script)| {
+        let action = action.map_or(String::new(), |a| format!(" data-action=\"{a}\""));
+        // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
+        let field = if way.integration == Integration::Php && script.field == "check" {
+            "\n  <input type=\"hidden\" name=\"check\">"
+        } else {
+            ""
+        };
+        format!(
+            "\n  <div class=\"{}\" data-sitekey=\"{}\"{action}></div>{field}",
+            script.class,
+            html_escape(key)
+        )
+    });
+    let check = check.map(|(_, _, script)| script);
     match way.integration {
         Integration::Domain => domain_snippet(public_url, way, widget.as_deref(), check.as_ref()),
         Integration::Php => php_snippet(public_url, way, widget.as_deref(), check.as_ref()),
@@ -536,13 +621,22 @@ fn domain_snippet(
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
     let fields = form_fields(widget.unwrap_or_default(), consent_text(way));
+    // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
+    // without a check there is none.
     let (loader, token, reset) = match check {
         Some(check) => (
             check.loader(),
-            "await getToken()",
-            "await resetToken().catch(() => {});",
+            format!(
+                "\n        {}: await getToken(),",
+                if check.field == "check" {
+                    "check"
+                } else {
+                    "turnstile"
+                }
+            ),
+            "\n      await resetToken().catch(() => {});",
         ),
-        None => (String::new(), "\"\"", ""),
+        None => (String::new(), String::new(), ""),
     };
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
@@ -565,8 +659,7 @@ fn domain_snippet(
         email: data.get("email"),
         consent: consent.checked,
         consent_text: consent.parentNode.textContent.trim(),
-        website: data.get("website") || "",
-        turnstile: {token},
+        website: data.get("website") || "",{token}
       }};
       const response = await fetch(form.action, {{
         method: "POST",
@@ -580,8 +673,7 @@ fn domain_snippet(
       if (response.ok) form.reset();
     }} catch {{
       status.textContent = "{RETRY_TEXT}";
-    }} finally {{
-      {reset}
+    }} finally {{{reset}
       submit.disabled = false;
     }}
   }});
@@ -603,8 +695,15 @@ fn php_snippet(
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
     );
     let consent = consent_text(way);
-    // The form posts as usual; with Turnstile a short script waits for the answer before it sends.
+    // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
+    // without a check the form sends none.
+    let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
+    // The form posts as usual; with a check a short script waits for the answer before it sends.
     let script = match check {
+        Some(check) if check.field == "check" => format!(
+            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n  const answer = form.querySelector(\"[name=check]\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) {{ answer.value = token; return; }}\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    answer.value = token;\n    form.submit();\n  }});\n}})();\n</script>",
+            check.loader()
+        ),
         Some(check) => format!(
             "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>",
             check.loader()
@@ -634,7 +733,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
             $field('email'),
             $field('consent') === 'on',
             CONSENT_TEXT,
-            $field('cf-turnstile-response'),
+            {answer},
             $field('website'),
         );
         $message = $result['ok']
@@ -716,6 +815,76 @@ mod protection_tests {
             php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
             "{php}"
         );
-        assert!(php.contains("$field('cf-turnstile-response')"), "{php}");
+        assert!(php.contains("$field('check')"), "{php}");
+    }
+
+    /// Card 58A2A8A5: the embed code and its instructions carry only the parts of the check that is on.
+    #[test]
+    fn embed_code_per_check_state() {
+        let url = "https://news.example.test";
+        for integration in [Integration::Domain, Integration::Php] {
+            // Off: nothing about Turnstile, not even an empty field, a class or a comment.
+            let mut off = way(integration, false);
+            off.turnstile_site_key = Some("cf-key-left-over".into());
+            let code = snippet(url, &off, None);
+            let text = install_instructions(&off, false);
+            for part in [code.as_str(), text] {
+                let lower = part.to_lowercase();
+                assert!(
+                    !lower.contains("turnstile") && !lower.contains("cloudflare"),
+                    "{integration:?} off: {part}"
+                );
+                assert!(!part.contains("cf-key-left-over"), "{part}");
+                assert!(!part.contains("/protection/") && !part.contains("nl-check"));
+            }
+
+            // Turnstile on: Cloudflare's script, the widget with the site key and its class.
+            let on = way(integration, true);
+            let code = snippet(url, &on, None);
+            assert!(
+                code.contains("challenges.cloudflare.com/turnstile/v0/api.js"),
+                "{code}"
+            );
+            assert!(
+                code.contains(r#"<div class="nl-turnstile" data-sitekey="cf-key">"#),
+                "{code}"
+            );
+            assert!(!code.contains("/protection/") && !code.contains("nl-check"));
+            assert!(install_instructions(&on, false).contains("nl-turnstile (Sicherheitsprüfung)"));
+
+            // Signup protection: only its parts, nothing named after Turnstile or Cloudflare (Lino: "mit Torwache nur
+            // Torwache-Teile"), no Cloudflare site key.
+            for turnstile in [false, true] {
+                let w = way(integration, turnstile);
+                let code = snippet(url, &w, Some("c1-forms"));
+                let text = install_instructions(&w, true);
+                assert!(
+                    code.contains(r#"<div class="nl-check" data-sitekey="c1-forms""#),
+                    "{code}"
+                );
+                assert!(code.contains("/protection/api.js"), "{code}");
+                assert!(code.contains("window.nlProtection"), "{code}");
+                match integration {
+                    Integration::Domain => {
+                        assert!(code.contains("check: await getToken()"), "{code}")
+                    }
+                    Integration::Php => assert!(
+                        code.contains(r#"<input type="hidden" name="check">"#)
+                            && code.contains("$field('check')"),
+                        "{code}"
+                    ),
+                }
+                for part in [code.as_str(), text] {
+                    let lower = part.to_lowercase();
+                    assert!(
+                        !lower.contains("turnstile")
+                            && !lower.contains("cloudflare")
+                            && !part.contains("cf-key"),
+                        "{integration:?} protection: {part}"
+                    );
+                }
+                assert!(text.contains("nl-check (Sicherheitsprüfung)"), "{text}");
+            }
+        }
     }
 }

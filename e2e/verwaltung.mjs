@@ -256,6 +256,7 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
@@ -471,8 +472,8 @@ await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
 await p.getByText(/Von Chef hinzugefügt/).waitFor();
-// Herkunft als Klartext, derselbe wie in der Liste; kein Rohwert, auch nicht im Verlauf.
-await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).waitFor();
+// Herkunft nur einmal und als Klartext: im Verlauf („Von Chef hinzugefügt“), kein eigenes Feld daneben, kein Rohwert.
+assert.equal(await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).count(), 0, 'Herkunft doppelt');
 assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
 // Pfad in der Kopfleiste nennt die Adresse.
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
@@ -554,7 +555,7 @@ assert.deepEqual(
     handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
     lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
     adresseGanz,
-    einzelDatum: einzeln.begriffe[1],
+    einzelDatum: einzeln.begriffe[0],
     einzelVerlauf: einzeln.verlauf,
   },
   {
@@ -1476,6 +1477,8 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
+  // The warnings are one line on top; the list opens with "Ansehen".
+  await warnung.getByRole('button', { name: 'Ansehen' }).click();
   await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
   await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
   await h1(p, 'Mailserver');

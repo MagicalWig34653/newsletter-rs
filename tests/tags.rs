@@ -255,24 +255,32 @@ impl Env {
             .unwrap()
     }
 
-    /// Vormerken, Mail lesen, bestätigen; liefert das Token.
+    /// Enters through a form with the tag, confirms the newsletter mail if there is one (a tag has no confirmation of
+    /// its own; a subscriber gets the tag at once) and returns the entry's link token for leaving the tag.
     async fn eingetragen(&self, email: &str, tag: &str) -> String {
         self.weiter(Duration::minutes(16));
         let before = self.sent().await.len();
         self.vormerken(email, tag).await.ok();
         let sent = self.sent().await;
-        // A confirmed subscriber gets the info mail instead: the tag is set at once, nothing to confirm.
-        let Some(mail) = sent.get(before..).and_then(|m| {
+        if let Some(mail) = sent.get(before..).and_then(|m| {
             m.iter()
-                .find(|m| m.body.contains("/vormerkung/bestaetigen"))
-        }) else {
-            return String::new();
-        };
-        let t = token(&mail.body, "bestaetigen");
-        self.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
-            .await
-            .ok();
-        t
+                .find(|m| m.to == email && m.body.contains("/bestaetigen?token="))
+        }) {
+            let t = confirm_token(&mail.body);
+            self.post(None, "/api/bestaetigen", json!({"token": t}))
+                .await
+                .ok();
+        }
+        let tag = self.st.tag_finden(tag).await.unwrap().id;
+        sqlx::query_scalar(
+            "SELECT token FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? ORDER BY id DESC LIMIT 1",
+        )
+        .bind(tag)
+        .bind(email.to_lowercase())
+        .fetch_optional(self.st.pool())
+        .await
+        .unwrap()
+        .unwrap_or_default()
     }
 
     /// A person who is only noted with the tag, without the newsletter (status „ohne“): as the import, the
@@ -310,6 +318,15 @@ fn form(email: &str, tag: &str) -> Value {
     json!({"email": email, "einwilligung": true, "website": "", "quelle": "shop-seite",
            "leser_ip": "198.51.100.7", "turnstile": "gut", "tag": tag,
            "einwilligung_version": "v-7", "einwilligung_text": "PLATZHALTER_EINWILLIGUNG"})
+}
+
+/// Token from the link `…/bestaetigen?token=…` of the newsletter confirmation mail.
+fn confirm_token(body: &str) -> String {
+    let rest = body
+        .split_once("/bestaetigen?token=")
+        .unwrap_or_else(|| panic!("no confirmation link: {body}"))
+        .1;
+    rest.chars().take(43).collect()
 }
 
 /// Token aus dem Link `…/vormerkung/<art>?token=…` der Mail.
@@ -413,9 +430,15 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
 
     e.eingetragen("leser@example.test", "kartenverkauf-fuer-oeffnung")
         .await;
-    assert_eq!(
-        e.sent().await.last().unwrap().subject,
-        "Bitte bestätigen: Karten"
+    // The mail asks for the newsletter, the tag has no mail of its own.
+    let subjects: Vec<String> = e.sent().await.iter().map(|m| m.subject.clone()).collect();
+    assert!(
+        subjects.contains(&"Bitte bestätigen Sie Ihre Newsletter-Anmeldung".to_string()),
+        "{subjects:?}"
+    );
+    assert!(
+        subjects.iter().all(|s| !s.contains("Karten")),
+        "{subjects:?}"
     );
     e.post(
         Some(&w),
@@ -519,28 +542,25 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
     let m = e.sent().await;
     assert_eq!(m.len(), 1);
     assert_eq!(m[0].to, "a@example.test");
-    assert_eq!(m[0].subject, "Bitte bestätigen: Kartenverkauf");
-    assert!(
-        m[0].body.starts_with(
-            "Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“. Wenn Sie das nicht waren, müssen Sie nichts tun."
-        ),
-        "{}",
-        m[0].body
-    );
-    let t = token(&m[0].body, "bestaetigen");
-    assert_eq!(token(&m[0].body, "abmelden"), t);
+    // The one mail asks for the newsletter; the tag has none of its own.
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND quelle = 'shop-seite' AND signup_ip = '198.51.100.7' AND confirmed_at IS NULL")
+        m[0].subject,
+        "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+    );
+    assert!(!m[0].body.contains("/vormerkung/"), "{}", m[0].body);
+    let t = confirm_token(&m[0].body);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND quelle = 'shop-seite' AND signup_ip = '198.51.100.7' AND confirmed_at IS NULL AND offen = 1")
             .await,
         1
     );
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM contacts").await,
+        e.zahl("SELECT COUNT(*) FROM contact_tags").await,
         0,
-        "erst beim Bestätigen"
+        "the tag waits for the newsletter click"
     );
 
-    // Mindestabstand: keine zweite Mail; danach erneuert sich Token und Wortlaut.
+    // Minimum gap: no second mail; afterwards token and wording are renewed.
     e.vormerken("A@example.test", "kartenverkauf").await.ok();
     assert_eq!(e.sent().await.len(), 1);
     e.weiter(Duration::minutes(16));
@@ -549,13 +569,21 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
     e.signiert("/api/website/interesse", f).await.ok();
     let m = e.sent().await;
     assert_eq!(m.len(), 2);
-    let neu = token(&m[1].body, "bestaetigen");
+    let neu = confirm_token(&m[1].body);
     assert_ne!(neu, t);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM tag_anmeldungen").await, 1);
-    let alt = e
-        .get(None, &format!("/api/interesse/bestaetigen?token={t}"))
-        .await;
-    assert_eq!(alt.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE einwilligung_version = 'v-8'")
+            .await,
+        1,
+        "the open request carries the new wording"
+    );
+    let alt = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+    assert_eq!(alt.status, StatusCode::NOT_FOUND, "{}", alt.body);
+    e.post(None, "/api/bestaetigen", json!({"token": neu}))
+        .await
+        .ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
 }
 
 #[tokio::test]
@@ -580,7 +608,6 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    let wartet = e.anmeldung("wartet@example.test").await;
 
     // Who confirmed the newsletter already gets the tag at once, without a mail (one confirmation per newsletter).
     e.weiter(Duration::minutes(16));
@@ -598,6 +625,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
     );
 
     // A newsletter confirmation is already out: the tag waits for the same click and sends no mail of its own.
+    let wartet = e.anmeldung("wartet@example.test").await;
     let mails = e.sent().await.len();
     e.vormerken("wartet@example.test", "kartenverkauf")
         .await
@@ -617,57 +645,40 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
 
     for x in ["weg", "kaputt", "neu"] {
         let email = format!("{x}@example.test");
-        let vorher = e.st.contact_by_email(&email).await.ok();
         e.weiter(Duration::minutes(16));
+        let before = e.sent().await.len();
         e.vormerken(&email, "kartenverkauf").await.ok();
-        if x == "sub" {
-            // A confirmed subscriber needs no confirmation: the tag is set, an info mail says so.
-            let last = e.sent().await.last().unwrap().clone();
-            assert!(
-                last.body.contains("Sie sind bereits angemeldet"),
-                "{}",
-                last.body
-            );
-            assert_eq!(
-                e.st.contact_by_email(&email).await.unwrap(),
-                vorher.unwrap()
-            );
-            continue;
-        }
-        let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
-        // GET ändert nichts.
-        // Die Seite hinter dem Link nennt den Tag.
-        assert_eq!(
-            e.get(None, &format!("/api/interesse/bestaetigen?token={t}"))
-                .await
-                .ok()["tag"],
-            "Kartenverkauf"
+        let mails = e.sent().await;
+        let own: Vec<&Mail> = mails[before..].iter().filter(|m| m.to == email).collect();
+        // One mail, the newsletter's: the click confirms the newsletter and sets the tag.
+        assert_eq!(own.len(), 1, "{x}");
+        assert!(
+            !own[0].body.contains("/vormerkung/"),
+            "{x}: {}",
+            own[0].body
         );
+        let t = confirm_token(&own[0].body);
         assert_eq!(
             e.zahl("SELECT COUNT(*) FROM contact_tags WHERE herkunft = 'x'")
                 .await,
             0
         );
-        for _ in 0..2 {
-            assert_eq!(
-                e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
-                    .await
-                    .ok()["ergebnis"],
-                "bestaetigt",
-                "{x}"
-            );
-        }
-        let nachher = e.st.contact_by_email(&email).await.unwrap();
-        match vorher {
-            Some(v) => assert_eq!(v, nachher, "{x}: Kontakt unverändert"),
-            None => {
-                // The signup through a form with a tag is a signup for the newsletter.
-                assert_eq!(nachher.status, "subscribed");
-                assert_eq!(nachher.source, "shop-seite");
-                assert_eq!(nachher.signup_ip.as_deref(), Some("198.51.100.7"));
-                assert!(nachher.signup_at.is_some() && nachher.confirmed_at.is_some());
-                assert!(nachher.unsubscribe_token.is_some(), "leaving must work");
-            }
+        e.post(None, "/api/bestaetigen", json!({"token": t}))
+            .await
+            .ok();
+        let again = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+        assert_eq!(
+            again.status,
+            StatusCode::NOT_FOUND,
+            "{x}: a click works once"
+        );
+        let after = e.st.contact_by_email(&email).await.unwrap();
+        assert_eq!(after.status, "subscribed", "{x}");
+        assert!(after.unsubscribe_token.is_some(), "leaving must work");
+        if x == "neu" {
+            assert_eq!(after.source, "shop-seite");
+            assert_eq!(after.signup_ip.as_deref(), Some("198.51.100.7"));
+            assert!(after.signup_at.is_some() && after.confirmed_at.is_some());
         }
     }
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 5);
@@ -706,13 +717,11 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
     e.vormerken("spaet@example.test", "kartenverkauf")
         .await
         .ok();
-    let t = token(&e.sent().await.last().unwrap().body, "bestaetigen");
+    let t = confirm_token(&e.sent().await.last().unwrap().body);
     e.weiter(Duration::days(8));
-    let r = e
-        .post(None, "/api/interesse/bestaetigen", json!({"token": t}))
-        .await;
+    let r = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
     assert_eq!(r.status, StatusCode::GONE, "{}", r.body);
-    assert!(e.st.contact_by_email("spaet@example.test").await.is_err());
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 5);
     e.weiter(Duration::days(30));
     e.vormerken("andere@example.test", "kartenverkauf")
         .await
@@ -812,14 +821,22 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     e.vormerken("offen@example.test", "kartenverkauf")
         .await
         .ok();
-    let t = self::token(&e.sent().await.last().unwrap().body, "abmelden");
+    // The mail is the newsletter's; the link to leave the tag is the entry's own token (it is in the stored entry).
+    let news = confirm_token(&e.sent().await.last().unwrap().body);
+    let t: String = sqlx::query_scalar(
+        "SELECT token FROM tag_anmeldungen WHERE email_norm = 'offen@example.test' AND offen = 1",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
     e.post(None, "/api/interesse/abmelden", json!({"token": t}))
         .await
         .ok();
-    let r = e
-        .post(None, "/api/interesse/bestaetigen", json!({"token": t}))
-        .await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    // The newsletter click then confirms only the newsletter, the tag stays off.
+    e.post(None, "/api/bestaetigen", json!({"token": news}))
+        .await
+        .ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
 }
 
 #[tokio::test]
@@ -1447,7 +1464,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 2);
 
     // Eine offene Anfrage von vorher wird beim Abschalten sofort wirksam; ihr Link bleibt harmlos.
-    let t = token(&e.sent().await[1].body, "bestaetigen");
+    let t = confirm_token(&e.sent().await[1].body);
     let fest = e.st.tag_finden("fest").await.unwrap().id;
     e.post(
         Some(&w),
@@ -1458,17 +1475,26 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     .ok();
     e.vormerken("b@example.test", "fest").await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
-    e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
-        .await
-        .ok();
+    e.post(None, "/api/bestaetigen", json!({"token": t})).await;
 
     // Ausgetragen: zurück nur per Klick.
     let t = token_aus_austragen(&e, "kurs").await;
     e.st.austragen(&t, e.t()).await.unwrap();
     e.weiter(Duration::minutes(16));
     e.vormerken("a@example.test", "kurs").await.ok();
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
-    assert_eq!(e.sent().await.len(), 3);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_tags").await,
+        1,
+        "a taken-back tag is not set again by a form"
+    );
+    let subjects: Vec<String> = e.sent().await.iter().map(|m| m.subject.clone()).collect();
+    assert!(
+        subjects
+            .iter()
+            .all(|s| !s.contains("Kurs") && !s.contains("Fest")),
+        "no mail for a tag: {subjects:?}"
+    );
+    assert_eq!(subjects.len(), 3, "{subjects:?}");
 }
 
 /// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
@@ -1629,8 +1655,8 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert_eq!(mails.len(), 1);
     assert_eq!(mails[0].to, "leser@example.test");
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
-    let t = token(&mails[0].body, "bestaetigen");
-    e.post(None, "/api/interesse/bestaetigen", json!({"token": t}))
+    let t = confirm_token(&mails[0].body);
+    e.post(None, "/api/bestaetigen", json!({"token": t}))
         .await
         .ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
@@ -2065,6 +2091,85 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
     }
 }
 
+/// Card 58A2A8A5: Turnstile switched off at a form leaves nothing of it in the embed code, in the UI and in MCP.
+#[tokio::test]
+async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let no_turnstile = |label: &str, part: &str| {
+        let lower = part.to_lowercase();
+        assert!(
+            !lower.contains("turnstile")
+                && !lower.contains("cloudflare")
+                && !part.contains("0x4AAAA"),
+            "{label}: {part}"
+        );
+    };
+    for integration in ["domain", "php"] {
+        let name = format!("Formular {integration}");
+        let d = e
+            .post(
+                Some(&w),
+                "/verwaltung/api/ways",
+                json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": true,
+                       "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim",
+                       "publish": true}),
+            )
+            .await
+            .ok();
+        let id = d["id"].as_u64().unwrap();
+        let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+        let way = l
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == json!(id))
+            .unwrap();
+        assert!(
+            way["snippet"].as_str().unwrap().contains("nl-turnstile"),
+            "{way}"
+        );
+        // Lino switches Turnstile off at the form.
+        e.post(
+            Some(&w),
+            &format!("/verwaltung/api/ways/{id}"),
+            json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": false}),
+        )
+        .await
+        .ok();
+    }
+    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    assert_eq!(l.as_array().unwrap().len(), 2);
+    for way in l.as_array().unwrap() {
+        assert_eq!(way["turnstile"], json!(false), "{way}");
+        no_turnstile("UI code", way["snippet"].as_str().unwrap());
+        no_turnstile(
+            "UI instructions",
+            way["install_instructions"].as_str().unwrap(),
+        );
+    }
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    for way in d["ways"].as_array().unwrap() {
+        no_turnstile("MCP code", way["snippet"].as_str().unwrap());
+        no_turnstile(
+            "MCP instructions",
+            way["install_instructions"].as_str().unwrap(),
+        );
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Formular php", "name": "Formular php", "tag": "shop", "turnstile": false}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    no_turnstile("MCP save", &text);
+    no_turnstile("MCP save code", d["snippet"].as_str().unwrap());
+}
+
 #[tokio::test]
 async fn optin_ways_in_mcp() {
     let e = env().await;
@@ -2379,18 +2484,112 @@ async fn an_address_gets_one_confirmation_mail_across_forms_and_tags() {
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
     assert_eq!(tags_of(c.id).await, ["Kurs"]);
 
-    // Two tags in a row: one mail, one click for both.
+    // Unknown address, tag form: exactly the newsletter confirmation, no mail of its own for the tag. A second tag
+    // meanwhile sends nothing; one click sets both.
+    let before = e.sent().await.len();
     e.vormerken("c@example.test", "kurs").await.ok();
     let mails = e.sent().await;
-    let before = mails.len();
-    let token = token(&mails.last().unwrap().body, "bestaetigen");
+    assert_eq!(mails.len(), before + 1, "one mail for the address");
+    let mail = mails.last().unwrap();
+    assert!(mail.body.contains("/bestaetigen?token="), "{}", mail.body);
+    assert!(!mail.body.contains("/vormerkung/"), "{}", mail.body);
+    let token = confirm_token(&mail.body);
     e.vormerken("c@example.test", "fest").await.ok();
-    assert_eq!(e.sent().await.len(), before, "second tag sends no mail");
-    e.post(None, "/api/interesse/bestaetigen", json!({"token": token}))
+    assert_eq!(e.sent().await.len(), before + 1, "second tag sends no mail");
+    e.post(None, "/api/bestaetigen", json!({"token": token}))
         .await
         .ok();
     let c = e.st.contact_by_email("c@example.test").await.unwrap();
     assert_eq!(tags_of(c.id).await, ["Fest", "Kurs"]);
+
+    // Two forms with different tags in the same newsletter: still one confirmation mail.
+    let before = e.sent().await.len();
+    e.vormerken("d@example.test", "kurs").await.ok();
+    e.vormerken("d@example.test", "fest").await.ok();
+    let mails = e.sent().await;
+    let to_d = mails[before..]
+        .iter()
+        .filter(|m| m.to == "d@example.test")
+        .count();
+    assert_eq!(to_d, 1, "two forms, one mail");
+
+    // An open tag request, then the newsletter signup of the same address: no second confirmation mail.
+    e.vormerken("f@example.test", "kurs").await.ok();
+    let before = e.sent().await.len();
+    e.weiter(Duration::minutes(2));
+    let again =
+        e.st.signup(&SignupInput {
+            email: "f@example.test".into(),
+            source: "website".into(),
+            consent_version: "2026-12".into(),
+            ip: "192.0.2.9".into(),
+            now: e.t(),
+        })
+        .await
+        .unwrap();
+    assert!(again.is_none(), "inside the gap no new confirmation");
+    let after = e.sent().await;
+    assert_eq!(
+        after.len(),
+        before,
+        "the newsletter signup adds no second mail while one is out: {:?}",
+        after[before..]
+            .iter()
+            .map(|m| &m.subject)
+            .collect::<Vec<_>>()
+    );
+
+    // Assignment by staff: at once, never a mail; asking for one is refused.
+    let t = e.anmeldung("g@example.test").await;
+    let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    let before = e.sent().await.len();
+    let r = e
+        .post(
+            Some(&w),
+            "/verwaltung/api/tag-assignments",
+            json!({"target": {"tag_id": e.st.tag_finden("fest").await.unwrap().id},
+                   "confirmation": "none", "contacts": [c.id]}),
+        )
+        .await;
+    assert!(r.status.is_success(), "{} {}", r.status, r.body);
+    assert_eq!(
+        e.sent().await.len(),
+        before,
+        "staff assignment sends no mail"
+    );
+    assert_eq!(tags_of(c.id).await, ["Fest"]);
+}
+
+/// Card 2C527233: links from tag confirmation mails sent before the change keep working.
+#[tokio::test]
+async fn an_old_tag_confirmation_link_still_confirms_the_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    e.vormerken("old@example.test", "kurs").await.ok();
+    let token: String = sqlx::query_scalar(
+        "SELECT token FROM tag_anmeldungen WHERE email_norm = 'old@example.test' AND offen = 1",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        e.get(None, &format!("/api/interesse/bestaetigen?token={token}"))
+            .await
+            .ok()["tag"],
+        "Kurs"
+    );
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
+    assert_eq!(
+        e.post(None, "/api/interesse/bestaetigen", json!({"token": token}))
+            .await
+            .ok()["ergebnis"],
+        "bestaetigt"
+    );
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    let c = e.st.contact_by_email("old@example.test").await.unwrap();
+    // An old link only sets the tag; the newsletter signup waits for its own click.
+    assert_eq!(c.status, "pending");
 }
 
 /// Card 2C527233: a note per address, in the administration and for the assistant.
@@ -2401,34 +2600,32 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
     let t = e.anmeldung("note@example.test").await;
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
     let detail = format!("/verwaltung/api/empfaenger/{}", c.id);
-    let path = format!("{detail}/notiz");
-    assert_eq!(e.get(Some(&w), &detail).await.ok()["kontakt"]["notiz"], "");
+    let path = format!("{detail}/note");
+    assert_eq!(e.get(Some(&w), &detail).await.ok()["kontakt"]["note"], "");
 
-    e.post(Some(&w), &path, json!({"notiz": "  Ruft montags an.  "}))
+    e.post(Some(&w), &path, json!({"note": "  Ruft montags an.  "}))
         .await
         .ok();
     assert_eq!(
-        e.get(Some(&w), &detail).await.ok()["kontakt"]["notiz"],
+        e.get(Some(&w), &detail).await.ok()["kontakt"]["note"],
         "Ruft montags an."
     );
     let too_long = e
-        .post(Some(&w), &path, json!({"notiz": "x".repeat(2001)}))
+        .post(Some(&w), &path, json!({"note": "x".repeat(2001)}))
         .await;
     assert_eq!(too_long.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
-        e.get(Some(&w), &detail).await.ok()["kontakt"]["notiz"],
+        e.get(Some(&w), &detail).await.ok()["kontakt"]["note"],
         "Ruft montags an."
     );
 
     // Who may only look cannot change it.
     let reader = e.mit_rechten("Lesende", &["kontakte.lesen"]).await;
     assert_eq!(
-        e.get(Some(&reader), &detail).await.ok()["kontakt"]["notiz"],
+        e.get(Some(&reader), &detail).await.ok()["kontakt"]["note"],
         "Ruft montags an."
     );
-    let r = e
-        .post(Some(&reader), &path, json!({"notiz": "fremd"}))
-        .await;
+    let r = e.post(Some(&reader), &path, json!({"note": "fremd"})).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 
     // The assistant: save, read back with the way it came in, remove.
@@ -2446,7 +2643,7 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
     assert!(!err, "{text}");
     assert_eq!(d["note"], "Lieber per Mail.");
     assert_eq!(
-        e.get(Some(&w), &detail).await.ok()["kontakt"]["notiz"],
+        e.get(Some(&w), &detail).await.ok()["kontakt"]["note"],
         "Lieber per Mail."
     );
     assert!(text.contains("Notiz: Lieber per Mail."), "{text}");
@@ -2458,7 +2655,7 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
         )
         .await;
     assert!(!err, "{text}");
-    assert_eq!(e.get(Some(&w), &detail).await.ok()["kontakt"]["notiz"], "");
+    assert_eq!(e.get(Some(&w), &detail).await.ok()["kontakt"]["note"], "");
     let (err, _, _) = e
         .mcp(
             Some(w.id),
@@ -3392,31 +3589,6 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
 }
 
 #[tokio::test]
-async fn a_queued_tag_mail_is_dropped_when_the_person_leaves_before_it_goes_out() {
-    let e = env().await;
-    let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
-    let gone = e.subscriber("gone@example.test").await;
-    let dead = e.subscriber("bounced@example.test").await;
-    e.weiter(Duration::minutes(16));
-    let body =
-        json!({"target": {"tag_id": tag}, "confirmation": "email", "contacts": [gone, dead]});
-    let done = e.post(Some(&w), ASSIGN, body).await.ok();
-    assert_eq!(done["queued"], 2, "{done}");
-    let before = e.sent().await.len();
-    e.st.abmelden_im_umfang(gone, &newsletter::rechte::Umfang::Alle, e.t())
-        .await
-        .unwrap();
-    sqlx::query("UPDATE contacts SET status = 'cleaned' WHERE id = ?")
-        .bind(dead)
-        .execute(e.st.pool())
-        .await
-        .unwrap();
-    assert_eq!(e.delivered().await.len(), before, "no mail after leaving");
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM confirmation_queue").await, 0);
-}
-
-#[tokio::test]
 async fn the_internal_default_newsletter_name_is_never_shown_as_a_tag() {
     let e = env().await;
     let w = e.verwalter().await;
@@ -3432,68 +3604,63 @@ async fn the_internal_default_newsletter_name_is_never_shown_as_a_tag() {
 }
 
 #[tokio::test]
-async fn assigning_with_confirmation_waits_for_the_click() {
+async fn assigning_a_tag_never_sends_a_mail_and_never_waits_for_a_click() {
     let e = env().await;
     let w = e.verwalter().await;
     let tag = e.tag(&w, "Shop").await;
     let ids = mixed(&e).await;
     e.weiter(Duration::minutes(16));
     let before = e.delivered().await.len();
-    let body = json!({"target": {"tag_id": tag}, "confirmation": "email", "contacts": ids});
 
-    // Without the header of the mail question nothing happens.
-    let ungefragt = e
-        .send(
-            Request::builder()
-                .method("POST")
-                .uri(ASSIGN)
-                .header("content-type", "application/json")
-                .header("origin", PUBLIC)
-                .header("cookie", format!("nl_verwaltung={}", w.token))
-                .header("x-csrf-token", &w.csrf)
-                .body(Body::from(body.to_string()))
-                .unwrap(),
+    // A tag has no confirmation by mail: asking for one is refused, in the administration and for the assistant.
+    let body = json!({"target": {"tag_id": tag}, "confirmation": "email", "contacts": ids});
+    let refused = e.post(Some(&w), ASSIGN, body.clone()).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    let (error, _, text) = e
+        .mcp(
+            Some(w.id),
+            "tag_setzen",
+            json!({"email": "ok@example.test", "tag": "shop", "aktiv": true, "confirmation": "email"}),
         )
         .await;
-    assert_eq!(
-        ungefragt.status,
-        StatusCode::PRECONDITION_REQUIRED,
-        "{}",
-        ungefragt.body
-    );
+    assert!(error, "{text}");
+    assert!(text.contains("keine Bestätigungs-Mail"), "{text}");
 
-    let done = e.post(Some(&w), ASSIGN, body.clone()).await.ok();
-    assert_eq!(done["queued"], 2, "ok and never: {done}");
-    assert_eq!(done["skipped"]["undeliverable"], 1);
-    let mails = e.delivered().await;
-    assert_eq!(mails.len(), before + 2);
-    let mail = mails.iter().rfind(|m| m.to == "ok@example.test").unwrap();
-    assert!(mail.subject.contains("Shop"), "{}", mail.subject);
-    assert!(
-        e.send_to_tag(&w, tag, "Zu früh").await.is_empty(),
-        "not before the click"
-    );
-    let waiting = e.post(Some(&w), ASSIGN, body.clone()).await.ok();
-    assert_eq!(waiting["queued"], 0);
-    assert_eq!(waiting["skipped"]["waiting"], 2, "{waiting}");
-
-    let link = token(&mail.body, "bestaetigen");
-    e.post(None, "/api/interesse/bestaetigen", json!({"token": link}))
+    // Without a word on the confirmation the tag applies at once; nobody gets a mail, nobody waits.
+    let done = e
+        .post(
+            Some(&w),
+            ASSIGN,
+            json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": ids}),
+        )
         .await
         .ok();
+    assert_eq!(done["queued"], 0, "{done}");
+    assert_eq!(done["assigned"], 1, "{done}");
+    assert_eq!(done["skipped"]["unconfirmed"], 1, "{done}");
+    assert_eq!(e.delivered().await.len(), before, "no mail for a tag");
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM confirmation_queue").await, 0);
     assert_eq!(
         e.send_to_tag(&w, tag, "Shop offen").await,
-        ["ok@example.test"]
+        ["ok@example.test"],
+        "reaches at once"
     );
-    // Nothing in the administration lifts an unsubscribe: the person leaves and stays left.
-    e.st.austragen(&link, e.t()).await.unwrap();
-    for confirmation in ["email", "none"] {
-        let r = e
-            .post(Some(&w), ASSIGN, json!({"target": {"tag_id": tag}, "confirmation": confirmation, "contacts": [ids[0]]}))
-            .await
-            .ok();
-        assert_eq!(r["skipped"]["unsubscribed"], 1, "{confirmation}: {r}");
-    }
+    // The assistant gets the same without naming the confirmation.
+    let before = e.delivered().await.len();
+    let (error, _, text) = e
+        .mcp(
+            Some(w.id),
+            "tag_setzen",
+            json!({"email": "ok@example.test", "tag": "shop", "aktiv": true}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(e.delivered().await.len(), before, "still no mail");
 }
 
 #[tokio::test]
@@ -3612,9 +3779,10 @@ async fn newsletter_tag_is_the_subscription_itself() {
 async fn failed_confirmation_mails_are_listed_and_can_be_sent_again() {
     let e = env().await;
     let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
-    let ok = e.subscriber("ok@example.test").await;
-    let body = json!({"target": {"tag_id": tag}, "confirmation": "email", "contacts": [ok]});
+    e.tag(&w, "Shop").await;
+    let ok = e.noted_only("ok@example.test", "shop").await;
+    e.weiter(Duration::minutes(16));
+    let body = json!({"target": {"newsletter": true}, "confirmation": "email", "contacts": [ok]});
     e.post(Some(&w), ASSIGN, body).await.ok();
     e.mail.refuse("ok@example.test");
     e.delivered().await;
@@ -3630,7 +3798,8 @@ async fn failed_confirmation_mails_are_listed_and_can_be_sent_again() {
         e.subjects_to("ok@example.test")
             .await
             .iter()
-            .any(|s| s.contains("Shop"))
+            .any(|s| s.contains("bestätigen")),
+        "the newsletter confirmation goes out again"
     );
     let failed = e.get(Some(&w), &format!("{ASSIGN}/failed")).await.ok();
     assert_eq!(failed, json!([]));
@@ -3747,20 +3916,15 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
     let w = e.verwalter().await;
     let _ = e.tag(&w, "Shop").await;
     e.subscriber("ok@example.test").await;
-    // Default is "with mail": first the numbers, nothing is sent.
+    // A tag never has a mail of its own: it is set at once and nothing is sent.
     let args = json!({"email": "ok@example.test", "tag": "shop", "aktiv": true});
-    let (err, d, text) = e.mcp(None, "tag_setzen", args.clone()).await;
+    let (err, d, text) = e.mcp(None, "tag_setzen", args).await;
     assert!(!err, "{text}");
     assert_eq!(
         (d["mails"].clone(), d["executed"].clone()),
-        (json!(1), json!(false)),
+        (json!(0), json!(true)),
         "{text}"
     );
-    let mut yes = args.clone();
-    yes["confirm"] = json!(true);
-    let (err, d, text) = e.mcp(None, "tag_setzen", yes).await;
-    assert!(!err, "{text}");
-    assert_eq!(d["executed"], true, "{text}");
     newsletter::versand::run_once(
         &e.st,
         &*e.mail,
@@ -3770,10 +3934,13 @@ async fn assistant_sets_tags_and_groups_with_the_same_rules() {
     .await
     .unwrap();
     assert!(
-        e.sent()
-            .await
-            .iter()
-            .any(|m| m.to == "ok@example.test" && m.subject.contains("Shop"))
+        e.sent().await.iter().all(|m| m.to != "ok@example.test"),
+        "no mail for a tag"
+    );
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contact_tags").await,
+        1,
+        "the tag is set"
     );
     let (err, _, text) = e
         .mcp(None, "tag_setzen", json!({"addresses": ["ok@example.test"], "newsletter_tag": true, "aktiv": false, "reason": "wrong"}))
@@ -4141,15 +4308,33 @@ async fn a_form_signup_with_a_tag_is_a_subscriber_and_leaving_ends_every_send() 
         e.send_to_tag(&w, tag, "Nach dem Abmelden").await,
         ["other@example.test"]
     );
-    // Signing up through a form with a tag again does not sign them up for the newsletter again.
+    // Entering a form with a tag again is a new signup for the newsletter: one confirmation mail, and until the
+    // click the person stays left. The tag is no reason to sign anybody up without it.
     e.tag(&w, "Kurs").await;
-    e.eingetragen("form@example.test", "kurs").await;
+    e.weiter(Duration::minutes(16));
+    e.vormerken("form@example.test", "kurs").await.ok();
     assert_eq!(
         e.st.contact_by_email("form@example.test")
             .await
             .unwrap()
             .status,
         "unsubscribed"
+    );
+    let mails = mails_to(&e, "form@example.test").await;
+    assert!(
+        mails.last().unwrap().body.contains("/bestaetigen?token="),
+        "{mails:#?}"
+    );
+    let click = confirm_token(&mails.last().unwrap().body);
+    e.post(None, "/api/bestaetigen", json!({"token": click}))
+        .await
+        .ok();
+    assert_eq!(
+        e.st.contact_by_email("form@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
     );
 }
 
@@ -4312,10 +4497,11 @@ async fn a_subscriber_entering_a_new_tag_gets_an_info_mail_and_the_tag() {
         e.send_to_tag(&w, course, "Kurs-Post").await,
         ["a@example.test"]
     );
-    // The new address still gets the confirmation mail.
+    // The new address gets the one confirmation mail of the newsletter, none of the tag.
     let theirs = mails_to(&e, "new@example.test").await;
     assert_eq!(theirs.len(), 1);
-    assert!(theirs[0].body.contains("/vormerkung/bestaetigen"));
+    assert!(theirs[0].body.contains("/bestaetigen?token="));
+    assert!(!theirs[0].body.contains("/vormerkung/bestaetigen"));
 }
 
 /// The same tag again: only „Sie sind bereits angemeldet.“, nothing new is promised.
@@ -4366,8 +4552,8 @@ async fn the_info_mail_goes_out_once_in_24_hours() {
     assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 2);
 }
 
-/// Whoever left the newsletter, was never confirmed or took the tag back is asked to confirm, as before; the answer
-/// of the form is the same for every one of them.
+/// Whoever left the newsletter or was never confirmed is asked to confirm the newsletter, not the tag; the answer of
+/// the form is the same for every one of them.
 #[tokio::test]
 async fn others_are_still_asked_to_confirm() {
     let e = env().await;
@@ -4386,7 +4572,8 @@ async fn others_are_still_asked_to_confirm() {
     for who in ["left@example.test", "fresh@example.test"] {
         let m = mails_to(&e, who).await;
         assert!(
-            m.last().unwrap().body.contains("/vormerkung/bestaetigen"),
+            m.last().unwrap().body.contains("/bestaetigen?token=")
+                && !m.last().unwrap().body.contains("/vormerkung/bestaetigen"),
             "{who}: {m:#?}"
         );
     }
