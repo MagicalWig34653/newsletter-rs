@@ -2566,3 +2566,15 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
+
+## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
+
+- **Entscheidung:** Ein Import nimmt höchstens 400.000 Zeilen (alle Dateien zusammen), ein ZIP entpackt zusammen
+  höchstens 50 MB (vorher nur je Datei). Die Verwaltung liest die Dateien neben den übrigen Anfragen
+  (`spawn_blocking`). **Grund:** Ein einzelner Import darf den Dienst nicht für alle anhalten und den Speicher nicht
+  füllen; echte Verteiler liegen weit darunter.
+- **Entscheidung:** `cargo audit` läuft im CI-Lauf `test`; RUSTSEC-2026-0459 ist ausgenommen, weil der
+  SQLite-Treiber nur in `Cargo.lock` steht und nicht gebaut wird. **Grund:** Bekannte Lücken fallen so beim
+  nächsten Pull Request auf.
+- **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
+  Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
