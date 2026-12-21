@@ -4410,35 +4410,54 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let neu = unique("vormerkung");
     let r = vormerken(&neu, "198.51.100.80").await;
     assert_eq!(r["ok"], true, "{r}");
+    let answer_of_a_new_address = r.clone();
     let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
     let mail = app.mail_text(&mid).await;
     assert!(app.store.contact_by_email(&neu).await.is_err());
     assert_eq!(anzahl(&mut mcp), 0);
 
-    // Von Hand gesetzt, danach selbst vorgemerkt: Die Mail kommt trotzdem, der Nachweis entsteht.
+    // Von Hand gesetzt, danach selbst über das Formular eingetragen: Die Adresse ist schon angemeldet, also keine
+    // Bestätigung, sondern eine Info-Mail; der Nachweis entsteht trotzdem.
     let hand = unique("vonhand");
     app.kontakt(&hand, "subscribed").await;
     legacy_hand_tag(&app, &hand, "Kurs").await;
     let r = vormerken(&hand, "198.51.100.81").await;
     assert_eq!(r["ok"], true, "{r}");
-    let hand_mid = app.mail_id(&hand, "Bitte bestätigen: Kurs").await;
-    let hand_mail = app.mail_text(&hand_mid).await;
+    assert_eq!(
+        r, answer_of_a_new_address,
+        "the answer must not tell who is known"
+    );
+    let info_mid = app.mail_id(&hand, "Sie sind bereits angemeldet").await;
+    let info = app.mail_text(&info_mid).await;
+    assert!(info.contains("Sie sind bereits angemeldet"), "{info}");
+    assert!(!info.contains("/vormerkung/bestaetigen"), "{info}");
+    // A second entry within 24 hours: same answer, no second info mail.
+    let again = vormerken(&hand, "198.51.100.83").await;
+    assert_eq!(again, answer_of_a_new_address);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let infos = app
+        .mails_an(&hand)
+        .await
+        .iter()
+        .filter(|m| m["Subject"] == "Sie sind bereits angemeldet")
+        .count();
+    assert_eq!(infos, 1);
 
     // Bestätigen wie auf der Seite hinter dem Link.
-    for text in [&mail, &hand_mail] {
-        let l = link(text, "/vormerkung/bestaetigen");
-        assert!(l.starts_with(&app.base), "{l}");
-        assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
-        let r = app
-            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
-            .await;
-        assert_eq!(r.status(), 200);
-        assert_eq!(
-            r.json::<Value>().await.unwrap(),
-            json!({"ergebnis": "bestaetigt"})
-        );
-    }
-    assert_eq!(app.contact(&neu).await.status, "ohne");
+    let l = link(&mail, "/vormerkung/bestaetigen");
+    assert!(l.starts_with(&app.base), "{l}");
+    assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
+    let r = app
+        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap(),
+        json!({"ergebnis": "bestaetigt"})
+    );
+
+    // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
+    assert_eq!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(app.contact(&hand).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 2);
 
@@ -4461,7 +4480,10 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
     assert_eq!(s, 200, "{p}");
     let v = &p["vormerkungen"][0];
-    assert!(v["confirmed_at"].is_string(), "{p}");
+    assert!(
+        v["confirmed_at"].is_null() && v["ohne_bestaetigung"] == true,
+        "{p}"
+    );
     assert_eq!(v["einwilligung_version"], "PLATZHALTER_VERSION", "{p}");
     assert_eq!(v["einwilligung_text"], "PLATZHALTER_EINWILLIGUNG", "{p}");
     let csv = app
@@ -4488,14 +4510,15 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         assert!(!err && text.contains(&neu), "{format}: {text}");
     }
 
-    // Ein Newsletter an alle erreicht die nur vorgemerkte Adresse nicht.
+    // Ein Newsletter an alle erreicht auch die, die sich über das Formular eingetragen haben.
     let betreff = format!("Neuigkeiten {}", unique("interesse"));
     let nl = app.newsletter(&betreff);
-    assert_eq!(app.freigeben(&nl).await, "1");
+    assert_eq!(app.freigeben(&nl).await, "2");
     app.warte_auf_bericht(&nl, |b| b["status"] == "done").await;
     app.mail_id(&hand, &betreff).await;
+    app.mail_id(&neu, &betreff).await;
     let an_neu = app.mails_an(&neu).await;
-    assert_eq!(an_neu.len(), 1, "nur die Vormerk-Mail: {an_neu:?}");
+    assert_eq!(an_neu.len(), 2, "Bestätigung und Newsletter: {an_neu:?}");
 
     // Austragen über den Link derselben Mail.
     let l = link(&mail, "/vormerkung/abmelden");
@@ -6604,7 +6627,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
     assert!(!err, "{text}");
     assert_eq!(d["anzahl"], 1, "{text}");
-    assert_eq!(app.contact(&email).await.status, "ohne");
+    assert_eq!(app.contact(&email).await.status, "subscribed");
     let (err, text, data) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
     assert!(!err, "{text}");
     assert_eq!(data["status"], "published");
@@ -6712,7 +6735,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     assert_eq!(data["status"], "published");
     let contact = app.contact(&email).await;
-    assert_eq!(contact.status, "ohne");
+    assert_eq!(contact.status, "subscribed");
     assert_eq!(contact.signup_ip.as_deref(), Some("198.51.100.27"));
     let (err, text, data) = mcp.werkzeug("interessenten", json!({"tag": "Werkstatt"}));
     assert!(!err, "{text}");
@@ -6763,6 +6786,11 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
         let r = php_treiber("e2e_preregister.php", &args).await;
         assert_eq!(r["ok"], true, "{r}");
+        if n == 1 {
+            // `both` is a subscriber since the first entry: the second tag comes with an info mail, not a confirmation.
+            app.mail_id(email, "Sie sind bereits angemeldet").await;
+            continue;
+        }
         let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
         let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
         let l = link(&mail, "/vormerkung/bestaetigen");
@@ -6772,13 +6800,13 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert_eq!(r.status(), 200);
     }
 
-    // A tag set by hand never causes a mail, so the unsubscribe link must not take it away either.
+    // The signup through the form made `shop` a subscriber, so the tag set by hand brings the mail too.
     legacy_hand_tag(&app, &shop, "Kurs").await;
 
     let mut unsubscribe = None;
     let mut by_hand = None;
     for (word, expected, phrase) in [
-        ("all", vec![&both], "mit den Tags „Kurs“ und „Shop“"),
+        ("all", vec![&both, &shop], "mit den Tags „Kurs“ und „Shop“"),
         (
             "any",
             vec![&both, &shop, &course],
@@ -6839,7 +6867,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
     }
 
-    // The page names exactly what the click removes; the tag set by hand stays.
+    // The page names exactly what the click removes: the tag set by hand would bring the mail again.
     let l = by_hand.unwrap();
     let t = l.split_once("token=").unwrap().1;
     let page: Value = app
@@ -6851,12 +6879,12 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .json()
         .await
         .unwrap();
-    assert_eq!(page["tag"], "Shop", "{page}");
+    assert_eq!(page["tag"], "Kurs und Shop", "{page}");
     let r = app
         .post_json("/api/interesse/abmelden", json!({ "token": t }))
         .await;
     assert_eq!(r.status(), 200);
-    for (tag, left) in [("Shop", 0), ("Kurs", 2)] {
+    for (tag, left) in [("Shop", 0), ("Kurs", 1)] {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({ "tag": tag }));
         assert!(!err, "{text}");
         assert_eq!(d["anzahl"], left, "{tag}: {text}");
