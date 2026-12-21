@@ -2394,3 +2394,15 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
+
+## 2026-12-21 – Mails an Leser: Nachbesserungen nach der Abnahme (Karte 336C5489)
+
+- **„Text ändern“ (B1):** Der Modus kommt mit #203 (Bau 5) für Entwürfe und wird für Mails und Seiten an Leser
+  angeschlossen, sobald #203 gemergt ist. Bis dahin nennt der Dialog „In HTML umwandeln?“ nur die Wege, die die
+  Seite wirklich bietet; „Text ändern“ steht dort nur, wenn der Editor ihn hat.
+- **Textfassung (B2):** Der Hinweis unter „Textfassung“ sagt je Mail, was wirklich passiert: Bestätigungs-Mail und
+  „Neuer Abmelde-Link“ brauchen ihren Link selbst im Text, nur die Willkommens-Mail bekommt den Abmeldelink unten dazu.
+- **Ein Umschalter (B3):** Handy/Rechner steht nur in der Leiste des Editors und gilt für Fläche und Vorschau der
+  Seite. Die Vorschau ist so hoch wie die Seite (B8), statt eines festen Fensters.
+- **Titel der Seite (B4):** Der Titel steht auf der Fläche dort, wo Leser ihn sehen, und heißt „Titel der Seite“;
+  „Überschrift“ bleibt der Baustein. Liste, Hinweise, Fehlermeldung und MCP sagen ebenfalls „Titel“.

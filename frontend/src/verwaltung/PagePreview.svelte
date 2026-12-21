@@ -7,12 +7,34 @@
   import type { Block } from './mail-editor/blocks';
 
   // Preview of a confirmation page (card 336C5489): the reader app itself shows the page with its frame (sender,
-  // colours, imprint and privacy policy), so this is exactly what readers see. Nothing is saved.
-  let { pfad, title, blocks }: { pfad: string; title: string; blocks: Block[] | null } = $props();
+  // colours, imprint and privacy policy), so this is exactly what readers see. Nothing is saved. The width comes from
+  // the editor's switch (one switch for canvas and preview); the frame is as tall as the page.
+  let { pfad, title, blocks, width = 'phone' }: { pfad: string; title: string; blocks: Block[] | null; width?: 'phone' | 'desktop' } = $props();
 
   let url = $state<string | null>(null);
   let fehler = $state<string | null>(null);
-  let breite = $state<'handy' | 'rechner'>('handy');
+  /** Height of the page in the frame; until it is known, a modest one. */
+  let height = $state(480);
+  let observer: ResizeObserver | undefined;
+
+  /** The preview runs on the program's own address, so its height can be read and followed when it changes. */
+  function onLoad(e: Event) {
+    observer?.disconnect();
+    const frame = e.currentTarget as HTMLIFrameElement;
+    const doc = frame.contentDocument;
+    const win = frame.contentWindow as (Window & typeof globalThis) | null;
+    if (!doc || !win) return;
+    // The reader page fills at least the window; what counts is its card plus the space below it.
+    const main = doc.querySelector('main');
+    const card = main?.firstElementChild;
+    const measure = () => {
+      const end = card && main ? card.getBoundingClientRect().bottom + win.scrollY + parseFloat(win.getComputedStyle(main).paddingBottom) : doc.documentElement.scrollHeight;
+      height = Math.max(320, Math.ceil(end));
+    };
+    measure();
+    observer = new win.ResizeObserver(measure);
+    observer.observe(card ?? doc.documentElement);
+  }
   let zaehler = 0;
 
   async function laden() {
@@ -36,19 +58,14 @@
     timer = setTimeout(() => void laden(), 400);
     return () => clearTimeout(timer);
   });
-  onMount(() => () => clearTimeout(timer));
-
-  const reiter = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
+  onMount(() => () => {
+    clearTimeout(timer);
+    observer?.disconnect();
+  });
 </script>
 
 <section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
-    <div class="flex gap-1" role="group" aria-label="Breite">
-      <button type="button" class={reiter} aria-pressed={breite === 'handy'} onclick={() => (breite = 'handy')}>Handy</button>
-      <button type="button" class={reiter} aria-pressed={breite === 'rechner'} onclick={() => (breite = 'rechner')}>Rechner</button>
-    </div>
-  </div>
+  <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
 
   {#if fehler}
     <Meldung>{fehler} Ihre Eingaben sind nicht verloren.</Meldung>
@@ -57,7 +74,7 @@
     <Laden form="vorschau" text="Vorschau wird geladen …" />
   {:else}
     <p class="m-0 text-xs text-muted-foreground" role="status">
-      {breite === 'handy' ? 'So sieht die Seite auf einem Handy aus' : 'So sieht die Seite am Rechner aus'}, im Browser der Leser mit Ihrem
+      {width === 'phone' ? 'So sieht die Seite auf einem Handy aus' : 'So sieht die Seite am Rechner aus'}, im Browser der Leser mit Ihrem
       Absender und Ihren Farben.
     </p>
     <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2">
@@ -65,9 +82,11 @@
         title="Vorschau der Seite"
         src={url}
         referrerpolicy="no-referrer"
-        class="mx-auto block h-[44rem] border-0 bg-background xl:h-[max(20rem,calc(100vh-22rem))]"
-        style:width={breite === 'handy' ? '390px' : '1024px'}
-        style:max-width={breite === 'handy' ? '100%' : 'none'}
+        class="mx-auto block border-0 bg-background"
+        onload={onLoad}
+        style:height="{height}px"
+        style:width={width === 'phone' ? '390px' : '1024px'}
+        style:max-width={width === 'phone' ? '100%' : 'none'}
       ></iframe>
     </div>
   {/if}
