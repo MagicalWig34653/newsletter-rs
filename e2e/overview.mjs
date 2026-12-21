@@ -74,6 +74,11 @@ async function images(name, caption, { voll = true, before = null } = {}) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    // Nothing on the page ends in "…" (a text cut off by the width), on any device and in any state.
+    const cut = await p.locator('main .truncate:visible').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent.trim().slice(0, 40)));
+    assert.deepEqual(cut, [], `${name} on ${device}: text is cut off`);
+    // The line of today's numbers never starts or ends a visual line with a lonely separator on a phone.
+    if (device === 'phone' && (await p.getByTestId('today-line').count())) assert.ok(!(await p.getByTestId('today-line').innerText()).includes('·'), `${name}: hanging separator on the phone`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
@@ -166,6 +171,9 @@ assert.deepEqual(cutNames, [], 'names of the sends are cut off in the tile');
 // Whole numbers on the axes of the sign-up columns (no "0,5" people).
 const axisNumbers = await tile('changes').locator('svg text').allTextContents();
 assert.ok(axisNumbers.every((t) => !/,\d/.test(t)), `fractions on the axis: ${axisNumbers}`);
+// Sign-ups stand as real columns (not hairlines) in the tile, even with 30 days next to each other.
+const barWidths = await tile('changes').locator('svg rect[rx]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('width'))));
+assert.ok(barWidths.length > 0 && Math.min(...barWidths) >= 6, `columns are too thin: ${barWidths}`);
 assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(de(last(s30))));
 
 // Warnings are one line on top; the failed deliveries show up in it.
@@ -196,6 +204,9 @@ await openOverview();
 const warnLine = p.getByTestId('warnings');
 await warnLine.getByText('2 Hinweise').waitFor();
 assert.match(await warnLine.innerText(), /2 Hinweise/);
+// The closed line says the same number as the opened list (both come from the warning), never "0".
+assert.match(await warnLine.innerText(), /2 Empfänger nicht erreichbar/);
+assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
 await warnLine.getByRole('button', { name: 'Ansehen' }).click();

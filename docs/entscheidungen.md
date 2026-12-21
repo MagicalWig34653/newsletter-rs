@@ -2150,6 +2150,11 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Öffnungs- und Klickraten bleiben ungezählt.
 - **Erstes Einrichten:** Solange „Noch offen“ zu sehen ist, darf der Teil unter dem Kopf innen scrollen (wie bisher); die
   Seite selbst nie. Sobald alles eingerichtet ist, passt alles auf den Bildschirm; das prüft `e2e/overview.mjs`.
+- **Nachbesserung Runde 2:** Das Diagramm „Anmeldungen und Abmeldungen“ stapelt die Säulen (Anmeldungen unten, schraffierte
+  Abmeldungen darüber), damit auch im 30-Tage-Standard erkennbare Säulen stehen. Die Zahl in der Hinweiszeile kommt aus dem
+  Hinweis selbst, nicht aus der Kachel „Unzustellbar“; auf dem Handy steht nur „2 Hinweise“ mit Knopf, damit nichts mitten
+  im Wort abgeschnitten wird. Der Punkt zwischen „Heute versendet“ und „Dauerhaft ausgeschlossen“ entfällt, wo beide
+  untereinander stehen. Die Liste „Noch offen“ bei neuen Kunden bleibt bewusst wie sie ist (Entscheidung bei Brain und Lino).
 - **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
 
 ## 2026-12-20 – Abrufe je Medium (Karte 18296090)

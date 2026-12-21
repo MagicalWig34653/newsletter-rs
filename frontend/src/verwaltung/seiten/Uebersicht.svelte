@@ -93,8 +93,12 @@
     absendername: 'Absendername prüfen',
     grenze: 'Mengengrenze erreicht',
   };
-  function warningLabel(w: { art: string }, d: Daten): string {
-    if (w.art === 'unzustellbar') return `${zahl(d.unzustellbar)} ${d.unzustellbar === 1 ? 'Adresse' : 'Adressen'} unzustellbar`;
+  // The number comes from the warning itself (same text as in the opened list), never from another tile.
+  function warningLabel(w: { art: string; text: string }): string {
+    if (w.art === 'unzustellbar') {
+      const n = w.text.match(/^\d+/)?.[0];
+      return n ? `${n} Empfänger nicht erreichbar` : 'Empfänger nicht erreichbar';
+    }
     return warningLabels[w.art] ?? 'Hinweis';
   }
   onMount(() => {
@@ -154,7 +158,7 @@
       {:else if warnings.length === 0}
         <CircleCheck size={16} class="shrink-0" aria-hidden="true" /><span>Keine Hinweise</span>
       {:else}
-        <TriangleAlert size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 truncate"><span class="font-medium">{warnings.length} {warnings.length === 1 ? 'Hinweis' : 'Hinweise'}:</span> {warnings.map((w) => warningLabel(w, d)).join(' · ')}</span>
+        <TriangleAlert size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 truncate"><span class="font-medium">{warnings.length} {warnings.length === 1 ? 'Hinweis' : 'Hinweise'}</span><span class="hidden sm:inline">: {warnings.map((w) => warningLabel(w)).join(' · ')}</span></span>
         <button type="button" class="ml-auto shrink-0 font-medium text-brand underline underline-offset-4" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>
@@ -245,7 +249,7 @@
     {:else}
       <p class="m-0 text-sm text-muted-foreground">Noch kein Newsletter freigegeben.{#if app.darf('versand.lesen')}{' '}Geschrieben und freigegeben wird unter <a class="font-medium underline underline-offset-4" href={href('/drafts')}>Entwürfe</a>.{/if}</p>
     {/if}
-    <p class="mt-auto border-t pt-2 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'} · <span class="whitespace-nowrap">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
+    <p class="mt-auto border-t pt-2 text-sm text-muted-foreground" data-testid="today-line">Heute versendet: <span class="laden-wert">{zahl(d.heute_gesendet)}</span> {d.heute_gesendet === 1 ? 'Mail' : 'Mails'}<span class="hidden sm:inline">{' · '}</span><span class="block sm:inline">Dauerhaft ausgeschlossen: <span class="laden-wert">{zahl(d.bereinigt)}</span></span></p>
   </section>
 {/snippet}
 

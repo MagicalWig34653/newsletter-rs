@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A plain SVG chart without a library: one line, or two columns per position. In the large view
+  // A plain SVG chart without a library: one line, or stacked columns (two series on top of each other) per position. In the large view
   // (`interactive`) pointing at or arrowing to a position shows the exact numbers next to it. The picture itself is
   // hidden from screen readers; the sentence and the table next to it say the same.
   import { zahl } from './api.svelte';
@@ -25,10 +25,11 @@
   let width = $state(0);
   let active = $state(-1);
 
-  const pad = $derived({ l: 44, r: kind === 'line' ? 46 : 10, t: 10, b: 24 });
+  const pad = $derived({ l: kind === 'line' ? 44 : 32, r: kind === 'line' ? 46 : 10, t: 10, b: 24 });
   const plotW = $derived(Math.max(1, width - pad.l - pad.r));
   const plotH = $derived(Math.max(1, height - pad.t - pad.b));
-  const all = $derived(points.flatMap((p) => p.values));
+  // Columns stack their series, so the axis must reach the sum of a position.
+  const all = $derived(kind === 'line' ? points.flatMap((p) => p.values) : points.map((p) => p.values.reduce((a, b) => a + b, 0)));
   // A line may leave out the zero (the axis would flatten it); columns always start at zero, else they lie about size.
   const ticks = $derived(
     kind === 'line'
@@ -43,7 +44,7 @@
   // About one label per 54 px, always including the last position.
   const every = $derived(Math.max(1, Math.ceil(points.length / Math.max(1, Math.floor(plotW / 54)))));
   const showLabel = (i: number) => (points.length - 1 - i) % every === 0;
-  const barW = $derived(Math.max(3, Math.min(18, (band * 0.8) / Math.max(1, names.length))));
+  const barW = $derived(Math.max(4, Math.min(24, band * 0.86)));
   // The second series of the columns is hatched: it stays tellable from the first without colour vision.
   const uid = `hatch-${Math.random().toString(36).slice(2, 8)}`;
   const path = $derived(points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.values[0]).toFixed(1)}`).join(''));
@@ -119,9 +120,9 @@
       {:else}
         {#each points as p, i (p.key)}
           {#each p.values as v, s (s)}
-            {@const bx = x(i) + (s - (names.length - 1) / 2) * (barW + 1) - barW / 2}
+            {@const below = p.values.slice(0, s).reduce((a, b) => a + b, 0)}
             {#if v > 0}
-              <rect x={bx} y={y(v)} width={barW} height={Math.max(1, y(lo) - y(v))} rx="1.5" fill={s === 1 ? `url(#${uid})` : `var(--chart-${s + 1})`} stroke={s === 1 ? 'var(--chart-2)' : 'none'} stroke-width="1" opacity={active < 0 || active === i ? 1 : 0.45} />
+              <rect x={x(i) - barW / 2} y={y(below + v)} width={barW} height={Math.max(1, y(below) - y(below + v))} rx="1.5" fill={s === 1 ? `url(#${uid})` : `var(--chart-${s + 1})`} stroke={s === 1 ? 'var(--chart-2)' : 'none'} stroke-width="1" opacity={active < 0 || active === i ? 1 : 0.45} />
             {/if}
           {/each}
         {/each}
