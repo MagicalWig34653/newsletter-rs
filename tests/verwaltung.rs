@@ -502,7 +502,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
-    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name).unwrap();
     let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
     let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
     // Two opt-in ways on the first tag: one to change, one to delete.
@@ -612,6 +612,9 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/audit-log/export", 0, "benutzer.verwalten", leer.clone(), OK),
+        // Without an object there is nothing to ask for: the right was checked first.
+        ("GET", "/verwaltung/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
         ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
@@ -623,7 +626,18 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/gruppen/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "beschreibung": "Neu"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
+        ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/preview", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
@@ -687,7 +701,14 @@ async fn jede_route_genau_ein_recht() {
     let mut falsch = vec![];
     let mut ohne_zeile: Vec<String> = vec![];
     for (i, (m, p, id, recht, body, soll)) in routen.into_iter().enumerate() {
-        let pfad = p.replace("{id}", &id.to_string());
+        let kind = if p.ends_with("/enabled") {
+            "welcome"
+        } else {
+            "confirm"
+        };
+        let pfad = p
+            .replace("{id}", &id.to_string())
+            .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
@@ -787,6 +808,36 @@ async fn eine_zeile(e: &Env, seit: i64, action: &str, was: &str) -> String {
     assert_eq!(z.len(), 1, "{was}: {z:?}");
     assert_eq!(z[0].0, action, "{was}: {z:?}");
     z[0].1.clone()
+}
+
+/// Retention: the nightly run deletes log entries older than two years and keeps younger ones.
+#[tokio::test]
+async fn audit_entries_older_than_two_years_are_deleted() {
+    let e = env().await;
+    let now = e.t();
+    let at = |days: i64| now - Duration::days(days);
+    for (days, details) in [(731, "old"), (729, "young")] {
+        newsletter::benutzer::protokollieren(
+            e.st.pool(),
+            1,
+            None,
+            "web",
+            "tag.anlegen",
+            ("tag", None),
+            details,
+            at(days),
+        )
+        .await
+        .unwrap();
+    }
+    let deleted = newsletter::audit::purge(e.st.pool(), now).await.unwrap();
+    assert_eq!(deleted, 1);
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT details FROM audit_log WHERE details IN ('old', 'young')")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, ["young"]);
 }
 
 /// Audit rule for the routes of the own account, the login and the operator: each action of a person writes exactly one
@@ -899,6 +950,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/signup-mails/{key}/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2452,7 +2504,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC, &Default::default())
 }
 
 #[tokio::test]
@@ -3563,4 +3615,165 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
         e.get(Some(&other), &uri).await.status,
         StatusCode::FORBIDDEN
     );
+}
+
+impl Env {
+    /// A signup on the system address, with the answer of the protection if given.
+    async fn signup(&self, email: &str, token: Option<&str>) -> Resp {
+        let mut body = json!({"email": email, "einwilligung": true});
+        if let Some(token) = token {
+            body["protection"] = json!(token);
+        }
+        self.post_roh(None, "/api/anmelden", body).await
+    }
+
+    /// What the widget does in the browser: fetch the task, compute, hand in the result.
+    async fn solve_protection(&self, sitekey: &str) -> String {
+        let task = self
+            .post_roh(
+                None,
+                "/protection/v1/challenge",
+                json!({"sitekey": sitekey, "action": "signup"}),
+            )
+            .await;
+        assert_eq!(task.status, StatusCode::OK, "{}", task.body);
+        let task = task.json();
+        let challenge = task["challenge"].as_str().unwrap();
+        let bits = task["bits"].as_u64().unwrap() as u32;
+        let nonce = (0..)
+            .find(|&n| verification::leading_zero_bits(challenge, n) >= bits)
+            .unwrap();
+        *self.now.lock().unwrap() += Duration::seconds(2);
+        let solved = self
+            .post_roh(
+                None,
+                "/protection/v1/solve",
+                json!({"challenge": challenge, "nonce": nonce}),
+            )
+            .await;
+        assert_eq!(solved.status, StatusCode::OK, "{}", solved.body);
+        solved.json()["token"].as_str().unwrap().to_string()
+    }
+}
+
+#[tokio::test]
+async fn signup_protection_per_way_with_statistics() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/verwaltung/api/signup-protection";
+
+    // off: readers see no change
+    let off = e.get(Some(&w), path).await.json();
+    assert_eq!(off["enabled"], false, "{off}");
+    let page = e.get(None, "/api/einstellungen").await.json();
+    assert!(page.get("protection").is_none(), "{page}");
+    assert_eq!(
+        e.signup("eins@example.test", None).await.status,
+        StatusCode::OK
+    );
+
+    // on for the system address: a signup needs a solved task
+    let set = |enabled: bool, system: bool, forms: bool, hosts: Value| json!({"enabled": enabled, "system": system, "domain": true, "forms": forms, "form_hosts": hosts});
+    let on = e
+        .post(Some(&w), path, set(true, true, false, json!([])))
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.body);
+    let page = e.get(None, "/api/einstellungen").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    assert_eq!(page["protection"]["script"], "/protection/api.js");
+    let refused = e.signup("zwei@example.test", None).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
+    assert_eq!(refused.json()["feld"], "protection");
+    let token = e.solve_protection(&sitekey).await;
+    let passed = e.signup("drei@example.test", Some(&token)).await;
+    assert_eq!(passed.status, StatusCode::OK, "{}", passed.body);
+    // a token counts once
+    let again = e.signup("vier@example.test", Some(&token)).await;
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // forms on a website need its address; nothing is changed then
+    let missing = e
+        .post(Some(&w), path, set(true, true, true, json!([])))
+        .await;
+    assert_eq!(
+        missing.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        missing.body
+    );
+    assert!(
+        missing.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("Website")
+    );
+    let wrong = e
+        .post(
+            Some(&w),
+            path,
+            set(true, true, true, json!(["https://www.example.test/seite"])),
+        )
+        .await;
+    assert_eq!(
+        wrong.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        wrong.body
+    );
+
+    // a way switched off: no task, still counted
+    let way_off = e
+        .post(
+            Some(&w),
+            path,
+            set(true, false, true, json!(["www.example.test"])),
+        )
+        .await;
+    assert_eq!(way_off.status, StatusCode::OK, "{}", way_off.body);
+    let page = e.get(None, "/api/einstellungen").await.json();
+    assert!(page.get("protection").is_none(), "{page}");
+    assert_eq!(
+        e.signup("fuenf@example.test", None).await.status,
+        StatusCode::OK
+    );
+
+    let shown = e.get(Some(&w), path).await.json();
+    assert_eq!(shown["enabled"], true);
+    assert_eq!(shown["form_hosts"], json!(["www.example.test"]));
+    let system = shown["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "system")
+        .unwrap()
+        .clone();
+    assert_eq!(system["state"], "off", "{shown}");
+    assert_eq!(
+        (system["passed"].as_u64(), system["rejected"].as_u64()),
+        (Some(2), Some(2)),
+        "{shown}"
+    );
+    assert_eq!(system["days"].as_array().unwrap().len(), 30);
+    // no own domain yet: that way cannot be protected
+    let domain = shown["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "domain")
+        .unwrap()
+        .clone();
+    assert_eq!(domain["state"], "not_set_up", "{shown}");
+    let forms = shown["ways"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["way"] == "forms")
+        .unwrap()
+        .clone();
+    assert_eq!(forms["state"], "on", "{shown}");
 }

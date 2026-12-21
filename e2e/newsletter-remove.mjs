@@ -5,10 +5,13 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, SMTP_ADDR, ADMIN_LINK, REMOVE_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
+const { BASE, SMTP_ADDR, ADMIN_LINK, REMOVE_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(BASE && SMTP_ADDR && ADMIN_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+// For the state "mails are still on their way".
+const sql = (statement) => execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', statement]);
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const NORTH = 'Beispielverein Nord';
@@ -64,7 +67,11 @@ await post('versaende', { betreff: 'Frühjahrsgruß', text: 'Hallo zusammen' }, 
 
 // ---------------------------------------------------------------- The list: every state of a newsletter
 await p.goto(`${BASE}/verwaltung/kunden`);
-await h1('Kunden');
+await h1('Newsletter');
+// One word for one thing: the page speaks of "Newsletter" only (the switcher in the sidebar is another view).
+const pageText = await p.locator('main').innerText();
+assert.ok(!/\bKunde[n]?\b/.test(pageText), `the page mixes "Kunde" and "Newsletter": ${pageText.match(/.{0,40}\bKunde[n]?\b.{0,40}/)?.[0]}`);
+assert.equal(await p.getByRole('button', { name: 'Neuer Newsletter' }).count(), 1, 'button to create a newsletter');
 await p.getByText('Der erste Newsletter bleibt', { exact: false }).waitFor();
 assert.equal(await p.getByRole('button', { name: /Standard (stilllegen|endgültig löschen)/ }).count(), 0, 'the first newsletter cannot be removed');
 await button(`${NORTH} stilllegen`).waitFor();
@@ -82,6 +89,16 @@ await reader.goto(`${BASE}/k/${north.kennung}/anmelden`);
 await reader.getByText('Hier ist gerade keine Anmeldung möglich.').waitFor();
 assert.equal(await reader.getByRole('button', { name: /anmelden|eintragen/i }).count(), 0, 'sign-up button on a deactivated newsletter');
 await images('paused');
+
+// A deactivated newsletter: its delete dialog does not offer "Stilllegen" again.
+await button(`${NORTH} endgültig löschen`).click();
+await dialog().getByText('2 Empfänger').waitFor();
+assert.equal(await dialog().getByRole('button', { name: 'Stilllegen', exact: true }).count(), 0, 'Stilllegen offered for a deactivated newsletter');
+assert.equal(await dialog().getByText('Nur vorübergehend aufhören?').count(), 0, 'hint to deactivate on a deactivated newsletter');
+await dialog().getByText('Dieser Newsletter ist schon stillgelegt', { exact: false }).waitFor();
+await images('delete-dialog-paused');
+await button('Abbrechen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
 
 // Wieder einschalten.
 await button(`${NORTH} wieder einschalten`).click();
@@ -125,7 +142,20 @@ await message(`„${SOUTH}“ ist stillgelegt`);
 await button(`${SOUTH} wieder einschalten`).click();
 await message(`„${SOUTH}“ ist wieder eingeschaltet.`);
 
-// Endgültig löschen, straight from an active newsletter.
+// Endgültig löschen, straight from an active newsletter. First with a mail still on its way: nothing is deleted.
+sql(`INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, locked_at)
+     SELECT s.id, c.id, 'sending', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) FROM campaigns s JOIN contacts c ON c.mandant_id = s.mandant_id
+     WHERE s.mandant_id = ${north.id} LIMIT 1`);
+await button(`${NORTH} endgültig löschen`).click();
+await dialog().getByText('Ein paar Mails sind noch unterwegs', { exact: false }).first().waitFor();
+await dialog().getByLabel('Zum Bestätigen den Namen eintippen').fill(NORTH);
+await dialog().getByRole('checkbox').check();
+assert.ok(await button('Endgültig löschen', dialog()).isDisabled(), 'delete possible with mails on their way');
+assert.ok((await get('mandanten')).mandanten.some((c) => c.id === north.id), 'deleted with mails on their way');
+await images('delete-blocked');
+await button('Abbrechen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+sql(`UPDATE deliveries SET status = 'sent', sent_at = UTC_TIMESTAMP(3), locked_at = NULL WHERE status = 'sending'`);
 await button(`${NORTH} endgültig löschen`).click();
 await dialog().getByText('2 Empfänger').waitFor();
 await dialog().getByLabel('Zum Bestätigen den Namen eintippen').fill(NORTH);

@@ -334,7 +334,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         }
         let (tags, bad): (Vec<String>, Vec<String>) = split_tags(feld(tags_i))
             .into_iter()
-            .partition(|t| crate::tags::eingabe(t, "", "").is_ok());
+            .partition(|t| crate::tags::eingabe(t).is_ok());
         if !bad.is_empty() {
             g.leer_gelassen.push(hinweis(
                 "Tag nicht übernommen (über 100 Zeichen oder mit Steuerzeichen)".into(),
