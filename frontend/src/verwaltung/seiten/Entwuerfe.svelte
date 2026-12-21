@@ -115,7 +115,7 @@
     <SelectionBar count={chosen.length} onclear={clear}>
       {#snippet actions()}
         {#if app.darf('superadmin')}
-          <Assign type="campaign" size="default" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={assigned} />
+          <Assign type="campaign" size="default" label="Newsletter zuweisen" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={assigned} />
         {/if}
         <DeleteDrafts choice={chosen.map((v) => ({ id: v.id, subject: v.betreff }))} ondone={deleted} />
       {/snippet}
