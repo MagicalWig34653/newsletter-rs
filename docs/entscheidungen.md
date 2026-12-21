@@ -2458,6 +2458,47 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
   nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
 
+## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
+
+- **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
+  er dieselben sichtbaren Wörter und dieselben Links zeigt wie seine Stelle in der Mail und als Baustein gültig ist;
+  sonst bleibt die Stelle unverändert als „HTML-Stück“ (neuer Baustein `html`). Grund: „Nichts geht verloren“ aus dem
+  Konzept; Mailchimp-Platzhalter wie `*|UNSUB|*`, Sternchen im Text oder unbekannte Zeichennamen würden sonst still
+  anders aussehen.
+- **Was bleibt HTML-Stück:** Spalten nebeneinander, nummerierte Listen, versteckte Teile (Vorschautext), Bilder, die
+  nicht aus „Medien“ stammen. Grund: Dafür gibt es (noch) keinen Baustein, der dasselbe zeigt; ein Bild von fremder
+  Adresse in „Medien“ zu laden hieße fremde Adressen abrufen (siehe Regel zu `NEWSLETTER_FOTO_QUELLEN`).
+- **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
+  Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
+- **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Grund: Umwandeln soll nichts still verändern; die
+  Textfassung kann man danach selbst auf „automatisch“ stellen.
+- **Ein Weg zum Speichern:** In der Verwaltung liefert `mail-blocks/convert` nur Vorher/Nachher; „Übernehmen“ setzt die
+  Bausteine in den Mail-Editor, der sie wie jede Änderung speichert (automatisch, mit Rückgängig). Nur der Assistent
+  speichert direkt (`draft_convert_blocks` mit `execute`). Grund: kein zweiter Speicherweg neben dem des Editors; so
+  geht das Umwandeln auch an anderen Stellen des Editors (Systemmails, Bestätigungsseiten).
+- **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
+  erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
+  HTML-Stücke Zeichen für Zeichen zu übernehmen.
+- **Die eingefügte Mail bleibt als frühere Fassung:** Wird aus einer Mail ohne Bausteine eine mit Bausteinen (oder
+  umgekehrt), bewahrt das Speichern den Stand davor immer auf, auch wenn dieselbe Person vor weniger als 2 Minuten
+  gespeichert hat; der Assistent bewahrt ihn vor `execute` ebenso auf. Grund: „Rückgängig“ im Editor gilt nur bis zum
+  Neuladen; unter „Frühere Fassungen“ kommt die eingefügte Mail auch später zurück.
+- **Vergleich auf dem Handy:** Ist der Rahmen schmaler als 640 px, zeigt er die Mail ganz, verkleinert auf seine Breite,
+  statt sie rechts abzuschneiden. Grund: Fremde Vorlagen haben oft feste Spaltenbreiten; im Vergleich soll man die ganze
+  Mail sehen. Die Test-Mail selbst bleibt, wie die Vorlage sie baut.
+- **Bilder einer eingefügten Mail im Editor:** Die Seite der Verwaltung erlaubt Bilder auch von https-Adressen (sonst gilt
+  ihre Richtlinie unverändert; öffentliche Seiten bleiben bei eigenen Bildern). Grund: Nach „Übernehmen“ sahen die Bilder
+  der fremden Mail im Baukasten kaputt aus, obwohl sie in der Mail erhalten sind; die Vorschau zeigte sie schon immer.
+  Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
+- **Nachher in der Gestaltung des Baukastens (Lino, 21.12.):** Texte und Links bleiben gleich; das Aussehen darf leicht
+  abweichen, weil Schrift, Abstände und der weiße Kasten vom Baukasten kommen. Kein Angleichen an die alte Gestaltung.
+  Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
+- **Bilder fremder Mails bleiben im HTML-Stück:** Das Programm ruft keine fremden Adressen ab, um Bilder zu prüfen (die
+  Ausnahme für `NEWSLETTER_FOTO_QUELLEN` bleibt, wie sie ist). Der Dialog sagt, dass Bilder im HTML-Stück bleiben und im
+  Editor zu sehen sind.
+- **Hinweis unter „Text ändern“:** Seit Bau 5 auf `main` ist, öffnen eingefügte Mails in „Text ändern“; dort steht der Hinweis „In Bausteine umwandeln …“. Unter „HTML“ steht er nicht ein zweites Mal.
+
 ## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
 
 - **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in

@@ -245,6 +245,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mail_editor::render),
         )
         .route(
+            "/verwaltung/api/mail-blocks/convert",
+            post(mail_editor::convert),
+        )
+        .route(
             "/verwaltung/api/templates",
             get(templates::list).post(templates::save),
         )
@@ -504,6 +508,11 @@ async fn icon_datei(Path(datei): Path<String>) -> Response {
     r
 }
 
+/// The page policy of the administration: the general one, with images also from https addresses.
+fn admin_csp() -> String {
+    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+}
+
 async fn spa(uri: Uri) -> Response {
     if uri.path().starts_with("/verwaltung/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
@@ -513,6 +522,10 @@ async fn spa(uri: Uri) -> Response {
             let mut r = Html(f.data.into_owned()).into_response();
             r.headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            // Images of a pasted mail stay on their own https addresses; the editor shows them like the preview does.
+            if let Ok(csp) = HeaderValue::from_str(&admin_csp()) {
+                r.headers_mut().insert("content-security-policy", csp);
+            }
             r
         }
         None => (
@@ -3695,7 +3708,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             id,
             crate::draft_versions::Reason::Save {
                 by: Some(s.benutzer.id),
-                drops_blocks: blocks.is_none(),
+                has_blocks: blocks.is_some(),
             },
             (a.o.clock)(),
         )

@@ -2715,6 +2715,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("versand.bearbeiten"),
     ),
     (
+        "draft_convert_blocks",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
         "draft_delete",
         "assistent.versenden",
         Some("versand.bearbeiten"),
