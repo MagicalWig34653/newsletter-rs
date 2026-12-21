@@ -1,0 +1,164 @@
+//! Mail builder (card 7B5355B7), against the running program: the same blocks from the admin UI and from the
+//! assistant give byte-identical HTML and the same text version; the test mail in Mailpit shows them with the fixed
+//! footer and its unsubscribe link.
+
+use super::*;
+
+fn sample_blocks() -> Value {
+    json!([
+        {"type": "heading", "text": "Neues aus der Beispielpraxis"},
+        {"type": "text", "text": "Liebe Leserinnen und Leser,\n**neu** sind die [Abendtermine](https://example.test/termine).\n\n- Montag\n- Donnerstag"},
+        {"type": "button", "label": "Termin buchen", "url": "https://example.test/buchen", "align": "center"},
+        {"type": "note", "text": "Am 24. Dezember geschlossen."},
+        {"type": "divider"},
+        {"type": "spacer", "size": "small"}
+    ])
+}
+
+async fn draft(app: &App, w: &Verwalter, id: u64) -> Value {
+    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    assert_eq!(s, 200, "{v}");
+    v["versand"].clone()
+}
+
+async fn mail_html(app: &App, id: &str) -> String {
+    let m: Value = app
+        .http
+        .get(format!("{}/api/v1/message/{id}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    m["HTML"].as_str().unwrap_or_default().to_string()
+}
+
+#[tokio::test]
+async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    app.kontakt(&unique("blockreader"), "subscribed").await;
+
+    // Admin UI: a new draft from blocks only; HTML and text come from the program.
+    let ui = app
+        .ok_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Bausteine", "text": "", "blocks": sample_blocks()}),
+        )
+        .await["id"]
+        .as_u64()
+        .expect("id");
+    // Assistant: the same blocks.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Bausteine", "blocks": sample_blocks()}),
+    );
+    assert!(!err, "{text}");
+    let assistant = data["id"].as_u64().expect("id");
+
+    let a = draft(&app, &w, ui).await;
+    let b = draft(&app, &w, assistant).await;
+    let html = a["html"].as_str().expect("html");
+    assert_eq!(a["html"], b["html"], "byte-identical HTML");
+    assert_eq!(a["text"], b["text"]);
+    assert_eq!(a["blocks"], b["blocks"]);
+    assert_eq!(a["text_manual"], false);
+    assert!(
+        html.contains(">Neues aus der Beispielpraxis</h1>"),
+        "{html}"
+    );
+    assert!(html.contains(">Termin buchen</a>"), "{html}");
+    assert!(
+        a["text"]
+            .as_str()
+            .unwrap()
+            .contains("Termin buchen: https://example.test/buchen"),
+        "{a}"
+    );
+
+    // The assistant reads the blocks back.
+    let (err, text, data) = mcp.werkzeug("draft_read", json!({"id": assistant}));
+    assert!(!err, "{text}");
+    assert_eq!(data["blocks"], a["blocks"], "{data}");
+
+    // The test mail shows the blocks and always ends with the unsubscribe link.
+    app.ok_post(&w, &format!("versaende/{ui}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&w.email, "[Test] Bausteine").await;
+    let sent = mail_html(&app, &mail).await;
+    assert!(
+        sent.contains(">Neues aus der Beispielpraxis</h1>"),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("href=\"https://example.test/buchen\""),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("abmelden"),
+        "footer with unsubscribe link: {sent}"
+    );
+    let plain = app.mail_text(&mail).await;
+    assert!(
+        plain.contains("Termin buchen: https://example.test/buchen"),
+        "{plain}"
+    );
+    assert!(plain.contains("abmelden"), "{plain}");
+
+    // Own text version: stays as written while the blocks change.
+    let mut changed = sample_blocks();
+    changed[0]["text"] = json!("Neue Überschrift");
+    app.ok_post(
+        &w,
+        &format!("versaende/{ui}"),
+        json!({"betreff": "Bausteine", "text": "Eigene Textfassung.", "text_manual": true, "blocks": changed}),
+    )
+    .await;
+    let now = draft(&app, &w, ui).await;
+    assert_eq!(now["text"], "Eigene Textfassung.");
+    assert_eq!(now["text_manual"], true);
+    assert!(
+        now["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Neue Überschrift</h1>")
+    );
+
+    // Pasted HTML replaces the blocks: they are gone, the HTML is kept as given.
+    app.ok_post(
+        &w,
+        &format!("versaende/{ui}"),
+        json!({"betreff": "Bausteine", "text": "Text", "html": "<p>Eingefügt</p>", "blocks": null}),
+    )
+    .await;
+    let now = draft(&app, &w, ui).await;
+    assert!(now["blocks"].is_null(), "{now}");
+    assert_eq!(now["html"], "<p>Eingefügt</p>");
+
+    // A broken link is refused in both ways, with the block named.
+    let bad = json!([{"type": "button", "label": "Los", "url": "javascript:alert(1)"}]);
+    let (s, v) = app
+        .v_post(
+            &w,
+            &format!("versaende/{ui}"),
+            json!({"betreff": "Bausteine", "text": "", "blocks": bad}),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert!(
+        v["fehler"]
+            .as_str()
+            .unwrap()
+            .starts_with("Baustein 1 (Knopf)"),
+        "{v}"
+    );
+    let (err, text, _) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"id": assistant, "betreff": "Bausteine", "blocks": bad}),
+    );
+    assert!(err, "{text}");
+    assert!(text.contains("Baustein 1 (Knopf)"), "{text}");
+}

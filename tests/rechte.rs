@@ -1276,7 +1276,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 | "customer_create" | "customer_archive" | "customer_restore"
                 | "customer_delete" | "customer_consent_proofs"
                 | "rights_groups" | "rights_group_edit" | "audit_log"
+                // Templates belong to the customer; the scope filter picks the newsletters.
+                | "draft_create_from_template"
         ) || name.starts_with("mail_server")
+            || name.starts_with("template_")
             || name.starts_with("tag")
             || name.starts_with("group")
             || name.starts_with("optin")
@@ -2702,6 +2705,28 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "draft_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    ("draft_read", "assistent.lesen", Some("versand.lesen")),
+    ("template_list", "assistent.lesen", Some("versand.lesen")),
+    (
+        "template_save",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_rename",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "draft_create_from_template",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),
