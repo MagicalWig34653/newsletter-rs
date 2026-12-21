@@ -131,7 +131,7 @@ fn current_tool(name: &str) -> &str {
 }
 
 /// Parameter names of the previous version, accepted for one more version: `customer` of the tools that name a
-/// second newsletter, and the lists of the shared mail servers.
+/// second newsletter.
 fn current_args(tool: &str, args: &Value) -> Value {
     fn rename(v: &mut Value, old: &str, new: &str) {
         if v.get(new).is_none_or(Value::is_null)
@@ -156,13 +156,6 @@ fn current_args(tool: &str, args: &Value) -> Value {
             }
             rename(&mut args, "source_customer", "source_newsletter");
             rename(&mut args, "target_customer", "target_newsletter");
-        }
-        "mail_server_share" => {
-            rename(&mut args, "all_customers", "all_newsletters");
-            rename(&mut args, "customers", "newsletters");
-            for entry in args["newsletters"].as_array_mut().into_iter().flatten() {
-                rename(entry, "customer", "newsletter");
-            }
         }
         _ => {}
     }
@@ -241,8 +234,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "contact_delete"
         | "mail_server_default"
         | "mail_server_test"
+        | "mail_server_assign"
         | "mail_server_save"
-        | "mail_server_share"
         | "mail_server_delete"
         | "signup_mail_save"
         | "signup_mail_test"
@@ -287,7 +280,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
+        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
             Some("mailserver.verwalten")
         }
         _ => None,
@@ -669,9 +662,9 @@ impl Server {
             "newsletter_group_save" => return self.newsletter_group_save(args, user).await,
             "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
-            // Shared mail servers belong to the operator: no customer selection, superadmins only.
+            // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_share" => return self.mail_server_share(args, user).await,
+            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
             _ => {}
         }
@@ -765,7 +758,7 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_default" => s.mail_server_default(args, user).await,
+            "mail_server_assign" => s.mail_server_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,

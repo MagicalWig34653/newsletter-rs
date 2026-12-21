@@ -2104,6 +2104,32 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Ein Standard-Mailserver, Zuweisung je Newsletter (Karte 9BF35111, Lino 22:04)
+
+Vorgabe (Lino, Antwort auf die Frage nach dem Rückweg beim Globalstellen): „Gibt ja keine Kunden mehr. Es soll nur noch
+einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Newsletter“ ist dabei der heutige Kunde
+(Konzept `newsletter-list.md`: der Kunden-Datensatz wird der Newsletter).
+
+- **Entscheidung:** Jeder Mailserver gehört der Installation. Es gibt kein „eigener / für mehrere Kunden“, keine
+  Freigabe je Kunde und keinen eigenen Absender je Kunde mehr. Anlegen, Ändern, Löschen und den Standard wählen darf
+  nur, wer alle Newsletter verwaltet. **Ersetzt** die Einträge vom 20.12. „Gemeinsame Mailserver für mehrere Kunden“
+  (Freigabe, eigener Absender, Standard je Kunde) und „Eigener Mailserver wird nachträglich gemeinsam“ samt dessen
+  „kein Rückweg“: Es gibt nichts mehr umzustellen.
+- **Entscheidung:** Genau ein Standard für die ganze Installation. Je Newsletter lässt sich ein anderer Server
+  zuweisen; ohne Zuweisung gilt der Standard. Die Zuweisung ändert, wer dort `mailserver.verwalten` hat.
+  **Grund:** Vorgabe; ein neuer Newsletter verschickt sofort, ohne eigenen Server.
+- **Entscheidung:** Im Entwurf entfällt die Auswahl „Versenden über“. Ein Entwurf verschickt über den Server seines
+  Newsletters; eine neue Zuweisung stellt offene Entwürfe um (dann braucht es eine neue Test-Mail). Freigegebene
+  Versände behalten den geprüften Server. **Grund:** Den Server zu wählen gibt es so genau einmal.
+- **Entscheidung (Umstellung, Migration 0057):** Nichts verschickt danach anders als vorher. Standard der
+  Installation wird der Server, über den der erste Kunde (kleinste Nummer) bisher verschickt hat; jeder andere Kunde,
+  der über einen anderen Server verschickt hat, bekommt diesen als Zuweisung. Ein eigener Absender eines Kunden auf
+  einem gemeinsamen Server wird ein eigener Eintrag mit denselben Zugangsdaten und diesem Absender
+  („Bezeichnung – Kunde“), weil es Absender je Kunde nicht mehr gibt. Ein Kunde ohne jeden Server verschickt danach
+  über den Standard.
+- **Rückweg:** Nur hinzufügen (expand); alte Spalten und `mailserver_customers` bleiben bis zum Aufräumen. Das vorige
+  Abbild läuft weiter und sieht alle Server als gemeinsam; einen eigenen Server anlegen geht dort nicht mehr.
+
 ## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
 
 - **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
@@ -2122,6 +2148,7 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
 - **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
   Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
   „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
+
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
 - **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
@@ -2180,7 +2207,7 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
   lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
   eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
 - **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
-  Migration 0057, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Migration 0058, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
   Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
   MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
   Der Umschalter zeigt die Gruppen als Überschriften.
@@ -2399,6 +2426,10 @@ Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Eint
   („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
 - **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
   Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Nach der Abnahme (Needs changes):** Die Sperre prüft auch „Adresse ändern“ und den Bestätigungs-Link eines
+  Adresswechsels; gemeinsamer Prüfschritt `block_gate` für Hinzufügen und Adresse ändern. Löschen nach Filter schickt
+  die im Dialog genannte Zahl mit (`count`); passen mehr, wird nichts gelöscht. „Löschen“ ist auf der Seite der Person
+  die betonte Aktion, „Empfänger abmelden“ umrandet: das Endgültige wiegt schwerer als das Umkehrbare.
 - **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.

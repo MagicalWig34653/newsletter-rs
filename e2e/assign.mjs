@@ -123,7 +123,8 @@ await dialog().getByLabel('Newsletter').selectOption({ label: NORTH });
 await dialog().getByLabel('Adresspflege').check();
 await images('person-add-customer');
 await button('Hinzufügen', dialog()).click();
-await message(`Mia Muster gehört jetzt zu ${NORTH}. Es ging keine E-Mail raus.`);
+// Every newsletter sends over the default mail server (card 9BF35111), so the person is told by mail.
+await message(`Mia Muster gehört jetzt zu ${NORTH}. Eine E-Mail sagt Bescheid.`);
 await card('Standard').getByLabel('Adresspflege').check();
 await message('Gruppen bei Standard gespeichert.');
 await p.reload();
@@ -278,19 +279,23 @@ const draft = (await post('versaende', { betreff: 'Sommerprogramm', text: 'Hallo
 for (const [path, title, name] of [
   ['tags', 'Tags', 'tag'],
   ['formulare', 'Formulare', 'form'],
-  ['mailserver', 'Mailserver', 'mail-server'],
   [`drafts/${draft}`, 'Sommerprogramm', 'draft'],
   ['personen/gruppen', 'Personen & Rechte', 'group'],
 ]) {
   await p.goto(`${BASE}/verwaltung/${path}`);
   await h1(title);
   await assignButton().waitFor();
-  if (name === 'tag' || name === 'mail-server') await images(`${name}-list`);
+  if (name === 'tag') await images(`${name}-list`);
   await openFor(assignButton(), NORTH);
   await preview().waitFor();
   await images(`${name}-preview`);
   await close();
 }
+// Mail servers belong to the whole installation; a newsletter picks one on that page (card 9BF35111), nothing to move.
+await p.goto(`${BASE}/verwaltung/mailserver`);
+await h1('Mailserver');
+await p.getByRole('button', { name: 'Verbindung testen (Post)' }).waitFor();
+assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'mail server still offers assigning');
 await p.goto(`${BASE}/verwaltung/einstellungen`);
 await h1('Einstellungen');
 await openFor(button('Newsletter zuweisen'), NORTH);

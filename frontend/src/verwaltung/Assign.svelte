@@ -12,7 +12,7 @@
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
-  type ObjectType = 'person' | 'group' | 'recipient' | 'newsletter' | 'tag' | 'form' | 'campaign' | 'mail_server' | 'domain' | 'website_connection';
+  type ObjectType = 'person' | 'group' | 'recipient' | 'newsletter' | 'tag' | 'form' | 'campaign' | 'domain' | 'website_connection';
   type Choice = { id: number; name: string };
   type Target = { id: number; name: string; groups: Choice[]; newsletters: Choice[] };
   type Preview = {

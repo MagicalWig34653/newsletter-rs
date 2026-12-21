@@ -38,7 +38,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "assign_to_newsletter",
             "title": "Assign to another newsletter",
-            "description": "Assigns a person, group, recipients, newsletter, tag, form, campaign, mail server, address \
+            "description": "Assigns a person, group, recipients, newsletter, tag, form, campaign, address \
                             in mails (domain) or website connection to another newsletter. Without confirmation_code \
                             nothing changes: you get the preview and the code. Show the preview to the user and call \
                             again with the code only after they agreed. Set consent_confirmed only if the user \
@@ -46,10 +46,10 @@ pub(super) fn tools() -> Vec<Value> {
                             with ids, or with names plus source_newsletter.",
             "inputSchema": {"type": "object", "properties": {
                 "object_type": {"type": "string", "enum": ["person", "group", "recipient", "newsletter", "tag", "form",
-                                "campaign", "mail_server", "domain", "website_connection"]},
+                                "campaign", "domain", "website_connection"]},
                 "ids": {"type": "array", "items": {"type": "integer"}},
                 "names": {"type": "array", "items": {"type": "string"}, "description": "Instead of ids: e-mail \
-                          addresses (person, recipient), names (group, newsletter, tag, form, mail server) or \
+                          addresses (person, recipient), names (group, newsletter, tag, form) or \
                           subjects (campaign) at source_newsletter"},
                 "source_newsletter": {"type": "string", "description": "Name of the newsletter that has it now; needed for \
                                     names, domain, website_connection and a person with several newsletters"},
@@ -252,9 +252,6 @@ impl Server {
             ObjectType::Campaign => {
                 // nl-frei: `superadmin_gate`
                 "SELECT id FROM campaigns WHERE mandant_id = ? AND subject = ?"
-            }
-            ObjectType::MailServer => {
-                "SELECT id FROM mailserver WHERE mandant_id = ? AND bezeichnung = ?"
             }
             ObjectType::Domain | ObjectType::WebsiteConnection => return Ok(vec![source]),
         };
