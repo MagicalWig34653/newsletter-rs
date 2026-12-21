@@ -17,6 +17,7 @@ use serde_json::json;
 struct Angaben {
     name: String,
     kennung: String,
+    /// No longer taken: refused with a pointer to the page "Anmelde-Mails".
     mail_betreff: Option<String>,
     mail_text: Option<String>,
     bestaetigungsmail: Option<bool>,
@@ -40,12 +41,15 @@ fn feldfehler((feld, text): Feldfehler) -> Response {
 }
 
 fn eingabe(a: &Angaben) -> Result<TagEingabe, Response> {
-    let mut e = crate::tags::eingabe(
-        &a.name,
-        a.mail_betreff.as_deref().unwrap_or_default(),
-        a.mail_text.as_deref().unwrap_or_default(),
-    )
-    .map_err(feldfehler)?;
+    for (field, value) in [
+        ("mail_betreff", &a.mail_betreff),
+        ("mail_text", &a.mail_text),
+    ] {
+        if value.as_deref().is_some_and(|v| !v.trim().is_empty()) {
+            return Err(feldfehler((field, crate::signup_mails::MOVED)));
+        }
+    }
+    let mut e = crate::tags::eingabe(&a.name).map_err(feldfehler)?;
     e.bestaetigungsmail = a.bestaetigungsmail;
     Ok(e)
 }
