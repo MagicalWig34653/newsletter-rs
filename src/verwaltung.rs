@@ -280,6 +280,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/audit-log", get(audit_log))
+        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
+        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -4315,6 +4317,111 @@ async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Que
             "object_label": object_label,
         })),
         (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => failure("Protokoll lesen", e),
+    }
+}
+
+/// The filter of the page for the export and the last change: the same checks as the log itself.
+fn audit_filter(q: crate::audit::Query) -> Result<crate::audit::Filter, Response> {
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => {
+                return Err(fehler(
+                    StatusCode::BAD_REQUEST,
+                    "Diese Person gibt es nicht.",
+                ));
+            }
+        },
+        None => None,
+    };
+    let mut filter = q
+        .filter()
+        .map_err(|e| fehler(StatusCode::BAD_REQUEST, &e))?;
+    filter.person = person;
+    Ok(filter)
+}
+
+/// The log as a CSV file: the same filters and the same right as looking at it, the words of the page, no addresses.
+async fn audit_log_export(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    if let Some(m) = q.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(e) => e,
+        Err(e) => return store_fehler("Protokoll exportieren", e),
+    };
+    let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
+    for e in &entries {
+        let at =
+            e.at.with_timezone(&chrono_tz::Europe::Berlin)
+                .format("%Y-%m-%d %H:%M");
+        let object = match &e.object {
+            None => String::new(),
+            Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),
+            Some(o) if o.kind == "contact" => "Empfänger".into(),
+            Some(o) => format!(
+                "{} {}",
+                e.object_kind,
+                o.label.as_deref().unwrap_or_default()
+            ),
+        };
+        let fields = [
+            at.to_string(),
+            e.who.clone(),
+            e.area.to_string(),
+            e.text.clone(),
+            object,
+            e.details.clone(),
+        ];
+        out.push_str(&fields.map(|f| csv_feld(&f)).join(";"));
+        out.push('\n');
+    }
+    let mut r = out.into_response();
+    let hd = r.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    hd.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"protokoll.csv\""),
+    );
+    hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; an empty object if the log knows nothing.
+async fn audit_log_last(
+    State(a): St,
+    h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let mut filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    if filter.object.is_none() {
+        return fehler(StatusCode::BAD_REQUEST, "Bitte ein Objekt angeben.");
+    }
+    filter.limit = Some(1);
+    let st = a.o.store.fuer(s.mandant);
+    match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(p) => ok(p.entries.first().map_or(
+            json!({}),
+            |e| json!({"who": e.who, "at": e.at, "text": e.text}),
+        )),
+        Err(e) => store_fehler("Protokoll lesen", e),
     }
 }
 

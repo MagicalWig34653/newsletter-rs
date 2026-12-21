@@ -2186,6 +2186,20 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+## 2026-12-21 – Verlauf am Objekt, Tabelle, Aufbewahrung (Karte 2B753129)
+
+- **Verlauf ansehen:** ein Baustein (`ObjectHistory.svelte`) zeigt „Zuletzt geändert von … · Verlauf ansehen“ an
+  Entwurf, Empfänger, Person, Tag, Formular und Mailserver, nur mit dem Recht für das Protokoll. Der Link ist das
+  Protokoll mit Objektfilter und „Zurück“ zur Herkunft (nur Adressen im eigenen Pfad).
+- **Tabelle:** nur über die Oberfläche (`GET …/audit-log/export`, CSV mit Semikolon), mit denselben Filtern und
+  demselben Recht, höchstens 50 000 Zeilen, keine Empfänger-Adressen, Zellen mit `=`, `+`, `-`, `@` am Anfang
+  bekommen ein Hochkomma.
+- **Aufbewahrung:** zwei Jahre. Statt eines eigenen nächtlichen Jobs läuft das Aufräumen einmal je 24 Stunden in
+  der vorhandenen Hintergrundschleife des Versands (`audit::purge`, 5000er-Pakete).
+- **Prüfung der Aufbewahrung** als Datenbanktest (731 Tage alt wird gelöscht, 729 bleibt): die Schleife lässt sich im
+  E2E-Prozess nicht auslösen.
+
+
 ## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
 
 - **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
