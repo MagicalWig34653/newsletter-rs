@@ -280,7 +280,8 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" -- --mcp-http
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
-BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG \
+EINLADUNG3=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email ada.muster@example.test --name "Ada Muster")
+BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG EINLADUNG3=$EINLADUNG3 \
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung} node "$ROOT/e2e/anmeldung.mjs" ||
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
