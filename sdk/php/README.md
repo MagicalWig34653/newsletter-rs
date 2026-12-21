@@ -53,7 +53,7 @@ try {
     if ($e->ok && $e->immediate) {
         // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
     } elseif ($e->ok) {
-        // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
+        // „Danke! Bitte schauen Sie in Ihr Postfach.“
     } else {
         // $e->message dem Leser zeigen; $e->field nennt das Feld (email, consent, turnstile)
     }
@@ -63,7 +63,7 @@ try {
 }
 ```
 
-Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
+Hat der Newsletter mehrere Listen, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
 Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
 Newsletter-System ab (`RejectedException`, 404).
 

@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/text-edit/{token}"),
     ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
@@ -437,6 +438,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten/{id}"),
+    ("POST", "/verwaltung/api/mandanten/{id}/group"),
+    ("GET", "/verwaltung/api/newsletter-groups"),
+    ("POST", "/verwaltung/api/newsletter-groups"),
+    ("POST", "/verwaltung/api/newsletter-groups/{id}"),
+    ("POST", "/verwaltung/api/newsletter-groups/{id}/delete"),
     ("POST", "/verwaltung/api/customers/{id}/archive"),
     ("POST", "/verwaltung/api/customers/{id}/restore"),
     ("GET", "/verwaltung/api/customers/{id}/deletion"),
@@ -591,9 +597,14 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
@@ -959,7 +970,12 @@ async fn audit_zeilen(e: &Env) -> i64 {
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
+    // "Text ändern" only computes; the draft page saves the result like any change (logged there).
+    "/verwaltung/api/versaende/text-edit",
+    "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/mail-blocks/render",
+    "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
 ];
@@ -986,6 +1002,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/tag-assignments/retry",
         "failed_confirmation_mails_are_listed_and_can_be_sent_again",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/versions/restore",
+        "earlier_versions_come_back_in_the_ui_and_for_the_assistant",
     ),
     (
         "/verwaltung/api/versaende/{id}/freigeben",
@@ -3856,4 +3876,18 @@ async fn signup_protection_per_way_with_statistics() {
         .unwrap()
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
+}
+
+/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
+/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+#[tokio::test]
+async fn administration_shows_images_of_a_pasted_mail() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let csp = r.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
+    assert_eq!(
+        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        newsletter::web::CSP,
+    );
 }

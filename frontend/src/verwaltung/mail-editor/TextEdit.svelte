@@ -1,0 +1,303 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { Undo2 } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { anfrage } from '../api.svelte';
+  import Laden from '../Laden.svelte';
+  import Meldung from '../Meldung.svelte';
+
+  // "Text ändern": type right in the mail, for any HTML (also pasted from another program). The server marks the
+  // texts and links of the mail (`versaende/text-edit`) and serves it into a frame of the same origin without
+  // scripts; this page only reads what is typed there. Changes go back by number (`text-edit/apply`), the server
+  // escapes them and leaves the rest of the HTML byte for byte. The result goes to `onchange` and is saved like
+  // any other change of the draft. Meant for the `textEdit` place of the mail editor, which owns the mode switch,
+  // the phone/desktop width and the footer note.
+  let {
+    html,
+    text,
+    width = 'desktop',
+    onchange,
+  }: { html: string; text: string; width?: 'phone' | 'desktop'; onchange: (html: string, text: string) => void } = $props();
+
+  type Opened = { url: string; texts: string[]; links: string[] };
+  type Applied = { html: string; text: string; text_unchanged: number[] };
+
+  let opened = $state<Opened | null>(null);
+  let failure = $state<string | null>(null);
+  let linkError = $state<string | null>(null);
+  let applyFailed = $state<string | null>(null);
+  // The HTML when "Text ändern" opened: every change counts from there, so applying is repeatable.
+  let baseHtml = '';
+  // What each text is in the text version by now (it follows typed passages one step at a time).
+  let synced: string[] = [];
+  // Last result handed to the page: when `html` comes back as that, it is our own change, not a new mail.
+  let emitted: string | null = null;
+  let frame = $state<HTMLIFrameElement | null>(null);
+  let doc: Document | null = null;
+  // The frame is as tall as the mail: no empty area below it and no second scroll bar.
+  let frameHeight = $state(320);
+  function fit() {
+    const root = doc?.documentElement;
+    if (!root || !frame) return;
+    // Measured at the smallest height, so the frame also gets smaller again (e.g. from phone to desktop width).
+    frame.style.height = '0';
+    frameHeight = Math.max(320, root.scrollHeight);
+    frame.style.height = `${frameHeight}px`;
+  }
+  // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
+  $effect(() => {
+    void width;
+    requestAnimationFrame(fit);
+  });
+  let texts = $state<string[]>([]);
+  let links = $state<string[]>([]);
+  let linkPicked = $state<number | null>(null);
+  let textUnchanged = $state<number[]>([]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let round = 0;
+
+  async function open() {
+    const mine = ++round;
+    failure = null;
+    linkPicked = null;
+    baseHtml = html;
+    const r = await anfrage<Opened>('POST', 'versaende/text-edit', { html });
+    if (mine !== round) return;
+    if (r.status === 200) {
+      opened = r.daten;
+      texts = [...r.daten.texts];
+      links = [...r.daten.links];
+      synced = [...r.daten.texts];
+      textUnchanged = [];
+    } else {
+      opened = null;
+      failure = r.fehler ?? '„Text ändern“ lässt sich gerade nicht öffnen.';
+    }
+  }
+
+  $effect(() => {
+    const now = html;
+    if (now === emitted) return;
+    untrack(() => void open());
+  });
+  onMount(() => () => clearTimeout(timer));
+
+  // Reads the typed texts from the frame; numbers follow the marks of the server.
+  function read() {
+    if (!doc) return;
+    for (const el of doc.querySelectorAll<HTMLElement>('[data-edit-text]')) {
+      const i = Number(el.dataset.editText);
+      if (i < texts.length) texts[i] = el.textContent ?? '';
+    }
+  }
+
+  function changed() {
+    read();
+    fit();
+    clearTimeout(timer);
+    timer = setTimeout(() => void apply(), 500);
+  }
+
+  const textChanges = $derived(
+    opened ? texts.flatMap((value, index) => (value !== opened!.texts[index] ? [{ index, value }] : [])) : [],
+  );
+  const linkChanges = $derived(
+    opened ? links.flatMap((value, index) => (value.trim() !== opened!.links[index] ? [{ index, value }] : [])) : [],
+  );
+
+  // One request after the other: each one builds on what the previous one wrote into the text version.
+  let queue: Promise<void> = Promise.resolve();
+  function apply() {
+    queue = queue.then(send);
+    return queue;
+  }
+
+  async function send() {
+    if (!opened) return;
+    const sync = texts.flatMap((value, index) => (value !== synced[index] ? [{ index, old: synced[index], new: value }] : []));
+    const r = await anfrage<Applied>('POST', 'versaende/text-edit/apply', {
+      html: baseHtml,
+      text,
+      texts: textChanges,
+      links: linkChanges,
+      text_sync: sync,
+    });
+    if (r.status === 200) {
+      linkError = null;
+      for (const s of sync) synced[s.index] = s.new;
+      // A passage the text version does not have stays named until it is the original again.
+      textUnchanged = [...new Set([...textUnchanged, ...r.daten.text_unchanged])].filter((i) => texts[i] !== opened!.texts[i]);
+      emitted = r.daten.html;
+      onchange(r.daten.html, r.daten.text);
+    } else if (r.status === 422 && linkChanges.length) {
+      linkError = r.fehler ?? 'Diese Link-Adresse geht nicht.';
+    } else {
+      // The typed text stays in the frame; trying again sends it once more.
+      applyFailed = r.fehler ?? 'Die Änderung ließ sich gerade nicht übernehmen.';
+      return;
+    }
+    applyFailed = null;
+  }
+
+  // The frame keeps its own document: the page only adds a mark where one can type and listens.
+  function loaded() {
+    doc = frame?.contentDocument ?? null;
+    if (!doc) return;
+    const style = doc.createElement('style');
+    style.textContent =
+      '[data-edit-text]{cursor:text;border-radius:2px}' +
+      '[data-edit-text]:hover{outline:1px dashed #64748b;outline-offset:2px}' +
+      '[data-edit-text]:focus{outline:2px solid #2563eb;outline-offset:2px}' +
+      'a[data-edit-link]{cursor:pointer}';
+    doc.head?.append(style) ?? doc.documentElement.append(style);
+    // Typing again after reopening keeps what was typed before.
+    for (const el of doc.querySelectorAll<HTMLElement>('[data-edit-text]')) {
+      const i = Number(el.dataset.editText);
+      if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
+    }
+    doc.addEventListener('input', changed);
+    fit();
+    // One text stays one text: a line break would only show as a space in most mails.
+    doc.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') e.preventDefault();
+    });
+    // Plain text only, so line breaks and indents of the source stay invisible as in the mail itself
+    // ("plaintext-only" would show them): no bold or italics, pasting and dropping bring only the text.
+    doc.addEventListener('beforeinput', (e) => {
+      if (e.inputType.startsWith('format')) e.preventDefault();
+    });
+    const plain = (e: Event, data: DataTransfer | null) => {
+      e.preventDefault();
+      const t = (data?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
+      if (t) doc?.execCommand('insertText', false, t);
+    };
+    doc.addEventListener('paste', (e) => plain(e, e.clipboardData));
+    doc.addEventListener('drop', (e) => plain(e, e.dataTransfer));
+    doc.addEventListener('click', (e) => {
+      const a = (e.target as Element | null)?.closest?.('a[data-edit-link]') as HTMLElement | null;
+      if (!a) return;
+      e.preventDefault();
+      linkPicked = Number(a.dataset.editLink);
+    });
+  }
+
+  function revertText(i: number) {
+    texts[i] = opened!.texts[i];
+    const el = doc?.querySelector<HTMLElement>(`[data-edit-text="${i}"]`);
+    if (el) el.textContent = texts[i];
+    clearTimeout(timer);
+    void apply();
+  }
+
+  function revertLink(i: number) {
+    links[i] = opened!.links[i];
+    linkError = null;
+    clearTimeout(timer);
+    void apply();
+  }
+
+  const short = (s: string) => {
+    const t = s.replace(/\s+/g, ' ').trim();
+    return t.length > 60 ? `${t.slice(0, 57)} …` : t || '(leer)';
+  };
+  const linkText = (i: number) =>
+    short(doc?.querySelector(`a[data-edit-link="${i}"]`)?.textContent ?? '') || `Link ${i + 1}`;
+  const summary = $derived(
+    [
+      textChanges.length && `${textChanges.length} ${textChanges.length === 1 ? 'Text' : 'Texte'}`,
+      linkChanges.length && `${linkChanges.length} ${linkChanges.length === 1 ? 'Link' : 'Links'}`,
+    ]
+      .filter(Boolean)
+      .join(', '),
+  );
+  const tab = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
+</script>
+
+<svelte:window onresize={fit} />
+
+<section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
+  <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
+  <p class="m-0 text-sm text-muted-foreground">
+    Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse. Nur Texte und Links ändern
+    sich, Aufbau und Gestaltung der Mail bleiben genau so.
+  </p>
+
+  {#if failure}
+    <Meldung>{failure}</Meldung>
+    <div><Button type="button" variant="outline" onclick={() => void open()}>Erneut versuchen</Button></div>
+  {:else if !opened}
+    <Laden form="vorschau" text="Mail wird geöffnet …" />
+  {:else}
+    {#if applyFailed}
+      <Meldung>
+        {applyFailed} Ihre Änderung steht weiter in der Mail und ist noch nicht gespeichert.
+        <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void apply()}>Erneut versuchen</button>
+      </Meldung>
+    {/if}
+    {#if linkPicked !== null}
+      <div class="flex flex-col gap-1.5 rounded-lg border p-3">
+        <label for="text-edit-link" class="text-sm font-medium">Link-Adresse von „{linkText(linkPicked)}“</label>
+        <div class="flex flex-wrap gap-2">
+          <Input
+            id="text-edit-link"
+            type="url"
+            inputmode="url"
+            class="min-w-0 flex-1 basis-64"
+            value={links[linkPicked]}
+            oninput={(e) => {
+              links[linkPicked!] = e.currentTarget.value;
+              clearTimeout(timer);
+              timer = setTimeout(() => void apply(), 500);
+            }}
+            aria-invalid={linkError ? 'true' : undefined}
+            aria-describedby={linkError ? 'text-edit-link-error' : undefined}
+          />
+          <button type="button" class={tab} onclick={() => (linkPicked = null)}>Fertig</button>
+        </div>
+        {#if linkError}<p id="text-edit-link-error" class="m-0 text-sm text-destructive" role="alert">{linkError}</p>{/if}
+      </div>
+    {/if}
+    <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
+      <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
+      <iframe
+        bind:this={frame}
+        title="Mail zum Ändern"
+        src={opened.url}
+        sandbox="allow-same-origin"
+        referrerpolicy="no-referrer"
+        onload={loaded}
+        class="mx-auto block border-0 bg-white"
+        style:height="{frameHeight}px"
+        style:width={width === 'phone' ? '375px' : '640px'}
+        style:max-width={width === 'phone' ? '100%' : 'none'}
+      ></iframe>
+    </div>
+
+    {#if summary}
+      <div class="flex flex-col gap-2" data-testid="text-edit-changes">
+        <h3 class="m-0 text-sm font-semibold" role="status">Geändert: {summary}</h3>
+        <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+          {#each textChanges as c (`t${c.index}`)}
+            <li class="flex items-start justify-between gap-2">
+              <span class="min-w-0 break-words"><span class="text-muted-foreground line-through">{short(opened.texts[c.index])}</span> → {short(c.value)}</span>
+              <button type="button" class="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 underline underline-offset-4" onclick={() => revertText(c.index)}><Undo2 size={14} aria-hidden="true" />Zurücknehmen</button>
+            </li>
+          {/each}
+          {#each linkChanges as c (`l${c.index}`)}
+            <li class="flex items-start justify-between gap-2">
+              <span class="min-w-0 break-all">Link „{linkText(c.index)}“: {short(c.value)}</span>
+              <button type="button" class="inline-flex shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 underline underline-offset-4" onclick={() => revertLink(c.index)}><Undo2 size={14} aria-hidden="true" />Zurücknehmen</button>
+            </li>
+          {/each}
+        </ul>
+        {#if textUnchanged.length > 0}
+          <Meldung art="info">
+            {textUnchanged.length === 1 ? 'Eine geänderte Stelle steht' : `${textUnchanged.length} geänderte Stellen stehen`} so nicht in der
+            Textfassung. Bitte dort im Feld „Text“ selbst anpassen; sie geht an alle, deren Mailprogramm kein HTML zeigt.
+          </Meldung>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+</section>

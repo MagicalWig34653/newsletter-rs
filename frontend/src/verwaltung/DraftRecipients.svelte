@@ -102,11 +102,11 @@
   const linkClass = 'cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4 disabled:opacity-60';
   const rule = $derived(savedSentence ? `Personen ${savedSentence}.` : 'Alle, die den Newsletter abonniert haben.');
 
-  // Who has the tag and still gets nothing: neither subscribed nor entered themselves.
+  // Who has the tag and still gets nothing: did not subscribe to the newsletter.
   function leftOut(n: number) {
     if (n === 0) return '';
     const has = wantedIds(picked).length > 1 ? 'passende Tags' : 'den Tag';
-    const why = 'aber weder den Newsletter abonniert noch sich selbst dafür eingetragen';
+    const why = 'aber den Newsletter nicht abonniert';
     return n === 1 ? ` 1 weitere Person hat ${has}, ${why}, und erhält die Mail nicht.` : ` ${zahl(n)} weitere Personen haben ${has}, ${why}, und erhalten die Mail nicht.`;
   }
 
@@ -119,7 +119,7 @@
     const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
     if (!wanted) return `Geht an ${people(selection.recipients)}: alle, die den Newsletter abonniert haben, ${selection.sentence}; jede Mail hat einen Link zum Abmelden.${none}`;
     const word = wanted > 1 ? 'diese Tags' : 'diesen Tag';
-    return `Geht an ${people(selection.recipients)} ${selection.sentence}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
+    return `Geht an ${people(selection.recipients)} ${selection.sentence}. Es zählt, wer den Newsletter abonniert hat und ${word} hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 </script>
 

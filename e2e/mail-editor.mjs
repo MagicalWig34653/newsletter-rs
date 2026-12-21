@@ -1,0 +1,326 @@
+// Browser E2E: the mail editor in a draft (cards 7B5355B7 and 9BBD31B3). Blocks come in by dragging and by tapping,
+// are changed in their settings and show in the mail at once; an image comes from „Medien“, by link or embedded;
+// a broken link names the block; HTML stays for experts and turns the mail into pasted HTML only after asking;
+// the test mail shows the blocks and waits for an image description. Computer and phone.
+// Run through scripts/e2e.sh (fresh database, own instance; sets BASE, MAILPIT_API, VERWALTER_LINK, DB_*).
+// With MAIL_EDITOR_IMAGES=<dir> it also writes the pictures of every state, light and dark, computer and phone.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', MAIL_EDITOR_IMAGES: IMAGES } =
+  process.env;
+assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER or DB_NAME missing');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-N', '-e', statement]).toString().trim();
+const EDITOR = 'redaktion@example.test';
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+// ---------------------------------------------------------------- A real picture for „Medien“: PNG, drawn here
+function crc32(buf) {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+function png(width, height, pixel) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) rows.set(pixel(x, y), y * (width * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+// A window with a sky and a hill: plain shapes, so the file stays small.
+const picture = png(800, 400, (x, y) => {
+  const hill = y > 260 + 40 * Math.sin(x / 120);
+  const sun = (x - 600) ** 2 + (y - 120) ** 2 < 55 ** 2;
+  if (sun) return [255, 209, 102];
+  if (hill) return [46, 125, 80];
+  const t = y / 400;
+  return [Math.round(0 + 120 * t), Math.round(84 + 120 * t), Math.round(163 + 70 * t)];
+});
+function medium(filename, alt) {
+  const token = randomBytes(32).toString('base64url');
+  sql(`INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, alt_text, data, created_at)
+       VALUES (1, '${token}', '${filename}', 'image/png', 800, 400, ${picture.length}, '${alt}', X'${picture.toString('hex')}', UTC_TIMESTAMP(3))`);
+  return token;
+}
+const describedToken = medium('praxis-garten.png', 'Garten hinter der Praxis');
+const bareToken = medium('ohne-beschreibung.png', '');
+
+// ---------------------------------------------------------------- Sign in
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
+const p = await context.newPage();
+p.on('console', (m) => {
+  if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+  if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+  // The preview loads images over https only; this test serves them over plain http.
+  if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
+  errors.push(m.text());
+});
+p.on('pageerror', (e) => errors.push(String(e)));
+const cdp = await context.newCDPSession(p);
+await cdp.send('WebAuthn.enable');
+await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+});
+await p.goto(VERWALTER_LINK);
+await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('anna@example.test','subscribed','website',NOW(),UUID())`);
+
+const editor = p.getByTestId('mail-editor');
+const canvas = p.getByTestId('mail-canvas');
+const blocks = canvas.getByTestId('mail-block');
+const palette = p.getByTestId('block-palette');
+const kind = (label) => palette.getByRole('button', { name: new RegExp(`^${label}`) });
+const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+const settings = p.getByTestId('block-settings');
+const state = p.getByTestId('save-state');
+const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const block = (n) => blocks.nth(n);
+/** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
+const shows = (text) => canvas.getByText(text).first().waitFor();
+
+/** Images of the current state; on the phone the page is first scrolled to `focus` (the part the state is about). */
+async function image(name, focus = editor) {
+  if (!IMAGES) return;
+  const before = p.viewportSize();
+  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    await p.setViewportSize(size);
+    if (device === 'handy' && focus) await focus.first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    for (const scheme of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, scheme);
+      await p.waitForTimeout(400); // the mail is rebuilt after a short pause
+      await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+    }
+  }
+  await setScreenshotColorScheme(p, 'light');
+  await p.setViewportSize(before);
+}
+
+// ---------------------------------------------------------------- Empty mail: two ways to start
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.getByTestId('mail-empty').waitFor();
+assert.equal(await mode('Gestalten').getAttribute('aria-pressed'), 'true', 'a new draft starts in „Gestalten“');
+await image('leer');
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues aus der Beispielpraxis');
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+assert.equal(await blocks.count(), 2);
+
+// ---------------------------------------------------------------- Change a block: the mail follows
+await block(0).click();
+await p.getByLabel('Überschrift', { exact: true }).fill('Unser Garten ist fertig');
+await shows('Unser Garten ist fertig');
+await block(1).click();
+await p.locator('#block-text').fill('Liebe Leserinnen und Leser,\n\nab Montag können Sie im **Garten** warten.\n\n- Bänke im Schatten\n- Wasser für Hunde');
+await shows('Bänke im Schatten');
+assert.equal(await canvas.locator('strong', { hasText: 'Garten' }).count(), 1, 'bold text in the mail');
+
+// ---------------------------------------------------------------- Drag a block in, between heading and text
+// HTML drag and drop with one shared DataTransfer, as the browser does it (a mouse drag in a scrolled page is flaky).
+async function drag(source, target) {
+  const data = await p.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent('dragstart', { dataTransfer: data });
+  await target.dispatchEvent('dragenter', { dataTransfer: data });
+  await target.dispatchEvent('dragover', { dataTransfer: data });
+  await target.dispatchEvent('drop', { dataTransfer: data });
+  await source.dispatchEvent('dragend', { dataTransfer: data });
+}
+await drag(kind('Knopf'), canvas.locator('.drop-line').nth(1));
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 3);
+assert.match(await block(1).getAttribute('aria-label'), /^Knopf, Baustein 2 von 3/);
+await p.getByLabel('Beschriftung').fill('Termin buchen');
+await p.getByLabel('Link', { exact: true }).fill('javascript:alert(1)');
+await p.getByText('Baustein 2 (Knopf)').first().waitFor();
+await image('fehler-link', canvas);
+await p.getByLabel('Link', { exact: true }).fill('https://example.test/termine');
+await shows('Termin buchen');
+assert.equal(await canvas.locator('.broken').count(), 0, 'the block is fine again');
+// The mail's own styles hold in the editor although the page forbids style attributes.
+assert.equal(await canvas.getByText('Termin buchen').evaluate((a) => getComputedStyle(a).color), 'rgb(255, 255, 255)');
+
+// ---------------------------------------------------------------- Move, copy, delete, undo
+await block(1).click();
+await block(1).getByRole('button', { name: 'Nach unten' }).click();
+assert.match(await block(2).getAttribute('aria-label'), /^Knopf/);
+await block(2).getByRole('button', { name: 'Kopieren' }).click();
+assert.equal(await blocks.count(), 4);
+await block(3).getByRole('button', { name: 'Löschen' }).click();
+assert.equal(await blocks.count(), 3);
+await editor.getByRole('button', { name: 'Rückgängig' }).click();
+assert.equal(await blocks.count(), 4, 'undo brings the copy back');
+await editor.getByRole('button', { name: 'Rückgängig' }).click();
+assert.equal(await blocks.count(), 3);
+
+// ---------------------------------------------------------------- Image from „Medien“, by link
+await kind('Bild').click();
+assert.equal(await blocks.count(), 4);
+const imageSettings = p.getByTestId('image-settings');
+await imageSettings.getByText('Noch kein Bild gewählt.').waitFor();
+await image('bild-leer', imageSettings);
+await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
+const picker = p.getByTestId('media-picker');
+await picker.getByText('praxis-garten.png').waitFor();
+await picker.getByText('Beschreibung fehlt').waitFor();
+await image('bild-waehlen', null);
+await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
+await p.getByLabel('Beschreibung', { exact: true }).waitFor();
+assert.equal(await p.getByLabel('Beschreibung', { exact: true }).inputValue(), 'Garten hinter der Praxis');
+await canvas.locator(`img[src*="/media/${describedToken}/"]`).waitFor();
+await image('bild-link', canvas.locator('img'));
+
+// The draft saves itself once it exists.
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/, { timeout: 10000 }).catch(async (e) => {
+  await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/mail-editor-failed.png`, fullPage: true });
+  throw e;
+});
+const id = p.url().match(/drafts\/(\d+)$/)[1];
+await saved();
+
+// ---------------------------------------------------------------- Test mail: the blocks, the image by its link
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+const sent = await (async () => {
+  for (let i = 0; i < 100; i++) {
+    const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+    const m = (r.messages ?? []).find((x) => x.Subject.includes('Neues aus der Beispielpraxis'));
+    if (m) return (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+    await new Promise((d) => setTimeout(d, 100));
+  }
+  throw new Error('test mail not found');
+})();
+assert.match(sent.HTML, />Unser Garten ist fertig<\/h1>/);
+assert.match(sent.HTML, /href="https:\/\/example\.test\/termine"/);
+assert.ok(sent.HTML.includes(`/media/${describedToken}/praxis-garten.png`), 'image by link');
+assert.match(sent.Text, /Termin buchen: https:\/\/example\.test\/termine/);
+
+// ---------------------------------------------------------------- Embedded image without description: test mail waits
+await block(3).click();
+await imageSettings.getByRole('button', { name: 'Anderes Bild wählen' }).click();
+await picker.getByRole('button', { name: /ohne-beschreibung\.png/ }).click();
+await imageSettings.getByLabel('In die Mail einbetten').check();
+await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.').waitFor();
+// Embedded in the mail, but the editor shows it by its link: a page has no mail parts.
+await canvas.locator(`img[src*="/media/${bareToken}/"]`).waitFor();
+await saved();
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+// The refusal comes as a message; the spam assessment names the same image as a hint.
+await p.getByRole('alert').filter({ hasText: /Das Bild in Baustein 4 hat noch keine Beschreibung/ }).waitFor();
+// The settings are long; while they scroll, the mail stays in view, so the block being set stays visible.
+await imageSettings.getByLabel('In die Mail einbetten').scrollIntoViewIfNeeded();
+{
+  const box = await block(3).boundingBox();
+  assert.ok(box && box.y < DESKTOP.height && box.y + box.height > 120, `image block out of view: ${JSON.stringify(box)}`);
+}
+await image('bild-ohne-beschreibung', p.getByRole('alert').filter({ hasText: /Baustein 4/ }));
+await p.getByLabel('Beschreibung', { exact: true }).fill('Der neue Garten');
+await p.getByLabel('Beschreibung', { exact: true }).press('Enter');
+await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.').waitFor({ state: 'detached' });
+await canvas.locator('img[alt="Der neue Garten"]').waitFor();
+assert.equal(sql(`SELECT alt_text FROM media WHERE token = '${bareToken}'`), 'Der neue Garten');
+await p.getByRole('button', { name: /Erneut senden|Test-Mail an mich/ }).click();
+await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+const html = sql(`SELECT body_html FROM campaigns WHERE id = ${id}`);
+assert.ok(html.includes(`cid:media-${bareToken}@newsletter`) && html.includes('Der neue Garten'), html);
+
+// The received test mail as a mail program shows it: the embedded image comes with the mail.
+const received = await (async () => {
+  for (let i = 0; i < 100; i++) {
+    const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+    const m = (r.messages ?? []).filter((x) => x.Subject.includes('Neues aus der Beispielpraxis'));
+    if (m.length >= 2) return m[0]; // newest first
+    await new Promise((d) => setTimeout(d, 100));
+  }
+  throw new Error('second test mail not found');
+})();
+const inbox = await p.context().newPage();
+await inbox.goto(`${API}/view/${received.ID}.html`);
+const embedded = inbox.locator('img[alt="Der neue Garten"]');
+await embedded.waitFor();
+await inbox.waitForFunction((img) => img.complete && img.naturalWidth > 0, await embedded.elementHandle());
+if (IMAGES) {
+  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    await inbox.setViewportSize(size);
+    await inbox.screenshot({ path: `${IMAGES}/test-mail-angekommen-${device}.png`, fullPage: true });
+  }
+}
+await inbox.close();
+
+// ---------------------------------------------------------------- HTML: for experts, after asking
+await mode('HTML').click();
+const code = p.locator('#mail-html');
+await code.waitFor();
+assert.equal(await code.getAttribute('readonly'), '', 'blocks keep the HTML read-only');
+await image('html-mit-bausteinen');
+await p.getByRole('button', { name: 'HTML bearbeiten …' }).click();
+await p.getByRole('dialog', { name: 'In HTML umwandeln?' }).waitFor();
+await image('html-umwandeln-fragen');
+await p.getByRole('button', { name: 'Abbrechen' }).click();
+await mode('Gestalten').click();
+assert.equal(await blocks.count(), 4, 'nothing changed after „Abbrechen“');
+
+// ---------------------------------------------------------------- Phone: tapping adds a block, settings below the mail
+await p.setViewportSize(PHONE);
+await kind('Trennlinie').click();
+assert.equal(await blocks.count(), 5);
+await image('bausteine', canvas);
+// Saved by itself: the stored blocks follow.
+let stored = [];
+for (let i = 0; i < 100 && stored.length !== 5; i++) {
+  stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
+  await new Promise((d) => setTimeout(d, 100));
+}
+assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image', 'divider']);
+assert.equal(await p.getByText(/inzwischen geändert/).count(), 0, 'the test mail is no change by somebody else');
+await p.setViewportSize(DESKTOP);
+
+// ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('draft-versions');
+await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+await image('fruehere-fassungen', null);
+const count = await versions.getByRole('button', { name: 'Zurückholen …' }).count();
+assert.ok(count >= 1, 'at least the draft as created');
+await versions.getByRole('button', { name: 'Zurückholen …' }).nth(count - 1).click();
+await image('fruehere-fassung-fragen', null);
+await versions.getByRole('button', { name: 'Zurückholen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 4);
+stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
+assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image'], 'the draft as created, without the divider');
+// What was there before the restore is an earlier version now.
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+assert.ok((await versions.getByRole('button', { name: 'Zurückholen …' }).count()) > count);
+await p.keyboard.press('Escape');
+
+assert.deepEqual(errors, [], 'no errors in the browser console');
+await browser.close();
+console.log('Browser E2E mail editor: green');

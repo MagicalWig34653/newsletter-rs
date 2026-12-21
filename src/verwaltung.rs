@@ -8,6 +8,7 @@ use crate::benutzer::{self, Sitzung};
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
+use crate::newsletter_groups;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
@@ -230,10 +231,22 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/versaende/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
+        .route(
+            "/verwaltung/api/versaende/{id}/versions",
+            get(draft_versions_list),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/versions/restore",
+            post(draft_version_restore),
+        )
         .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
         .route(
             "/verwaltung/api/mail-blocks/render",
             post(mail_editor::render),
+        )
+        .route(
+            "/verwaltung/api/mail-blocks/convert",
+            post(mail_editor::convert),
         )
         .route(
             "/verwaltung/api/templates",
@@ -255,6 +268,12 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/drafts/delete", post(drafts_delete))
         .route("/verwaltung/api/versaende/tags", get(campaign_tags))
         .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
+        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
+        .route(
+            "/verwaltung/api/versaende/text-edit/apply",
+            post(text_edit::apply),
+        )
+        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
         .route(
             "/verwaltung/page-preview/{token}",
             get(page_preview_document),
@@ -369,6 +388,22 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
         .route(
+            "/verwaltung/api/mandanten/{id}/group",
+            post(newsletter_group_assign),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups",
+            get(newsletter_groups_list).post(newsletter_group_create),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}",
+            post(newsletter_group_rename),
+        )
+        .route(
+            "/verwaltung/api/newsletter-groups/{id}/delete",
+            post(newsletter_group_delete),
+        )
+        .route(
             "/verwaltung/api/customers/{id}/archive",
             english(post(customers::archive)),
         )
@@ -473,6 +508,11 @@ async fn icon_datei(Path(datei): Path<String>) -> Response {
     r
 }
 
+/// The page policy of the administration: the general one, with images also from https addresses.
+fn admin_csp() -> String {
+    crate::web::CSP.replace("img-src 'self' data:;", "img-src 'self' data: https:;")
+}
+
 async fn spa(uri: Uri) -> Response {
     if uri.path().starts_with("/verwaltung/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
@@ -482,6 +522,10 @@ async fn spa(uri: Uri) -> Response {
             let mut r = Html(f.data.into_owned()).into_response();
             r.headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            // Images of a pasted mail stay on their own https addresses; the editor shows them like the preview does.
+            if let Ok(csp) = HeaderValue::from_str(&admin_csp()) {
+                r.headers_mut().insert("content-security-policy", csp);
+            }
             r
         }
         None => (
@@ -596,7 +640,7 @@ async fn tor(
                     crate::rechte::zugriff(&st, s.benutzer.id).await?,
                 ))
             };
-            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("Kunde wechseln", e))?;
+            (s.benutzer, s.zugriff) = neu.await.map_err(|e| failure("switch newsletter", e))?;
             s.rechte = s.zugriff.rechte();
             s.mandant = m;
         }
@@ -695,6 +739,7 @@ mod people;
 mod signup_mails;
 mod tags;
 mod templates;
+mod text_edit;
 mod ways;
 pub(crate) use ways::way_with_snippet;
 
@@ -735,7 +780,11 @@ async fn log(a: &App, s: &Sitzung, action: &str, object: (&str, Option<u64>), de
     }
 }
 
-fn sitzung_json(s: &Sitzung) -> Value {
+/// The session for the page. Each newsletter names its group (`null`: none) so the switcher can sort them.
+async fn sitzung_json(a: &App, s: &Sitzung) -> Value {
+    let groups = newsletter_groups::of_newsletters(&a.o.store)
+        .await
+        .unwrap_or_default();
     json!({
         "benutzer": s.benutzer,
         "rechte": s.rechte,
@@ -744,7 +793,7 @@ fn sitzung_json(s: &Sitzung) -> Value {
         "csrf": s.csrf,
         "superadmin": s.benutzer.superadmin,
         "mandant": s.mandanten.iter().find(|(id, _)| *id == s.mandant).map(|(id, name)| json!({"id": id, "name": name})),
-        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+        "mandanten": s.mandanten.iter().map(|(id, name)| json!({"id": id, "name": name, "group": groups.get(id).map(|(_, g)| g)})).collect::<Vec<_>>(),
         "paused": s.paused,
         "operator": s.operator,
     })
@@ -770,7 +819,7 @@ macro_rules! standard_ms {
 
 async fn sitzung(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    ok(sitzung_json(&s))
+    ok(sitzung_json(&a, &s).await)
 }
 
 /// Gleiche Antwort für jede gescheiterte Anmeldung; der Grund steht nur im Log.
@@ -1019,7 +1068,7 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
         Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
         Err(e) => return failure("Sitzung lesen", e),
     };
-    let mut r = ok(sitzung_json(&s));
+    let mut r = ok(sitzung_json(a, &s).await);
     // Mit Ablaufzeit statt reinem Sitzungs-Cookie: die Anmeldung übersteht das Schließen des Browsers (auch der
     // PWA auf dem iPhone). Die Höchstdauer der Sitzung gilt unabhängig davon auf dem Server.
     let alter = benutzer::sitzung_hoechstens().num_seconds();
@@ -2434,7 +2483,7 @@ async fn empfaenger_anlegen(
     };
     let kunde = match st.kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
@@ -2717,7 +2766,7 @@ async fn empfaenger_adresse(
     };
     let kunde = match st.kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let standard = match st.newsletter_liste().await.map(|l| l.into_iter().next()) {
         Ok(Some(n)) => n,
@@ -3003,15 +3052,14 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
-    match st.campaign_blocks(id).await {
-        Ok((blocks, text_manual)) => {
-            v["blocks"] = blocks
-                .and_then(|b| serde_json::from_str::<Value>(&b).ok())
-                .unwrap_or(Value::Null);
-            v["text_manual"] = json!(text_manual);
-        }
+    let (blocks, text_manual) = match st.campaign_blocks(id).await {
+        Ok(b) => b,
         Err(e) => return store_fehler("Bausteine lesen", e),
-    }
+    };
+    v["blocks"] = blocks
+        .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+        .unwrap_or(Value::Null);
+    v["text_manual"] = json!(text_manual);
     let revision = versand::fingerprint(&c);
     v["getestet"] = json!(getestet.as_deref() == Some(revision.as_str()));
     v["revision"] = json!(revision);
@@ -3225,12 +3273,25 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     if c.subject.trim().is_empty() {
         c.subject = "(ohne Betreff)".into();
     }
+    if let Some(h) = &c.body_html {
+        match crate::mail_blocks::embedded_as_links(
+            st.pool(),
+            c.mandant_id,
+            &a.o.versand.public_url,
+            h,
+        )
+        .await
+        {
+            Ok(h) => c.body_html = Some(h),
+            Err(e) => return store_fehler("Medien lesen", e.into()),
+        }
+    }
     let (basis, legal) = match st.kunde().await {
         Ok(k) => (
             k.basis(&a.o.versand.public_url),
             crate::mailer::Legal::of(&k),
         ),
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
         Ok(m) => m,
@@ -3259,7 +3320,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Some(m) => m.absender_name.clone(),
         None => match st.kunde().await {
             Ok(k) => k.name,
-            Err(e) => return store_fehler("Kunde lesen", e),
+            Err(e) => return store_fehler("read newsletter", e),
         },
     };
     let view = match st.footer_view(&c).await {
@@ -3309,26 +3370,9 @@ async fn stored_preview(
     token: &str,
     csp: Option<&'static str>,
 ) -> Response {
-    let jetzt = (a.o.clock)();
-    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
-        Ok(Some(s)) => s,
-        Ok(None) => return fehler(StatusCode::UNAUTHORIZED, "sitzung"),
-        Err(e) => return failure("Sitzung lesen", e),
-    };
-    let html: Option<String> = match sqlx::query_scalar(
-        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
-    )
-    .bind(token)
-    .bind(s.benutzer.id)
-    .bind(jetzt.naive_utc())
-    .fetch_optional(a.o.store.pool())
-    .await
-    {
+    let html = match stored_html(a, h, token).await {
         Ok(h) => h,
-        Err(e) => return failure("Vorschau lesen", e),
-    };
-    let Some(html) = html else {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+        Err(r) => return r,
     };
     let mut r = Html(html).into_response();
     let k = r.headers_mut();
@@ -3342,16 +3386,35 @@ async fn stored_preview(
     r
 }
 
+/// The HTML of a stored preview of the signed-in person (also the marked mail of "Text ändern").
+async fn stored_html(a: &App, h: &HeaderMap, token: &str) -> Result<String, Response> {
+    let jetzt = (a.o.clock)();
+    let s = match benutzer::sitzung(&a.o.store, &cookie_token(h), jetzt).await {
+        Ok(Some(s)) => s,
+        Ok(None) => return Err(fehler(StatusCode::UNAUTHORIZED, "sitzung")),
+        Err(e) => return Err(failure("Sitzung lesen", e)),
+    };
+    let html: Option<String> = match sqlx::query_scalar(
+        "SELECT html FROM vorschauen WHERE token = ? AND user_id = ? AND expires_at > ?",
+    )
+    .bind(token)
+    .bind(s.benutzer.id)
+    .bind(jetzt.naive_utc())
+    .fetch_optional(a.o.store.pool())
+    .await
+    {
+        Ok(h) => h,
+        Err(e) => return Err(failure("Vorschau lesen", e)),
+    };
+    html.ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Nicht gefunden."))
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Entwurf {
     betreff: String,
     text: String,
     html: Option<String>,
-    /// The mail built from blocks (see `mail_blocks`); missing or null = pasted HTML or text only.
-    blocks: Option<Value>,
-    /// With blocks: the text version is the person's own (`text`); otherwise the program writes it.
-    text_manual: Option<bool>,
     /// Für welchen Newsletter (ID) der Versand ist; ohne Angabe der Standard. Nur beim Anlegen.
     newsletter: Option<u64>,
     /// Audience: tag ids, empty = subscribers; missing = unchanged.
@@ -3364,6 +3427,10 @@ struct Entwurf {
     tags_none: Option<Vec<u64>>,
     /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
     base: Option<String>,
+    /// Blocks of the mail builder; the program builds HTML (and text) from them. Missing or null = HTML as sent.
+    blocks: Option<Value>,
+    /// The text version is the person's own (with blocks); otherwise it follows the blocks.
+    text_manual: bool,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
@@ -3504,28 +3571,22 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
     ok(json!({"allowed": true, "tags": rows, "selection": selection}))
 }
 
-/// The content to save, from blocks (HTML and text built by the program) or as given, and the checks on subject
-/// and text.
-async fn entwurf_inhalt(
-    b: &Entwurf,
-    public_url: &str,
-    st: &crate::store::Store,
-) -> Result<crate::mail_blocks::Content, Response> {
+fn entwurf_pruefen(b: &Entwurf, public_url: &str) -> Result<(), Response> {
     if b.betreff.trim().is_empty() {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte einen Betreff eingeben.", "feld": "betreff"}),
         ));
     }
-    let blocks = b.blocks.as_ref().filter(|v| !v.is_null());
-    if blocks.is_none() && b.text.trim().is_empty() {
+    if b.text.trim().is_empty() {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Bitte einen Text eingeben.", "feld": "text"}),
         ));
     }
-    if blocks.is_none()
-        && let Some(h) = &b.html
+    // HTML built from blocks follows its own rules (`mail_blocks`); the image rule is for pasted HTML.
+    if let Some(h) = &b.html
+        && b.blocks.as_ref().is_none_or(Value::is_null)
         && !crate::media::images_allowed(h, public_url)
     {
         return Err(api(
@@ -3533,55 +3594,55 @@ async fn entwurf_inhalt(
             json!({"fehler": crate::media::IMAGE_RULE_MESSAGE, "feld": "html"}),
         ));
     }
-    let accent = match st.kunde().await {
-        Ok(k) => k.farbe().to_string(),
-        Err(e) => return Err(store_fehler("Kunde lesen", e)),
-    };
-    let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
-    crate::mail_blocks::content(
-        blocks,
-        &b.text,
-        html,
-        b.text_manual.unwrap_or(false),
-        &crate::mail_blocks::Context::new(&accent),
-    )
-    .map_err(|e| fehler(StatusCode::UNPROCESSABLE_ENTITY, &e))
+    Ok(())
 }
 
 async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("versand.bearbeiten"));
-    let b: Entwurf = koerper!(body);
-    let st = a.o.store.fuer(s.mandant);
-    let content = match entwurf_inhalt(&b, &a.o.public_url, &st).await {
-        Ok(c) => c,
+    let mut b: Entwurf = koerper!(body);
+    let (blocks, text_manual) = match mail_editor::apply_blocks(
+        &a.o.store.fuer(s.mandant),
+        &a.o.public_url,
+        b.blocks.as_ref(),
+        &mut b.text,
+        &mut b.html,
+        b.text_manual,
+    )
+    .await
+    {
+        Ok(v) => v,
         Err(r) => return r,
     };
+    if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
+        return r;
+    }
     let ziel = match ziel_pruefen(&a, &s, "versand.bearbeiten", b.newsletter).await {
         Ok(n) => n,
         Err(r) => return r,
     };
+    let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
+    let st = a.o.store.fuer(s.mandant);
     let choice = match audience_choice(&st, &s, &b).await {
         Ok(c) => c,
         Err(r) => return r,
     };
-    let created = async {
-        let id = st
-            .create_campaign_fuer(
-                b.betreff.trim(),
-                &content.text,
-                content.html.as_deref(),
-                ziel,
-                (a.o.clock)(),
-            )
-            .await?;
-        st.set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
-            .await?;
-        if let Some(set) = &choice {
-            st.set_campaign_tags(id, set).await?;
-        }
-        Ok::<u64, StoreError>(id)
-    }
-    .await;
+    let created = match st
+        .create_campaign_fuer(b.betreff.trim(), &b.text, html, ziel, (a.o.clock)())
+        .await
+    {
+        Ok(id) => match &choice {
+            Some(set) => st.set_campaign_tags(id, set).await.map(|()| id),
+            None => Ok(id),
+        },
+        Err(e) => Err(e),
+    };
+    let created = match created {
+        Ok(id) => st
+            .set_campaign_blocks(id, blocks.as_deref(), text_manual)
+            .await
+            .map(|()| id),
+        Err(e) => Err(e),
+    };
     match created {
         Ok(id) => {
             mark_edited(&a, &s, &st, id).await;
@@ -3598,12 +3659,25 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
         return r;
     }
-    let b: Entwurf = koerper!(body);
+    let mut b: Entwurf = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    let content = match entwurf_inhalt(&b, &a.o.public_url, &st).await {
-        Ok(c) => c,
+    let (blocks, text_manual) = match mail_editor::apply_blocks(
+        &st,
+        &a.o.public_url,
+        b.blocks.as_ref(),
+        &mut b.text,
+        &mut b.html,
+        b.text_manual,
+    )
+    .await
+    {
+        Ok(v) => v,
         Err(r) => return r,
     };
+    if let Err(r) = entwurf_pruefen(&b, &a.o.public_url) {
+        return r;
+    }
+    let html = b.html.as_deref().filter(|h| !h.trim().is_empty());
     if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
         return r;
     }
@@ -3628,26 +3702,34 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
         );
     }
+    // What was there before stays as an earlier version (`draft_versions`).
+    if let Err(e) = st
+        .keep_version(
+            id,
+            crate::draft_versions::Reason::Save {
+                by: Some(s.benutzer.id),
+                has_blocks: blocks.is_some(),
+            },
+            (a.o.clock)(),
+        )
+        .await
+    {
+        return store_fehler("Entwurf ändern", e);
+    }
     let seen = b.base.is_some().then_some(&current);
     let mut saved = st
-        .update_campaign_if_unchanged(
-            id,
-            b.betreff.trim(),
-            &content.text,
-            content.html.as_deref(),
-            seen,
-        )
+        .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
         .await;
-    if matches!(saved, Ok(true)) {
-        saved = st
-            .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
-            .await
-            .map(|()| true);
-    }
     if matches!(saved, Ok(true))
         && let Some(set) = &choice
     {
         saved = st.set_campaign_tags(id, set).await.map(|()| true);
+    }
+    if matches!(saved, Ok(true)) {
+        saved = st
+            .set_campaign_blocks(id, blocks.as_deref(), text_manual)
+            .await
+            .map(|()| true);
     }
     match saved {
         Ok(true) => {}
@@ -3660,6 +3742,65 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         mark_edited(&a, &s, &st, id).await;
         log_draft_change(&a, &s, id).await;
     }
+    match draft_state(&st, id).await {
+        Ok(state) => ok(state),
+        Err(e) => store_fehler("Entwurf lesen", e),
+    }
+}
+
+/// Earlier versions of a draft (`draft_versions`), newest first.
+async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    match a.o.store.fuer(s.mandant).draft_versions(id).await {
+        Ok(v) => ok(json!({"versions": v})),
+        Err(e) => store_fehler("Frühere Fassungen lesen", e),
+    }
+}
+
+/// Brings an earlier version back; the content until now becomes an earlier version itself.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VersionChoice {
+    version: u64,
+}
+
+async fn draft_version_restore(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let VersionChoice { version } = koerper!(body);
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.bearbeiten")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.bearbeiten").await {
+        return r;
+    }
+    match st.restore_version(id, version, (a.o.clock)()).await {
+        Ok(()) => {}
+        Err(StoreError::NotFound) => {
+            return fehler(
+                StatusCode::NOT_FOUND,
+                "Diese frühere Fassung gibt es nicht (mehr).",
+            );
+        }
+        Err(e) => return store_fehler("Frühere Fassung zurückholen", e),
+    }
+    mark_edited(&a, &s, &st, id).await;
+    log(
+        &a,
+        &s,
+        "versand.version_restore",
+        ("campaign", Some(id)),
+        "",
+    )
+    .await;
     match draft_state(&st, id).await {
         Ok(state) => ok(state),
         Err(e) => store_fehler("Entwurf lesen", e),
@@ -3895,6 +4036,42 @@ struct ImportAuftrag {
     newsletter: Option<u64>,
 }
 
+/// Reads the uploaded files; the second list names what a ZIP holds but is not imported.
+fn read_import_files(
+    files: &[ImportDatei],
+    tz: chrono_tz::Tz,
+) -> Result<(Vec<import::Gelesen>, Vec<String>), String> {
+    let mut gelesen = vec![];
+    let mut ausgelassen = vec![];
+    for d in files {
+        let name: String = d
+            .name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(100)
+            .collect();
+        // Das ZIP ist binär und kommt deshalb als Base64.
+        if d.art == "zip" {
+            let daten = base64::engine::general_purpose::STANDARD
+                .decode(&d.inhalt)
+                .map_err(|_| format!("{name}: Datei nicht lesbar"))?;
+            let e = import::zip_lesen(&name, &daten, tz)?;
+            gelesen.extend(e.dateien);
+            ausgelassen.extend(e.ausgelassen);
+        } else {
+            let art = match d.art.as_str() {
+                "angemeldet" => import::Art::Angemeldet,
+                "abgemeldet" => import::Art::Abgemeldet,
+                "bereinigt" => import::Art::Bereinigt,
+                _ => return Err("Unbekannte Art der Datei.".into()),
+            };
+            gelesen.push(import::lesen(art, &name, d.inhalt.as_bytes(), tz)?);
+        }
+        import::check_row_total(&name, &gelesen)?;
+    }
+    Ok((gelesen, ausgelassen))
+}
+
 async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("import.ausfuehren"));
     let b: ImportAuftrag = koerper!(body);
@@ -3916,46 +4093,14 @@ async fn import_lauf(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Err(_) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, "Unbekannte Zeitzone."),
         }
     };
-    let mut gelesen = vec![];
-    let mut ausgelassen = vec![];
-    for d in &b.dateien {
-        let name: String = d
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(100)
-            .collect();
-        // Das ZIP ist binär und kommt deshalb als Base64.
-        if d.art == "zip" {
-            let export = base64::engine::general_purpose::STANDARD
-                .decode(&d.inhalt)
-                .map_err(|_| format!("{name}: Datei nicht lesbar"))
-                .and_then(|daten| import::zip_lesen(&name, &daten, tz));
-            match export {
-                Ok(e) => {
-                    gelesen.extend(e.dateien);
-                    ausgelassen.extend(e.ausgelassen);
-                }
-                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-            }
-            continue;
-        }
-        let art = match d.art.as_str() {
-            "angemeldet" => import::Art::Angemeldet,
-            "abgemeldet" => import::Art::Abgemeldet,
-            "bereinigt" => import::Art::Bereinigt,
-            _ => {
-                return fehler(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "Unbekannte Art der Datei.",
-                );
-            }
-        };
-        match import::lesen(art, &name, d.inhalt.as_bytes(), tz) {
-            Ok(g) => gelesen.push(g),
-            Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        }
-    }
+    // Unpacking and reading is CPU work: keep it off the threads that serve requests.
+    let files = b.dateien;
+    let read = tokio::task::spawn_blocking(move || read_import_files(&files, tz)).await;
+    let (gelesen, ausgelassen) = match read {
+        Ok(Ok(v)) => v,
+        Ok(Err(t)) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => return failure("Import lesen", e),
+    };
     let opt = import::Optionen {
         einwilligung_version: import::SOURCE.into(),
         ohne_bestaetigung_ueberspringen: b.ohne_bestaetigung_ueberspringen,
@@ -4021,7 +4166,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
     };
     let mehrere = match mandanten::active(&st).await {
         Ok(l) => l.len() > 1,
-        Err(e) => return failure("Kunden lesen", e),
+        Err(e) => return failure("read newsletters", e),
     };
     // Sperren nur anbieten, wo es geht; sonst steht der Grund daneben.
     let liste: Vec<Value> = liste
@@ -4030,7 +4175,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             let grund = if b.id == s.benutzer.id {
                 Some("Sich selbst kann man nicht sperren.")
             } else if mehrere && !s.benutzer.superadmin && (b.superadmin || b.kunden > 1) {
-                Some("Hat auch Zugang bei anderen Kunden oder verwaltet alle.")
+                Some("Hat auch Zugang bei anderen Newslettern oder verwaltet alle.")
             } else if verwalter == [b.id] {
                 Some("Einzige Person, die Personen verwalten darf.")
             } else {
@@ -4140,7 +4285,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 absender: MailFrage::absender_von(&ms),
                 gueltig: None,
                 hinweis: Some(
-                    "Die Adresse hat schon ein Konto bei einem anderen Kunden. Es geht nur ein Hinweis auf den \
+                    "Die Adresse hat schon ein Konto bei einem anderen Newsletter. Es geht nur ein Hinweis auf den \
                      weiteren Zugang raus, kein neuer Link; angemeldet wird wie bisher."
                         .into(),
                 ),
@@ -4209,7 +4354,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Kunden:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -4354,7 +4499,7 @@ async fn benutzer_sperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
 
 async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Kunden.");
+    bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Newsletter.");
     let st = a.o.store.fuer(s.mandant);
     match benutzer::remove_from_customer(&st, id, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "entfernt"})),
@@ -4736,7 +4881,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     let o = &a.o;
     let k = match o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let texte = k.texte();
     let farbe = k.farbe();
@@ -4896,13 +5041,120 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
         return r;
     }
     match mandanten::liste(&a.o.store).await {
-        Ok(l) => ok(json!({"mandanten": l.iter().map(|m| json!({
-            "id": m.id, "name": m.name, "kennung": m.kennung,
-            "first": m.id == crate::mailserver::MANDANT,
-            "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-            "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
-        })).collect::<Vec<_>>()})),
-        Err(e) => failure("Kunden lesen", e),
+        Ok(l) => {
+            let groups = match newsletter_groups::of_newsletters(&a.o.store).await {
+                Ok(g) => g,
+                Err(e) => return failure("read newsletter groups", e),
+            };
+            ok(json!({"mandanten": l.iter().map(|m| json!({
+                "id": m.id, "name": m.name, "kennung": m.kennung,
+                "first": m.id == crate::mailserver::MANDANT,
+                "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
+                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
+            })).collect::<Vec<_>>()}))
+        }
+        Err(e) => failure("read newsletters", e),
+    }
+}
+
+async fn newsletter_groups_list(State(a): St, h: HeaderMap) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::list(&a.o.store).await {
+        Ok(groups) => ok(json!({"groups": groups})),
+        Err(e) => failure("read newsletter groups", e),
+    }
+}
+
+async fn newsletter_group_create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::create(
+        &a.o.store,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(id) => ok(json!({"id": id})),
+        Err(e) => store_fehler("create newsletter group", e),
+    }
+}
+
+async fn newsletter_group_rename(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: NurName = koerper!(body);
+    match newsletter_groups::rename(
+        &a.o.store,
+        id,
+        &b.name,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("rename newsletter group", e),
+    }
+}
+
+/// Deleting a group deletes no newsletter; the answer names the ones that were in it.
+async fn newsletter_group_delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    match newsletter_groups::delete(&a.o.store, id, "web", Some(s.benutzer.id), (a.o.clock)()).await
+    {
+        Ok(names) => ok(json!({"newsletters": names})),
+        Err(e) => store_fehler("delete newsletter group", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct GroupChoice {
+    group: Option<u64>,
+}
+
+async fn newsletter_group_assign(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = match superadmin(&a, &h, true).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let b: GroupChoice = koerper!(body);
+    match newsletter_groups::assign(
+        &a.o.store,
+        id,
+        b.group,
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await
+    {
+        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Err(e) => store_fehler("put newsletter into group", e),
     }
 }
 
@@ -4915,7 +5167,7 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Newsletter anlegen", e),
+        Err(e) => store_fehler("create newsletter", e),
     }
 }
 
@@ -4934,7 +5186,7 @@ async fn mandant_umbenennen(
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Newsletter umbenennen", e),
+        Err(e) => store_fehler("rename newsletter", e),
     }
 }
 

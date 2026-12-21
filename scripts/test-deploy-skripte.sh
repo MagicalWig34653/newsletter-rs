@@ -73,6 +73,38 @@ env_von() { sed -n "s/^$1=//p" "$2" | tail -n 1 | tr -d "'\""; } # KEY DATEI
 # genau der Dateisatz des Branches deploy (deploy/branch/export.sh): fehlt dort eine Datei, fehlt sie auch hier
 projekt() { "$B" "$QUELLE/deploy/branch/export.sh" "$1"; }
 
+# ---------------------------------------------------------------- Takeover paths removed (card 6126F783)
+# The program no longer takes over old .env values on first start; supported update source is v0.12.0 or newer.
+echo "== Übernahmepfade entfernt"
+TAKEOVER='NEWSLETTER_(SIGNUP_|TOPIC|ACCENT_COLOR|CONSENT_VERSION|TRUSTED_PROXIES|REPORT_TO|MCP_TEST_ADDRESSES|MCP_HTTP|FOTO_QUELLEN|SENDER_NAME|SEND_PER_|WEBSITE_KEY|TURNSTILE_SECRET)|SMTP_(HOST|PORT|TLS|USER|FROM|PASS)|WEBSITE_KEY_SECRET|TURNSTILE_SECRET_SECRET|DATABASE_URL_SECRET'
+ohne_uebernahme() { # FILE...: no non-comment line mentions a takeover variable
+  # no `grep -q` in a pipe: pipefail would count the early exit as failure
+  # shellcheck disable=SC2143
+  [ -z "$(grep -vE '^[[:space:]]*#' "$@" | grep -E "$TAKEOVER")" ]
+}
+for f in stack.smtp-pass.yaml stack.database-url.yaml; do
+  pruefe "deploy/swarm/$f ist weg" nicht test -e "$QUELLE/deploy/swarm/$f"
+done
+pruefe "config-registry.tsv: kein Wert apply=start" \
+  awk -F'\t' '!/^#/ && NF && $9 == "start" { bad = 1 } END { exit bad }' "$QUELLE/deploy/swarm/config-registry.tsv" "$QUELLE/deploy/swarm/config-extra.tsv"
+pruefe "config-registry.tsv und config-extra.tsv führen keine Übernahmevariable" \
+  bash -c '[ -z "$(awk -F"\t" "!/^#/ && NF { print \$1 }" "$2"/deploy/swarm/config-{registry,extra}.tsv | grep -E "^($1)\$")" ]' _ "$TAKEOVER" "$QUELLE"
+pruefe "stack.yaml, stack.node.yaml, compose.yaml und .env.example reichen keine Übernahmevariable durch" \
+  ohne_uebernahme "$QUELLE/deploy/swarm/stack.yaml" "$QUELLE/deploy/swarm/stack.node.yaml" "$QUELLE/deploy/compose/compose.yaml" "$QUELLE/.env.example"
+pruefe "Stacks binden keine Website-Secrets ein" \
+  nicht grep -qE 'website_key|turnstile_secret' "$QUELLE/deploy/swarm/stack.yaml" "$QUELLE/deploy/swarm/stack.node.yaml"
+pruefe "Deploy-Skripte kennen weder Wächter-Abbau noch Datenbank-Umstellung noch smtp_pass" \
+  nicht grep -qE 'waechter_aufraeumen|db_umstellen|UMSTELLEN_SKRIPT|smtp_pass|stack\.database-url|stack\.smtp-pass' \
+    "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh "$QUELLE/deploy/branch/export.sh" "$QUELLE/scripts/swarm-deploy.sh" "$QUELLE/scripts/bilder-swarm.sh"
+pruefe "Deploy-Skripte setzen keine Übernahmevariable" \
+  ohne_uebernahme "$QUELLE"/deploy/swarm/*.sh "$QUELLE"/deploy/compose/*.sh "$QUELLE/scripts/swarm-deploy.sh"
+# test helpers name their own mail variables (APP_SMTP_FROM, SMTP_PORT of a fake server), so only app variables count
+pruefe "Test-Dienste starten das Programm ohne Übernahmevariablen" \
+  bash -c '[ -z "$(grep -vE "^[[:space:]]*#" "${@:2}" | grep -E "(^|[^A-Z_])(NEWSLETTER_(SIGNUP_|TOPIC|ACCENT_COLOR|CONSENT_VERSION|TRUSTED_PROXIES|REPORT_TO|MCP_TEST_ADDRESSES|MCP_HTTP|FOTO_QUELLEN|SENDER_NAME|SEND_PER_|WEBSITE_KEY|TURNSTILE_SECRET)|SMTP_(HOST|TLS|USER|PASS))")" ]' _ \
+    "$QUELLE/scripts/dienste.sh" "$QUELLE/scripts/e2e.sh" "$QUELLE/scripts/smoke.sh"
+pruefe "settings.sh kennt keinen Wert nur-beim-ersten-Start" \
+  nicht grep -qE 'nur_start|start_hint|apply.*start' "$QUELLE/deploy/swarm/settings.sh" "$QUELLE/deploy/swarm/secrets.sh"
+
 # ---------------------------------------------------------------- Branch deploy
 echo "== Branch deploy: jedes Skript startet aus dem ausgelieferten Dateisatz"
 D="$WORK/deploy-branch"; projekt "$D"
@@ -99,7 +131,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = DATABASE_URL_SECRET ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -146,19 +178,19 @@ pruefe "  Bash liest die Datei" lies_wie_update "$E" STACK
 
 echo "== Geheimnisse"
 neu
-pruefe "--set SMTP_PASS: Exit 2" bash -c '"$1" "$2" --env "$3" --set SMTP_PASS=streng-geheim; [ $? = 2 ]' _ "$B" "$S" "$E"
+pruefe "--set DB_PASSWORD: Exit 2" bash -c '"$1" "$2" --env "$3" --set DB_PASSWORD=streng-geheim; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set DATABASE_URL: Exit 2" bash -c '"$1" "$2" --env "$3" --set DATABASE_URL=mysql://u:streng-geheim@db/n; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "--set MARIADB_PASSWORD: Exit 2" bash -c '"$1" "$2" --env "$3" --set MARIADB_PASSWORD=streng-geheim; [ $? = 2 ]' _ "$B" "$S" "$E"
 pruefe "  nichts davon in der Datei" nicht grep -q streng-geheim "$E"
-echo 'SMTP_PASS=streng-geheim' >> "$E"
+echo 'DB_PASSWORD=streng-geheim' >> "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "--check: Geheimnis in der Datei ist ein Fehler" gleich "$rc" 1
-pruefe "  Meldung nennt SMTP_PASS" enthaelt "$WORK/check.out" SMTP_PASS
+pruefe "  Meldung nennt DB_PASSWORD" enthaelt "$WORK/check.out" DB_PASSWORD
 pruefe "  aber nie den Wert" nicht enthaelt "$WORK/check.out" streng-geheim
 st --env "$E" --list > "$WORK/list.out" 2>&1
 pruefe "--list zeigt den Wert nicht" nicht enthaelt "$WORK/list.out" streng-geheim
-pruefe "--get SMTP_PASS verweigert" bash -c '"$1" "$2" --env "$3" --get SMTP_PASS; [ $? = 2 ]' _ "$B" "$S" "$E"
-pruefe "--set an anderer Stelle schreibt das Geheimnis nicht weiter" st --env "$E" --unset SMTP_PASS
+pruefe "--get DB_PASSWORD verweigert" bash -c '"$1" "$2" --env "$3" --get DB_PASSWORD; [ $? = 2 ]' _ "$B" "$S" "$E"
+pruefe "--set an anderer Stelle schreibt das Geheimnis nicht weiter" st --env "$E" --unset DB_PASSWORD
 pruefe "  --unset löscht die Zeile mit dem Geheimnis (nicht auskommentiert)" nicht grep -q streng-geheim "$E"
 
 echo "== --check"
@@ -168,10 +200,10 @@ st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "unbekannte Variable: Exit 1" gleich "$rc" 1
 pruefe "  Meldung nennt sie" enthaelt "$WORK/check.out" NEWSLETTER_UNBEKANNT
 neu
-echo 'NEWSLETTER_SEND_PER_DAY=viele' >> "$E"
+echo 'NEWSLETTER_REPLICAS=viele' >> "$E"
 pruefe "ungültiger Wert in der Datei: Exit 1" bash -c '"$1" "$2" --env "$3" --check; [ $? = 1 ]' _ "$B" "$S" "$E"
 neu
-echo 'NEWSLETTER_TOPIC=zwei Wörter' >> "$E"
+echo 'NEWSLETTER_BACKUP_COMMAND=zwei Wörter' >> "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1; rc=$?
 pruefe "Leerzeichen ohne Anführungszeichen: Exit 1 (update.sh könnte die Datei nicht lesen)" gleich "$rc" 1
 pruefe "  Meldung nennt update.sh" enthaelt "$WORK/check.out" update.sh
@@ -179,7 +211,7 @@ neu; chmod 644 "$E"
 st --env "$E" --check > "$WORK/check.out" 2>&1
 pruefe "Modus 644: Warnung" enthaelt "$WORK/check.out" 600
 pruefe "Speichern setzt 0600" bash -c '"$1" "$2" --env "$3" --set NEWSLETTER_SWARM_PORT=38101 && [ "$(stat -c %a "$3" 2>/dev/null || stat -f %Lp "$3")" = 600 ]' _ "$B" "$S" "$E"
-pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_TRUSTED_PROXIES | grep -q "nur beim ersten Start"' _ "$B" "$S" "$E"
+pruefe "--info erklärt eine Variable" bash -c '"$1" "$2" --env "$3" --info NEWSLETTER_BACKUP_KEEP | grep -q "Zahl der Sicherungen"' _ "$B" "$S" "$E"
 pruefe "fehlende .env: --set verweigert" bash -c '"$1" "$2" --env "$3/fehlt.env" --set NEWSLETTER_SWARM_PORT=38101; [ $? != 0 ] && [ ! -e "$3/fehlt.env" ]' _ "$B" "$S" "$WORK"
 
 echo "== Menü (whiptail-Stub)"
@@ -191,41 +223,41 @@ printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_SWARM_PORT' '0|38107' '1|' \
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/menu.out" 2>&1 </dev/null
 pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SWARM_PORT 38107
 pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SWARM_PORT=38107" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SWARM_PORT=38107" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
-pruefe "Menü: keine Werte, die nur beim ersten Start wirken" \
+pruefe "Menü: keine Werte der entfernten Übernahme" \
   nicht grep -q 'NEWSLETTER_SIGNUP\|Übernahme vom alten Stand' "$STUB_LOG.wt"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
 
-echo "== Nur beim ersten Start gelesen: nicht angeboten (Karte 11D4B3AD)"
-NUR_START=(NEWSLETTER_SIGNUP_HEADING NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_TOPIC
+echo "== Entfernte Übernahmevariablen (Karte 6126F783): nicht mehr angeboten, alte Zeilen lassen sich entfernen"
+ENTFERNT=(NEWSLETTER_SIGNUP_HEADING NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_TOPIC
   NEWSLETTER_ACCENT_COLOR NEWSLETTER_CONSENT_VERSION NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_REPORT_TO
   NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_MCP_HTTP NEWSLETTER_FOTO_QUELLEN NEWSLETTER_SENDER_NAME SMTP_HOST SMTP_PORT
   SMTP_TLS SMTP_USER SMTP_FROM NEWSLETTER_SEND_PER_MINUTE NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY
-  WEBSITE_KEY_SECRET TURNSTILE_SECRET_SECRET)
+  WEBSITE_KEY_SECRET TURNSTILE_SECRET_SECRET DATABASE_URL_SECRET)
 neu; cp "$E" "$WORK/vorher"
 st --env "$E" --list > "$WORK/list.out" 2>&1
-for k in "${NUR_START[@]}" SMTP_PASS NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
+for k in "${ENTFERNT[@]}" SMTP_PASS NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
   pruefe "--list ohne $k" nicht grep -q "^$k " "$WORK/list.out"
 done
-for k in "${NUR_START[@]}"; do
+for k in "${ENTFERNT[@]}"; do
   st --env "$E" --set "$k=x" > "$WORK/nur.out" 2>&1; rc=$?
-  pruefe "--set $k: abgelehnt, weil ohne Wirkung" bash -c '[ "$1" = 2 ] && grep -q "Verwaltung" "$2"' _ "$rc" "$WORK/nur.out"
+  pruefe "--set $k: abgelehnt (unbekannte Variable)" gleich "$rc" 2
 done
 for k in NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET; do
   st --env "$E" --secret-file "$k=$WORK/vorher" > "$WORK/nur.out" 2>&1; rc=$?
-  pruefe "--secret-file $k: abgelehnt" bash -c '[ "$1" != 0 ] && grep -q "Verwaltung" "$2"' _ "$rc" "$WORK/nur.out"
+  pruefe "--secret-file $k: abgelehnt" nicht gleich "$rc" 0
 done
 pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
 echo 'NEWSLETTER_SIGNUP_HEADING=Alt' >> "$E"
-pruefe "--check: alte Einträge in der .env bleiben erlaubt" st --env "$E" --check
+st --env "$E" --check > "$WORK/alt.out" 2>&1; rc=$?
+pruefe "--check: eine alte Zeile ist ein Fehler und nennt die Variable" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_SIGNUP_HEADING.*unbekannt" "$2"' _ "$rc" "$WORK/alt.out"
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
-printf 'NEWSLETTER_SIGNUP_HEADING=Alt\nNEWSLETTER_TRUSTED_PROXIES=203.0.113.7\n' >> "$E"
-st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING > "$WORK/unset.out" 2>&1
-pruefe "  --unset eines Übernahmewerts verlangt kein Ausrollen" bash -c 'grep -q "kein Ausrollen nötig" "$1" && ! grep -q "redeploy" "$1"' _ "$WORK/unset.out"
-st --env "$E" --set NEWSLETTER_TRUSTED_PROXIES=203.0.113.8 > "$WORK/unset.out" 2>&1
-pruefe "  Hinweis nennt die Seite der Verwaltung" grep -q 'Verwaltung unter „Server“' "$WORK/unset.out"
-st --env "$E" --unset NEWSLETTER_TRUSTED_PROXIES >/dev/null 2>&1
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
+pruefe "  danach ist --check wieder in Ordnung" st --env "$E" --check
+printf 'SMTP_PASS=streng-geheim\nSMTP_HOST=smtp.example.test\n' >> "$E"
+st --env "$E" --unset SMTP_PASS > "$WORK/unset.out" 2>&1
+pruefe "--unset eines alten Geheimnisses löscht die Zeile ganz" bash -c '! grep -q streng-geheim "$1"' _ "$E"
+pruefe "  und zeigt den Wert nie" nicht enthaelt "$WORK/unset.out" streng-geheim
 
 echo "== Früher mitgelieferte, jetzt feste Werte in einer älteren .env"
 FEST=(NEWSLETTER_IMAGE=ghcr.io/magicalwig34653/newsletter-rs NEWSLETTER_CPU_LIMIT=1.0
@@ -306,14 +338,10 @@ echo "== setup.sh"
 EINGABE=(--public-url https://newsletter.example.test
   --db-host db.example.test --db-user newsletter --db-name newsletter
   --db-password-file "$WORK/db-pw" --backup-command 'echo sicherung >> /srv/newsletter/backups/log'
-  --website-key-file "$WORK/website-key" --turnstile-secret-file "$WORK/turnstile"
   --port 38091 --tag sha-aaaaaaa --yes)
 printf 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\n' > "$WORK/enc-key"
 printf 'zu-kurz\n' > "$WORK/enc-key-kurz"
 zweiunddreissig() { [ "$(openssl base64 -d -A < "$1" 2>/dev/null | wc -c | tr -d ' ')" = 32 ]; }
-printf 'webschluessel-0123456789abcdef-0123456789\n' > "$WORK/website-key"
-printf 'turnstile geheim 1\n' > "$WORK/turnstile"
-printf 'zu-kurz\n' > "$WORK/website-key-kurz"
 printf 'p@ss wort/1\n' > "$WORK/db-pw"
 
 H="$WORK/hilfe"; projekt "$H"
@@ -328,7 +356,7 @@ pruefe "  nichts ausgerollt (nur lesende service-Aufrufe)" nicht grep -qE 'stack
 pruefe "  zeigt den Trockenlauf von update.sh" enthaelt "$WORK/trocken.out" "[trocken]"
 pruefe "  zeigt die Werte der .env" enthaelt "$WORK/trocken.out" "https://newsletter.example.test"
 pruefe "  nennt das Secret für den Schlüssel" enthaelt "$WORK/trocken.out" "newsletter_encryption_key"
-pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$WORK/trocken.out"
+pruefe "  zeigt nie ein Passwort" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$WORK/trocken.out"
 pruefe "  keine Reste im Projektordner" bash -c 'find "$1" | sort | cmp -s - "$2"' _ "$T" "$WORK/trocken.vorher"
 
 I="$WORK/install"; projekt "$I"; : > "$STUB_LOG"
@@ -342,10 +370,8 @@ chmod +x "$I/deploy/swarm/update.sh"
 pruefe "nicht-interaktiv: Exit 0" gleich "$rc" 0
 pruefe "  .env angelegt, Modus 600" gleich "$(modus "$I/.env" 2>/dev/null)" 600
 pruefe "  .env lässt sich per Bash lesen (set -a; . .env)" lies_wie_update "$I/.env" STACK
-pruefe "  fragt keinen Absender ab (Mailserver in der Verwaltung)" wert_ist "$I/.env" NEWSLETTER_SENDER_NAME ""
 pruefe "  öffentliche Adresse" wert_ist "$I/.env" NEWSLETTER_PUBLIC_URL https://newsletter.example.test
-pruefe "  fragt keinen Postausgang ab" wert_ist "$I/.env" SMTP_HOST ""
-pruefe "  keine Übernahme beim ersten Start (SMTP_FROM leer)" wert_ist "$I/.env" SMTP_FROM ""
+pruefe "  fragt keinen Absender und keinen Postausgang ab (Mailserver in der Verwaltung)" nicht grep -qE '^(NEWSLETTER_SENDER_NAME|SMTP_)' "$I/.env"
 pruefe "  Backup-Befehl" wert_ist "$I/.env" NEWSLETTER_BACKUP_COMMAND 'echo sicherung >> /srv/newsletter/backups/log'
 pruefe "  keine Inhalte in der .env (Texte stehen in der Verwaltung)" nicht grep -qE '^(NEWSLETTER_SIGNUP_|NEWSLETTER_ACCENT_COLOR|NEWSLETTER_TOPIC)' "$I/.env"
 pruefe "  kein Passwort in der .env" bash -c '! grep -q "p@ss\|p%40ss\|mysql://" "$1"' _ "$I/.env"
@@ -359,10 +385,8 @@ done
 pruefe "  Secret newsletter_encryption_key: neu erzeugt, 32 Byte Base64" zweiunddreissig "$STUB_DIR/secret.newsletter_encryption_key"
 pruefe "  Schlüssel nie in .env oder Ausgabe" bash -c 'k="$(cat "$1")"; ! grep -qF -- "$k" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$I/.env" "$WORK/install.out" "$STUB_LOG"
 pruefe "  kein Secret newsletter_smtp_pass mehr" nicht test -e "$STUB_DIR/secret.newsletter_smtp_pass"
-pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss\|webschluessel\|turnstile geheim" "$1"' _ "$STUB_LOG"
-pruefe "  Secret newsletter_website_key" gleich "$(cat "$STUB_DIR/secret.newsletter_website_key" 2>/dev/null)" 'webschluessel-0123456789abcdef-0123456789'
-pruefe "  Secret newsletter_turnstile_secret" gleich "$(cat "$STUB_DIR/secret.newsletter_turnstile_secret" 2>/dev/null)" 'turnstile geheim 1'
-pruefe "  Website-Schlüssel nie in .env oder Ausgabe" bash -c '! grep -q "webschluessel\|turnstile geheim" "$1" "$2"' _ "$I/.env" "$WORK/install.out"
+pruefe "  Passwörter nie als Argument an docker" bash -c '! grep -q "p@ss\|p%40ss" "$1"' _ "$STUB_LOG"
+pruefe "  keine Website-Secrets (Schlüssel und Turnstile stehen in der Verwaltung)" bash -c '[ ! -e "$1/secret.newsletter_website_key" ] && [ ! -e "$1/secret.newsletter_turnstile_secret" ]' _ "$STUB_DIR"
 pruefe "  update.sh erst als Trockenlauf" bash -c 'grep "^update.sh" "$1" | head -1 | grep -q -- "--dry-run.*--tag sha-aaaaaaa"' _ "$STUB_LOG"
 pruefe "  dann ausgerollt" bash -c 'grep "^update.sh" "$1" | sed -n 2p | grep -- "--tag sha-aaaaaaa" | grep -q -- "--yes"' _ "$STUB_LOG"
 pruefe "  nennt den nächsten Schritt (erster Verwalter)" enthaelt "$WORK/install.out" "benutzer anlegen"
@@ -424,21 +448,14 @@ pruefe "  Schlüssel aus der Datei übernommen" gleich "$(cat "$STUB_DIR/secret.
 pruefe "  Passwort-Secret aus der Datei" gleich "$(cat "$STUB_DIR/secret.newsletter_db_password" 2>/dev/null)" 'p@ss wort/1'
 pruefe "  nicht ausgerollt" nicht grep -q '^update.sh' "$STUB_LOG"
 pruefe "  ohne --port: Standard-Port 38090" wert_ist "$O/.env" NEWSLETTER_SWARM_PORT 38090
-pruefe "  ohne Website-Anbindung: Secret website_key leer (aus)" \
-  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_website_key"
-pruefe "  ohne Website-Anbindung: Secret turnstile_secret leer (aus)" \
-  bash -c '[ -e "$1" ] && [ -z "$(tr -d "\n" < "$1")" ]' _ "$STUB_DIR/secret.newsletter_turnstile_secret"
 
 W="$WORK/website"; projekt "$W"; : > "$STUB_LOG"
-X=("${EINGABE[@]}"); for i in "${!X[@]}"; do [ "${X[$i]}" != "$WORK/website-key" ] || X[i]="$WORK/website-key-kurz"; done
-"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/kurz.out" 2>&1 </dev/null; rc=$?
-pruefe "Website-Schlüssel unter 32 Zeichen: bricht ab" nicht gleich "$rc" 0
-pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
-X=(); for a in "${EINGABE[@]}"; do [ "$a" = --turnstile-secret-file ] || [ "$a" = "$WORK/turnstile" ] || X+=("$a"); done
-"$B" "$W/deploy/swarm/setup.sh" "${X[@]}" > "$WORK/halb.out" 2>&1 </dev/null; rc=$?
-pruefe "Website-Schlüssel ohne Turnstile-Geheimnis: bricht ab" nicht gleich "$rc" 0
-pruefe "  Meldung nennt --turnstile-secret-file" enthaelt "$WORK/halb.out" "--turnstile-secret-file"
-pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
+for o in --website-key-file --turnstile-secret-file; do
+  "$B" "$W/deploy/swarm/setup.sh" "${EINGABE[@]}" "$o" "$WORK/db-pw" > "$WORK/alteoption.out" 2>&1 </dev/null; rc=$?
+  pruefe "alte Option $o: bricht ab (Website-Anbindung nur in der Verwaltung)" nicht gleich "$rc" 0
+  pruefe "  Meldung nennt die Option" enthaelt "$WORK/alteoption.out" "$o"
+  pruefe "  keine .env, kein Secret" bash -c '[ ! -e "$1/.env" ] && ! grep -q "secret create" "$2"' _ "$W" "$STUB_LOG"
+done
 pruefe "  .env lesbar" wert_ist "$O/.env" STACK newsletter
 
 # ---------------------------------------------------------------- stack.yaml
@@ -464,15 +481,11 @@ pruefe "  .env unverändert" cmp -s "$R/.env" "$WORK/env-r"
 pruefe "  kein docker-Aufruf mit Wirkung" nicht grep -q 'stack deploy\|service update\|service scale' "$STUB_LOG"
 pruefe "  zeigt stack deploy" enthaelt "$WORK/redeploy.out" "stack deploy"
 pruefe "  ohne Migration" nicht enthaelt "$WORK/redeploy.out" "Migrationsjob"
-pruefe "  Update vom alten Stand: fehlender Schlüssel würde einmal angelegt" enthaelt "$WORK/redeploy.out" "[trocken] docker secret create newsletter_encryption_key"
+pruefe "  fehlender Schlüssel würde einmal angelegt" enthaelt "$WORK/redeploy.out" "[trocken] docker secret create newsletter_encryption_key"
 STUB_SECRETS=newsletter_encryption_key "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy2.out" 2>&1
 pruefe "  vorhandener Schlüssel bleibt (kein secret create)" nicht enthaelt "$WORK/redeploy2.out" "secret create"
-pruefe "  ohne altes Secret smtp_pass: nur stack.yaml" nicht enthaelt "$WORK/redeploy2.out" "stack.smtp-pass.yaml"
 STUB_SECRETS="newsletter_encryption_key newsletter_smtp_pass" "$B" "$R/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/redeploy3.out" 2>&1
-pruefe "  altes Secret smtp_pass vorhanden: für Übernahme und Rückweg mit eingebunden" enthaelt "$WORK/redeploy3.out" "stack.smtp-pass.yaml"
-pruefe "stack.smtp-pass.yaml: gültiges YAML, SMTP_PASS_FILE" \
-  bash -c 'ruby -ryaml -e "YAML.parse_file(ARGV[0])" "$1" && grep -q "SMTP_PASS_FILE: /run/secrets/smtp_pass" "$1"' _ "$QUELLE/deploy/swarm/stack.smtp-pass.yaml"
-pruefe "Branch deploy bekommt stack.smtp-pass.yaml" test -f "$D/deploy/swarm/stack.smtp-pass.yaml"
+pruefe "  ein altes Secret smtp_pass auf dem Server wird nicht mehr eingebunden" nicht enthaelt "$WORK/redeploy3.out" "smtp"
 
 echo "== update.sh: Schlüssel vor jeder Änderung"
 K="$WORK/schluessel"; projekt "$K"; cp "$WORK/env-install" "$K/.env"
@@ -522,7 +535,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") case "$*" in *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) printf '%s\n' "${STUB_UMSTELLUNG:-}" ;; esac ;;
+  "service logs") case "$*" in *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -543,7 +556,6 @@ case "$1 ${2:-}" in
     esac ;;
   "service inspect")
     case "$*" in
-      *node-waechter*) [ -n "${STUB_WAECHTER_DA:-}" ] || exit 1; exit 0 ;;
       *app-bevorzugt*) [ -e "$STUB_DIR/pinned" ] || [ -n "${STUB_BEVORZUGT_DA:-}" ] || exit 1 ;;
       *_migrate*) [ -z "${STUB_ERST:-}" ] || exit 1 ;;
     esac
@@ -728,43 +740,16 @@ pruefe "Node entfernt, bevorzugter Dienst vorhanden: Exit 0" gleich "$rc" 0
 pruefe "  erst ausrollen ohne --prune, damit der Ersatz bereit ist" bash -c 'z="$(grep "^docker stack deploy" "$1" | head -1)"; [ -n "$z" ] && [[ $z != *--prune* ]]' _ "$STUB_LOG"
 pruefe "  dann den bevorzugten Dienst entfernen" bash -c 'a="$(grep -n "^docker stack deploy" "$1" | head -1 | cut -d: -f1)"; r="$(grep -n "^docker service rm newsletter_app-bevorzugt" "$1" | head -1 | cut -d: -f1)"; [ -n "$r" ] && [ "$r" -gt "$a" ]' _ "$STUB_LOG"
 pruefe "  sagt, dass der Port aus dem Proxy muss" bash -c 'grep -q "Proxy" "$1" && grep -q "38091" "$1"' _ "$WORK/node-zurueck.out"
-# Rest der Wächter-Lösung (PR 55): Dienst und Kennzeichen werden einmal aufgeräumt
-STUB_WAECHTER_DA=1 node_lauf "$WORK/node-waechter.out" NEWSLETTER_BEVORZUGTER_NODE=knoten-2; rc=$?
-pruefe "alter Wächter-Dienst vorhanden: Exit 0" gleich "$rc" 0
-pruefe "  Wächter entfernt" grep -qx 'docker service rm newsletter_node-waechter' "$STUB_LOG"
-pruefe "  Kennzeichen von den Nodes genommen" grep -q 'docker node update --label-rm newsletter.bevorzugt' "$STUB_LOG"
-node_lauf "$WORK/node-ohne-waechter.out" NEWSLETTER_BEVORZUGTER_NODE=knoten-2
-pruefe "kein alter Wächter: nichts aufzuräumen" bash -c '! grep -v "service inspect" "$1" | grep -q "node-waechter\|label-rm"' _ "$STUB_LOG"
 
-# ---------------------------------------------------------------- Bestand: ganze Adresse als Secret
-echo "== update.sh: Umstellung vom Datenbank-Adress-Secret"
-UMST=$'WERT DB_HOST db.example.test\nWERT DB_PORT 3307\nWERT DB_NAME news\nWERT DB_USER nl\nWERT DATABASE_URL_SECRET newsletter_database_url_ohne_tls\nFERTIG'
-bestand() { # .env wie vor der Umstellung: keine DB_*-Zeilen
-  grep -v '^DB_\|_SECRET=' "$WORK/env-install" > "$U/.env"
-  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-0000000\n' >> "$U/.env"
-  : > "$STUB_LOG"
-}
-up() { STUB_SECRETS="newsletter_database_url newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes </dev/null; }
-bestand; STUB_UMSTELLUNG="$UMST" up > "$WORK/umst.out" 2>&1; rc=$?
-pruefe "Bestand: update.sh stellt selbst um, Exit 0" gleich "$rc" 0
-for kv in DB_HOST=db.example.test DB_PORT=3307 DB_NAME=news DB_USER=nl DB_PASSWORD_SECRET=newsletter_db_password DATABASE_URL_SECRET=newsletter_database_url_ohne_tls; do
-  pruefe "  .env: $kv" wert_ist "$U/.env" "${kv%%=*}" "${kv#*=}"
-done
-pruefe "  Stack mit dem Zusatz für den Rückweg" bash -c 'grep -q "stack deploy.*stack.database-url.yaml" "$1"' _ "$STUB_LOG"
-pruefe "  Migrationsjob bekommt die neue Verbindung" bash -c 'grep -q "service update.*DB_HOST=db.example.test.*source=newsletter_db_password,target=db_password" "$1"' _ "$STUB_LOG"
-pruefe "  Einmal-Dienst wieder entfernt" bash -c 'grep -q "service rm newsletter_db_umstellung" "$1"' _ "$STUB_LOG"
-bestand; STUB_UMSTELLUNG='FEHLER die alte Adresse hat kein Passwort' up > "$WORK/umst-f.out" 2>&1; rc=$?
-pruefe "Umstellung scheitert: bricht ab" nicht gleich "$rc" 0
-pruefe "  nennt den Grund" enthaelt "$WORK/umst-f.out" "kein Passwort"
-pruefe "  kein Ausrollen, kein Migrationsjob" nicht grep -q 'stack deploy\|service update' "$STUB_LOG"
+# ---------------------------------------------------------------- Datenbank-Angaben
+echo "== update.sh: Datenbank-Angaben in der .env"
+grep -v '^DB_HOST=' "$WORK/env-install" > "$U/.env"
+printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$U/.env"; : > "$STUB_LOG"
+STUB_SECRETS="newsletter_database_url newsletter_encryption_key" PATH="$BIN2:$PATH" "$B" "$U/deploy/swarm/update.sh" --tag sha-bbbbbbb --skip-backup --yes </dev/null > "$WORK/ohne-host.out" 2>&1; rc=$?
+pruefe "ohne DB_HOST: bricht ab und nennt settings.sh" bash -c '[ "$1" != 0 ] && grep -q "DB_HOST fehlt" "$2" && grep -q "settings.sh" "$2"' _ "$rc" "$WORK/ohne-host.out"
+pruefe "  auch mit einem alten Secret database_url wird nichts umgestellt, nichts ausgerollt" nicht grep -q 'stack deploy\|service create\|service update\|secret create' "$STUB_LOG"
 pruefe "  .env unverändert beim Tag, ohne DB_HOST" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$1" && ! grep -q "^DB_HOST=." "$1"' _ "$U/.env"
-bestand; STUB_UMSTELLUNG="$UMST" STUB_MIGRATION="Failed 1 second ago" up > "$WORK/mig-f.out" 2>&1; rc=$?
-pruefe "Migration scheitert: bricht ab" nicht gleich "$rc" 0
-pruefe "  App nicht angefasst" nicht grep -q 'stack deploy' "$STUB_LOG"
-pruefe "  .env nennt wieder den laufenden Stand" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG sha-aaaaaaa
-pruefe "  und den alten Vorgänger" wert_ist "$U/.env" NEWSLETTER_IMAGE_TAG_PREVIOUS sha-0000000
-: > "$STUB_LOG"; up > "$WORK/mig-2.out" 2>&1; rc=$?
-pruefe "zweiter Lauf führt es zu Ende (ohne erneute Umstellung)" bash -c '[ "$1" = 0 ] && ! grep -q "service create" "$2" && grep -q "stack deploy" "$2"' _ "$rc" "$STUB_LOG"
+cp "$WORK/env-install" "$U/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\nNEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa\n' >> "$U/.env"
 
 # Rückweg-Sperre (Karte C7A6E12A): die Kundenzahl kommt aus dem Migrationsjob mit dem laufenden Abbild
 ssperre() { # Kunden Ausgabe
@@ -1358,7 +1343,6 @@ ohne_env_wert() {
     --non-interactive|--answers-file|--reconfigure|--swarm-init) ;; # Ablauf; die Werte der Datei heißen wie in .env
     --tag) ;;                        # update.sh --tag
     --admin-email|--admin-name) ;;   # admin.sh
-    --website-key-file|--turnstile-secret-file) ;; # nach der Einrichtung in der Verwaltung (je Newsletter)
     --db-admin-user|--db-admin-password-file|--firewall|--daily-backup) ;; # einmalig beim Einrichten, nichts davon steht in .env
     *) return 1 ;;
   esac
@@ -1409,13 +1393,12 @@ for o in --report-to --test-addresses --trusted-proxies; do
   pruefe "  sagt: $o entfällt, in der Verwaltung pflegen" grep -q -- "$o.*Verwaltung" "$WORK/alte-c.out"
 done
 
-# Bestehende Installationen verlieren nichts: die Werte bleiben in der .env und werden weiter durchgereicht.
-echo "== Bestand mit den drei Werten in der .env: kein Verlust, kein Abbruch"
+# Alte Zeilen in einer bestehenden .env stören nicht: die Skripte lassen sie stehen, der Stack reicht sie nicht mehr durch.
+echo "== Bestand mit den drei alten Werten in der .env: kein Abbruch, keine Änderung"
 drei_zeilen() {
   printf '%s\n' 'NEWSLETTER_REPORT_TO=pruefer@example.test' \
     'NEWSLETTER_MCP_TEST_ADDRESSES="pruefer@example.test,zweite@example.test"' 'NEWSLETTER_TRUSTED_PROXIES=10.0.0.0/8'
 }
-drei_da() { [ "$(grep -E "^($DREI)=" "$1")" = "$(drei_zeilen)" ]; }
 BS="$WORK/bestand"; projekt "$BS"; cp "$WORK/env-install" "$BS/.env"
 printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$BS/.env"; drei_zeilen >> "$BS/.env"; cp "$BS/.env" "$WORK/env-bestand"
 : > "$STUB_LOG"
@@ -1426,18 +1409,23 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 "$B" "$BS/deploy/swarm/update.sh" --redeploy --dry-run > "$WORK/bestand-update.out" 2>&1 </dev/null; rc=$?
 pruefe "update.sh --redeploy --dry-run: Exit 0" gleich "$rc" 0
 pruefe "  .env unverändert" cmp -s "$BS/.env" "$WORK/env-bestand"
-pruefe "settings.sh --check: Exit 0" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check
-pruefe "settings.sh speichert einen anderen Wert" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --set NEWSLETTER_SWARM_PORT=38101
-pruefe "  die drei Zeilen bleiben" drei_da "$BS/.env"
+"$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check > "$WORK/bestand-check.out" 2>&1; rc=$?
+pruefe "settings.sh --check: meldet die alten Zeilen als unbekannt (Exit 1)" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_REPORT_TO.*unbekannt" "$2"' _ "$rc" "$WORK/bestand-check.out"
+for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
+  pruefe "  settings.sh --unset $k räumt die Zeile weg" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --unset "$k"
+done
+pruefe "  danach ist --check in Ordnung" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check
 BC="$WORK/bestand-compose"; projekt "$BC"; cp "$BC/.env.example" "$BC/.env"; chmod 600 "$BC/.env"
 sed -i.x '/^NEWSLETTER_IMAGE_TAG=$/d;s/^MARIADB_PASSWORD=.*/MARIADB_PASSWORD=pw1/;s/^MARIADB_ROOT_PASSWORD=.*/MARIADB_ROOT_PASSWORD=pw2/' "$BC/.env"; rm -f "$BC/.env.x"
 printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$BC/.env"; drei_zeilen >> "$BC/.env"; : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$BC/deploy/compose/update.sh" --tag sha-bbbbbbb --yes --skip-backup > "$WORK/bestand-c.out" 2>&1 </dev/null; rc=$?
 pruefe "compose update.sh auf neuen Stand: Exit 0" gleich "$rc" 0
-pruefe "  die drei Zeilen bleiben" drei_da "$BC/.env"
+for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
+  pruefe "  $k bleibt unangetastet in .env (settings.sh --unset räumt es weg)" grep -q "^$k=" "$BC/.env"
+done
 for f in swarm/stack.yaml swarm/stack.node.yaml compose/compose.yaml; do
   for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
-    pruefe "$f reicht $k weiter durch (Übernahme beim Update)" grep -qF "$k: \${$k:-}" "$QUELLE/deploy/$f"
+    pruefe "$f reicht $k nicht mehr durch" nicht grep -qF "$k:" "$QUELLE/deploy/$f"
   done
 done
 
@@ -1678,7 +1666,7 @@ pruefe "--swarm-init: docker swarm init, dann Einrichtung" bash -c '[ "$1" = 0 ]
 pruefe "--answers-file: Werte stehen in .env" bash -c 'grep -qx NEWSLETTER_PUBLIC_URL=https://antwort.example.test "$1" && grep -qx NEWSLETTER_SWARM_PORT=38100 "$1" && grep -qx DB_HOST=db.example.test "$1"' _ "$A/.env"
 pruefe "  Passwort nur im Secret" bash -c '[ "$(cat "$1")" = "antwort geheim" ] && ! grep -q "antwort geheim" "$2" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_db_password" "$A/.env" "$WORK/antw.out" "$STUB_LOG"
 pruefe "  die Datei wird gelesen, nie ausgeführt" nicht test -e "$WORK/boese2"
-STUB_SECRETS="newsletter_db_password newsletter_encryption_key newsletter_website_key newsletter_turnstile_secret"
+STUB_SECRETS="newsletter_db_password newsletter_encryption_key"
 export STUB_SECRETS
 pruefe "ohne --reconfigure bleibt eine vorhandene .env unangetastet" nicht su --non-interactive --answers-file "$WORK/antworten.env"
 printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\n' >> "$A/.env"; : > "$STUB_LOG"
@@ -1720,15 +1708,12 @@ pruefe "kein Stack verschachtelt eine Ersetzung" bash -c '! grep -E "[$][{][^}]*
 
 echo "== setup.sh erzeugt Schlüssel selbst und legt sie zum Wegsichern ab"
 I661="$WORK/erzeugt"; projekt "$I661"; : > "$STUB_LOG"; rm -f "$STUB_DIR"/secret.*
-X=(); for a in "${EINGABE[@]}"; do [ "$a" = --website-key-file ] || [ "$a" = "$WORK/website-key" ] || X+=("$a"); done
-"$B" "$I661/deploy/swarm/setup.sh" "${X[@]}" --no-deploy > "$WORK/erzeugt.out" 2>&1 </dev/null; rc=$?
-pruefe "nur Turnstile-Geheimnis angegeben: Exit 0" gleich "$rc" 0
-pruefe "  Website-Schlüssel selbst erzeugt (mindestens 32 Zeichen)" bash -c '[ "$(tr -d "\n" < "$1" | wc -c)" -ge 32 ]' _ "$STUB_DIR/secret.newsletter_website_key"
+"$B" "$I661/deploy/swarm/setup.sh" "${EINGABE[@]}" --no-deploy > "$WORK/erzeugt.out" 2>&1 </dev/null; rc=$?
+pruefe "ohne Schlüsseldatei: Exit 0" gleich "$rc" 0
 ABLAGE="$I661/schluessel-sichern.txt"
 pruefe "  Ablagedatei mit Modus 0600" gleich "$(modus "$ABLAGE" 2>/dev/null)" 600
 pruefe "  darin der Schlüssel der Mailserver-Passwörter" grep -qF -- "NEWSLETTER_ENCRYPTION_KEY=$(cat "$STUB_DIR/secret.newsletter_encryption_key")" "$ABLAGE"
-pruefe "  darin der Website-Schlüssel" grep -qF -- "NEWSLETTER_WEBSITE_KEY=$(cat "$STUB_DIR/secret.newsletter_website_key")" "$ABLAGE"
-pruefe "  Werte nie in Ausgabe oder .env" bash -c '! grep -qF -- "$(cat "$1")" "$3" "$4" && ! grep -qF -- "$(cat "$2")" "$3" "$4"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$STUB_DIR/secret.newsletter_website_key" "$WORK/erzeugt.out" "$I661/.env"
+pruefe "  Wert nie in Ausgabe oder .env" bash -c '! grep -qF -- "$(cat "$1")" "$2" "$3"' _ "$STUB_DIR/secret.newsletter_encryption_key" "$WORK/erzeugt.out" "$I661/.env"
 pruefe "  Ausgabe nennt die Datei und das Löschen" bash -c 'grep -q "schluessel-sichern.txt" "$1" && grep -q "löschen" "$1"' _ "$WORK/erzeugt.out"
 pruefe "  Branch deploy ignoriert die Datei" grep -qx 'schluessel-sichern.txt' "$I661/.gitignore"
 

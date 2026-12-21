@@ -39,10 +39,10 @@ fi
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
-# E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
-NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}"
+NUR="${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -64,6 +64,16 @@ editability_browser() {
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_EDIT:-browser_edit} node "$ROOT/e2e/editability.mjs" ||
     { tail -40 "$TMP/edit.log"; exit 1; }
 }
+groups_browser() {
+  echo "Browser E2E: newsletter groups …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_GROUPS:-browser_groups}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/groups.log"
+  GROUPS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$GROUPS_ADMIN node "$ROOT/e2e/newsletter-groups.mjs" ||
+    { tail -40 "$TMP/groups.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_GROUPS:-}" ]]; then groups_browser; echo "E2E (newsletter groups only) green."; exit 0; fi
 if [[ -n "${E2E_NUR_EDIT:-}" ]]; then editability_browser; echo "E2E (editability only) green."; exit 0; fi
 protection_browser() {
   echo "Browser E2E: signup protection …"
@@ -87,6 +97,16 @@ draft_editor_browser() {
     { tail -40 "$TMP/draft-editor.log"; exit 1; }
 }
 if [[ -n "${E2E_NUR_EDITOR:-}" ]]; then draft_editor_browser; echo "E2E (draft view only) green."; exit 0; fi
+text_edit_browser() {
+  echo "Browser E2E: Text ändern …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXT_EDIT:-browser_text_edit}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/text-edit.log"
+  TEXT_EDIT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TEXT_EDIT_LINK node "$ROOT/e2e/text-edit.mjs" ||
+    { tail -40 "$TMP/text-edit.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_TEXT_EDIT:-}" ]]; then text_edit_browser; echo "E2E (Text ändern only) green."; exit 0; fi
 audit_browser() {
   echo "Browser E2E: audit log …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -123,6 +143,17 @@ selection_browser() {
     { tail -40 "$TMP/selection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SELECTION:-}" ]]; then selection_browser; echo "E2E (draft selection only) green."; exit 0; fi
+convert_blocks_browser() {
+  echo "Browser E2E: pasted mail into blocks …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONVERT:-browser_convert}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/convert.log"
+  CONVERT_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$CONVERT_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_CONVERT:-browser_convert} node "$ROOT/e2e/convert-blocks.mjs" ||
+    { tail -40 "$TMP/convert.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_CONVERT:-}" ]]; then convert_blocks_browser; echo "E2E (convert blocks only) green."; exit 0; fi
 contact_delete_browser() {
   echo "Browser E2E: deleting recipients …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -136,6 +167,17 @@ contact_delete_browser() {
     { tail -40 "$TMP/contact-delete.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_CONTACT_DELETE:-}" ]]; then contact_delete_browser; echo "E2E (deleting recipients only) green."; exit 0; fi
+mail_editor_browser() {
+  echo "Browser E2E: mail editor …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
+  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
+    { tail -40 "$TMP/mail-editor.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -185,17 +227,17 @@ APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
 SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
 VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
 app_stopp
-# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
-# Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
+# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was in der Datenbank steht. Eigene Datenbank, denn
+# `e2e-seed` füllt sie einmal beim Start (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
-  NEWSLETTER_SIGNUP_HEADING="Neues aus dem Verein" \
-  NEWSLETTER_SIGNUP_INTRO="Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
-  NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
-  NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
+app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" -- \
+  --heading "Neues aus dem Verein" \
+  --intro "Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
+  --button "Eintragen" \
+  --topic "Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --mcp-http --proxies 127.0.0.1
 APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
 # Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
@@ -223,7 +265,7 @@ echo "Browser-E2E der Anmeldung mit Passwort …"
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" NEWSLETTER_MCP_HTTP=an
+app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" -- --mcp-http
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
@@ -281,8 +323,8 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TAGS:-browser_tags}"
 TURNSTILE_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 WEBSITE_KEY=website-schluessel-nur-fuer-tests-0123456789
-app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_WEBSITE_KEY="$WEBSITE_KEY" \
-  NEWSLETTER_TURNSTILE_SECRET=turnstile-geheim NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/"
+app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/" -- \
+  --website-key "$WEBSITE_KEY" --turnstile-secret turnstile-geheim
 TAGS_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$WEBSITE_KEY \
   TURNSTILE_PORT=$TURNSTILE_PORT node "$ROOT/e2e/tags.mjs" ||
@@ -338,6 +380,7 @@ fi
 if [[ -n "${E2E_NUR_IMPORT:-}" ]]; then echo "E2E (import only) green."; exit 0; fi
 
 draft_editor_browser
+text_edit_browser
 echo "Browser-E2E zu Entwürfen und Versänden …"
 # Eigene Instanz mit leerer Datenbank: die Listen beginnen leer.
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -352,6 +395,9 @@ editability_browser
 audit_browser
 media_browser
 selection_browser
+groups_browser
 templates_browser
 contact_delete_browser
+mail_editor_browser
+convert_blocks_browser
 echo "E2E grün."

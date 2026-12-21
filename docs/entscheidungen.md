@@ -2004,6 +2004,37 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
   wie auf dem Konzeptbild: Der Kartentext gilt.
 
+## 2026-12-20 – Mail-Baukasten und Bild-Baustein (Karten 7B5355B7, 9BBD31B3)
+
+- **Das Programm baut die Mail, nie die Oberfläche:** Bausteine gehen als JSON an den Server; HTML und Textfassung
+  entstehen in `mail_blocks` (Speichern über HTTP und MCP, Vorschau im Editor über `/mail-blocks/render`). So geben
+  dieselben Bausteine aus Verwaltung und Assistent dieselbe Mail, Byte für Byte. Die Oberfläche schickt mit Bausteinen
+  kein HTML mit.
+- **Textfassung folgt der Mail,** bis jemand „Selbst schreiben“ ankreuzt; ein neuer Entwurf und die ersten Bausteine
+  einer Mail ohne Text starten so. Ein reiner Text-Entwurf, der Bausteine bekommt, behält seinen Text als eigenen.
+- **Eingefügtes HTML ersetzt die Bausteine nur nach Rückfrage** („In HTML umwandeln?“); „Rückgängig“ holt sie zurück.
+  Mit Bausteinen ist das HTML nur lesbar.
+- **Bild-Baustein nur aus „Medien“:** über Link (empfohlen) oder eingebettet (`cid:media-<token>@newsletter`, Teil der
+  Mail). Der Token im cid lässt „Verwendet in“ der Medien weiter greifen. Die Beschreibung gehört zum Bild in „Medien“,
+  nicht zum Baustein: einmal geschrieben, gilt sie überall.
+- **Ohne Beschreibung keine Test-Mail** (also keine Freigabe), die Meldung nennt den Baustein; die Spam-Einschätzung
+  nennt es auch. **Ab 300 KB eingebetteter Bilder** warnt die Spam-Einschätzung, sperrt aber nichts.
+- **Vor der Test-Mail baut der Server die Mail aus den Bausteinen neu:** Eine unter „Medien“ geänderte Beschreibung oder
+  ein ersetztes Bild steht so in der Test-Mail, und der Freigabe-Code gehört zu genau dieser Mail. Die Entwurfsseite
+  übernimmt die neu gebaute Fassung, ohne „inzwischen geändert“ zu melden, wenn sonst nichts abweicht.
+- **Im Editor und in der Vorschau erscheinen eingebettete Bilder über ihren Link:** Eine Seite hat keine Mail-Teile.
+- **Stile der Mail gelten auch im Editor:** Die Sicherheitsrichtlinie der Verwaltung verbietet `style`-Attribute; der
+  Editor setzt die Stile der Bausteine deshalb über das Stil-Objekt des Browsers, statt die Richtlinie zu lockern.
+- **Ein Editor überall:** Orte geben nur an, welche Arten sie zulassen (`allowHtml`); Seiten für Leser bekommen kein
+  HTML (Nachtrag `docs/konzept/mail-editor-everywhere.md`).
+- **Der Fingerabdruck eines Entwurfs bleibt ohne Bausteine:** Die Bausteine bestimmen HTML und Text, die schon darin
+  stehen. Ein weiteres Feld hätte nur alte Freigabe-Codes ungültig gemacht.
+- **Frühere Fassungen:** Vor dem Speichern bleibt der bisherige Stand erhalten, wenn er älter als zwei Minuten ist,
+  jemand anders (oder der Assistent) zuletzt gespeichert hat oder die Bausteine wegfallen; vor dem Zurückholen immer.
+  Je Entwurf die letzten 30, gleicher Inhalt nicht doppelt. **Grund:** Selbstspeichern ohne Rückweg verliert sonst bei
+  einem Fehlgriff den ganzen Text; „Rückgängig“ im Editor hilft nur bis zum Neuladen. Zurückholen sperrt wie jede
+  Änderung die Freigabe bis zur nächsten Test-Mail.
+
 ## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
 
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
@@ -2056,6 +2087,40 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Keine Migration:** nur die Auswahl ändert sich, Bestandsdaten zählen sofort; ein älteres Abbild liest dasselbe.
 - **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
   benannter Empfängerkreis.
+
+
+## 2026-12-20 – Aus Kunden werden Newsletter (Konzept, wartet auf Linos Ja)
+
+Vorgabe (Lino, 19:24 und 19:27): getrennt wird nach Newsletter, Newsletter lassen sich gruppieren, Rechte laufen über
+Gruppen; jeder Newsletter hat seine eigene Adressliste, keine globale. Konzept: `docs/konzept/newsletter-list.md`.
+
+- **Vorschlag:** Der Kunden-Datensatz wird eins zu eins der Newsletter (keine Adresse wird kopiert, Links und
+  Schlüssel bleiben). Grund: Die Trennung nach Kunde ist bereits genau die Trennung, die ein Newsletter braucht.
+- **Vorschlag:** Gruppen in einer Ebene nur für Ordnung und Zugriff; Rechte als einmal definierte Rollen je Newsletter
+  oder Gruppe. Verworfen: verschachtelte Gruppen (nicht mehr durchschaubar), gemeinsame Adressliste (Vorgabe).
+- **Löst nach dem Ja ab:** die eigene Mail für Vorgemerkte und die Bestätigung je Liste samt „von allen abmelden“
+  (Einträge vom 10.12. und 17.12.). Bis dahin gelten diese weiter.
+- **Bis zum Ja nicht gebaut:** neue Funktionen rund um „Kunde“; Tags als Empfänger-Filter laufen weiter.
+
+## 2026-12-20 – Formulare und Adressen: Nachtrag zum Newsletter-Konzept (Karte 0192E472)
+
+Vorgabe (Lino, 20:10): Formular auch ohne Tag; je Eintragung sichtbar, über welches Formular sie kam; je Newsletter nur
+eine Bestätigung, nie eine für einen Tag; Notizen je Adresse. Gebaut wird auf Karte 2C527233.
+
+- **Vorschlag:** Keine zweite Mail, solange der Bestätigungslink gilt (7 Tage); nach Ablauf schickt eine neue Anmeldung
+  wieder eine. **Verworfen:** nie wieder eine Mail, weil eine verlorene Mail die Adresse dauerhaft aussperren würde.
+- **Vorschlag:** Anmeldeverlauf behält den Formularnamen, auch wenn das Formular gelöscht wird; Notizen gehören zum
+  Eintrag im Newsletter, nicht zur Adresse über alle Newsletter.
+- **Lino (Review 0FA3476B, 20.12. 20:23):** Das „Vormerken“ war nie in Verwendung. Es entfällt mit dem Umbau, ohne
+  Übergang; `preregister` entfällt. Die Umstellung bricht ab, falls doch jemand nur vorgemerkt ist. Fragen 1–4 und 6–9
+  sind offen.
+- **Lino (Review 6193FF62, 20.12. 20:28):** Mail-Vorlagen angenommen; Bau getrennt, je Newsletter und Tag, ohne
+  Kunden-Ebene und ohne Vormerk-Mail. Frage 8 des Newsletter-Konzepts gilt damit nicht als beantwortet.
+
+## 2026-12-20 – Konzept Newsletter angenommen (Review 3971B71F, Lino 20:36)
+
+Angenommen ohne Kommentar, also alle Empfehlungen (Fragen 1–4 und 6–9; Frage 5: Vormerken war nie in Verwendung).
+Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Einträge oben zum Konzept gelten damit.
 
 ## 2026-12-20 – Zustell-Analyse: IMAP zuerst, POP3 nur als Rückfall (Karte FBE7AD78)
 
@@ -2167,6 +2232,43 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
+
+- **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
+  erneut einträgt, wartet nicht auf eine Bestätigung. Der Tag gilt sofort (Nachweis „ohne Bestätigung“, mit dem Text
+  und der Version des Formulars), und eine kurze Info-Mail sagt „Sie sind bereits angemeldet“, bei neuem Tag mit dem
+  Zusatz zum Tag. Wer abgemeldet, unbestätigt oder bereinigt ist oder den Tag selbst zurückgenommen hat, bekommt wie
+  bisher die Bestätigungs-Mail.
+- **Datenschutz:** Die Antwort des Formulars hängt nur von der Einstellung des Tags ab, nie von der Adresse („Danke!
+  Bitte schauen Sie in Ihr Postfach.“, wo eine Bestätigung nötig ist). Nur die Mail verrät den Unterschied, und die geht
+  an die Adresse selbst.
+- **Missbrauch:** Höchstens eine Info-Mail je Adresse in 24 Stunden (`notify_log`, Art `already`). Der Tag wird auch
+  dann gesetzt, wenn die Mail zurückgehalten wird.
+- **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
+  mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
+  ohne neuen Tag); ein eigener Text gilt für beide.
+- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
+  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+
+## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
+- **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
+  (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version
+  lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
+  eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
+- **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
+  Migration 0060, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
+  MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
+  Der Umschalter zeigt die Gruppen als Überschriften.
+- **Keine Passkey-Bestätigung** für Gruppen in Schritt 1: Sie ändern keine Rechte und keinen Versand. Ab Schritt 2 (Gruppe
+  als Ziel eines Zugangs) wird neu entschieden. Das Löschen fragt vorher und nennt die betroffenen Newsletter (MCP: Rückfrage mit Code).
+- **Protokoll:** Anlegen, Umbenennen und Löschen einer Gruppe stehen beim ersten Newsletter, das Zuordnen beim betroffenen Newsletter.
+- **Stilllegen und Löschen (Karte 2599BBF6) heißen jetzt** `newsletter_archive`, `newsletter_restore`, `newsletter_delete`,
+  `newsletter_consent_proofs`, `newsletter_create`; die `customer_*`-Namen gelten als Alias. Auch `media_*`,
+  `signup_protection*` und `audit_log` nehmen den Parameter `newsletter` statt `customer`. Ältere Protokollzeilen mit
+  „Letzter Kunde entfernt“ werden weiter gelesen. Die HTTP-Pfade `…/customers/…` und deutsche Feldnamen bleiben bis zum
+  Aufräum-Schritt (Schritt 5).
+
 ## 2026-12-20 – Abrufe je Medium (Karte 18296090)
 
 - **Tabelle `media_fetches`** (Medium, Tag, Anzahl, Zeit des letzten Abrufs), nichts zur Person. Gezählt wird beim
@@ -2233,7 +2335,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
-  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -2356,6 +2458,75 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
   nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
 
+## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
+
+- **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
+  er dieselben sichtbaren Wörter und dieselben Links zeigt wie seine Stelle in der Mail und als Baustein gültig ist;
+  sonst bleibt die Stelle unverändert als „HTML-Stück“ (neuer Baustein `html`). Grund: „Nichts geht verloren“ aus dem
+  Konzept; Mailchimp-Platzhalter wie `*|UNSUB|*`, Sternchen im Text oder unbekannte Zeichennamen würden sonst still
+  anders aussehen.
+- **Was bleibt HTML-Stück:** Spalten nebeneinander, nummerierte Listen, versteckte Teile (Vorschautext), Bilder, die
+  nicht aus „Medien“ stammen. Grund: Dafür gibt es (noch) keinen Baustein, der dasselbe zeigt; ein Bild von fremder
+  Adresse in „Medien“ zu laden hieße fremde Adressen abrufen (siehe Regel zu `NEWSLETTER_FOTO_QUELLEN`).
+- **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
+  Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
+- **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Grund: Umwandeln soll nichts still verändern; die
+  Textfassung kann man danach selbst auf „automatisch“ stellen.
+- **Ein Weg zum Speichern:** In der Verwaltung liefert `mail-blocks/convert` nur Vorher/Nachher; „Übernehmen“ setzt die
+  Bausteine in den Mail-Editor, der sie wie jede Änderung speichert (automatisch, mit Rückgängig). Nur der Assistent
+  speichert direkt (`draft_convert_blocks` mit `execute`). Grund: kein zweiter Speicherweg neben dem des Editors; so
+  geht das Umwandeln auch an anderen Stellen des Editors (Systemmails, Bestätigungsseiten).
+- **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
+  erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
+  HTML-Stücke Zeichen für Zeichen zu übernehmen.
+- **Die eingefügte Mail bleibt als frühere Fassung:** Wird aus einer Mail ohne Bausteine eine mit Bausteinen (oder
+  umgekehrt), bewahrt das Speichern den Stand davor immer auf, auch wenn dieselbe Person vor weniger als 2 Minuten
+  gespeichert hat; der Assistent bewahrt ihn vor `execute` ebenso auf. Grund: „Rückgängig“ im Editor gilt nur bis zum
+  Neuladen; unter „Frühere Fassungen“ kommt die eingefügte Mail auch später zurück.
+- **Vergleich auf dem Handy:** Ist der Rahmen schmaler als 640 px, zeigt er die Mail ganz, verkleinert auf seine Breite,
+  statt sie rechts abzuschneiden. Grund: Fremde Vorlagen haben oft feste Spaltenbreiten; im Vergleich soll man die ganze
+  Mail sehen. Die Test-Mail selbst bleibt, wie die Vorlage sie baut.
+- **Bilder einer eingefügten Mail im Editor:** Die Seite der Verwaltung erlaubt Bilder auch von https-Adressen (sonst gilt
+  ihre Richtlinie unverändert; öffentliche Seiten bleiben bei eigenen Bildern). Grund: Nach „Übernehmen“ sahen die Bilder
+  der fremden Mail im Baukasten kaputt aus, obwohl sie in der Mail erhalten sind; die Vorschau zeigte sie schon immer.
+  Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
+- **Nachher in der Gestaltung des Baukastens (Lino, 21.12.):** Texte und Links bleiben gleich; das Aussehen darf leicht
+  abweichen, weil Schrift, Abstände und der weiße Kasten vom Baukasten kommen. Kein Angleichen an die alte Gestaltung.
+  Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
+- **Bilder fremder Mails bleiben im HTML-Stück:** Das Programm ruft keine fremden Adressen ab, um Bilder zu prüfen (die
+  Ausnahme für `NEWSLETTER_FOTO_QUELLEN` bleibt, wie sie ist). Der Dialog sagt, dass Bilder im HTML-Stück bleiben und im
+  Editor zu sehen sind.
+- **Hinweis unter „Text ändern“:** Seit Bau 5 auf `main` ist, öffnen eingefügte Mails in „Text ändern“; dort steht der Hinweis „In Bausteine umwandeln …“. Unter „HTML“ steht er nicht ein zweites Mal.
+
+## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
+
+- **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in
+  Stellen (Text zwischen Tags, ohne Kopf, Stile, Skripte und Kommentare; `href` von Links) und schreibt nur diese
+  Bereiche neu, maskiert (`src/text_edit.rs`). Darum geht es mit jedem HTML, auch aus Mailchimp. Eingetipptes HTML
+  erscheint als Text; Link-Ziele nur `https://`, `http://`, `mailto:` oder `tel:`.
+- **Die Mail läuft im Rahmen ohne Skripte, die Verwaltung liest nur mit:** Die markierte Mail kommt wie die Vorschau
+  aus `vorschauen` (nur für die Person, die sie geöffnet hat), aber ohne `sandbox` in der Richtlinie und im Rahmen mit
+  `allow-same-origin`, damit die Seite das Getippte lesen kann. Skripte bleiben aus (kein `allow-scripts`,
+  `default-src 'none'`). Eine gewöhnliche Vorschau wird nie als änderbar ausgeliefert (Marke am Anfang).
+- **Rechnen statt Speichern:** Öffnen und Übernehmen speichern nichts; die Seite speichert das Ergebnis wie jede
+  andere Änderung (automatisches Speichern mit Fassungsprüfung, danach neue Test-Mail). Kein zweiter Speicherweg.
+- **Textfassung zieht mit, wenn die Stelle dort wörtlich steht** (Leerraum zählt als ein Leerzeichen), sonst nennt die
+  Seite sie. Gilt gleich für den Assistenten (`draft_text_replace`).
+- **Assistent:** `draft_text_replace` nennt die Stelle mit ihren Worten; mehrdeutige oder fehlende Stellen werden
+  abgelehnt, eine Stelle geht nicht über Hervorhebungen oder Links hinweg. `draft_read` kommt aus dem Baukasten
+  (Karte 7B5355B7) und wird nicht doppelt gebaut.
+- **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
+  nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
+- **Nicht für Mails aus Bausteinen:** Deren HTML baut der Baukasten vor dem Versand neu; eine Änderung im HTML ginge
+  dabei verloren. Die Seite bietet „Text ändern“ darum nur für Mails mit eigenem HTML an, und `draft_text_replace`
+  lehnt Baustein-Mails ab (Texte darin ändert `entwurf_speichern` mit `blocks`).
+- **`contenteditable="true"` statt `"plaintext-only"`:** Chromium zeigt bei `plaintext-only` Zeilenumbrüche und
+  Einrückungen aus dem Quelltext, die Mail sähe beim Ändern anders aus als beim Empfang. Fett, Kursiv und eingefügte
+  Formatierung blockt die Seite; Einfügen und Ziehen bringen nur den Text. Gelesen wird ohnehin nur der Text.
+- **Der Rahmen ist so hoch wie die Mail:** keine leere Fläche darunter und keine zweite Bildlaufleiste, auch auf dem
+  Handy; nach Eingaben und bei anderer Breite wird neu gemessen.
+
 ## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
 
 - **Ein Löschpfad:** `removal::delete_contacts` für Liste, Seite des Empfängers und Assistent (`contact_delete`). Ohne
@@ -2381,6 +2552,32 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.
 
+## 2026-12-21 – Übergangspfade der .env-Übernahme entfernt, Update nur ab v0.12.0 (Karte 6126F783)
+
+- **Entschieden (Lino, 20.12. 22:41, Frage 2225BCA8):** „Ja, alle sind aktuell – aufräumen.“ Die einmalige Übernahme der
+  alten `.env`-Werte in die Datenbank ist weg: Texte, Farbe, Einwilligungsstand, Rückmeldung, Prüfadressen, Mailserver,
+  Website-Schlüssel und Schalter der Installation. Das Programm liest diese Variablen nicht mehr (keine Warnung, kein
+  Abbruch bei ungültigem Wert). Es gelten nur noch Verwaltung und Datenbank.
+- **Mindestversion belegt:** Der Übernahme-Code steht seit v0.3.0 im Programm (`git log -S`, `git tag --contains`), die Warnung
+  „steht noch in der Umgebung“ seit v0.12.0. Veröffentlicht sind v0.1.0 bis v0.16.0; die Deploy-Stände auf dem Zweig `deploy`
+  (deploy-0.13.0, deploy-0.14.0) liegen darüber. **Unterstützter Ausgangsstand ist v0.12.0**; ältere Installationen gehen
+  zuerst auf v0.16.0. Den Stand der Server selbst konnte der Agent nicht prüfen (kein Zugang), Lino hat ihn bestätigt.
+- **Keine Sperre in `update.sh`:** Die Mindestversion steht in README, Betriebshandbuch, Deploy-Anleitung und
+  CHANGELOG. **Verworfen:** eine Prüfung im Skript, sie würde eine zweite Stelle mit der Versionsnummer pflegen.
+- **Die Marker-Spalten bleiben** (`mandanten.env_uebernommen`, `angaben_uebernommen`, `website_uebernommen`,
+  `newsletters.env_uebernommen`, Zeile `env_uebernommen` in `einstellungen`). **Grund:** Der Rückweg auf die vorige Fassung
+  liest sie noch; eine spätere Fassung entfernt sie mit eigener Migration.
+- **Der Schlüsselwechsel bleibt** (`NEWSLETTER_ENCRYPTION_KEY_OLD`, `stack.schluessel-alt.yaml`): Er ist eine Funktion, kein
+  Übergangspfad. `DATABASE_URL(_FILE)` bleibt für Entwicklung und Tests; nur der Swarm-Rest `DATABASE_URL_SECRET` ist weg.
+- **Frische Installation** braucht die Übernahme nicht: Der Abgleich nach der Migration legt Newsletter 1 an, den
+  Mailserver legt man in der Verwaltung an.
+- **Test-Aufbau:** Tests und Bildskripte, die vorher Umgebungsvariablen setzten, richten die Datenbank jetzt über
+  `newsletter e2e-seed` ein (Modul `e2e_seed`, nur im Bau mit Feature `e2e`, nie im ausgelieferten Programm). Es ruft
+  dieselben Funktionen wie die Verwaltung auf. Der Rust-E2E-Aufbau (`start_with`) übersetzt die alten Namen in der Liste
+  der Zusatzwerte weiter, damit bestehende Tests und offene Zweige unverändert laufen. Smoke und Swarm-Smoke tragen den
+  Mailserver per SQL ein, weil das ausgelieferte Abbild den Unterbefehl nicht hat.
+- **`make update-probe`** startet jetzt beim veröffentlichten Abbild v0.12.0 (vorher dem ältesten Stand mit Übernahme).
+
 ## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
 
 - **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen
@@ -2402,6 +2599,18 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
 
+## 2026-12-21 – Mails an Leser: Nachbesserungen nach der Abnahme (Karte 336C5489)
+
+- **„Text ändern“ (B1):** Der Modus kommt mit #203 (Bau 5) für Entwürfe und wird für Mails und Seiten an Leser
+  angeschlossen, sobald #203 gemergt ist. Bis dahin nennt der Dialog „In HTML umwandeln?“ nur die Wege, die die
+  Seite wirklich bietet; „Text ändern“ steht dort nur, wenn der Editor ihn hat.
+- **Textfassung (B2):** Der Hinweis unter „Textfassung“ sagt je Mail, was wirklich passiert: Bestätigungs-Mail und
+  „Neuer Abmelde-Link“ brauchen ihren Link selbst im Text, nur die Willkommens-Mail bekommt den Abmeldelink unten dazu.
+- **Ein Umschalter (B3):** Handy/Rechner steht nur in der Leiste des Editors und gilt für Fläche und Vorschau der
+  Seite. Die Vorschau ist so hoch wie die Seite (B8), statt eines festen Fensters.
+- **Titel der Seite (B4):** Der Titel steht auf der Fläche dort, wo Leser ihn sehen, und heißt „Titel der Seite“;
+  „Überschrift“ bleibt der Baustein. Liste, Hinweise, Fehlermeldung und MCP sagen ebenfalls „Titel“.
+
 ## 2026-12-21 – Entwurf als Vorlage speichern (Karte 40418E4C)
 - **Vorlagen gehören zu einem Newsletter** (`mail_templates`, Name je Newsletter einmalig, Löschen des Newsletters oder
   Kunden nimmt sie mit). Eine Vorlage hat Bausteine (oder eingefügtes HTML) und Text, einen Betreff als Vorschlag, aber
@@ -2416,3 +2625,35 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
+
+## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
+- **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
+  sofort eingetragen wird), ist Abonnent des Newsletters und hat den Tag. Eine Person, die vorher nur vorgemerkt war
+  (Status „ohne“), wird dabei Abonnent; die Einwilligung der Eintragung (`tag_anmeldungen`) ist der Nachweis. Wer sich
+  abgemeldet hat, bereinigt oder noch unbestätigt ist, wird dadurch nicht wieder angemeldet. **Grund:** Tag-Personen sind
+  keine eigene Gruppe neben den Abonnenten (HITL 19:06, 19:18, 20:10); die Oberfläche zeigte sie als „kein Newsletter“.
+- **Wer eine Sendung bekommt:** nur Abonnenten, die die gewählten Tags haben (`reached` in `src/versand.rs`). Der
+  frühere Sonderweg „eigene Eintragung ohne Abo“ entfällt; auch der Versandlauf prüft das Abo vor jeder Mail. Wer sich
+  vom Newsletter abmeldet, bekommt keine Sendung mehr, auch keine an einen Tag.
+- **Das Austragen aus einer Tag-Mail** nimmt weiter die Tags der Mail weg und lässt das Abo; bei Abonnenten gehören
+  auch von Hand gesetzte Tags der Mail dazu (so war es schon für Abonnenten).
+- **Migration 0062:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
+  eingetragen) hat, den Eintrag nicht zurückgenommen hat und noch „ohne“ ist, wird Abonnent (Abo des Standard-Newsletters,
+  Nachweis aus dem Eintrag, `ohne_bestaetigung` falls ohne Mail). Nicht angefasst: Unbestätigte, Abgemeldete, Bereinigte,
+  von Mitarbeitern Zugewiesene (`staff`), Zurückgenommene. **Zahl** der betroffenen Adressen je Installation:
+  `SELECT COUNT(DISTINCT c.id) FROM contacts c JOIN tag_anmeldungen a ON a.contact_id = c.id JOIN contact_tags ct ON
+  ct.contact_id = c.id AND ct.tag_id = a.tag_id WHERE c.status = 'ohne' AND a.einwilligung_version <> 'staff' AND
+  a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1)` (vor dem Update zählbar).
+
+
+## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
+
+- **Entscheidung:** Ein Import nimmt höchstens 400.000 Zeilen (alle Dateien zusammen), ein ZIP entpackt zusammen
+  höchstens 50 MB (vorher nur je Datei). Die Verwaltung liest die Dateien neben den übrigen Anfragen
+  (`spawn_blocking`). **Grund:** Ein einzelner Import darf den Dienst nicht für alle anhalten und den Speicher nicht
+  füllen; echte Verteiler liegen weit darunter.
+- **Entscheidung:** `cargo audit` läuft im CI-Lauf `test`; RUSTSEC-2026-0459 ist ausgenommen, weil der
+  SQLite-Treiber nur in `Cargo.lock` steht und nicht gebaut wird. **Grund:** Bekannte Lücken fallen so beim
+  nächsten Pull Request auf.
+- **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
+  Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.

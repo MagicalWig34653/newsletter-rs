@@ -7,6 +7,7 @@ export type Kind =
   | 'confirm'
   | 'welcome'
   | 'unsubscribe_link'
+  | 'already_subscribed'
   | 'page_pending'
   | 'page_confirmed'
   | 'page_unsubscribed'

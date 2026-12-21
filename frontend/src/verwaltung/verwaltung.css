@@ -215,6 +215,9 @@
     flex: 0 1 auto;
     min-height: 10rem;
     overflow: auto;
+    /* Hidden texts for screen readers (absolutely placed) stay inside; otherwise a loading text below the fold makes
+       the whole page scroll, and the content jumps back when it arrives. */
+    position: relative;
     /* Room for focus rings at the edges of the scrolling part. */
     scroll-padding: 0.5rem;
   }

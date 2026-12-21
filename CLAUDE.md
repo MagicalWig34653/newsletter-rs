@@ -41,12 +41,17 @@
 - `make draft-editor-images` – draft view, all states (`docs/bilder/draft-editor/`), also a browser test
 - `make audit-log-images` – audit log with filters, one opened entry and all states (`docs/bilder/audit-log/`), also a
   browser test
+- `make text-edit-images` – "Text ändern" in the draft, all states (`docs/bilder/text-edit/`), also a browser test
 - `make mail-server-images` – mail servers in administration (one default, another one per newsletter), all states
   (`docs/bilder/mail-servers/`), also a browser test
 - `make media-images` – page „Medien“, all states, 390 px and desktop, light and dark (`docs/bilder/media/`), also
   a browser test
 - `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
   (`docs/bilder/draft-selection/`, not committed), also a browser test
+- `make mail-editor-images` – mail editor in a draft (blocks, image from „Medien“, HTML), all states, 390 px and desktop,
+  light and dark (`docs/bilder/mail-editor/`), also a browser test
+- `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
+  desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
@@ -60,8 +65,8 @@
   nach `docs/bilder/deploy/swarm-node-*.png`
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
   die Karte hängen, nicht committen
-- `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
-  Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)
+- `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,
+  Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`); ältere Installationen zuerst auf v0.16.0
 - `make image` – Multi-Arch-Build ohne Push
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden

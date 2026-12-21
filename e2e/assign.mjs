@@ -58,7 +58,7 @@ async function images(name) {
 /** Opens the dialog behind `trigger` and chooses the target customer. */
 async function openFor(trigger, target) {
   await trigger.click();
-  await dialog().getByLabel('Neuer Kunde').selectOption({ label: target });
+  await dialog().getByLabel('Ziel-Newsletter').selectOption({ label: target });
 }
 const close = async () => {
   await button('Abbrechen', dialog()).click();
@@ -96,7 +96,7 @@ await post('empfaenger', { email: 'ben.beispiel@example.test' });
 await p.goto(`${BASE}/verwaltung/tags`);
 await h1('Tags');
 await assignButton().click();
-await dialog().getByText('Es gibt noch keinen anderen Kunden.').waitFor();
+await dialog().getByText('Es gibt noch keinen anderen Newsletter.').waitFor();
 await images('no-other-customer');
 await close();
 
@@ -118,8 +118,8 @@ await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: t
 await h1('Mia Muster');
 const address = new URL(p.url()).pathname;
 await card('Standard').waitFor();
-await button('Kunde hinzufügen').click();
-await dialog().getByLabel('Kunde').selectOption({ label: NORTH });
+await button('Newsletter hinzufügen').click();
+await dialog().getByLabel('Newsletter').selectOption({ label: NORTH });
 await dialog().getByLabel('Adresspflege').check();
 await images('person-add-customer');
 await button('Hinzufügen', dialog()).click();
@@ -133,7 +133,7 @@ assert.ok(await card('Standard').getByLabel('Adresspflege').isChecked(), 'group 
 await images('person');
 
 // Assign the person: without a group of the target it is refused in the preview.
-await openFor(card('Standard').getByRole('button', { name: 'Von Standard einem anderen Kunden zuweisen' }), 'Beispielwerkstatt Süd');
+await openFor(card('Standard').getByRole('button', { name: 'Von Standard einem anderen Newsletter zuweisen' }), 'Beispielwerkstatt Süd');
 await preview().getByText('Geht gerade nicht').waitFor();
 assert.ok(await button('Zuweisen', dialog()).isDisabled(), 'assign enabled although blocked');
 await images('person-blocked-preview');
@@ -157,14 +157,14 @@ await images('person-last-customer');
 await button('Zugang sperren', dialog()).click();
 await p.getByText('Der Zugang ist gesperrt: Mia Muster kann sich nicht anmelden.').waitFor();
 // The reason names what happened in plain words; „Kunde entfernt“ next to the listed customer would contradict it.
-await p.getByText(`Grund: „Entfernen“ beim letzten Kunden (${NORTH}) sperrt den Zugang. (Clara Chef`).waitFor();
-assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
+await p.getByText(`Grund: „Entfernen“ beim letzten Newsletter (${NORTH}) sperrt den Zugang. (Clara Chef`).waitFor();
+assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 // The page reloads the person after the answer: wait until the badge of a never set up person is gone.
 await p.getByText('noch nicht eingerichtet', { exact: true }).waitFor({ state: 'detached' });
 assert.equal(await p.getByText('noch nicht eingerichtet', { exact: true }).count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
-const access = p.getByRole('region', { name: 'Kunden und Gruppen' });
+const access = p.getByRole('region', { name: 'Newsletter und Gruppen' });
 await access.getByText('Ruht: Mia Muster kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.').waitFor();
 await images('person-blocked');
 
@@ -183,8 +183,8 @@ await button('Anmelde-Adresse ändern').click();
 await p.getByRole('textbox', { name: 'Anmelde-Adresse', exact: true }).fill('mia.sommer@example.test');
 await button('Speichern').click();
 await message('Die Anmelde-Adresse ist geändert. Es ging keine E-Mail raus.');
-await button('Kunde hinzufügen').click();
-await dialog().getByLabel('Kunde').selectOption({ label: 'Beispielwerkstatt Süd' });
+await button('Newsletter hinzufügen').click();
+await dialog().getByLabel('Newsletter').selectOption({ label: 'Beispielwerkstatt Süd' });
 await dialog().getByLabel('Adresspflege').check();
 await button('Hinzufügen', dialog()).click();
 await message('Mia Sommer gehört jetzt zu Beispielwerkstatt Süd. Es ging keine E-Mail raus.');
@@ -197,7 +197,7 @@ await message('Mia Sommer ist auf allen Geräten abgemeldet.');
 const history = p.getByRole('region', { name: 'Verlauf' });
 await history.getByText('Von allen Geräten abgemeldet').waitFor();
 // Each entry says at which customer and what changed.
-await history.getByText('Kunde: Beispielwerkstatt Süd; Gruppen: Adresspflege, Verwaltung').waitFor();
+await history.getByText('Newsletter: Beispielwerkstatt Süd; Gruppen: Adresspflege, Verwaltung').waitFor();
 assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
 assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
@@ -211,7 +211,7 @@ await images('person-blocked-edited');
 // Older entries are one click away.
 await history.getByRole('button', { name: /^Alle \d+ Einträge anzeigen$/ }).click();
 assert.ok((await history.getByRole('listitem').count()) > 8, 'older entries missing');
-await history.getByText('Beim letzten Kunden entfernt, Zugang gesperrt').waitFor();
+await history.getByText('Beim letzten Newsletter entfernt, Zugang gesperrt').waitFor();
 await fits('blocked person with the whole history');
 await images('person-history');
 await button('Entsperren').click();
@@ -219,11 +219,11 @@ await message('Mia Sommer ist entsperrt.');
 await fits('person');
 
 // Who manages all customers is granted on the same page, after asking; without a second step it is refused.
-await p.getByRole('checkbox', { name: /Verwaltet alle Kunden/ }).click();
-await dialog().getByText('Mia Sommer alle Kunden verwalten lassen?').waitFor();
+await p.getByRole('checkbox', { name: /Verwaltet alle Newsletter/ }).click();
+await dialog().getByText('Mia Sommer alle Newsletter verwalten lassen?').waitFor();
 await images('person-manages-all-question');
 await button('Abbrechen', dialog()).click();
-assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Kunden/ }).isChecked(), false, 'right given without confirming');
+assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Newsletter/ }).isChecked(), false, 'right given without confirming');
 
 // One's own page shows everything, the account itself is changed under „Mein Konto“.
 await p.goto(`${BASE}/verwaltung/personen`);
@@ -266,7 +266,7 @@ await dialog().getByTestId('platzhalter').waitFor();
 await images('loading-customers');
 await release();
 release = await hold('/api/assign/preview');
-await dialog().getByLabel('Neuer Kunde').selectOption({ label: NORTH });
+await dialog().getByLabel('Ziel-Newsletter').selectOption({ label: NORTH });
 await dialog().getByTestId('platzhalter').waitFor();
 await images('loading-preview');
 await release();
@@ -321,7 +321,7 @@ await h1('Einstellungen');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
-await assignNow(button('Website-Anbindung einem anderen Kunden zuweisen'), 'website-connection');
+await assignNow(button('Website-Anbindung einem anderen Newsletter zuweisen'), 'website-connection');
 await p.getByText('Noch kein Schlüssel eingerichtet.').waitFor();
 
 const HOST = 'post.beispielpraxis.example.test';
@@ -351,7 +351,7 @@ await button('Erneut versuchen', dialog()).waitFor();
 await images('load-error');
 await p.unroute(targets);
 await button('Erneut versuchen', dialog()).click();
-await dialog().getByLabel('Neuer Kunde').waitFor();
+await dialog().getByLabel('Ziel-Newsletter').waitFor();
 await close();
 const session = (url) => url.pathname.endsWith('/api/sitzung');
 await p.route(session, async (route) => {
@@ -372,7 +372,7 @@ const withoutPeople = async (route) => {
 await p.route(session, withoutPeople);
 await p.goto(BASE + address);
 await h1('Nicht freigegeben');
-await p.getByText('Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Kunden verwaltet.').waitFor();
+await p.getByText('Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Newsletters verwaltet.').waitFor();
 await images('person-without-right');
 await p.unroute(session);
 
@@ -382,7 +382,7 @@ release = await hold(personApi);
 await p.goto(BASE + address);
 await p.getByTestId('platzhalter').waitFor();
 // The placeholder has the shape of the page: its four parts.
-assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Kunden und Gruppen', 'Verlauf']);
+assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Newsletter und Gruppen', 'Verlauf']);
 await images('person-loading');
 await release();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();
@@ -416,11 +416,11 @@ await p.goto(`${BASE}/verwaltung/personen/person/${paul}`);
 await button('Bei Standard entfernen').click();
 await button('Entfernen', dialog()).click();
 await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.').waitFor();
-await p.getByText('Grund: „Entfernen“ beim letzten Kunden (Standard) sperrt den Zugang.', { exact: false }).waitFor();
-assert.equal(await p.getByText('Letzter Kunde entfernt').count(), 0, 'stored reason shown');
+await p.getByText('Grund: „Entfernen“ beim letzten Newsletter (Standard) sperrt den Zugang.', { exact: false }).waitFor();
+assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 assert.equal(await p.getByText('hat keinen Zugang mehr zu').count(), 0, 'success message contradicts the card below');
-await p.getByRole('region', { name: 'Gruppen' }).or(p.getByRole('region', { name: 'Kunden und Gruppen' })).getByText('Ruht: Paul Pflege kann sich nicht anmelden.', { exact: false }).waitFor();
-await p.getByRole('region', { name: 'Verlauf' }).getByText('Beim letzten Kunden entfernt, Zugang gesperrt').waitFor();
+await p.getByRole('region', { name: 'Gruppen' }).or(p.getByRole('region', { name: 'Newsletter und Gruppen' })).getByText('Ruht: Paul Pflege kann sich nicht anmelden.', { exact: false }).waitFor();
+await p.getByRole('region', { name: 'Verlauf' }).getByText('Beim letzten Newsletter entfernt, Zugang gesperrt').waitFor();
 await fits('removed person');
 await images('person-removed');
 await p.unrouteAll({ behavior: 'wait' });
@@ -428,10 +428,10 @@ await p.unrouteAll({ behavior: 'wait' });
 // The audit log says it in words, at the old and at the new customer.
 await p.goto(`${BASE}/verwaltung/audit-log`);
 for (const entry of [
-  `Versand „Frühlingsfest“; neuer Kunde: ${NORTH}`,
-  `Adresse in E-Mails „post.beispielpraxis.example.test“; neuer Kunde: ${NORTH}`,
-  `Website-Anbindung; neuer Kunde: ${NORTH}`,
-  `Person „Mia Muster“; neuer Kunde: Beispielwerkstatt Süd`,
+  `Versand „Frühlingsfest“; neuer Newsletter: ${NORTH}`,
+  `Adresse in E-Mails „post.beispielpraxis.example.test“; neuer Newsletter: ${NORTH}`,
+  `Website-Anbindung; neuer Newsletter: ${NORTH}`,
+  `Person „Mia Muster“; neuer Newsletter: Beispielwerkstatt Süd`,
 ]) {
   await p.getByText(entry).first().waitFor();
 }
