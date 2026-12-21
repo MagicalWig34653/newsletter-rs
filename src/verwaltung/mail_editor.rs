@@ -124,7 +124,7 @@ pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let st = a.o.store.fuer(s.mandant);
     let ctx = match st.convert_context().await {
         Ok(c) => c,
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("Newsletter lesen", e),
     };
     match crate::mail_convert::convert(&b.html, &ctx) {
         Ok(c) => ok(crate::mail_convert::answer(&c, &ctx)),
