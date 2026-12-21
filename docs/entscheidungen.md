@@ -2056,3 +2056,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Personen, die nur hier waren, gehen mit.
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
+
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Die dritte Spalte des Entwurfs („Test und Freigabe“, „Test und Fortsetzen“) ist 20 rem breit statt
+  16,5 rem, und die Spam-Einschätzung darf darin bis auf 2,75 rem schrumpfen (sie scrollt in sich). **Grund:** Bei
+  1280 × 800 verdeckte das feste Feld für den Code sonst Schritt 3. Der Browser-Test `nothingHidden` prüft, dass in
+  der Spalte nichts außer Sicht liegt.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).

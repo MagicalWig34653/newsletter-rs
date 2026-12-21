@@ -23,6 +23,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Geändert
 - Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
   Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+- „Gruppen und Rechte“: Der Knopf heißt „Ändern“ (das Fenster ändert Name und Beschreibung), der Fenstertitel
+  „Gruppe ändern“.
+- Angehaltener Versand am Laptop: „Test und Fortsetzen“ ist etwas breiter und verdeckt keinen Text mehr hinter dem
+  Feld für den Code; Schritt 3 lautet „Danach läuft der Versand weiter.“
 
 ## [0.16.0] – 2026-12-20
 
