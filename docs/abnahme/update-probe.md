@@ -23,5 +23,16 @@ Umstellen von `<STACK>_database_url`, kein Wächter-Dienst).
 
 ## Protokoll
 
-Der Lauf gegen den aufgeräumten Baum steht noch aus: `make update-probe` (baut das Abbild, dann Compose und Swarm) und
-das Ergebnis hier einfügen.
+Lauf am 21.12.2026 (arm64, Abbild aus Stand 8f581ccb gebaut, Skripte Stand 7bddc3df), Ausgangsstand v0.12.0
+(`ghcr.io/magicalwig34653/newsletter-rs:sha-f232ead`):
+
+- **Compose: grün.** Installation mit den Dateien von v0.12.0, Mailserver beim ersten Start aus `SMTP_*` angelegt, 6 Kontakte,
+  3 Newsletter, 4 versendet, 2 offen. Nach dem Update: derselbe Mailserver (verschlüsseltes Passwort unverändert), Bestand
+  erhalten, Anmeldung und Weiterversand gehen. Rückweg auf `sha-f232ead` und erneutes Update ohne Verlust (8 Kontakte,
+  5 Newsletter, 12 versendet, 0 offen).
+- **Swarm: grün.** Wegwerf-Swarm, altes `setup.sh`, Update mit `update.sh --dry-run` und `--tag … --yes` ohne Handarbeit,
+  Rückweg mit `update.sh --rollback`, erneutes Update, danach Aufräumen wie in der Anleitung (Secret `smtp_pass` entfernen, alte
+  Zeilen aus der `.env`); gleiche Endzahlen.
+- Die Probe selbst musste für v0.12.0 angepasst werden: Der alte Checkout braucht `scripts/swarm-deploy.sh`, die
+  Prüf-Sitzung braucht eine Kunden-Mitgliedschaft und eine frische Bestätigung, Mails aus der Verwaltung die Kopfzeile
+  `X-Mail-Bestaetigt`, und im Swarm zählt der Start von `setup.sh` (ohne `SMTP_*`) schon als die einmalige Übernahme.
