@@ -273,6 +273,12 @@ impl Store {
     pub async fn vormerken(&self, tag: &Tag, v: &Vormerkung) -> Result<Option<String>, StoreError> {
         let key = norm_key(&v.email);
         let now = millis(v.now);
+        // A deleted and blocked address: nothing is kept and no mail goes out.
+        if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
+            .await?
+        {
+            return Ok(None);
+        }
         sqlx::query("DELETE FROM tag_anmeldungen WHERE offen = 1 AND expires_at < ? LIMIT 100")
             .bind(millis(v.now - Duration::days(AUFHEBEN_TAGE)))
             .execute(self.pool())
