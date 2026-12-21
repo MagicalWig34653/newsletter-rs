@@ -991,12 +991,15 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
     }
     // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
     let newsletter_zeilen = || async {
-        benutzer::protokoll(&w.e.st, 200)
+        let filter = newsletter::audit::Filter {
+            object: Some(("group".into(), id)),
+            action: Some("gruppe.newsletter".into()),
+            ..Default::default()
+        };
+        newsletter::audit::list(&w.e.st, &filter, |_| true)
             .await
             .unwrap()
-            .into_iter()
-            .filter(|z| z.action == "gruppe.newsletter" && z.object_id == Some(id))
-            .count()
+            .total
     };
     let vorher = newsletter_zeilen().await;
     let r =
@@ -1045,6 +1048,48 @@ async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+}
+
+/// Media belong to the customer, but what a newsletter shows is changed only by who may edit that newsletter.
+#[tokio::test]
+async fn media_in_a_newsletter_of_others_cannot_be_changed() {
+    let w = welt().await;
+    let e = &w.e;
+    let [_, nur1, nur2, ..] = &w.personen[..] else {
+        panic!("Personen")
+    };
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let m =
+        e.st.add_medium("logo.png", png.into_inner(), "Logo", Utc::now())
+            .await
+            .unwrap();
+    let text = format!("https://news.example.test/media/{}/{}", m.token, m.filename);
+    e.st.create_campaign_fuer("Mit Bild", &text, None, e.n1, Utc::now())
+        .await
+        .unwrap();
+
+    let url = format!("/verwaltung/api/media/{}", m.id);
+    let r = e.get(&nur2.wer, &url).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let other = json!({"data": "", "confirm": true});
+    for action in ["replace", "restore", "delete"] {
+        let r = e
+            .post(&nur2.wer, &format!("{url}/{action}"), other.clone())
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{action}");
+    }
+    assert!(e.st.medium(m.id).await.is_ok());
+    let r = e
+        .post(
+            &nur1.wer,
+            &format!("{url}/delete"),
+            json!({"confirm": true}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
 }
 
 // ------------------------------------------------------------------------------------------ Assistent (MCP)
@@ -1099,6 +1144,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ("check_draft", json!({"id": v2})),
         ("test_mail_senden", json!({"id": v2})),
         ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
+        (
+            "draft_delete",
+            json!({"ids": [v2], "id": v2, "confirm": true}),
+        ),
         ("anhalten", json!({"id": v2})),
         ("fortsetzen", json!({"id": v2})),
         (
@@ -1143,6 +1192,10 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         ),
         ("anhalten", json!({"id": v1, "newsletter": "zweiter"})),
         ("fortsetzen", json!({"id": v1, "newsletter": "zweiter"})),
+        (
+            "draft_delete",
+            json!({"ids": [v1], "id": v1, "newsletter": "zweiter", "confirm": true}),
+        ),
         (
             "entwurf_speichern",
             json!({"id": v1, "newsletter": "zweiter", "betreff": "x", "text": "y"}),
@@ -1220,14 +1273,18 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         if matches!(
             name,
             "kunden" | "foto_uebernehmen" | "contacts" | "interessenten" | "customer_link_check"
+                | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
+                | "media_restore_previous" | "media_delete"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
-                | "person" | "person_edit" | "person_access"
+                | "person" | "person_edit" | "person_access" | "person_create"
                 // One address with its history and note: the id already belongs to a customer.
                 | "contact" | "contact_note_save"
                 // Belong to the customer, not to one newsletter.
                 | "customer_rename" | "customer_settings" | "customer_settings_save"
-                | "rights_groups" | "rights_group_edit"
+                | "customer_create" | "customer_archive" | "customer_restore"
+                | "customer_delete" | "customer_consent_proofs"
+                | "rights_groups" | "rights_group_edit" | "audit_log"
         ) || name.starts_with("mail_server")
             || name.starts_with("tag")
             || name.starts_with("group")
@@ -2417,6 +2474,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("person", "assistent.lesen", None),
     ("person_edit", "assistent.versenden", None),
     ("person_access", "assistent.versenden", None),
+    ("person_create", "assistent.versenden", None),
     ("customer_assign", "assistent.versenden", None),
     ("tags", "assistent.lesen", Some("kontakte.lesen")),
     ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
@@ -2542,12 +2600,19 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
+    ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
     // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
     ("mail_server_save", "assistent.versenden", None),
     ("mail_server_share", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("customer_rename", "assistent.versenden", None),
+    // Only who manages all customers (`superadmin_gate`); the right of the chat is only the entrance.
+    ("customer_create", "assistent.versenden", None),
+    ("customer_archive", "assistent.versenden", None),
+    ("customer_restore", "assistent.versenden", None),
+    ("customer_delete", "assistent.versenden", None),
+    ("customer_consent_proofs", "assistent.lesen", None),
     (
         "customer_settings",
         "assistent.lesen",
@@ -2570,6 +2635,38 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "draft_copy",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    ("media_list", "assistent.lesen", Some("versand.lesen")),
+    ("media_get", "assistent.lesen", Some("versand.lesen")),
+    (
+        "media_upload",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_update",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_replace",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_restore_previous",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "media_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "draft_delete",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),

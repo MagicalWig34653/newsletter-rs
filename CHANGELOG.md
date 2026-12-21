@@ -16,6 +16,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Der Code für die Website hat feste Klassen (`nl-form`, `nl-email`, `nl-consent`, `nl-turnstile`, `nl-submit`,
   `nl-status`; kein CSS dabei, die Liste steht in der Einbau-Anleitung). Das E-Mail-Feld zeigt „E-Mail-Adresse“ als
   Platzhalter und hat einen zugänglichen Namen statt eines sichtbaren Labels.
+- Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
+  30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
+  und die Beschreibung ändern. Auch über den Assistenten.
 
 ### Geändert
 - Cloudflare Turnstile: Site Key und Secret Key gehören zum Formular und stehen im Formular-Dialog untereinander,
@@ -26,6 +29,48 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   benutzt. Zuvor hat jedes Formular sein eigenes Skript und sein eigenes Widget beim Laden der Seite gestartet.
 - Eine Adresse bekommt je Newsletter nur eine Bestätigungs-Mail. Ist sie schon bestätigt, wird ein weiterer Tag ohne Mail
   gesetzt; läuft schon eine Bestätigung, gilt ein Klick für alles.
+- Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
+  Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
+- Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
+- Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
+  GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+
+## [0.17.0] – 2026-12-20
+
+### Neu
+- Newsletter stilllegen und endgültig löschen (nur für Betreiber): „Stilllegen“ schaltet einen Newsletter ab (keine
+  Anmeldung, kein Versand, alles bleibt gespeichert) und lässt sich mit „Wieder einschalten“ zurücknehmen. „Endgültig
+  löschen“ ist auch direkt aus einem aktiven Newsletter möglich: Der Dialog zeigt vorher, was verschwindet (Personen,
+  Versände, Entwürfe), bietet die Einwilligungsnachweise als CSV zum Herunterladen an und verlangt den Namen des
+  Newsletters, ein Häkchen und die Bestätigung per Mail. Personen, die nur in diesem Newsletter waren, werden mit
+  gelöscht. Der erste Newsletter bleibt (über ihn laufen Anmelde- und Einladungsmails). Der Assistent kann dasselbe
+  mit `customer_archive`, `customer_restore`, `customer_delete` und `customer_consent_proofs`.
+- „Personen & Rechte“: Eine Person lässt sich ohne Einladungsmail anlegen. Der Einrichtungslink wird dann angezeigt
+  und von Hand weitergegeben (48 Stunden, einmal benutzbar); später auch auf der Seite der Person, solange sie noch
+  nicht eingerichtet ist. Der Assistent (`person_create`) legt Personen an, zeigt aber nie einen Link.
+- „Zugang zurücksetzen“ auf der Seite der Person: Die Person bekommt einen Link per E-Mail. Bis sie ihn benutzt, gilt
+  der alte Zugang; danach gelten das alte Passwort und die alten Passkeys nicht mehr. Der Assistent kennt
+  `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
+
+### Geändert
+- Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
+  Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+
+## [0.16.0] – 2026-12-20
+
+### Neu
+- „Protokoll“ ist ein eigener Punkt unter „Verwaltung“ (vorher ein Reiter in „Personen & Rechte“, die alte Adresse
+  leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
+  Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
+  (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+
+- Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
+  erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
+
+### Geändert
+- Ein Entwurf nutzt ab 1280 px die ganze Fensterbreite.
+- Tag-Liste: Die Spalte heißt „Personen“, die Liste ist höchstens 880 px breit (Zahl und „Bearbeiten“ rücken näher an den
+  Namen), und ein Tag ohne Personen zeigt grau „Noch niemand“ statt eines Links „0 Personen“ (Karte 7E084740).
 
 ## [0.15.0] – 2026-12-20
 
@@ -46,6 +91,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [0.14.0] – 2026-12-20
 
 ### Neu
+- Entwürfe: Mehrere Entwürfe lassen sich abhaken und zusammen löschen oder (wer alle Kunden verwaltet) einem anderen
+  Kunden zuweisen. Das Löschen fragt mit den Betreffzeilen nach und ist endgültig; freigegebene und verschickte
+  Newsletter bleiben, die Meldung nennt sie. Löschen gibt es auch im geöffneten Entwurf und für den Assistenten
+  (`draft_delete`, erst nach dem Ja der Person). Die Auswahlleiste bleibt beim Scrollen unter der Kopfzeile
+  sichtbar, auch bei den Empfängern.
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
