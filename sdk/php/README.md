@@ -6,7 +6,8 @@ Newsletter-System weiter. Der Leser sieht die Adresse des Newsletter-Systems nie
 - **Schlüssel:** Jede Anfrage ist mit einem gemeinsamen Schlüssel signiert (HMAC-SHA256 über Zeit und Inhalt).
 - **Leser-IP:** Die IP des Lesers geht mit. Das Newsletter-System drosselt mit ihr und speichert sie als
   Einwilligungsnachweis, nicht die des Website-Servers.
-- **Turnstile:** Das Formular zeigt das Turnstile-Widget; das Newsletter-System prüft die Antwort selbst.
+- **Sicherheitsprüfung:** Ist am Formular Cloudflare Turnstile oder der Schutz vor automatischen Anmeldungen an, zeigt
+  das Formular dessen Widget; das Newsletter-System prüft die Antwort selbst. Ohne Prüfung gibt es nichts davon.
 - Danach Double-Opt-in: Der Leser bekommt eine Mail mit Bestätigungs-Link.
 
 PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
@@ -50,7 +51,7 @@ try {
     $e = $client->subscribe(
         (string)($_POST['email'] ?? ''),
         isset($_POST['consent']),
-        (string)($_POST['cf-turnstile-response'] ?? ''),
+        (string)($_POST['cf-turnstile-response'] ?? ''),   // nur mit Turnstile; sonst ''
         source: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // verstecktes Feld; Programme füllen es aus
     );
@@ -86,8 +87,11 @@ In einem bestehenden PHP-Handler können Sie denselben Aufruf verwenden. Die For
 Code-Dialog. Geben Sie den auf Ihrer Seite angezeigten Einwilligungstext mit:
 
 ```php
-$result = $client->submitForm($formId, $email, $consent, $consentText, $turnstile, $honeypot);
+$result = $client->submitForm($formId, $email, $consent, $consentText, $answer, $honeypot);
 ```
+
+`$answer` ist die Antwort der Sicherheitsprüfung des Formulars; aus welchem Formularfeld sie kommt, zeigt die Datei
+im Code-Dialog. Hat das Formular keine Prüfung, übergeben Sie `''`.
 
 `ok` zeigt einen angenommenen Eintrag an. `immediate` ist bei einem Formular ohne Bestätigungs-Mail
 wahr. Bei einem abgelehnten Eintrag ist `message` der Text für die Person auf der Website. Stellen Sie
@@ -107,7 +111,7 @@ $e = $client->preregister(
     (string)($_POST['email'] ?? ''),
     isset($_POST['consent']),
     'CONSENT_VERSION',                    // Version der angezeigten Einwilligung
-    (string)($_POST['cf-turnstile-response'] ?? ''),
+    (string)($_POST['cf-turnstile-response'] ?? ''),   // nur mit Turnstile; sonst ''
     consentText: 'CONSENT_TEXT',   // der angezeigte Wortlaut
     source: 'website',
     honeypot: (string)($_POST['website'] ?? ''),
