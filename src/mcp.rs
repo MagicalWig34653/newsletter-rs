@@ -268,9 +268,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten" | "optin_ways" => {
-            Some("kontakte.lesen")
-        }
+        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
+        | "optin_ways" => Some("kontakte.lesen"),
         "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
