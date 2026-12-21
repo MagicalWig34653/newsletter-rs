@@ -469,8 +469,8 @@ await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
 await p.getByText(/Von Chef hinzugefügt/).waitFor();
-// Herkunft als Klartext, derselbe wie in der Liste; kein Rohwert, auch nicht im Verlauf.
-await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).waitFor();
+// Herkunft nur einmal und als Klartext: im Verlauf („Von Chef hinzugefügt“), kein eigenes Feld daneben, kein Rohwert.
+assert.equal(await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).count(), 0, 'Herkunft doppelt');
 assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
 // Pfad in der Kopfleiste nennt die Adresse.
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
@@ -552,7 +552,7 @@ assert.deepEqual(
     handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
     lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
     adresseGanz,
-    einzelDatum: einzeln.begriffe[1],
+    einzelDatum: einzeln.begriffe[0],
     einzelVerlauf: einzeln.verlauf,
   },
   {

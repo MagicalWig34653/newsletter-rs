@@ -93,7 +93,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Sperre einer gelöschten Adresse aufgehoben",
     ),
     (
-        "kontakt.notiz",
+        "contact.note",
         Area::Recipients,
         "Notiz zu einem Empfänger gespeichert",
     ),

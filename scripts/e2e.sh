@@ -338,6 +338,7 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_TURNSTILE_V
   --website-key "$WEBSITE_KEY" --turnstile-secret turnstile-geheim
 TAGS_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$WEBSITE_KEY \
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_TAGS:-browser_tags} \
   TURNSTILE_PORT=$TURNSTILE_PORT node "$ROOT/e2e/tags.mjs" ||
   { cat "$TMP/tags.log"; exit 1; }
 fi
