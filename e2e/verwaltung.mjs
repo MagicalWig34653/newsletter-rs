@@ -542,7 +542,7 @@ await h1(p, lang);
 await p.getByRole('heading', { name: 'Verlauf' }).waitFor();
 const einzeln = {
   begriffe: await p.locator('main dt').allTextContents(),
-  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^\S+ \(Herkunft:/ }).innerText(),
+  verlauf: await p.locator('main ol li > div:first-of-type').filter({ hasText: /^Von Hand eingetragen/ }).innerText(),
 };
 await p.setViewportSize(fenster);
 assert.deepEqual(
@@ -565,7 +565,7 @@ assert.deepEqual(
     lupeDaneben: [0, 0],
     adresseGanz: true,
     einzelDatum: 'Eingetragen am',
-    einzelVerlauf: 'Eingetragen (Herkunft: Von Mitarbeitern eingetragen)',
+    einzelVerlauf: 'Von Hand eingetragen',
   },
   'Empfängerliste bei 1280 und 390 px',
 );
