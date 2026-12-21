@@ -6,6 +6,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- Ein Tag hat nie eine eigene Bestätigung: Wer sich über ein Formular oder die Schnittstelle mit einem Tag einträgt und den
+  Newsletter schon bestätigt hat, bekommt den Tag sofort (kurze Info-Mail „Sie sind bereits angemeldet“); alle anderen
+  bekommen die eine Bestätigungs-Mail zum Newsletter, und derselbe Klick setzt den Tag. Eine Adresse bekommt pro
+  Newsletter höchstens eine Bestätigung, auch über ein zweites Formular. Wer einen Tag selbst zurückgenommen hat, bekommt
+  ihn über ein Formular nicht wieder. Die Zuordnung eines Tags durch das Personal (Oberfläche und Assistent) gilt sofort und
+  schickt nie eine Mail; „mit Bestätigungs-Mail“ gibt es nur noch für den Newsletter selbst (für Tags antwortet die
+  Schnittstelle mit 422). Alte Tag-Bestätigungen in der Warteschlange werden beim erneuten Senden verworfen.
+- Auf der Seite einer Adresse steht die Herkunft nur noch im Verlauf; das Protokoll des Objekts heißt dort „Im Protokoll
+  ansehen“.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
@@ -52,7 +61,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Bei jeder Adresse zeigt der Verlauf, über welchen Weg sie kam (Formular mit Namen, Anmeldeseite, Website, Import, von
   Hand). Ein zweites Formular erscheint als eigene Zeile.
 - Notizen je Adresse: auf der Seite der Adresse und im Assistenten (`contact`, `contact_note_save`). Die Person sieht sie nie.
-- Ein Formular lässt sich auch ohne Test freischalten („Ohne Test freischalten? Eintragungen gehen sofort an alle.“). Der
+- Ein Formular lässt sich auch ohne Test freischalten („Sie haben dieses Formular noch nicht getestet.“ – nach dem Freischalten kann sich jeder eintragen). Der
   Test bleibt freiwillig. Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt; im Assistenten gibt es dafür
   `publish` bei `optin_way_save`, und `optin_way_publish` verlangt keinen Test mehr.
 - Der Code für die Website hat feste Klassen (`nl-form`, `nl-email`, `nl-consent`, `nl-turnstile`, `nl-submit`,

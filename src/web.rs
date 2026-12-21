@@ -1810,22 +1810,25 @@ async fn store_interest(
     form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
     let st = a.o.store.fuer(kunde.id);
-    let email = v.email.clone();
     match st.public_entry(tag, &v).await? {
-        crate::tags::Entry::Confirm(token) => {
-            if let Some(ms) = a
-                .standard_mailserver("Interest confirmation email", kunde.id)
-                .await
-            {
-                let links = links::preregistration_links(
-                    &kunde.confirm_basis(&a.o.public_url, form_base),
-                    &kunde.basis(&a.o.public_url),
-                    &token,
-                );
-                let mail =
-                    crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
-                a.outbox.send("Interest confirmation email", ms, mail);
-            }
+        // Not a confirmed subscriber yet: the person signs up for the newsletter, which is the one confirmation
+        // mail for this address (none while one is out). The tag follows with the same click.
+        crate::tags::Entry::Newsletter => {
+            let choice = st
+                .newsletter_liste()
+                .await?
+                .into_iter()
+                .filter(|n| n.standard == 1)
+                .map(|n| (n, v.version.clone()))
+                .collect::<Vec<_>>();
+            let input = SignupInput {
+                email: v.email.clone(),
+                source: v.quelle.clone(),
+                consent_version: v.version.clone(),
+                ip: v.ip.clone(),
+                now: v.now,
+            };
+            signup_and_mail(a, kunde, choice, input, false, form_base).await?;
         }
         // A confirmed subscriber: the answer of the form stays the same, only this mail tells.
         crate::tags::Entry::Known {

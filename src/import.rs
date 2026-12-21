@@ -833,7 +833,7 @@ pub async fn importieren(
                     .fetch_one(&mut *tx)
                     .await?;
                 new_id = Some(id);
-                // nl-frei: Systemlauf: Eintrag der eben angelegten Person
+                // nl-frei: Systemlauf: entry of the person just created
                 sqlx::query(
                     "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
                      VALUES (?, ?, LOWER(?), 'import', ?)",

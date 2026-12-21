@@ -4,10 +4,13 @@
 //! and proof work exactly as for an entry the person made. Nothing here lifts an unsubscribe.
 
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
-use crate::tags::{Tag, Vormerkung};
+use crate::tags::Tag;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+
+/// Tags are never confirmed by mail; only the newsletter is (user-facing text).
+pub const TAG_WITHOUT_MAIL: &str = "Ein Tag braucht keine Bestätigungs-Mail. Er gilt sofort; nur die Anmeldung zum Newsletter wird per Mail bestätigt.";
 
 /// What is assigned or removed: a plain tag or the newsletter itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,6 +194,12 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<Outcome, StoreError> {
         let (name, tag) = self.target_name(target).await?;
+        // A tag never asks for a confirmation: only the newsletter itself is confirmed by mail.
+        let confirmation = if tag.is_some() {
+            Confirmation::None
+        } else {
+            confirmation
+        };
         let mut outcome = Outcome {
             name: name.clone(),
             ..Outcome::default()
@@ -224,31 +233,9 @@ impl Store {
                     self.assign_now(&mut tx, &person, tag, actor, now).await?;
                     outcome.assigned += 1;
                 }
-                (Confirmation::Email, None) => {
+                (Confirmation::Email, _) => {
                     self.request_newsletter(&mut tx, &person, actor, now)
                         .await?;
-                    outcome.queued += 1;
-                }
-                (Confirmation::Email, Some(tag)) => {
-                    // The entry for a tag has its own transaction and unique key; release the person first.
-                    tx.commit().await?;
-                    tx = self.pool().begin().await?;
-                    let entry = Vormerkung {
-                        email: person.email.clone(),
-                        version: STAFF_VERSION.into(),
-                        text: None,
-                        quelle: actor.channel.into(),
-                        ip: String::new(),
-                        now,
-                    };
-                    let mut with_mail = tag.clone();
-                    with_mail.bestaetigungsmail = true;
-                    let Some(token) = self.vormerken(&with_mail, &entry).await? else {
-                        outcome.eligible -= 1;
-                        outcome.skipped.count(Skip::RecentlyMailed);
-                        continue;
-                    };
-                    enqueue(&mut tx, self.mandant(), person.id, tag.id, &token, now).await?;
                     outcome.queued += 1;
                 }
             }

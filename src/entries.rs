@@ -83,7 +83,7 @@ impl Store {
         .bind(millis(e.at - Duration::days(KEEP_UNLINKED_DAYS)))
         .execute(self.pool())
         .await?;
-        // nl-frei: Systemlauf: hält den Eintrag fest, den der Aufrufer schon geprüft hat
+        // nl-frei: Systemlauf: stores the entry the caller has already checked
         sqlx::query(
             "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, label, form_id, tag_name, entered_at) \
              VALUES (?, (SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = ?), ?, ?, ?, ?, ?, ?)",

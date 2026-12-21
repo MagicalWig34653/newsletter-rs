@@ -2696,8 +2696,8 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
   Info-Mail „Sie sind bereits angemeldet“, siehe die Entscheidung zu Formularen mit Tag am 21.12.). Läuft schon eine Bestätigung
   (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
   bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
-  **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
-  trotzdem raus. **Grund:** Die Tag-Bestätigung gilt dem Tag, nicht dem Newsletter.
+  **Überholt** durch die Entscheidung „Tags haben nie eine eigene Bestätigung“ (21.12., Nachforderung der Abnahme): Es gibt
+  keine Tag-Bestätigung mehr, also auch keine „Ecke“ mit zwei Mails.
 - **Notizen:** `contacts.note` (höchstens 2000 Zeichen), in der Oberfläche auf der Seite der Adresse, im Assistenten über
   `contact` (lesen) und `contact_note_save` (Recht „Kontakte ändern“); jede Änderung steht im Protokoll. Die Person sieht die
   Notiz nie.
@@ -2730,7 +2730,7 @@ Lino 20.12.: „wäre schön wenn man den aufwändigen Formulartest überspringe
 Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 
 - **Freischalten ohne Test:** `way_publish` verlangt den Testeintrag nicht mehr. Der Knopf „Freischalten“ am Formular
-  fragt kurz („Ohne Test freischalten? Eintragungen gehen sofort an alle.“); der Test bleibt ein freiwilliger Weg davor
+  fragt kurz („Sie haben dieses Formular noch nicht getestet. Nach dem Freischalten kann sich jeder über das Formular eintragen …“); der Test bleibt ein freiwilliger Weg davor
   („Erst testen“). Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt (Oberfläche); im Assistenten und in der
   Schnittstelle bleibt der Standard der Test, außer `publish` ist gesetzt. **Grund:** Der Test ist ein Angebot, keine Pflicht.
 - **Schnipsel:** E-Mail-Feld mit Platzhalter und `aria-label` statt sichtbarem Label; die Einwilligung bleibt sichtbarer
@@ -2740,8 +2740,8 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Turnstile laden:** `api.js?render=explicit` wird nur einmal je Seite nachgeladen, und erst beim ersten Fokus im
   Formular; das Widget erscheint nur bei Bedarf (`interaction-only`). **Grund:** Drei Formulare auf einer Seite luden
   dreimal das Skript und drei Widgets, bevor jemand etwas tat.
-- **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
-  sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+- **Mails an die Bestätigten:** *Überholt* (21.12.): Ein Tag hat nie eine eigene Bestätigung, auch nicht bei der Zuordnung
+  durch das Personal (siehe unten).
 
 ## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
 - **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
@@ -2803,6 +2803,41 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   Fehlt die Prüfung, wird die Anmeldung sichtbar abgewiesen. Der Assistent fragt vor dem Abschalten nach.
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
+
+## 2026-12-21 – Tags haben nie eine eigene Bestätigung (Nachforderung der Abnahme f-52a053f2, Karte 2C527233)
+
+Nachforderung der Abnahme: Linos Wunsch 3 („Eine Adresse soll pro Newsletter nur eine Bestätigung bekommen. Also keine
+Bestätigung für ein Tag, auch wenn das durch ein zweites Formular kommt“) und die Entscheidung vom 20.12. 19:18 („Tags
+werden ohne eigene Bestätigung zugewiesen, auch über Formular/SDK“) gelten ohne Ausnahme. Meine frühere Fassung ließ
+Tag-Formulare und die Zuordnung durch das Personal weiter eigene Bestätigungs-Mails schicken; das ist behoben.
+
+- **Formular oder Schnittstelle mit Tag:** Ist die Adresse schon angemeldet (bestätigt), gilt der Tag sofort, und die Info-Mail
+  „Sie sind bereits angemeldet“ sagt es (höchstens eine in 24 Stunden). Alle anderen (unbekannt, noch unbestätigt, früher
+  abgemeldet, bereinigt) werden zum Newsletter angemeldet: **eine** Mail „Bitte bestätigen Sie Ihre Newsletter-Anmeldung“.
+  Der Tag liegt bis dahin still als offene Anfrage (`tag_anmeldungen.offen`) und wird mit demselben Klick gesetzt. Läuft schon
+  eine Bestätigung (auch über ein zweites Formular), geht keine zweite raus (Mindestabstand je Adresse und Newsletter).
+- **Schalter „Bestätigungs-Mail“ am Tag aus:** Die Person wird sofort angemeldet und bekommt den Tag; wer sich früher
+  abgemeldet hat, bestätigt weiterhin per Mail.
+- **Zurückgenommener Tag:** Wer den Tag selbst zurückgenommen hat (Link in einer Mail), bekommt ihn über ein Formular nicht
+  wieder und keine Mail; nur die Verwaltung setzt ihn wieder. **Grund:** Jeder könnte die Adresse in ein Formular tippen, und
+  ein Klick wird für Tags nicht mehr verlangt.
+- **Zuordnung durch das Personal (Oberfläche, Assistent):** Ein Tag gilt immer sofort und schickt nie eine Mail. „Mit
+  Bestätigungs-Mail“ gibt es nur noch beim Newsletter als Ziel; für einen Tag antwortet die Schnittstelle mit 422 und dem
+  Satz, dass ein Tag keine Bestätigung braucht. Der Dialog zeigt für Tags keine Wahl mehr, nur den Hinweis, was protokolliert wird.
+  Für den Assistenten ist der Standard beim Tag „ohne Mail“, beim Newsletter „mit Mail“.
+- **Altbestand:** Bestätigungs-Mails zu Tags, die vor dem Umbau in der Warteschlange standen, werden beim erneuten Senden nur
+  verworfen. Alte Links `/vormerkung/bestaetigen` funktionieren weiter.
+- **Test:** `an_address_gets_one_confirmation_mail_across_forms_and_tags` deckt Wunsch 3 über alle Wege ab: Abonnent mit Tag,
+  wartende Newsletter-Bestätigung, unbekannte Adresse über ein Tag-Formular, zwei Formulare, offene Tag-Anfrage plus
+  Newsletter-Anmeldung, Zuordnung durch das Personal. Dazu `assigning_a_tag_never_sends_a_mail_and_never_waits_for_a_click`.
+- **Wortwahl:** Der Satz „Eintragungen gehen sofort an alle.“ (Freischalten ohne Test) ist ersetzt: „Der Testeintrag war
+  erfolgreich. Nach dem Freischalten kann sich jeder über das Formular eintragen, überall, wo der Code eingebaut ist.“
+- **Adressseite:** Die Herkunft steht nur noch im „Verlauf“ der Adresse; die Karte „Einwilligung“ nennt sie nicht mehr, die
+  Vormerkungen zeigen nur „Eingetragen am …“. Der Verlauf des Objekts heißt „Im Protokoll ansehen“, damit nicht zwei Dinge
+  „Verlauf“ heißen.
+- **Code auf Englisch:** Route `/note`, JSON-Feld `note`, Protokoll-Schlüssel `contact.note`, Bezeichner im Frontend.
+- **Offen:** Keine Migration; alte Tag-Anmeldungen mit offener Bestätigung (`offen = 1`) werden beim Newsletter-Klick der
+  Adresse mitbestätigt, sonst laufen sie nach 7 Tagen ab.
 
 ## 2026-12-21 – Formular-Code nur mit der Prüfung, die an ist (Karte 58A2A8A5)
 

@@ -333,7 +333,7 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         .unwrap();
     let tag = st.tag(tag_id).await.unwrap();
     let r = st
-        .vormerken(
+        .public_entry(
             &tag,
             &newsletter::tags::Vormerkung {
                 email: "carla@example.test".into(),
@@ -346,7 +346,7 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         )
         .await
         .unwrap();
-    assert!(r.is_none());
+    assert!(matches!(r, newsletter::tags::Entry::Nothing));
     assert!(st.contact_by_email("carla@example.test").await.is_err());
     let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tag_anmeldungen")
         .fetch_one(st.pool())

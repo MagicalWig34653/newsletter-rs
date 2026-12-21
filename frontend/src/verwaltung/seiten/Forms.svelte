@@ -370,7 +370,7 @@
       <Dialog.Header>
         <Dialog.Title>„{selected.name}“ freischalten?</Dialog.Title>
         <Dialog.Description>
-          {selected.tested ? 'Der Testeintrag war erfolgreich. ' : 'Ohne Test freischalten? '}Eintragungen gehen sofort an alle. Wo der Code eingebaut ist, kann sich danach jeder eintragen.
+          {selected.tested ? 'Der Testeintrag war erfolgreich. ' : 'Sie haben dieses Formular noch nicht getestet. '}Nach dem Freischalten kann sich jeder über das Formular eintragen, überall, wo der Code eingebaut ist.
         </Dialog.Description>
       </Dialog.Header>
       {#if dialogError}<Alert>{dialogError}</Alert>{/if}
@@ -432,8 +432,8 @@
         <MailSwitch
           id="form-mail"
           bind:enabled={confirmationMail}
-          enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
-          disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
+          enabledHint={tagId ? 'Die Person bestätigt ihre Anmeldung zum Newsletter über einen Link in der Mail. Der Tag wird danach gesetzt, es kommt nur diese eine Mail. Wer schon angemeldet ist, bekommt den Tag ohne Bestätigung.' : 'Die Person bestätigt ihre Anmeldung über einen Link in der Mail.'}
+          disabledHint={tagId ? 'Die Person wird sofort angemeldet und bekommt den Tag. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
         {#if !confirmationMail}
           <Alert art="warnung">
@@ -491,7 +491,7 @@
               </span>
             </div>
             <p id="form-publish-hint" class="m-0 text-xs text-muted-foreground">
-              {publishNow ? 'Eintragungen gehen sofort an alle. Einen Test brauchen Sie nicht.' : 'Das Formular nimmt zuerst nur eine Testadresse an. Frei schalten können Sie es später, mit oder ohne Test.'}
+              {publishNow ? 'Das Formular ist sofort für alle offen. Einen Test brauchen Sie nicht.' : 'Das Formular nimmt zuerst nur eine Testadresse an. Frei schalten können Sie es später, mit oder ohne Test.'}
             </p>
           </div>
         {/if}
