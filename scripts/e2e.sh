@@ -270,7 +270,7 @@ echo "Browser-E2E der Verwalter-Oberfläche …"
 # Erster Verwalter wie auf dem Server: einmaliger Link aus `newsletter benutzer anlegen`.
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$VERWALTER_LINK \
-  SPRUNG_DEBUG=1 DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
+  DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB:-browser} node "$ROOT/e2e/verwaltung.mjs" ||
   { cat "$TMP/app.log"; exit 1; }
 echo "Browser-E2E der Anmeldung mit Passwort …"
 kill "$APP_PID" 2>/dev/null || true
