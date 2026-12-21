@@ -143,7 +143,7 @@ impl Store {
             Option<NaiveDateTime>,
             Option<String>,
         );
-        // nl-frei: campaign level: checked against the mandant in the join
+        // nl-frei: callers check the draft first (`versand_gate` in the administration, `versand_pruefen` in MCP)
         let rows: Vec<ListRow> = sqlx::query_as(
             "SELECT v.id, v.subject, v.body_text, v.body_html, v.blocks, v.edited_at, u.name \
              FROM campaign_versions v JOIN campaigns c ON c.id = v.campaign_id \
@@ -189,7 +189,7 @@ impl Store {
         version: u64,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        // nl-frei: campaign level: checked against the mandant in the join
+        // nl-frei: callers check the draft first (`versand_gate` in the administration, `versand_pruefen` in MCP)
         let row: Option<Content> = sqlx::query_as(
             "SELECT v.subject, v.body_text, v.body_html, v.blocks, v.text_manual FROM campaign_versions v \
              JOIN campaigns c ON c.id = v.campaign_id WHERE v.id = ? AND v.campaign_id = ? AND c.mandant_id = ?",
