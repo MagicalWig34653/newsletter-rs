@@ -747,10 +747,14 @@ async fn jede_route_genau_ein_recht() {
         ohne_zeile.join("\n")
     );
     // The tests named for the routes that cannot change anything here exist.
-    let tests: String = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
-        .unwrap()
-        .filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok())
-        .collect();
+    let tests: String = [
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e_teile"),
+    ]
+    .iter()
+    .flat_map(|dir| std::fs::read_dir(dir).unwrap())
+    .filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok())
+    .collect();
     for (route, test) in OHNE_AENDERUNG_HIER {
         assert!(
             tests.contains(&format!("async fn {test}(")),
@@ -898,6 +902,10 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/people/{id}/setup-link",
+        "access_person_without_mail_gets_a_link_to_hand_over",
+    ),
     (
         "/verwaltung/api/ways/{id}/publish",
         "optin_way_snippet_signup_sets_tag_after_confirmation",
