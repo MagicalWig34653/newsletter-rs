@@ -178,7 +178,8 @@ const STANDARD = {
   ueberschrift: 'Newsletter',
   einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
   knopf: 'Anmelden',
-  angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter. Zur',
+  // No sentence about a welcome mail: it can be switched off ("Mails an Leser").
+  angemeldet: 'Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter.',
 };
 const VEREIN = {
   base: BASE_TEXTE,

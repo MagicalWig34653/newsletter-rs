@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
     ("POST", "/verwaltung/api/anmelden/passwort"),
