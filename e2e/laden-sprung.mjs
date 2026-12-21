@@ -249,7 +249,12 @@ export async function messen(p, BASE, a, breit) {
     const v = vorher[i];
     if (nurWennDa && !nachher) continue;
     if (!v || !nachher) zeilen.push({ name, fehlt: !v ? 'im Platzhalter' : 'im Inhalt' });
-    else zeilen.push({ name, vorher: v, nachher, sprung: Math.max(Math.abs(v.oben - nachher.oben), Math.abs(v.unten - nachher.unten)) });
+    else {
+      const sprung = Math.max(Math.abs(v.oben - nachher.oben), Math.abs(v.unten - nachher.unten));
+      // A jump names the content that caused it, so a failure in the CI font can be read from the log alone.
+      const text = sprung > 2 ? (await p.locator(inhalt).first().innerText()).replace(/\s+/g, ' ').slice(0, 160) : undefined;
+      zeilen.push({ name, vorher: v, nachher, sprung, text });
+    }
   }
   return zeilen;
 }
@@ -260,7 +265,7 @@ export const tabelle = (titel, zeilen) =>
       zeilen.map((z) =>
         z.fehlt
           ? `    ${z.name.padEnd(40)} fehlt ${z.fehlt}`
-          : `    ${z.name.padEnd(40)} ${String(z.vorher.oben).padStart(7)}–${String(z.vorher.unten).padEnd(7)} → ${String(z.nachher.oben).padStart(7)}–${String(z.nachher.unten).padEnd(7)} Sprung ${z.sprung} px`,
+          : `    ${z.name.padEnd(40)} ${String(z.vorher.oben).padStart(7)}–${String(z.vorher.unten).padEnd(7)} → ${String(z.nachher.oben).padStart(7)}–${String(z.nachher.unten).padEnd(7)} Sprung ${z.sprung} px${z.text ? `  [${z.text}]` : ''}`,
       ),
     )
     .join('\n');
