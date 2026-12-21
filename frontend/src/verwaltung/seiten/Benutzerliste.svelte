@@ -11,7 +11,7 @@
   import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
-  // Wer mehrere Kunden hat, muss sehen, für welchen er anlegt.
+  // Wer mehrere Newsletter hat, muss sehen, für welchen er anlegt.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
   // Beispiele für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIELE: Benutzer[] = [0, 1, 2, 3].map((i) => ({
@@ -165,7 +165,7 @@
     <form class="grid gap-4" onsubmit={anlegen} novalidate>
       <Dialog.Header>
         <Dialog.Title>Person {kunde ? `für ${kunde} ` : ''}anlegen</Dialog.Title>
-        <Dialog.Description>{kunde ? `Zugang für den Kunden ${kunde}. ` : ''}Die Person richtet über einen Link selbst ein Passwort oder einen Passkey ein (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
+        <Dialog.Description>{kunde ? `Zugang für den Newsletter ${kunde}. ` : ''}Die Person richtet über einen Link selbst ein Passwort oder einen Passkey ein (Passkey: Fingerabdruck, Gesichtserkennung oder Geräte-PIN).</Dialog.Description>
       </Dialog.Header>
       <Feld id="neu-name" titel="Name" fehler={neuFehler.name}>
         <Input id="neu-name" autocomplete="off" bind:value={neuName} aria-invalid={neuFehler.name ? 'true' : undefined} />

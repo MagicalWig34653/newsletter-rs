@@ -142,13 +142,13 @@ pub(super) async fn manages_all(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie ändern, wer alle Kunden verwaltet.");
+    bestaetigt!(a, s, "Sie ändern, wer alle Newsletter verwaltet.");
     let w: Switch = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
     let by = Some(s.benutzer.id);
     match people::set_manages_all(&st, id, w.on, by, "web", (a.o.clock)()).await {
         Ok(()) => ok(json!({"result": "saved"})),
-        Err(e) => store_fehler("Recht für alle Kunden ändern", e),
+        Err(e) => store_fehler("change right for all newsletters", e),
     }
 }
 
@@ -174,7 +174,7 @@ pub(super) async fn person_change(
     bestaetigt!(
         a,
         s,
-        "Sie ändern, bei welchen Kunden eine Person Zugang hat."
+        "Sie ändern, bei welchen Newslettern eine Person Zugang hat."
     );
     let w: Wish = koerper!(body);
     let (customer, groups) = (w.customer, w.groups);
@@ -264,6 +264,6 @@ pub(super) async fn person_change(
             StatusCode::CONFLICT,
             json!({"fehler": t, "last_customer": true}),
         ),
-        Err(e) => store_fehler("Kunden der Person ändern", e),
+        Err(e) => store_fehler("change newsletters of person", e),
     }
 }

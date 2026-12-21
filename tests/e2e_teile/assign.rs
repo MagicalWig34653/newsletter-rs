@@ -41,16 +41,16 @@ async fn as_assign_recipient_and_person_web_and_assistant() {
     let mut mcp = app.mcp(&[]);
     let mut args = json!({"object_type": "recipient", "names": [reader], "source_customer": "Beispielverein Nord",
         "target_customer": "Standard", "consent_confirmed": true});
-    let (err, text, d) = mcp.werkzeug("customer_assign", args.clone());
+    let (err, text, d) = mcp.werkzeug("assign_to_newsletter", args.clone());
     assert!(!err && d["assigned"] == false, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, text, d) = mcp.werkzeug("customer_assign", args);
+    let (err, text, d) = mcp.werkzeug("assign_to_newsletter", args);
     assert!(!err && d["assigned"] == true, "{text}");
     assert_eq!(app.get(&path).await.status(), 200, "{path}");
 
     // Page per person through the assistant: add a customer, the administration shows it.
     let (err, text, _) = mcp.werkzeug(
-        "person_customers",
+        "person_newsletters",
         json!({"action": "add", "email": chef.email, "customer": "Beispielverein Nord", "groups": ["Verwaltung"]}),
     );
     assert!(!err, "{text}");
@@ -61,7 +61,7 @@ async fn as_assign_recipient_and_person_web_and_assistant() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["email"] == chef.email && p["customers"].as_array().unwrap().len() == 2),
+            .any(|p| p["email"] == chef.email && p["newsletters"].as_array().unwrap().len() == 2),
         "{d}"
     );
     let user = d["people"]
