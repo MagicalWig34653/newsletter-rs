@@ -100,10 +100,20 @@ await dialog().waitFor({ state: 'detached' });
 await chosen(3);
 assert.equal(contacts(), people.length, 'cancelling deletes nothing');
 
-// ---------------------------------------------------------------- No connection: nothing gone, ticks stay
-await p.route('**/verwaltung/api/contacts/delete', (route) => route.abort());
+// ---------------------------------------------------------------- While deleting, then no connection: nothing gone, ticks stay
+let release;
+const held = new Promise((r) => (release = r));
+await p.route('**/verwaltung/api/contacts/delete', async (route) => {
+  await held;
+  await route.abort();
+});
 await button('Löschen', bar()).click();
 await button('3 Empfänger endgültig löschen', dialog()).click();
+const busy = button('Wird gelöscht …', dialog());
+await busy.waitFor();
+assert.ok(await busy.isDisabled(), 'no second click while deleting');
+await images('deleting');
+release();
 await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
 await images('error');
 await button('Abbrechen', dialog()).click();

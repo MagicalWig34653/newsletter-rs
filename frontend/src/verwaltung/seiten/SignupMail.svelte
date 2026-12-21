@@ -3,12 +3,12 @@
   // switched off. Readers get a change only after a test mail of exactly that version and "Übernehmen".
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
-  import { ArrowLeft, Send } from '@lucide/svelte';
+  import { ArrowLeft, History, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { adminRequest as request, href, zeit } from '../api.svelte';
+  import { adminRequest as request, app, href, zeit } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import LoadError from '../Ladefehler.svelte';
@@ -16,7 +16,7 @@
   import Alert from '../Meldung.svelte';
   import Columns from '../Spalten.svelte';
   import Preview from '../Vorschau.svelte';
-  import type { MailDetail, Template } from '../signupMails';
+  import type { MailDetail, Template, Version } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
 
@@ -31,6 +31,12 @@
   let notice = $state<{ kind: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
   let resetOpen = $state(false);
+  /** Someone else saved since this page loaded: their sentence, then „Neu laden“ or „Meine Fassung behalten“. */
+  let conflict = $state<string | null>(null);
+  /** The earlier version to bring back, once asked. */
+  let restoring = $state<Version | null>(null);
+  /** Earlier versions opened to read. */
+  let opened = $state<Record<number, boolean>>({});
   let textArea = $state<HTMLTextAreaElement | null>(null);
 
   /** The version the fields start from: the open change, otherwise what readers get now. */
@@ -61,20 +67,60 @@
   async function act(path: string, payload?: unknown): Promise<MailDetail | null> {
     busy = true;
     fieldErrors = {};
-    const r = await request<MailDetail & { feld?: string }>('POST', path, payload ?? {});
+    const r = await request<MailDetail & { feld?: string; conflict?: boolean }>('POST', path, payload ?? {});
     busy = false;
     if (r.cancelled) return null;
     if (r.status === 200) return r.data;
+    if (r.status === 409 && r.data?.conflict) {
+      conflict = r.error ?? 'Diese Mail wurde inzwischen geändert.';
+      return null;
+    }
     if (r.status === 422 && r.data?.feld) fieldErrors = { [r.data.feld]: r.error ?? 'Bitte prüfen.' };
     else notice = { kind: 'fehler', text: r.error ?? 'Das hat nicht geklappt. Bitte noch einmal versuchen.' };
     return null;
   }
 
-  async function save(): Promise<boolean> {
+  /** Saves the fields; with `keepMine` over a newer change by someone else. */
+  async function save(keepMine = false): Promise<boolean> {
     notice = null;
-    const m = await act(`signup-mails/${mailKey}`, { subject, text, html: html.trim() ? html : null });
+    const m = await act(`signup-mails/${mailKey}`, {
+      subject,
+      text,
+      html: html.trim() ? html : null,
+      revision: keepMine ? null : mail?.revision,
+    });
     if (m) fill(m);
+    if (m && keepMine) notice = { kind: 'ok', text: 'Ihre Fassung ist gespeichert und ersetzt die andere Änderung.' };
     return !!m;
+  }
+
+  async function keepMine() {
+    conflict = null;
+    await save(true);
+  }
+
+  async function reload() {
+    conflict = null;
+    notice = null;
+    await load();
+  }
+
+  async function restore() {
+    const v = restoring;
+    if (!v) return;
+    notice = null;
+    const m = await act(`signup-mails/${mailKey}/restore`, { version: v.id });
+    restoring = null;
+    if (!m) return;
+    fill(m);
+    notice = { kind: 'ok', text: `Die Fassung „${v.subject}“ steht jetzt im Editor. Schicken Sie eine Test-Mail; danach können Sie übernehmen.` };
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /** When a version was in use, in words. */
+  function versionWhen(v: Version): string {
+    if (!v.published_at) return `Nicht übernommene Änderung${v.published_by ? ` von ${v.published_by}` : ''}, ersetzt ${zeit(v.replaced_at)}`;
+    return `Übernommen ${zeit(v.published_at)}${v.published_by ? ` von ${v.published_by}` : ''}, ersetzt ${zeit(v.replaced_at)}`;
   }
 
   async function onSubmit(e: SubmitEvent) {
@@ -130,7 +176,7 @@
   const textHint = $derived(
     mail?.kind === 'welcome'
       ? 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.'
-      : 'Pflicht ist {{confirm_link}} an der Stelle, an der der Link stehen soll. Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.',
+      : 'Pflicht ist der Bestätigungslink: Der Knopf „Bestätigungslink“ unter dem Text setzt ihn an die Stelle, an der Sie schreiben. Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.',
   );
 </script>
 
@@ -157,6 +203,18 @@
       <Alert art="info">Neue Anmeldungen bekommen Ihren eigenen Text{mail.published_at ? ` (übernommen ${zeit(mail.published_at)}${mail.published_by ? ` von ${mail.published_by}` : ''})` : ''}.</Alert>
     {:else}
       <Alert art="info">Neue Anmeldungen bekommen den Standardtext. Ändern Sie ihn hier, wenn Sie möchten.</Alert>
+    {/if}
+    {#if !mail.sent}
+      <Alert art="warnung">
+        Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet. Neue Anmeldungen gelten sofort, {mail.kind === 'welcome' ? 'und auch diese Willkommens-Mail' : 'diese Mail'} geht gerade nicht raus.
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+      </Alert>
+    {/if}
+    {#if mail.missing_legal.length > 0}
+      <Alert art="warnung">
+        Im Fuß der Mail fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+      </Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
@@ -232,7 +290,7 @@
         <p class="m-0 text-sm text-muted-foreground">Die Test-Mail geht an Ihre Adresse und zeigt genau diesen Stand. Erst danach lässt er sich übernehmen.</p>
         <div class="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy || (mail!.state !== 'draft' && !dirty)} onclick={sendTest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
-          <Button type="button" disabled={busy || !canPublish} onclick={publish} aria-describedby="publish-hint">Übernehmen</Button>
+          <Button type="button" class="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={busy || !canPublish} onclick={publish} aria-describedby="publish-hint">Übernehmen</Button>
         </div>
         <p id="publish-hint" class="m-0 text-xs text-muted-foreground">
           {#if canPublish}Neue Anmeldungen bekommen ab dann diesen Text.
@@ -241,6 +299,32 @@
         </p>
         {#if mail!.state !== 'default'}
           <div><Button type="button" variant="ghost" class="px-0 underline underline-offset-2" disabled={busy} onclick={() => (resetOpen = true)}>Zurück auf Standard</Button></div>
+        {/if}
+      </section>
+
+      <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="versions-title">
+        <h2 id="versions-title" class="m-0 flex items-center gap-2 text-base"><History size={16} aria-hidden="true" />Frühere Fassungen</h2>
+        {#if mail!.versions.length === 0}
+          <p class="m-0 text-sm text-muted-foreground">Noch keine. Sobald Sie eine Änderung übernehmen oder auf Standard zurücksetzen, steht die vorige Fassung hier und lässt sich zurückholen.</p>
+        {:else}
+          <p class="m-0 text-sm text-muted-foreground">Zurückholen setzt eine Fassung wieder in den Editor. Leser bekommen sie erst nach Test-Mail und Übernehmen.</p>
+          <ul class="m-0 flex list-none flex-col gap-2 p-0">
+            {#each mail!.versions as v (v.id)}
+              <li class="flex flex-col gap-2 rounded-lg border p-3">
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-sm font-medium break-words">{v.subject}</span>
+                  <span class="text-xs text-muted-foreground">{versionWhen(v)}</span>
+                </div>
+                {#if opened[v.id]}
+                  <pre class="m-0 max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap" aria-label="Text der Fassung">{v.text}</pre>
+                {/if}
+                <div class="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" aria-expanded={!!opened[v.id]} onclick={() => (opened = { ...opened, [v.id]: !opened[v.id] })}>{opened[v.id] ? 'Text ausblenden' : 'Text ansehen'}</Button>
+                  <Button type="button" variant="outline" disabled={busy} onclick={() => (restoring = v)}>Zurückholen</Button>
+                </div>
+              </li>
+            {/each}
+          </ul>
         {/if}
       </section>
     {/snippet}
@@ -260,11 +344,39 @@
     <Dialog.Content>
       <Dialog.Header>
         <Dialog.Title>Zurück auf Standard?</Dialog.Title>
-        <Dialog.Description>Ihr eigener Text fällt weg, eine nicht übernommene Änderung ebenso. Neue Anmeldungen bekommen ab sofort wieder den Standardtext.</Dialog.Description>
+        <Dialog.Description>Neue Anmeldungen bekommen ab sofort wieder den Standardtext. Ihr eigener Text und eine nicht übernommene Änderung bleiben unter „Frühere Fassungen“; dort holen Sie sie zurück.</Dialog.Description>
       </Dialog.Header>
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (resetOpen = false)}>Abbrechen</Button>
         <Button type="button" variant="destructive" disabled={busy} onclick={reset}>Zurück auf Standard</Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+
+  <Dialog.Root open={restoring !== null} onOpenChange={(o) => { if (!o) restoring = null; }}>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>Fassung zurückholen?</Dialog.Title>
+        <Dialog.Description>
+          „{restoring?.subject}“ kommt als Änderung in den Editor. Leser bekommen sie erst nach Test-Mail und Übernehmen.{mail.state === 'draft' ? ' Ihre offene Änderung bleibt unter „Frühere Fassungen“.' : ''}{dirty ? ' Nicht gespeicherte Eingaben gehen verloren.' : ''}
+        </Dialog.Description>
+      </Dialog.Header>
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (restoring = null)}>Abbrechen</Button>
+        <Button type="button" disabled={busy} onclick={restore}>Zurückholen</Button>
+      </Dialog.Footer>
+    </Dialog.Content>
+  </Dialog.Root>
+
+  <Dialog.Root open={conflict !== null} onOpenChange={(o) => { if (!o) conflict = null; }}>
+    <Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>Inzwischen geändert</Dialog.Title>
+        <Dialog.Description>{conflict}</Dialog.Description>
+      </Dialog.Header>
+      <Dialog.Footer>
+        <Button type="button" variant="outline" disabled={busy} onclick={reload}>Neu laden</Button>
+        <Button type="button" disabled={busy} onclick={keepMine}>Meine Fassung behalten</Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>

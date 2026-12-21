@@ -1660,6 +1660,20 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
 
+## 2026-12-21 – Entwurfsansicht nach der Abnahme: Kopf, ungültige Test-Mail, Bilder (Karte 75584588)
+
+- **Entscheidung:** Der Kopf der Entwurfsansicht nennt den Speicherstand einmal. Wer zuletzt gespeichert hat, steht in
+  „Gespeichert … von …“; daneben bleibt nur der Link „Im Protokoll ansehen“ (`ObjectHistory` mit `linkOnly`). Ohne
+  Recht zum Bearbeiten (kein Speicherstand) bleibt „Zuletzt geändert von …“ stehen.
+- **Entscheidung:** Ändert jemand den Entwurf nach einer Test-Mail, springt die Leiste zurück auf „Test-Mail“ und ein
+  Satz sagt warum: „Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken
+  Sie sich eine neue Test-Mail.“ Der Satz gilt nur in der Sitzung, in der geändert wurde, nicht nach dem Neuladen.
+- **Entscheidung:** Die Fußnote der Vorschau („Die Test-Mail vor der Freigabe bleibt Pflicht“) steht nicht bei
+  Personen, die weder testen noch freigeben dürfen.
+- **Entscheidung:** Das Vollbild gibt es auf dem Handy nicht (dort ist der Reiter „Vorschau“ die große Ansicht), also
+  gibt es dazu auch kein Handy-Bild.
+- **Grund:** Befunde M1, M2, N1 und N3 der Abnahme von Bau 2.
+
 ## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
 
 - **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
@@ -2259,6 +2273,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+- **Frühere Fassungen** (Abnahme 21.12.): „Übernehmen“ und „Zurück auf Standard“ legen die bisherige eigene Fassung
+  unter „Frühere Fassungen“ ab, „Zurück auf Standard“ und „Zurückholen“ auch eine offene Änderung; höchstens 30 je
+  Mail. „Zurückholen“ setzt eine Fassung als Änderung in den Editor; Leser bekommen sie erst nach Test-Mail und
+  „Übernehmen“. Dasselbe im Assistenten (`signup_mail_read` listet die Fassungen, `signup_mail_restore`).
+- **Gleichzeitig geändert:** Der Editor schickt beim Speichern den geladenen Stand mit. Hat jemand anderes inzwischen
+  gespeichert, fragt die Seite „Neu laden“ oder „Meine Fassung behalten“; ohne Stand (Assistent) wird gespeichert.
+- **Hinweise im Editor:** Fehlen Impressum oder Datenschutzerklärung in den Einstellungen, sagt der Editor, was im Fuß
+  fehlt. Ist die Bestätigungs-Mail des Newsletters aus, steht dort und in der Liste „geht gerade nicht raus“. Der
+  Schalter „Bestätigungs-Mail“ in den Einstellungen verlinkt auf den Text der Mail.
+- **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
+  nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
 
 ## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
 

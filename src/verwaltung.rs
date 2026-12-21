@@ -197,6 +197,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(signup_mails::reset),
         )
         .route(
+            "/verwaltung/api/signup-mails/{key}/restore",
+            post(signup_mails::restore),
+        )
+        .route(
             "/verwaltung/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
@@ -4619,9 +4623,18 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             Ok(v) => v,
             Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
         };
+    // The switch "Bestätigungs-Mail" belongs to the standard newsletter; the page links to the text of its mail.
+    let confirm_mail = match o.store.fuer(s.mandant).newsletter_liste().await {
+        Ok(l) => l
+            .iter()
+            .find(|n| n.standard == 1)
+            .map(|n| crate::signup_mails::service::key(n.id, crate::signup_mails::Kind::Confirm)),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "bestaetigungsmail": bestaetigungsmail,
+        "confirm_mail": confirm_mail,
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
