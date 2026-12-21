@@ -160,7 +160,12 @@ await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beg
 const audience = p.getByRole('group', { name: 'Empfänger' });
 await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
 await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
-// The preview has loaded: the footer is the newsletter's.
+// The preview has loaded: the footer is the newsletter's. The mail editor shows the preview beside „HTML“ on the
+// computer and behind „Vorschau“ below 1280 px; its text view carries the footer as page text.
+const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+await art('Vorschau').or(art('HTML')).first().waitFor();
+await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
 await shoot('send-choose-tag', audience);
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();

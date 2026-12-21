@@ -1716,7 +1716,7 @@ pub async fn send_test(
 ) -> Result<(Campaign, u64), String> {
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
-    let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    let mut c = store.campaign(id).await.map_err(|e| e.to_string())?;
     // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
     // A paused send can be changed and then needs a new test mail, too.
     let paused = c.status == "paused";
@@ -1726,6 +1726,31 @@ pub async fn send_test(
              Versände; für einen neuen Newsletter einen neuen Entwurf anlegen.",
             zustand(&c.status)
         ));
+    }
+    // A mail from blocks is built again with what "Medien" holds now: a description or image changed there since
+    // the draft was saved shows in the test mail, and the approval code then belongs to that mail.
+    if let Some((blocks, ctx, text_manual)) = store
+        .campaign_block_context(id, &s.public_url)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        crate::mail_blocks::validate(&blocks, &ctx)?;
+        if let Some(m) = crate::mail_blocks::missing_description_message(&blocks, &ctx) {
+            return Err(m);
+        }
+        let html = crate::mail_blocks::render_html(&blocks, &ctx);
+        let text = if text_manual {
+            c.body_text.clone()
+        } else {
+            crate::mail_blocks::render_text(&blocks)
+        };
+        if c.body_html.as_deref() != Some(html.as_str()) || c.body_text != text {
+            store
+                .update_campaign(id, &c.subject, &text, Some(&html))
+                .await
+                .map_err(|e| e.to_string())?;
+            c = store.campaign(id).await.map_err(|e| e.to_string())?;
+        }
     }
     // For a paused send: how many still wait for it.
     let empfaenger = if paused {
@@ -1772,6 +1797,10 @@ pub async fn send_test(
         &basis,
         &crate::mailer::Legal::of(&kunde),
     );
+    m.inline =
+        crate::mail_blocks::inline_images(store.pool(), c.mandant_id, c.body_html.as_deref())
+            .await
+            .map_err(|e| e.to_string())?;
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
@@ -2098,6 +2127,11 @@ async fn pass(
     // What each customer may send through (every server, its own marked); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
+    // Images sent inside the mail, read once per campaign version.
+    let mut inline: std::collections::HashMap<
+        (u64, Option<NaiveDateTime>),
+        Vec<crate::mailer::InlineImage>,
+    > = Default::default();
     for customer in crate::mandanten::liste(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
@@ -2301,7 +2335,7 @@ async fn pass(
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);
         let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
-        let mail = crate::mailer::campaign_mail(
+        let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
@@ -2309,6 +2343,19 @@ async fn pass(
             &basis,
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
+        mail.inline = match inline.get(&(cid, changed_at)) {
+            Some(i) => i.clone(),
+            None => {
+                let i = crate::mail_blocks::inline_images(
+                    pool,
+                    campaign.mandant_id,
+                    campaign.body_html.as_deref(),
+                )
+                .await?;
+                inline.insert((cid, changed_at), i.clone());
+                i
+            }
+        };
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {

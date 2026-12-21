@@ -27,7 +27,6 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
-    ownPreview = false,
   }: {
     blocks: Block[] | null;
     html: string;
@@ -50,8 +49,6 @@
     htmlError?: string | null;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
     emptyNote?: string | null;
-    /** True where the page has no preview column of its own (the draft with blocks): the "Vorschau" tab stays on wide screens. */
-    ownPreview?: boolean;
   } = $props();
 
   type Mode = 'design' | 'text' | 'html' | 'preview';
@@ -266,6 +263,10 @@
   $effect(() => {
     if (!modes.some((m) => m.id === mode)) mode = modes[0].id;
   });
+  // A refused HTML shows its field with the message, wherever the person was.
+  $effect(() => {
+    if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
+  });
   const tab = 'inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
@@ -277,7 +278,7 @@
   <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
-        <button type="button" class="{tab} {m.id === 'preview' && editable && !ownPreview ? 'xl:hidden' : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
       {/each}
     </div>
     {#if editable}
@@ -322,7 +323,8 @@
         {/if}
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
+      <!-- Sticky beside the tools: long block settings scroll, the mail with the block being set stays in view. -->
+      <div class="mail-stage min-w-0 rounded-xl lg:sticky lg:top-0 lg:self-start border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
