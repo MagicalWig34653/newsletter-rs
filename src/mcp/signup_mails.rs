@@ -31,10 +31,15 @@ impl Server {
         Ok((self.newsletter_waehlen(u, a).await?, kind))
     }
 
-    pub(super) async fn signup_mails(&self, u: &Umfang) -> Ergebnis {
+    pub(super) async fn signup_mails(&self, a: &Value, u: &Umfang) -> Ergebnis {
         let n = self.signup_newsletters(u).await?;
         let ctx = self.signup_ctx(&n);
-        let l = service::list(&ctx).await.map_err(|e| e.to_string())?;
+        let mut l = service::list(&ctx).await.map_err(|e| e.to_string())?;
+        // Optional: only one newsletter, chosen like everywhere else.
+        if a.get("newsletter").is_some_and(|v| !v.is_null()) {
+            let only = self.newsletter_waehlen(u, a).await?;
+            l.retain(|m| m["newsletter_id"].as_u64() == Some(only));
+        }
         let lines: Vec<String> = l
             .iter()
             .map(|m| {
@@ -305,7 +310,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_mails", "title": "Anmelde-Mails auflisten",
             "description": "Bestätigungs- und Willkommens-Mail je Newsletter, mit Stand (Standardtext, eigener Text, \
                             Änderung offen). Tags haben keine eigenen Mails.",
-            "inputSchema": {"type": "object", "properties": {"kunde": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe alle"}, "kunde": customer}},
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Anmelde-Mail lesen",
             "description": "Eine Anmelde-Mail: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
