@@ -175,6 +175,31 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
+        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route(
+            "/verwaltung/api/signup-mails/{key}",
+            get(signup_mails::read).post(signup_mails::save),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/preview",
+            post(signup_mails::preview),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/test",
+            post(signup_mails::test),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/publish",
+            post(signup_mails::publish),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/reset",
+            post(signup_mails::reset),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/enabled",
+            post(signup_mails::enabled),
+        )
         .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
         .route("/verwaltung/api/ways/{id}", post(ways::update))
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
@@ -247,6 +272,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/audit-log", get(audit_log))
+        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
+        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -638,6 +665,7 @@ mod customers;
 mod link_address;
 mod media;
 mod people;
+mod signup_mails;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -2423,6 +2451,16 @@ async fn empfaenger_anlegen(
             }
         }
     }
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &newsletter,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = if grund.is_some() {
         None
     } else {
@@ -2434,7 +2472,7 @@ async fn empfaenger_anlegen(
             email,
             bestaetigung_frage(
                 &ms,
-                newsletter.liste(),
+                betreff.clone(),
                 &email,
                 &BestFall::Anmeldung {
                     vorhanden: vorhanden.map(|v| v.1)
@@ -2452,12 +2490,15 @@ async fn empfaenger_anlegen(
     let token = tokens.pop();
     let gesendet = token.is_some();
     if let Some((_, tok)) = token {
-        let mail = crate::mailer::confirm_mail(
+        let mail = crate::signup_mails::newsletter_confirm(
+            &st,
+            &kunde,
+            &newsletter,
             &ms.absender_name,
-            newsletter.liste(),
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
-        );
+        )
+        .await;
         if let Some(k) = klick {
             k.fertig();
         }
@@ -2506,7 +2547,7 @@ enum BestFall {
 /// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
 fn bestaetigung_frage(
     ms: &crate::mailserver::Mailserver,
-    liste: Option<&str>,
+    betreff: String,
     an: &str,
     fall: &BestFall,
 ) -> MailFrage {
@@ -2543,7 +2584,7 @@ fn bestaetigung_frage(
         was: "Bestätigungs-Mail",
         inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
         an: an.to_string(),
-        betreff: crate::mailer::confirm_mail(&ms.absender_name, liste, an, "").subject,
+        betreff,
         absender: MailFrage::absender_von(ms),
         gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
         hinweis: Some(hinweis),
@@ -2596,6 +2637,18 @@ async fn empfaenger_adresse(
         return keine_adresse();
     };
     let ms = standard_ms!(a, s.mandant);
+    // Read before the change: if that fails, no change is left without a mail. A changed address belongs to no
+    // newsletter; the standard newsletter's confirmation mail applies.
+    let st = a.o.store.fuer(s.mandant);
+    let kunde = match st.kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let standard = match st.newsletter_liste().await.map(|l| l.into_iter().next()) {
+        Ok(Some(n)) => n,
+        Ok(None) => return failure("Newsletter lesen", "kein Newsletter"),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     // Verwerfen und abgelehnte Adressen schicken keine Mail: keine Rückfrage, der Server antwortet gleich.
     let fall = match a.o.store.fuer(s.mandant).adresse_fall(id, &email).await {
         Ok(f) => f,
@@ -2606,6 +2659,16 @@ async fn empfaenger_adresse(
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
         crate::store::AdressFall::Wechsel { alt } => Some(BestFall::Wechsel { alt }),
     };
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = match best {
         Some(b) => Some(mail_frage!(
             a,
@@ -2613,7 +2676,7 @@ async fn empfaenger_adresse(
             h,
             "empfaenger-adresse",
             format!("{id}:{email}"),
-            bestaetigung_frage(&ms, None, &email, &b)
+            bestaetigung_frage(&ms, betreff.clone(), &email, &b)
         )),
         None => {
             // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
@@ -2628,11 +2691,6 @@ async fn empfaenger_adresse(
             }
             None
         }
-    };
-    // Vor der Änderung gelesen: Scheitert das, bleibt kein Wechsel ohne Mail zurück.
-    let kunde = match a.o.store.fuer(s.mandant).kunde().await {
-        Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
     };
     let token = match a
         .o
@@ -2658,12 +2716,15 @@ async fn empfaenger_adresse(
         .await;
         return ok(json!({"ergebnis": "verworfen"}));
     };
-    let mail = crate::mailer::confirm_mail(
+    let mail = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
         &ms.absender_name,
-        None,
         &email,
         &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
-    );
+    )
+    .await;
     if let Some(k) = klick {
         k.fertig();
     }
@@ -3066,8 +3127,11 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     if c.subject.trim().is_empty() {
         c.subject = "(ohne Betreff)".into();
     }
-    let basis = match st.kunde().await {
-        Ok(k) => k.basis(&a.o.versand.public_url),
+    let (basis, legal) = match st.kunde().await {
+        Ok(k) => (
+            k.basis(&a.o.versand.public_url),
+            crate::mailer::Legal::of(&k),
+        ),
         Err(e) => return store_fehler("Kunde lesen", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
@@ -3104,7 +3168,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(v) => v,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis);
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
@@ -4159,6 +4223,111 @@ async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Que
     }
 }
 
+/// The filter of the page for the export and the last change: the same checks as the log itself.
+fn audit_filter(q: crate::audit::Query) -> Result<crate::audit::Filter, Response> {
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => {
+                return Err(fehler(
+                    StatusCode::BAD_REQUEST,
+                    "Diese Person gibt es nicht.",
+                ));
+            }
+        },
+        None => None,
+    };
+    let mut filter = q
+        .filter()
+        .map_err(|e| fehler(StatusCode::BAD_REQUEST, &e))?;
+    filter.person = person;
+    Ok(filter)
+}
+
+/// The log as a CSV file: the same filters and the same right as looking at it, the words of the page, no addresses.
+async fn audit_log_export(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    if let Some(m) = q.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(e) => e,
+        Err(e) => return store_fehler("Protokoll exportieren", e),
+    };
+    let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
+    for e in &entries {
+        let at =
+            e.at.with_timezone(&chrono_tz::Europe::Berlin)
+                .format("%Y-%m-%d %H:%M");
+        let object = match &e.object {
+            None => String::new(),
+            Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),
+            Some(o) if o.kind == "contact" => "Empfänger".into(),
+            Some(o) => format!(
+                "{} {}",
+                e.object_kind,
+                o.label.as_deref().unwrap_or_default()
+            ),
+        };
+        let fields = [
+            at.to_string(),
+            e.who.clone(),
+            e.area.to_string(),
+            e.text.clone(),
+            object,
+            e.details.clone(),
+        ];
+        out.push_str(&fields.map(|f| csv_feld(&f)).join(";"));
+        out.push('\n');
+    }
+    let mut r = out.into_response();
+    let hd = r.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    hd.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"protokoll.csv\""),
+    );
+    hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; an empty object if the log knows nothing.
+async fn audit_log_last(
+    State(a): St,
+    h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let mut filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    if filter.object.is_none() {
+        return fehler(StatusCode::BAD_REQUEST, "Bitte ein Objekt angeben.");
+    }
+    filter.limit = Some(1);
+    let st = a.o.store.fuer(s.mandant);
+    match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(p) => ok(p.entries.first().map_or(
+            json!({}),
+            |e| json!({"who": e.who, "at": e.at, "text": e.text}),
+        )),
+        Err(e) => store_fehler("Protokoll lesen", e),
+    }
+}
+
 fn rechte_liste() -> Vec<Value> {
     benutzer::rechte_namen(None)
 }
@@ -4526,11 +4695,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("Newsletter anlegen", e),
     }
 }
 
@@ -4544,12 +4713,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("Newsletter umbenennen", e),
     }
 }
 

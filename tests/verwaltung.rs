@@ -502,7 +502,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     // Zwei Tags: eines zum Ändern und Setzen, eines zum Löschen.
-    let neuer_tag = |name: &str| newsletter::tags::eingabe(name, "", "").unwrap();
+    let neuer_tag = |name: &str| newsletter::tags::eingabe(name).unwrap();
     let tag = e.st.tag_anlegen(&neuer_tag("Kurs"), None).await.unwrap();
     let tag2 = e.st.tag_anlegen(&neuer_tag("Weg"), None).await.unwrap();
     // Two opt-in ways on the first tag: one to change, one to delete.
@@ -611,6 +611,9 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/audit-log/export", 0, "benutzer.verwalten", leer.clone(), OK),
+        // Without an object there is nothing to ask for: the right was checked first.
+        ("GET", "/verwaltung/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
         ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
@@ -622,6 +625,15 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/gruppen/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "beschreibung": "Neu"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
+        ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/preview", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
@@ -688,7 +700,14 @@ async fn jede_route_genau_ein_recht() {
     let mut falsch = vec![];
     let mut ohne_zeile: Vec<String> = vec![];
     for (i, (m, p, id, recht, body, soll)) in routen.into_iter().enumerate() {
-        let pfad = p.replace("{id}", &id.to_string());
+        let kind = if p.ends_with("/enabled") {
+            "welcome"
+        } else {
+            "confirm"
+        };
+        let pfad = p
+            .replace("{id}", &id.to_string())
+            .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()
             .map(|(r, _)| *r)
@@ -788,6 +807,36 @@ async fn eine_zeile(e: &Env, seit: i64, action: &str, was: &str) -> String {
     assert_eq!(z.len(), 1, "{was}: {z:?}");
     assert_eq!(z[0].0, action, "{was}: {z:?}");
     z[0].1.clone()
+}
+
+/// Retention: the nightly run deletes log entries older than two years and keeps younger ones.
+#[tokio::test]
+async fn audit_entries_older_than_two_years_are_deleted() {
+    let e = env().await;
+    let now = e.t();
+    let at = |days: i64| now - Duration::days(days);
+    for (days, details) in [(731, "old"), (729, "young")] {
+        newsletter::benutzer::protokollieren(
+            e.st.pool(),
+            1,
+            None,
+            "web",
+            "tag.anlegen",
+            ("tag", None),
+            details,
+            at(days),
+        )
+        .await
+        .unwrap();
+    }
+    let deleted = newsletter::audit::purge(e.st.pool(), now).await.unwrap();
+    assert_eq!(deleted, 1);
+    let left: Vec<String> =
+        sqlx::query_scalar("SELECT details FROM audit_log WHERE details IN ('old', 'young')")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, ["young"]);
 }
 
 /// Audit rule for the routes of the own account, the login and the operator: each action of a person writes exactly one
@@ -900,6 +949,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/signup-mails/{key}/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2449,7 +2499,7 @@ fn erwartete_mail(c: &newsletter::versand::Campaign) -> Mail {
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC)
+    newsletter::mailer::campaign_mail("Beispielpraxis", None, c, &k, PUBLIC, &Default::default())
 }
 
 #[tokio::test]

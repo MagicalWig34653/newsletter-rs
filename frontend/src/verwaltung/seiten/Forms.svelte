@@ -8,6 +8,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { adminRequest as request, hasPermission, href } from '../api.svelte';
   import PageHeader from '../Kopf.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Field from '../Feld.svelte';
   import Assign from '../Assign.svelte';
   import LoadError from '../Ladefehler.svelte';
@@ -258,10 +259,6 @@
     subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Kunden.',
     website: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine Seite Ihrer Website. Abmeldelinks laufen weiter über den Standard des Kunden.',
   };
-
-  function mailLink(way: Way) {
-    return way.tag_id ? href(`/tags?mail=${way.tag_id}`) : href('/einstellungen');
-  }
 </script>
 
 <PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
@@ -394,6 +391,7 @@
         <Dialog.Header>
           <Dialog.Title>{step === 'create' ? 'Neues Formular' : 'Formular bearbeiten'}</Dialog.Title>
         </Dialog.Header>
+        {#if step !== 'create' && selected}<p class="m-0 text-sm"><ObjectHistory type="form" id={selected.id} back="/formulare" backLabel="zu den Formularen" /></p>{/if}
         <Field id="form-name" label="Name" hint="Nur für Sie. Er erscheint als Herkunft beim Eintrag." error={fieldErrors.name}>
           <Input id="form-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={fieldErrors.name ? 'true' : undefined} aria-describedby={fieldErrors.name ? 'form-name-hinweis form-name-fehler' : 'form-name-hinweis'} />
         </Field>
@@ -435,9 +433,6 @@
           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
           disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
-        {#if selected && tagId === (selected.tag_id ?? 0)}
-          <a class="w-fit text-sm underline underline-offset-2" href={mailLink(selected)}>Bestätigungs-Mail bearbeiten</a>
-        {/if}
         <div class="flex flex-col gap-1.5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>

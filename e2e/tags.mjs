@@ -90,7 +90,6 @@ const FORM_HINTS = {
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
-  'forms-mail-edit': 'Hier prüfen: Betreff und Text der Bestätigungs-Mail lassen sich hier ändern.',
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
   'forms-delivered-mail': 'Hier prüfen: Bestätigungs-Mail eines Formulars. Der Link zum Bestätigen führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
@@ -144,7 +143,7 @@ async function bilder(p, name) {
       if (name === 'forms-delivered-mail') {
         await p.evaluate((theme) => localStorage.setItem('theme', theme), scheme);
         await p.reload();
-        await p.getByText('Ihr Eintrag zum Kartenverkauf', { exact: true })
+        await p.getByText('Bitte bestätigen: Kartenverkauf', { exact: true })
           .filter({ visible: true }).first().waitFor();
       }
       await hint(p, name);
@@ -246,7 +245,9 @@ await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
-await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').fill('Bitte bestätigen: {{tag}} bei {{kunde}}');
+// Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.
+assert.equal(await dialog(p).getByLabel(/Betreff|Text der/).count(), 0);
+assert.doesNotMatch(await dialog(p).innerText(), /vormerk/i);
 await dialog(p).getByRole('button', { name: 'Speichern' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
@@ -453,7 +454,6 @@ async function ausschnitt(seite, ziel, name) {
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
 assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').waitFor();
 await ausschnitt(p, dialog(p), 'mail-tag-an');
 await schalter(dialog(p)).focus();
 await p.keyboard.press('Space');
@@ -597,16 +597,14 @@ await bilder(p, 'forms-domain-code');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 
+// The form's confirmation mail is the tag's fixed standard text: no editor behind the form (Lino 20.12.).
 await formRow(domainName).getByRole('button', { name: /bearbeiten/i }).click();
-await editor.getByRole('link', { name: 'Bestätigungs-Mail bearbeiten' }).click();
-await editor.getByRole('heading', { name: 'Bestätigungs-Mail bearbeiten' }).waitFor();
-const subject = 'Ihr Eintrag zum Kartenverkauf';
-const mailText = 'Danke für Ihr Interesse. Bitte bestätigen Sie Ihre Vormerkung für den Kartenverkauf.';
-await editor.getByLabel('Betreff der Bestätigungs-Mail').fill(subject);
-await editor.getByLabel('Text der Bestätigungs-Mail').fill(mailText);
-await bilder(p, 'forms-mail-edit');
-await editor.getByRole('button', { name: 'Speichern' }).click();
-await h1(p, 'Formulare');
+await editor.getByLabel('Name', { exact: true }).waitFor();
+assert.equal(await editor.getByRole('link', { name: /Bestätigungs-Mail bearbeiten/ }).count(), 0);
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+const subject = 'Bitte bestätigen: Kartenverkauf';
+const mailText = 'Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“.';
 
 const testEmail = 'kartenverkauf-test@example.test';
 await openForm(domainName);

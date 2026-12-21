@@ -364,7 +364,7 @@ async fn editability_tag_form_recipient_and_mail_server_stay_editable() {
     app.ok_post(
         &chef,
         &format!("tags/{tag}"),
-        json!({"name": "Herbstkurs", "mail_betreff": "Bitte bestätigen", "mail_text": "Ein Klick genügt."}),
+        json!({"name": "Herbstkurs", "bestaetigungsmail": true}),
     )
     .await;
     let (_, v) = app.v_get(&chef, "ways").await;

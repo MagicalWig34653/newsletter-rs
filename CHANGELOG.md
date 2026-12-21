@@ -6,6 +6,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
+  ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
+  Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
+  zwei Jahre sind, werden täglich gelöscht.
 - Ein Formular braucht keinen Tag mehr: „Kein Tag – nur zum Newsletter anmelden“ meldet Besucher direkt zum Newsletter an.
 - Bei jeder Adresse zeigt der Verlauf, über welchen Weg sie kam (Formular mit Namen, Anmeldeseite, Website, Import, von
   Hand). Ein zweites Formular erscheint als eigene Zeile.
@@ -36,6 +40,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
 - Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
   GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+- Die Seite „Newsletter“ (früher „Kunden“) heißt in Menü, Überschrift, Knöpfen und Meldungen einheitlich Newsletter;
+  ebenso die Titel der Assistenten-Werkzeuge zum Anlegen, Umbenennen, Stilllegen und Löschen.
+- Das Fenster „Endgültig löschen“ bei einem schon stillgelegten Newsletter bietet kein „Stilllegen“ mehr an,
+  sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ## [0.17.0] – 2026-12-20
 

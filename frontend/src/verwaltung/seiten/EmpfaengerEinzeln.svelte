@@ -11,6 +11,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import ObjectHistory from '../ObjectHistory.svelte';
   import Status from '../Status.svelte';
   import TagMarke from '../TagMarke.svelte';
   import TagAssignDialog from '../TagAssignDialog.svelte';
@@ -326,6 +327,7 @@
     {/if}
     <section class="rounded-xl border p-5" aria-labelledby="verlauf">
       <h2 id="verlauf" class="text-base">Verlauf</h2>
+      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/empfaenger/${k.id}`} backLabel="zum Empfänger" /></p>
       {#if verlauf.length === 0}
         <p class="text-sm text-muted-foreground">Noch keine Einträge.</p>
       {:else}

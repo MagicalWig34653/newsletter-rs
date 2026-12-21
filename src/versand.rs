@@ -1406,11 +1406,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let basis = store
-        .kunde()
-        .await
-        .map_err(|e| e.to_string())?
-        .basis(&s.public_url);
+    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
+    let basis = kunde.basis(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1443,6 +1440,7 @@ pub async fn send_test(
         &crate::media::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
+        &crate::mailer::Legal::of(&kunde),
     );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
@@ -1530,6 +1528,7 @@ pub fn vorschau_mail(
     liste: Option<&str>,
     c: &Campaign,
     basis: &str,
+    legal: &crate::mailer::Legal,
 ) -> crate::mailer::Mail {
     let platzhalter = Contact {
         id: 0,
@@ -1546,7 +1545,7 @@ pub fn vorschau_mail(
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis)
+    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis, legal)
 }
 
 /// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
@@ -1952,15 +1951,15 @@ async fn pass(
             }
         }
         let ms = &newsletter.absender(&chosen);
-        let basis = kunden
-            .get(&campaign.mandant_id)
-            .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let kunde = kunden.get(&campaign.mandant_id);
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
         let mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
+            &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
@@ -2080,6 +2079,8 @@ pub fn spawn(
     tokio::spawn(async move {
         // The same background run tidies the media once an hour.
         let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
+        // Das Protokoll behält zwei Jahre; einmal am Tag werden ältere Einträge gelöscht.
+        let mut protokoll_bereinigt = DateTime::<Utc>::MIN_UTC;
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
@@ -2092,6 +2093,16 @@ pub fn spawn(
                 }
                 if let Err(e) = store.purge_previous_media(jetzt).await {
                     tracing::error!("dropping previous media versions: {e}");
+                }
+            }
+            if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {
+                protokoll_bereinigt = jetzt;
+                match crate::audit::purge(store.pool(), jetzt).await {
+                    Ok(n) if n > 0 => {
+                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;

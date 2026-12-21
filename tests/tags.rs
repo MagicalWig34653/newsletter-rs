@@ -311,7 +311,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
-               "mail_betreff": null, "mail_text": null, "anzahl": 0, "bestaetigungsmail": true})
+               "anzahl": 0, "bestaetigungsmail": true})
     );
     let r = e
         .post(
@@ -343,10 +343,25 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
+    // The mail text moved to the page "Anmelde-Mails" (card DD603CB1).
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/tags/{id}"),
+            json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("Anmelde-Mails")
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}"),
-        json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}", "mail_text": ""}),
+        json!({"name": "Karten", "mail_betreff": null, "mail_text": ""}),
     )
     .await
     .ok();
@@ -363,12 +378,13 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         t["kennung"], "kartenverkauf-fuer-oeffnung",
         "Kennung bleibt"
     );
-    assert_eq!(t["mail_betreff"], "Ihr Eintrag {{tag}}");
-    assert_eq!(t["mail_text"], Value::Null);
 
     e.eingetragen("leser@example.test", "kartenverkauf-fuer-oeffnung")
         .await;
-    assert_eq!(e.sent().await.last().unwrap().subject, "Ihr Eintrag Karten");
+    assert_eq!(
+        e.sent().await.last().unwrap().subject,
+        "Bitte bestätigen: Karten"
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}/loeschen"),
@@ -1022,7 +1038,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         .mcp(
             None,
             "tag_speichern",
-            json!({"tag": "kartenverkauf", "name": "Karten", "mail_betreff": "Hallo {{tag}}"}),
+            json!({"tag": "kartenverkauf", "name": "Karten"}),
         )
         .await;
     assert!(!err, "{text}");

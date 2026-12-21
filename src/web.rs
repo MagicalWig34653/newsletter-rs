@@ -278,6 +278,11 @@ pub fn router(o: Options) -> Router {
         .route("/anmelden", get(spa))
         .route("/anmelden/{newsletter}", get(newsletter_spa))
         .route("/bestaetigen", get(spa))
+        .route(
+            crate::signup_mails::TEST_PAGE,
+            get(crate::signup_mails::test_page),
+        )
+        .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
@@ -1331,11 +1336,8 @@ async fn signup_and_mail(
         return Ok(());
     }
     let abos: Vec<(u64, String)> = wahl.iter().map(|(n, v)| (n.id, v.clone())).collect();
-    let (stored, tokens) =
-        a.o.store
-            .fuer(kunde.id)
-            .signup_abos(&input, &abos, immediate)
-            .await?;
+    let st = a.o.store.fuer(kunde.id);
+    let (stored, tokens) = st.signup_abos(&input, &abos, immediate).await?;
     // Bereits angemeldet: keine Mail, aber dieselbe Antwort. Die Mails gehen im Hintergrund raus,
     // immer an die gespeicherte Adresse des Kontakts.
     if !tokens.is_empty()
@@ -1346,12 +1348,15 @@ async fn signup_and_mail(
                 continue;
             };
             let ms = n.absender(&ms);
-            let mail = mailer::confirm_mail(
+            let mail = crate::signup_mails::newsletter_confirm(
+                &st,
+                kunde,
+                n,
                 &ms.absender_name,
-                n.liste(),
                 &stored,
                 &links::confirm_link(&kunde.confirm_basis(&a.o.public_url, form_base), &token),
-            );
+            )
+            .await;
             a.outbox.send("Bestätigungs-Mail", ms, mail);
         }
     }
@@ -1714,7 +1719,7 @@ async fn store_interest(
             &kunde.basis(&a.o.public_url),
             &token,
         );
-        let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
+        let mail = crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
         a.outbox.send("Interest confirmation email", ms, mail);
     }
     Ok(!tag.bestaetigungsmail)
@@ -2240,15 +2245,33 @@ async fn welcome(
         .map_or_else(|| kunde.texte(), |n| n.texte(&kunde))
         .topic;
     let liste = nl.as_ref().and_then(Newsletter::liste);
-    if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
-        let ms = nl.as_ref().map_or_else(|| ms.clone(), |n| n.absender(&ms));
-        let mail = mailer::welcome_mail(
+    // Without a newsletter (a changed address) the standard newsletter's welcome mail applies.
+    let st = a.o.store.fuer(kunde.id);
+    let wahl = match &nl {
+        Some(n) => Some(n.clone()),
+        None => st
+            .newsletter_liste()
+            .await
+            .ok()
+            .and_then(|l| l.into_iter().next()),
+    };
+    if let Some(n) = wahl
+        && let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await
+    {
+        let ms = n.absender(&ms);
+        let Some(mail) = crate::signup_mails::newsletter_welcome(
+            &st,
+            &kunde,
+            &n,
             &ms.absender_name,
-            liste,
             &thema,
             c,
             &kunde.basis(&a.o.public_url),
-        );
+        )
+        .await
+        else {
+            return Ok((liste.map(str::to_string), thema));
+        };
         match tokio::time::timeout(
             std::time::Duration::from_secs(30),
             a.o.mailer.send(&ms, mail),
