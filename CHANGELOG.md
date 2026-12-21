@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Entwurfsansicht: Ändert man den Entwurf nach der Test-Mail, steht dabei, dass der bisherige Code nicht mehr gilt und
+  eine neue Test-Mail nötig ist. Im Kopf steht der Speicherstand nur noch einmal (daneben „Im Protokoll ansehen“).
 - Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
   Dialog nennt die Anzahl und die Adressen und erklärt den Unterschied zum Abmelden. Gelöscht werden die Adresse mit
   Abos, Tags, Verlauf, Einwilligungsnachweis, offenen Bestätigungen und Vormerkungen; Berichte behalten nur Zahlen,
@@ -45,6 +47,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
+- Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
+  wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
+  Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
+  Tag-Auswahl schließt Escape zuerst die Vorschlagsliste. Alte Links mit „zustellbar“ zeigen „Zustellbarkeit: …“.
 - Cloudflare Turnstile: Site Key und Secret Key gehören zum Formular und stehen im Formular-Dialog untereinander,
   benannt wie in Cloudflare. Das Feld „Turnstile-Geheimnis“ in den Einstellungen entfällt; ein dort gespeicherter Wert
   wird beim Update in jedes Formular mit Sicherheitsprüfung übernommen. `optin_way_save` kennt `turnstile_secret_key`,
