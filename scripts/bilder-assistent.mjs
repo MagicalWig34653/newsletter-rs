@@ -21,22 +21,13 @@ const port = await new Promise((r) => {
 const BASE = `http://127.0.0.1:${port}`;
 const PRUEFER = 'pruefer@example.test';
 const RUECKMELDUNG = 'rueckmeldung@example.test';
-const [smtpHost, smtpPort] = SMTP_ADDR.split(':');
 const env = {
   PATH: process.env.PATH,
   DATABASE_URL: DB_URL,
-  // Fester Testschlüssel; SMTP_* legen beim ersten Start den Mailserver an (einmalige Übernahme).
+  // Fester Testschlüssel; Mailserver, Absender und Adressen legt `e2e-seed` in die Datenbank (siehe unten).
   NEWSLETTER_ENCRYPTION_KEY: Buffer.from('0123456789abcdef'.repeat(2)).toString('base64'),
   NEWSLETTER_LISTEN: `127.0.0.1:${port}`,
   NEWSLETTER_PUBLIC_URL: BASE,
-  NEWSLETTER_SENDER_NAME: 'Beispielpraxis',
-  SMTP_HOST: smtpHost,
-  SMTP_PORT: smtpPort,
-  // Mailpit spricht kein TLS; Klartext nur ausdrücklich (Audit F4).
-  SMTP_TLS: 'none',
-  SMTP_FROM: 'newsletter@example.test',
-  NEWSLETTER_MCP_TEST_ADDRESSES: PRUEFER,
-  NEWSLETTER_REPORT_TO: RUECKMELDUNG,
   RUST_LOG: 'warn',
 };
 // Ablage eines Chats: liefert das Foto (CC0, Handyfoto mit Exif und GPS, siehe scripts/fixtures/LIESMICH.md)
@@ -47,7 +38,10 @@ const ablage = webServer((req, res) => {
 });
 await new Promise((r) => ablage.listen(0, '127.0.0.1', r));
 const ABLAGE = `http://127.0.0.1:${ablage.address().port}`;
-env.NEWSLETTER_FOTO_QUELLEN = ABLAGE;
+// Mailpit spricht kein TLS; Klartext nur im Testbau (e2e-seed). Mailserver, Prüfadressen, Rückmeldung und Foto-Quelle
+// stehen danach in der Datenbank, wie sie die Verwaltung speichert.
+execFileSync(BIN, ['e2e-seed', '--smtp', SMTP_ADDR, '--sender-address', 'newsletter@example.test', '--sender-name', 'Beispielpraxis',
+  '--test-addresses', PRUEFER, '--report-to', RUECKMELDUNG, '--photo-sources', ABLAGE], { env, stdio: 'inherit' });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Das Programm als Dienst; der Abstand zwischen zwei Versanddurchläufen steuert, wann gesendet wird.
@@ -192,7 +186,7 @@ try {
   protokoll.push('', '*(Nach dem Versand kommt von selbst diese Mail:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
 
   sagt('Wie lief der Versand? (neues Gespräch, ohne Nummer)');
-  await werkzeug('newsletter_liste', {});
+  await werkzeug('campaign_list', {});
   await werkzeug('bericht', { id });
 
   // Stufe 2: Foto aus dem Chat in den nächsten Newsletter.

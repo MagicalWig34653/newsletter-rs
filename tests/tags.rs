@@ -72,10 +72,15 @@ async fn env() -> Env {
     ));
     let n = now.clone();
     let (turnstile_url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::website_uebernehmen(
+    newsletter::mandanten::angaben_setzen(
         &st,
-        Some((KEY, "turnstile-geheim")),
+        &newsletter::mandanten::Angaben {
+            website_schluessel: Some(KEY.into()),
+            turnstile_secret: Some("turnstile-geheim".into()),
+            ..Default::default()
+        },
         &newsletter::schluessel::test_schluessel(),
+        None,
         Utc::now(),
     )
     .await
@@ -338,7 +343,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
-    // The mail text moved to the page "Anmelde-Mails" (card DD603CB1).
+    // The mail text moved to the page "Mails an Leser" (cards DD603CB1, 336C5489).
     let r = e
         .post(
             Some(&w),
@@ -351,7 +356,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         r.json()["fehler"]
             .as_str()
             .unwrap()
-            .contains("Anmelde-Mails")
+            .contains("Mails an Leser")
     );
     e.post(
         Some(&w),
@@ -1193,13 +1198,14 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
 async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let e = env().await;
     let w = e.verwalter().await;
-    // Vorgabe: Mail geht raus, die Antwort sagt es.
-    assert_eq!(
-        e.signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
-            .await
-            .ok(),
-        json!({"ergebnis": "danke"})
-    );
+    // Vorgabe: Mail geht raus, die Antwort sagt es (samt Seite „Bitte bestätigen“).
+    let v = e
+        .signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
+        .await
+        .ok();
+    assert_eq!(v["ergebnis"], json!("danke"), "{v}");
+    assert!(v.get("sofort").is_none(), "{v}");
+    assert!(v["page"]["html"].is_string(), "{v}");
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
@@ -2035,7 +2041,7 @@ async fn send_to_a_tag_through_the_assistant() {
     assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
     assert!(text.contains("1 "), "{text}");
     assert_eq!(d["tags"], json!(["Shop"]));
-    let (err, _, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (err, _, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(!err, "{text}");
     assert!(text.contains("Tag „Shop“"), "{text}");
 
@@ -2421,7 +2427,7 @@ async fn several_tags_through_the_assistant() {
         text.contains("4 Personen mit dem Tag „Kurs“ oder „Shop“"),
         "{text}"
     );
-    let (_, d, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (_, d, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(text.contains("Tag „Kurs“ oder „Shop“"), "{text}");
     assert_eq!(d["newsletter"][0]["tags"], json!(["Kurs", "Shop"]));
 }

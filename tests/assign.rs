@@ -376,15 +376,15 @@ async fn only_who_manages_all_customers_may_assign() {
     let args =
         json!({"object_type": "recipient", "ids": [c], "target_customer": "Beispielladen Süd"});
     for (tool, args) in [
-        ("customer_assign", args),
+        ("assign_to_newsletter", args),
         ("people", json!({})),
         (
-            "person_customers",
+            "person_newsletters",
             json!({"action": "unlock", "email": "nora@example.test"}),
         ),
     ] {
         let (failed, _, text) = e.mcp(Some(admin), tool, args).await;
-        assert!(failed && text.contains("alle Kunden"), "{tool}: {text}");
+        assert!(failed && text.contains("alle Newsletter"), "{tool}: {text}");
     }
     assert_eq!(e.owner("contacts", c).await, e.north);
     assert!(e.audit().await.is_empty());
@@ -815,41 +815,22 @@ async fn campaigns_move_with_photos_and_numbers() {
 }
 
 #[tokio::test]
-async fn mail_server_domain_and_website_connection() {
+async fn domain_and_website_connection_but_no_mail_server() {
     let e = env().await;
     let w = e.chef().await;
-    let server = |c: u64, standard: &str| {
-        format!(
-            "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, absender_name, absender_adresse, \
-             standard) VALUES ({c}, 'Post', 'smtp.example.test', 587, 'required', 'Beispielpraxis', \
-             'post@example.test', {standard})"
-        )
-    };
-    let own = e.run(&server(e.north, "1")).await;
-    e.run(&server(e.south, "1")).await;
-    let draft = e.campaign(e.north, "Offen", "draft").await;
-    e.run(&format!(
-        "UPDATE campaigns SET mailserver_id = {own} WHERE id = {draft}"
-    ))
-    .await;
-    let p = e.assign(&w, request("mail_server", &[own], e.south)).await;
-    assert!(lines(&p, "existing").contains("Post (2)"), "{p}");
-    assert_eq!(e.owner("mailserver", own).await, e.south);
-    assert_eq!(
-        e.number(&format!(
-            "SELECT COUNT(*) FROM campaigns WHERE id = {draft} AND mailserver_id IS NULL"
-        ))
-        .await,
-        1
-    );
-    // The standard server of the first customer sends the sign-in mails.
-    let first = e
-        .number("SELECT CAST(id AS SIGNED) FROM mailserver WHERE mandant_id = 1 AND standard = 1")
+    // Mail servers belong to the whole installation and are assigned per newsletter on their own
+    // page (card 9BF35111): moving one to another customer is no longer a way.
+    let own = e
+        .number("SELECT CAST(id AS SIGNED) FROM mailserver WHERE standard = 1")
         .await as u64;
-    let p = e
-        .preview(&w, &request("mail_server", &[first], e.south))
+    let r = e
+        .post(
+            &w,
+            "/verwaltung/api/assign/preview",
+            request("mail_server", &[own], e.south),
+        )
         .await;
-    assert!(lines(&p, "blocked").contains("Anmelde"), "{p}");
+    assert!(r.status.is_client_error(), "{} {}", r.status, r.body);
 
     e.run(&format!(
         "UPDATE mandanten SET link_mode = 'subdomain', link_url = 'https://post.example.test', \
@@ -938,14 +919,14 @@ async fn assistant_previews_first_and_assigns_with_the_code() {
     let c = e.contact(e.north, "a@example.test", "subscribed").await;
     let mut args = json!({"object_type": "recipient", "ids": [c], "target_customer": "Beispielladen Süd",
                           "consent_confirmed": true});
-    let (failed, d, text) = e.mcp(None, "customer_assign", args.clone()).await;
+    let (failed, d, text) = e.mcp(None, "assign_to_newsletter", args.clone()).await;
     assert!(!failed, "{text}");
     assert_eq!(e.owner("contacts", c).await, e.north);
     args["confirmation_code"] = json!("000000");
-    let (failed, _, text) = e.mcp(None, "customer_assign", args.clone()).await;
+    let (failed, _, text) = e.mcp(None, "assign_to_newsletter", args.clone()).await;
     assert!(failed, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (failed, _, text) = e.mcp(None, "customer_assign", args).await;
+    let (failed, _, text) = e.mcp(None, "assign_to_newsletter", args).await;
     assert!(!failed, "{text}");
     assert_eq!(e.owner("contacts", c).await, e.south);
     assert_eq!(e.audit().await[0].1, "mcp");
@@ -996,7 +977,7 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
     );
     let args = json!({"action": "add", "email": "mia@example.test", "customer": "Beispielladen Süd",
                       "groups": ["Adresspflege"]});
-    let (failed, _, text) = e.mcp(None, "person_customers", args).await;
+    let (failed, _, text) = e.mcp(None, "person_newsletters", args).await;
     assert!(!failed, "{text}");
 }
 
@@ -1028,15 +1009,15 @@ async fn audit_log_says_in_words_what_was_assigned() {
     };
     assert_eq!(
         entry(FIRST, "tag").await,
-        format!("Tag „Kurs“; neuer Kunde: Beispielverein Nord; Nr. {tag}")
+        format!("Tag „Kurs“; neuer Newsletter: Beispielverein Nord; Nr. {tag}")
     );
     assert_eq!(
         entry(e.north, "tag").await,
-        format!("Tag „Kurs“; bisheriger Kunde: {old}; Nr. {tag}")
+        format!("Tag „Kurs“; bisheriger Newsletter: {old}; Nr. {tag}")
     );
     assert_eq!(
         entry(FIRST, "recipient").await,
-        format!("2 Empfänger; neuer Kunde: Beispielverein Nord; Nr. {first}, {second}")
+        format!("2 Empfänger; neuer Newsletter: Beispielverein Nord; Nr. {first}, {second}")
     );
 }
 
@@ -1059,7 +1040,10 @@ async fn blocked_person_page_names_the_reason() {
     .await
     .ok();
     let block = e.get(&chef, &uri).await.ok()["person"]["block"].clone();
-    assert_eq!(block["reason"], format!("Letzter Kunde entfernt: {old}"));
+    assert_eq!(
+        block["reason"],
+        format!("Letzter Newsletter entfernt: {old}")
+    );
     assert_eq!(block["by"], "Chef");
     assert!(block["at"].is_string(), "{block}");
 }

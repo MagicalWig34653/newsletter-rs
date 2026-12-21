@@ -21,11 +21,13 @@ await post('mandanten/1', { name: 'Beispielpraxis' });
 const { id: verein } = await post('mandanten', { name: 'Beispielverein' });
 await post('mandanten', { name: 'Musterwerkstatt' });
 const [host, port] = SMTP.split(':');
-await post('mailserver', {
+// Another mail server, assigned to this newsletter only (card 9BF35111).
+const { id: vereinServer } = await post('mailserver', {
   bezeichnung: 'Postausgang Verein', host, port: Number(port), tls: 'none', benutzer: '', passwort: null,
   absender_name: 'Beispielverein', absender_adresse: 'verein@example.test', antwort_an: '',
-  pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: true,
+  pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: false,
 }, verein);
+await post('mailserver/assignment', { mailserver: vereinServer }, verein);
 await post('einstellungen', {
   akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
   knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
@@ -69,8 +71,8 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.goto(`${BASE}${pfad}`);
       await s.locator('main').getByText(warten).filter({ visible: true }).first().waitFor();
     };
-    await seite('/verwaltung/kunden', 'Musterwerkstatt');
-    await bild('kunden');
+    await seite('/verwaltung/newsletter', 'Musterwerkstatt');
+    await bild('newsletter');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
@@ -110,7 +112,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.keyboard.press('Escape');
     await seite('/verwaltung', 'Auf einen Blick');
     if (endung) await s.getByRole('button', { name: 'Navigation öffnen' }).click();
-    await markiere(s, s.getByRole('combobox', { name: 'Kunde' }), 'Hier wechselt man den Kunden.');
+    await markiere(s, s.getByRole('combobox', { name: 'Newsletter', exact: true }), 'Hier wechselt man den Newsletter.');
     await bild('umschalter');
     await seite('/k/beispielverein/anmelden', 'Neues vom Verein');
     await bild('anmeldeseite');
@@ -126,13 +128,13 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await e.screenshot({ path: `${OUT}/empfaenger-erster-kunde-${modus}${endung}.png`, fullPage: true });
     await eins.close();
 
-    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Kunden“.
+    // Die nur für den Verein eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.
     const vera = await browser.newContext({ locale: 'de-DE', colorScheme, viewport, storageState: veraZustand });
     const w = await vera.newPage();
     await w.goto(`${BASE}/verwaltung`);
     await w.locator('main').getByText('Auf einen Blick').waitFor();
     if (endung) await w.getByRole('button', { name: 'Navigation öffnen' }).click();
-    await markiere(w, w.getByRole('navigation', { name: 'Hauptnavigation' }), 'Eingeladene Person: kein Umschalter, kein Menüpunkt „Kunden“.');
+    await markiere(w, w.getByRole('navigation', { name: 'Hauptnavigation' }), 'Eingeladene Person: kein Umschalter, kein Menüpunkt „Newsletter“.');
     await w.waitForTimeout(250);
     await w.screenshot({ path: `${OUT}/verwalter-je-kunde-${modus}${endung}.png` });
     await vera.close();
@@ -153,15 +155,15 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
       await s.getByRole('button', { name: `Zu ${name} wechseln` }).click();
       await s.locator('main').getByText('Auf einen Blick').waitFor();
     };
-    await s.goto(`${BASE}/verwaltung/kunden`);
+    await s.goto(`${BASE}/verwaltung/newsletter`);
     await wechseln('Beispielverein');
     await bild('nach-wechsel');
-    await s.goto(`${BASE}/verwaltung/kunden`);
+    await s.goto(`${BASE}/verwaltung/newsletter`);
     const neu = NEUE.shift();
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-    await s.getByText(`${neu} ist angelegt.`).waitFor();
+    await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();
     await bild('kunde-angelegt');
     await wechseln(neu);
     await bild('kunde-neu-leer');

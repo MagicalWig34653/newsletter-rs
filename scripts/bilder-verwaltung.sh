@@ -13,8 +13,8 @@ bilder_rahmen newsletter-rs-bilder-verw
 bilder_dienste --smtp-allowed-recipients '^[^@]+@example\.test$'
 # Vertrauen in den Proxy: jede Test-Anmeldung bekommt eine eigene Absender-IP (Drosselung).
 # Grenzen stimmig und klein: Der erste Versand (8 Mails) passt hinein, der zweite bleibt mitten im Lauf stehen.
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" \
-  NEWSLETTER_SEND_PER_MINUTE=12 NEWSLETTER_SEND_PER_HOUR=12 NEWSLETTER_SEND_PER_DAY=500 NEWSLETTER_MCP_HTTP=an
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- \
+  --per-minute 12 --per-hour 12 --per-day 500 --mcp-http
 VERWALTER_LINK=$(verwalter_link chef@example.test)
 # Das Mailchimp-ZIP der Testdateien je Durchlauf mit eigenen Adressen.
 python3 -I - tests/fixtures/mailchimp/audience_export.zip "$TMP/zips" <<'PY'

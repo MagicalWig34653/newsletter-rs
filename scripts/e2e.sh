@@ -35,13 +35,14 @@ else
 fi
 
 # E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
-# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the shared mail servers.
+# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the mail servers.
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
-# E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts.
-# E2E_ONLY_OVERVIEW=1: only the overview charts. E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Anmelde-Mails".
-# E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
-NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_OVERVIEW:-}"
+# E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
+# E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
+# E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
+NUR="${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -63,6 +64,16 @@ editability_browser() {
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_EDIT:-browser_edit} node "$ROOT/e2e/editability.mjs" ||
     { tail -40 "$TMP/edit.log"; exit 1; }
 }
+groups_browser() {
+  echo "Browser E2E: newsletter groups …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_GROUPS:-browser_groups}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/groups.log"
+  GROUPS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$GROUPS_ADMIN node "$ROOT/e2e/newsletter-groups.mjs" ||
+    { tail -40 "$TMP/groups.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_GROUPS:-}" ]]; then groups_browser; echo "E2E (newsletter groups only) green."; exit 0; fi
 if [[ -n "${E2E_NUR_EDIT:-}" ]]; then editability_browser; echo "E2E (editability only) green."; exit 0; fi
 protection_browser() {
   echo "Browser E2E: signup protection …"
@@ -145,6 +156,36 @@ signup_mails_browser() {
     { tail -40 "$TMP/signup-mails.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SIGNUP_MAILS:-}" ]]; then signup_mails_browser; echo "E2E (signup mails only) green."; exit 0; fi
+filters_browser() {
+  neue_db "$DB_CONTAINER" browser_filters
+  app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
+    INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+    ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
+    ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID()),
+    ('emil@example.test','pending','website',NOW(),UUID());
+    INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
+    SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
+      (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%' AND c.email NOT LIKE 'emil%')
+      OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
+  VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+  BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+}
+if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
+templates_browser() {
+  echo "Browser E2E: templates …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEMPLATES:-browser_templates}"
+  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/templates.log"
+  TEMPLATES_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  # The browser test moves this person into a group that may only read, before they use the link.
+  TEMPLATES_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$TEMPLATES_ADMIN MEMBER_LINK=$TEMPLATES_MEMBER \
+    node "$ROOT/e2e/templates.mjs" ||
+    { tail -40 "$TMP/templates.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_TEMPLATES:-}" ]]; then templates_browser; echo "E2E (templates only) green."; exit 0; fi
 overview_browser() {
   echo "Browser E2E: overview with charts …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -157,19 +198,7 @@ overview_browser() {
 }
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
 if [[ -z "$NUR" ]]; then
-neue_db "$DB_CONTAINER" browser_filters
-app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
-docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
-  INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
-  INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
-  ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
-  ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID());
-  INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
-  SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
-    (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%')
-    OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
-VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
-BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+filters_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
@@ -177,17 +206,17 @@ APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/setup.log"
 SETUP_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email einrichtung@example.test --name Einrichtung)
 VERWALTER_LINK=$SETUP_LINK node "$ROOT/e2e/setup.mjs" || { cat "$TMP/setup.log"; exit 1; }
 app_stopp
-# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was konfiguriert ist. Eigene Datenbank, denn die
-# Werte der Umgebung gehen beim ersten Start einmal in die Datenbank (danach gilt die Verwaltung).
+# Zweite Instanz mit frei erfundenen Texten: die Oberfläche zeigt, was in der Datenbank steht. Eigene Datenbank, denn
+# `e2e-seed` füllt sie einmal beim Start (danach gilt die Verwaltung).
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TEXTE:-browser_texte}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" \
-  NEWSLETTER_SIGNUP_HEADING="Neues aus dem Verein" \
-  NEWSLETTER_SIGNUP_INTRO="Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
-  NEWSLETTER_SIGNUP_BUTTON="Eintragen" \
-  NEWSLETTER_TOPIC="Neuigkeiten aus dem Verein"
+app_start "$ROOT/target/debug/newsletter" "$TMP/texte.log" -- \
+  --heading "Neues aus dem Verein" \
+  --intro "Bleiben Sie auf dem Laufenden <b>jetzt</b>." \
+  --button "Eintragen" \
+  --topic "Neuigkeiten aus dem Verein"
 TEXTE_PID=$APP_PID BASE_TEXTE=$BASE
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB:-browser}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_MCP_HTTP=an NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --mcp-http --proxies 127.0.0.1
 APP_BROWSER_PID=$APP_PID APP_BROWSER_BASE=$BASE APP_BROWSER_DB_URL=$APP_DB_URL
 # Dritte Instanz mit zwei Newslettern. Die Verwaltung dafür kommt mit Stufe D, bis dahin direkt in der Datenbank.
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ABOS:-browser_abos}"
@@ -215,7 +244,7 @@ echo "Browser-E2E der Anmeldung mit Passwort …"
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung}"
-app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" NEWSLETTER_MCP_HTTP=an
+app_start "$ROOT/target/debug/newsletter" "$TMP/anmeldung.log" -- --mcp-http
 # Die erste Person vom Server hat Rechte über alle Kunden; die zweite ist eine normale Mitarbeiterin.
 app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef >/dev/null
 EINLADUNG=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
@@ -255,7 +284,7 @@ fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
-echo "Browser E2E: shared mail servers …"
+echo "Browser E2E: mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mailservers.log"
@@ -273,8 +302,8 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_TAGS:-browser_tags}"
 TURNSTILE_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 WEBSITE_KEY=website-schluessel-nur-fuer-tests-0123456789
-app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_WEBSITE_KEY="$WEBSITE_KEY" \
-  NEWSLETTER_TURNSTILE_SECRET=turnstile-geheim NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/"
+app_start "$ROOT/target/debug/newsletter" "$TMP/tags.log" NEWSLETTER_TURNSTILE_VERIFY_URL="http://127.0.0.1:$TURNSTILE_PORT/" -- \
+  --website-key "$WEBSITE_KEY" --turnstile-secret turnstile-geheim
 TAGS_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name Chef)
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$TAGS_LINK WEBSITE_KEY=$WEBSITE_KEY \
   TURNSTILE_PORT=$TURNSTILE_PORT node "$ROOT/e2e/tags.mjs" ||
@@ -344,6 +373,8 @@ editability_browser
 audit_browser
 media_browser
 selection_browser
+groups_browser
+templates_browser
 overview_browser
 contact_delete_browser
 echo "E2E grün."

@@ -71,7 +71,7 @@ pub(super) fn tool() -> Value {
         "title": "Übersicht mit Zahlen und Verläufen",
         "description": "Die Zahlen der Übersicht (angemeldet, unbestätigt, abgemeldet, entfernt, unzustellbar) und die Reihen der drei Diagramme: Angemeldete über die Zeit, neue Anmeldungen und Abmeldungen je Tag (30d) bzw. Monat (12m, all), die letzten Versände mit zugestellt und gescheitert (nur mit Recht für Versände). Tage und Monate in UTC.",
         "inputSchema": {"type": "object", "properties": {
-            "customer": {"type": "string", "description": "Name des Kunden (siehe kunden)"},
+            "newsletter": {"type": "string", "description": "Name des Newsletters (siehe newsletters)"},
             "range": {"type": "string", "enum": ["30d", "12m", "all"], "description": "Zeitraum, Standard 30d"}
         }},
         "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}

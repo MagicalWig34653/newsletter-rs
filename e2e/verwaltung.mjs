@@ -657,8 +657,9 @@ assert.ok(!(await p.locator('main').innerText()).includes('import-anna@example.t
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
-// Leerzustand bietet den nächsten Schritt: Suche und Filter zurücksetzen.
-await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+// The empty state offers the next step: with only a search it is one button, no second one doing the same.
+assert.equal(await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).count(), 0);
+await p.getByRole('button', { name: 'Suche entfernen' }).click();
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor({ state: 'detached' });
 assert.equal(await p.getByLabel('Suche').inputValue(), '', 'Suche geleert');
 await nav(p, 'Import');
@@ -894,7 +895,7 @@ await ohneKontaktLinks(p);
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/kunden', 'mandanten', 'Newsletter', 'liste'],
+    ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
     ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
     ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
@@ -1105,7 +1106,7 @@ await ohneKontaktLinks(p);
   await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
-  await erneut('/kunden', 'mandanten');
+  await erneut('/newsletter', 'mandanten');
   await erneut('/server', 'installation');
   await erneut('/konto', 'konto/passkeys');
   await erneut('/konto', 'konto/sitzungen');
@@ -1380,12 +1381,12 @@ assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 
 sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
 await p.reload();
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
+await gKarte.getByText('Rechte für alles (nicht auf die Auswahl begrenzt)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
-const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
 assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
 assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
@@ -1592,7 +1593,7 @@ if (ZIELE_GESPERRT) {
 const msAlt = msListe[0].bezeichnung;
 await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.').waitFor();
 await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
-await p.getByText('„Verein“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.').waitFor();
+await p.getByText('„Verein“ ist jetzt der Standard. Alle Newsletter ohne eigene Zuweisung versenden darüber.').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
 // Der alte hat die Standard-Sperre verloren (aus anderem Grund, z. B. einem eingeplanten Newsletter, kann er trotzdem gesperrt sein).
 assert.equal(await p.getByText(/Löschen nicht möglich: Er ist der Standard\./).count(), 1, 'Standard-Sperre nur am neuen Standard');
@@ -1697,7 +1698,10 @@ await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 
-// Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
+// Der Newsletter bekommt unter „Mailserver“ einen anderen zugewiesen; der Entwurf verschickt darüber, die Test-Mail
+// kommt von dessen Absender. Im Entwurf selbst gibt es keine zweite Wahl (Karte 9BF35111).
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Verein' });
+await p.getByText('Dieser Newsletter versendet jetzt über „Verein“.', { exact: false }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
@@ -1705,12 +1709,9 @@ const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
 await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.getByLabel('Versenden über').waitFor();
-const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver))
-  .find((m) => m.bezeichnung === 'Verein').id;
-await p.getByLabel('Versenden über').selectOption(String(vereinId));
-await p.getByText('Mailserver gewählt.').waitFor();
-// Die Vorschau zeigt sofort den Absender des gewählten Mailservers (Von und Fußzeile), nicht den vorherigen.
+await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
+assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
+// Die Vorschau zeigt den Absender des zugewiesenen Mailservers (Von und Fußzeile).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
 await msVorschau.getByRole('button', { name: 'Text' }).click();
@@ -1720,10 +1721,15 @@ await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
 assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
+// Zurück auf den Standard für die nächsten Schritte.
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: `Standard („${msAlt}“)` });
+await p.getByText(`Dieser Newsletter versendet jetzt über „${msAlt}“.`, { exact: false }).waitFor();
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
-const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
+const umschalter = (s) => s.getByRole('combobox', { name: 'Newsletter', exact: true });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
 await nav(p, 'Newsletter');
 await h1(p, 'Newsletter');
@@ -1742,7 +1748,7 @@ await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
-await p.getByText('Beispielverein ist angelegt.').waitFor();
+await p.getByText('Beispielverein ist angelegt und versendet über den Standard-Mailserver.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
@@ -1772,16 +1778,12 @@ await p.setViewportSize({ width: 390, height: 844 });
 assert.ok(await p.locator('header').getByText('Beispielverein Nord').isVisible(), 'Kunde fehlt in der Handy-Kopfleiste');
 await p.setViewportSize(breit);
 
-// Eigener Mailserver (wie unter „Mailserver“, hier über dieselbe Schnittstelle).
+// Ein weiterer Mailserver für diesen Newsletter: einmal angelegt (hier über dieselbe Schnittstelle wie unter
+// „Mailserver“), dann diesem Newsletter zugewiesen.
 const verein = ZIELE_GESPERRT
-  ? await (async () => {
-      const mandant = Number(await p.evaluate(() => sessionStorage.getItem('nl-kunde')));
-      assert.ok(mandant > 1, `Kunde „Beispielverein Nord“ nicht gewählt: ${mandant}`);
-      sqlAusfuehren(
-        `INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag, standard) VALUES (${mandant}, 'Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000, 1)`,
-      );
-      return { status: 200 };
-    })()
+  ? (sqlAusfuehren(
+      `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag) VALUES ('Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000)`,
+    ), { status: 200 })
   : await p.evaluate(
   async ([host, port, tls]) => {
     const kunde = sessionStorage.getItem('nl-kunde');
@@ -1792,7 +1794,7 @@ const verein = ZIELE_GESPERRT
       body: JSON.stringify({
         bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', absender_name: 'Beispielverein',
         absender_adresse: 'verein@example.test', antwort_an: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,
-        standard: true,
+        standard: false,
       }),
     });
     return { status: r.status, antwort: await r.text() };
@@ -1800,6 +1802,10 @@ const verein = ZIELE_GESPERRT
   [msHost, msPort, msListe[0].tls],
 );
 assert.equal(verein.status, 200, verein.antwort);
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Postausgang Verein' });
+await p.getByText('Dieser Newsletter versendet jetzt über „Postausgang Verein“.', { exact: false }).waitFor();
 
 // Farbe, Texte und Website-Anbindung unter „Einstellungen“.
 await nav(p, 'Einstellungen');
@@ -1919,8 +1925,9 @@ for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]
   assert.equal(await rechtliches(s).count(), erwartet.length ? 1 : 0, 'leere Zeile');
   await s.context().close();
 }
+// The page "Abgemeldet" comes from "Mails an Leser" with the customer's address (card 336C5489).
 assert.equal(
-  await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'),
+  new URL(await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'), BASE).pathname,
   '/k/beispielverein/anmelden',
 );
 await leserin.context().close();
@@ -1948,7 +1955,7 @@ assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getBy
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
-await vp.goto(`${BASE}/verwaltung/kunden`);
+await vp.goto(`${BASE}/verwaltung/newsletter`);
 await h1(vp, 'Nicht freigegeben');
 await vp.context().close();
 
@@ -2064,7 +2071,7 @@ const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
-// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und NEWSLETTER_MCP_HTTP=an), z. B. gegen eine lokale Instanz.
+// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und `e2e-seed --mcp-http`), z. B. gegen eine lokale Instanz.
 if (!process.env.E2E_OHNE_MCP) {
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
 // Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
@@ -2137,7 +2144,7 @@ const mcp = await (
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${tokenAntwort.access_token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: { kunde: 'Standard' } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'campaign_list', arguments: { kunde: 'Standard' } } }),
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));

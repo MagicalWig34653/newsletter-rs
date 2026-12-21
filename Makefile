@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images contact-delete-images overview-images media-images rights-images signup-mail-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -57,6 +57,11 @@ assign-images: frontend
 overview-images: frontend
 	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
 
+# Newsletter groups: all states (390 px and desktop, light and dark) to docs/bilder/newsletter-groups/, also a
+# browser test.
+newsletter-group-images: frontend
+	E2E_ONLY_GROUPS=1 GROUP_IMAGES=$(CURDIR)/docs/bilder/newsletter-groups scripts/e2e.sh
+
 # Signup protection (card C613767C): settings, signup page and statistics, light/dark, desktop/phone, to
 # docs/bilder/signup-protection/, also a browser test.
 protection-images: frontend
@@ -79,18 +84,24 @@ audit-log-images: frontend
 draft-selection-images: frontend
 	E2E_ONLY_SELECTION=1 SELECTION_IMAGES=$(CURDIR)/docs/bilder/draft-selection scripts/e2e.sh
 
+# Templates: save a draft, list, rename, new draft from a template, delete, all states (390 px and desktop, light and
+# dark) in docs/bilder/templates/, also a browser test (not committed: attach to the card).
+template-images: frontend
+	E2E_ONLY_TEMPLATES=1 TEMPLATE_IMAGES=$(CURDIR)/docs/bilder/templates scripts/e2e.sh
+
 # Deleting recipients: list, dialog with number and block, single recipient, without the right (390 px and desktop,
 # light and dark) to target/contact-delete-images/ (not committed: attach to the card), also a browser test.
 contact-delete-images: frontend
 	E2E_ONLY_CONTACT_DELETE=1 CONTACT_DELETE_IMAGES=$(CURDIR)/target/contact-delete-images scripts/e2e.sh
 
-# Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
-# browser test.
+# Page „Medien“: all states (390 px and desktop, light and dark) to docs/bilder/media/, also a browser test.
 media-images: frontend
 	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
 
-shared-mail-server-images: frontend
-	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/shared-mail-servers scripts/e2e.sh
+# Mail servers (one default, another one per newsletter): all states (390 px and desktop, light and dark) to
+# docs/bilder/mail-servers/, also a browser test.
+mail-server-images: frontend
+	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/mail-servers scripts/e2e.sh
 
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend
@@ -105,7 +116,7 @@ layout-images: frontend
 rights-images: frontend
 	scripts/rights-images.sh
 
-# Page "Anmelde-Mails": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
+# Page "Mails an Leser": every state, light/dark, desktop/phone, to docs/bilder/signup-mails/ (also a browser test).
 signup-mail-images: frontend
 	E2E_ONLY_SIGNUP_MAILS=1 SIGNUP_MAIL_IMAGES=$(CURDIR)/docs/bilder/signup-mails scripts/e2e.sh
 
@@ -133,7 +144,7 @@ bilder-mailserver: frontend
 konzept-pdf:
 	scripts/konzept-pdf.sh
 
-# Update und Rückweg einer Installation vom Stand vor der Mailserver-Verwaltung (Compose und Wegwerf-Swarm).
+# Update und Rückweg einer Installation vom ältesten unterstützten Stand v0.12.0 (Compose und Wegwerf-Swarm).
 update-probe:
 	docker build -t newsletter-rs-update:neu .
 	scripts/update-probe.sh compose

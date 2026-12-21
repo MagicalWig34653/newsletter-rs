@@ -75,16 +75,21 @@ async fn env_opts(
     let turnstile_url = website
         .as_ref()
         .map_or_else(String::new, |z| z.turnstile_url.clone());
-    newsletter::mandanten::website_uebernehmen(
-        &st,
-        website
-            .as_ref()
-            .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str())),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    if let Some(z) = &website {
+        newsletter::mandanten::angaben_setzen(
+            &st,
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(z.schluessel.clone()),
+                turnstile_secret: Some(z.turnstile_secret.clone()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::test_schluessel(),
+            None,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
     // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
     let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
     newsletter::mandanten::angaben_setzen(
@@ -307,8 +312,6 @@ async fn einstellungen_und_farben() {
             "thema": "",
             "datenschutz_url": null,
             "impressum_url": null,
-            // Die Frist der Seiten kommt aus demselben Wert wie die der Links und Mails.
-            "frist_tage": newsletter::store::confirm_ttl().num_days(),
         })
     );
     let r = e.get("/thema.css").await;
@@ -646,10 +649,7 @@ async fn bestaetigen_post() {
 
     let again = e.post_json("/api/bestaetigen", json!({"token": tok})).await;
     assert_eq!(again.status, 404);
-    assert_eq!(
-        again.json(),
-        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
-    );
+    expired_page(&again.json());
 }
 
 #[tokio::test]
@@ -665,15 +665,30 @@ async fn bestaetigen_trotz_mailfehler() {
     );
 }
 
+/// An unknown or used confirmation link: error and kind as before, plus the page "Link abgelaufen" from
+/// "Mails an Leser" (card 336C5489).
+fn expired_page(v: &Value) {
+    assert_eq!(v["fehler"], "link-ungueltig", "{v}");
+    assert_eq!(v["art"], "bestaetigen", "{v}");
+    assert_eq!(
+        v["page"]["title"], "Dieser Link ist nicht mehr gültig",
+        "{v}"
+    );
+    assert!(
+        v["page"]["html"]
+            .as_str()
+            .unwrap()
+            .contains("Haben Sie Ihre Anmeldung bereits bestätigt?"),
+        "{v}"
+    );
+}
+
 #[tokio::test]
 async fn bestaetigen_unbekannt_und_abgelaufen() {
     let e = env().await;
     let r = e.get("/api/bestaetigen?token=gibtsnicht").await;
     assert_eq!(r.status, 404);
-    assert_eq!(
-        r.json(),
-        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
-    );
+    expired_page(&r.json());
     assert_eq!(
         e.post_json("/api/bestaetigen", json!({"token": "gibtsnicht"}))
             .await

@@ -199,10 +199,11 @@ assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
 
 // ---------------------------------------------------------------- "Verlauf ansehen" on the draft: the log, already filtered, and back
 const history = p.getByTestId('object-history');
-await history.getByText('Zuletzt geändert von', { exact: false }).waitFor();
-assert.match(await history.innerText(), /Zuletzt geändert von Clara Chef über den Assistenten · .+ · Verlauf ansehen/);
+// On the draft the state of saving already names who changed it last; the head offers only the link to the log.
+await history.getByRole('link', { name: 'Im Protokoll ansehen' }).waitFor();
+assert.equal(await history.innerText(), 'Im Protokoll ansehen');
 await images('history-draft');
-await history.getByRole('link', { name: 'Verlauf ansehen' }).click();
+await history.getByRole('link', { name: 'Im Protokoll ansehen' }).click();
 await h1('Protokoll');
 await message('Entwurf „Herbstfest“');
 await count(2);

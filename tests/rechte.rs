@@ -535,14 +535,6 @@ async fn matrix_versaende_je_newsletter_und_person() {
                 "Matrix"
             };
             assert_eq!(stand().await.subject, betreff, "{}", p.name);
-            let r =
-                w.e.post(
-                    &p.wer,
-                    &format!("{url}/mailserver"),
-                    json!({"mailserver": 1}),
-                )
-                .await;
-            pruefe("versand.bearbeiten", "mailserver", &r);
             let r = w.e.post(&p.wer, &format!("{url}/test"), json!({})).await;
             pruefe("versand.bearbeiten", "test", &r);
 
@@ -1123,19 +1115,13 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     let (alle, nur1, nur2, beide) = (&alle.wer, &nur1.wer, &nur2.wer, &beide.wer);
     let e = &w.e;
     // Liste: nur die eigenen Versände
-    let (f, t) = werkzeug(e, nur1, "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(e, nur1, "campaign_list", json!({})).await;
     assert!(!f && t.contains("Eins") && !t.contains("Zwei"), "{t}");
-    let (f, t) = werkzeug(e, nur2, "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(e, nur2, "campaign_list", json!({})).await;
     assert!(!f && t.contains("Zwei") && !t.contains("Eins"), "{t}");
-    let (f, t) = werkzeug(e, alle, "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(e, alle, "campaign_list", json!({})).await;
     assert!(!f && t.contains("Eins") && t.contains("Zwei"), "{t}");
-    let (f, t) = werkzeug(
-        e,
-        alle,
-        "newsletter_liste",
-        json!({"newsletter": "zweiter"}),
-    )
-    .await;
+    let (f, t) = werkzeug(e, alle, "campaign_list", json!({"newsletter": "zweiter"})).await;
     assert!(!f && t.contains("Zwei") && !t.contains("Eins"), "{t}");
     // Fremde Newsletter lehnt jedes Werkzeug ab
     let nur_eins = e.zur_wahl(n1).await;
@@ -1158,7 +1144,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
             "entwurf_speichern",
             json!({"newsletter": "zweiter", "betreff": "x", "text": "y"}),
         ),
-        ("newsletter_liste", json!({"newsletter": n2})),
+        ("campaign_list", json!({"newsletter": n2})),
         (
             "import_mailchimp",
             json!({"newsletter": "zweiter", "angemeldet": "x.csv"}),
@@ -1254,9 +1240,9 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
     assert!(!f);
     assert_eq!(zahl("Standard").await, n1);
     // Das Werkzeug kunden nennt die Newsletter.
-    let (f, t) = werkzeug(e, nur1, "kunden", json!({})).await;
+    let (f, t) = werkzeug(e, nur1, "newsletters", json!({})).await;
     assert!(!f && !t.contains("Zweiter Newsletter"), "{t}");
-    let (f, t) = werkzeug(e, alle, "kunden", json!({})).await;
+    let (f, t) = werkzeug(e, alle, "newsletters", json!({})).await;
     assert!(
         !f && t.contains("Zweiter Newsletter") && t.contains("zweiter"),
         "{t}"
@@ -1272,21 +1258,26 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         // Tags, Interessenten und Formulare gehören zum Kunden, nicht zu einem Newsletter.
         if matches!(
             name,
-            "kunden" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "interessenten" | "customer_link_check"
+            "newsletters" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "interessenten"
+                | "newsletter_link_check"
                 | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
                 | "media_restore_previous" | "media_delete"
                 // Across customers, only for who manages all of them.
-                | "people" | "person_customers" | "customer_assign"
+                | "people" | "person_newsletters" | "assign_to_newsletter"
                 | "person" | "person_edit" | "person_access" | "person_create"
                 // Belong to the customer, not to one newsletter.
-                | "customer_rename" | "customer_settings" | "customer_settings_save"
+                | "newsletter_rename" | "newsletter_settings" | "newsletter_settings_save"
                 | "signup_protection" | "signup_protection_save"
-                | "customer_create" | "customer_archive" | "customer_restore"
-                | "customer_delete" | "customer_consent_proofs"
+                | "newsletter_create" | "newsletter_archive" | "newsletter_restore"
+                | "newsletter_delete" | "newsletter_consent_proofs"
                 | "rights_groups" | "rights_group_edit" | "audit_log"
+                // Templates belong to the customer; the scope filter picks the newsletters.
+                | "draft_create_from_template"
         ) || name.starts_with("mail_server")
+            || name.starts_with("template_")
             || name.starts_with("tag")
             || name.starts_with("group")
+            || name.starts_with("newsletter_group")
             || name.starts_with("optin")
         {
             continue;
@@ -1299,7 +1290,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
 }
 
 fn nicht_da(id: u64) -> String {
-    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug newsletter_liste.")
+    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
 
 impl Env {
@@ -1329,7 +1320,7 @@ async fn matrix_assistent_je_newsletter_und_person() {
     let may = |p: &Person, chat: &str, ui: &str, n: u64| p.darf(chat, n) && p.darf(ui, n);
     // Die Liste folgt `assistent.lesen` und `versand.lesen` (vor den Entwürfen unten, sie zeigt nur die letzten 20).
     for p in &w.personen {
-        let (f, t) = werkzeug(e, &p.wer, "newsletter_liste", json!({})).await;
+        let (f, t) = werkzeug(e, &p.wer, "campaign_list", json!({})).await;
         let any = [n1, n2]
             .iter()
             .any(|n| may(p, "assistent.lesen", "versand.lesen", *n));
@@ -2464,22 +2455,22 @@ async fn lists_say_what_the_person_may_change() {
 /// Every tool and the right the same action needs in the administration (`None`: only lists the choices).
 const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("bericht", "assistent.lesen", Some("versand.lesen")),
-    ("newsletter_liste", "assistent.lesen", Some("versand.lesen")),
-    ("kunden", "assistent.lesen", None),
+    ("campaign_list", "assistent.lesen", Some("versand.lesen")),
+    ("newsletters", "assistent.lesen", None),
     ("check_draft", "assistent.lesen", Some("versand.lesen")),
     // Only who manages all customers; checked by the superadmin gate (`tests/assign.rs`).
     ("people", "assistent.lesen", None),
-    ("person_customers", "assistent.versenden", None),
+    ("person_newsletters", "assistent.versenden", None),
     ("person", "assistent.lesen", None),
     ("person_edit", "assistent.versenden", None),
     ("person_access", "assistent.versenden", None),
     ("person_create", "assistent.versenden", None),
-    ("customer_assign", "assistent.versenden", None),
+    ("assign_to_newsletter", "assistent.versenden", None),
     ("tags", "assistent.lesen", Some("kontakte.lesen")),
     ("interessenten", "assistent.lesen", Some("kontakte.lesen")),
     ("optin_ways", "assistent.lesen", Some("kontakte.lesen")),
     (
-        "customer_link_check",
+        "newsletter_link_check",
         "assistent.lesen",
         Some("einstellungen.lesen"),
     ),
@@ -2585,7 +2576,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     (
-        "mail_server_default",
+        "mail_server_assign",
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
@@ -2595,25 +2586,29 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("mailserver.verwalten"),
     ),
     ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
-    // Shared servers belong to the operator: superadmin gate (`tests/mandanten.rs`).
+    // Mail servers belong to the installation: only the operator manages them, superadmin gate (`tests/mandanten.rs`).
+    ("mail_server_default", "assistent.versenden", None),
     ("mail_server_save", "assistent.versenden", None),
-    ("mail_server_share", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
-    ("customer_rename", "assistent.versenden", None),
-    // Only who manages all customers (`superadmin_gate`); the right of the chat is only the entrance.
-    ("customer_create", "assistent.versenden", None),
-    ("customer_archive", "assistent.versenden", None),
-    ("customer_restore", "assistent.versenden", None),
-    ("customer_delete", "assistent.versenden", None),
-    ("customer_consent_proofs", "assistent.lesen", None),
+    ("newsletter_rename", "assistent.versenden", None),
+    ("newsletter_groups", "assistent.lesen", None),
+    ("newsletter_group_save", "assistent.versenden", None),
+    ("newsletter_group_assign", "assistent.versenden", None),
+    ("newsletter_group_delete", "assistent.versenden", None),
+    // Only who manages all newsletters (`superadmin_gate`); the right of the chat is only the entrance.
+    ("newsletter_create", "assistent.versenden", None),
+    ("newsletter_archive", "assistent.versenden", None),
+    ("newsletter_restore", "assistent.versenden", None),
+    ("newsletter_delete", "assistent.versenden", None),
+    ("newsletter_consent_proofs", "assistent.lesen", None),
     (
-        "customer_settings",
+        "newsletter_settings",
         "assistent.lesen",
         Some("einstellungen.lesen"),
     ),
     (
-        "customer_settings_save",
+        "newsletter_settings_save",
         "assistent.versenden",
         Some("kunde.verwalten"),
     ),
@@ -2673,6 +2668,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("newsletter.verwalten"),
     ),
     (
+        "signup_mail_restore",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
         "signup_mail_welcome",
         "assistent.versenden",
         Some("newsletter.verwalten"),
@@ -2706,6 +2706,28 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "draft_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    ("draft_read", "assistent.lesen", Some("versand.lesen")),
+    ("template_list", "assistent.lesen", Some("versand.lesen")),
+    (
+        "template_save",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_rename",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "template_delete",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
+    (
+        "draft_create_from_template",
         "assistent.versenden",
         Some("versand.bearbeiten"),
     ),

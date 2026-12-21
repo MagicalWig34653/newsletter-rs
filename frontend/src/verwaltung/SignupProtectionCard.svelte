@@ -170,7 +170,7 @@
         <div><Button type="submit" disabled={running}>{running ? 'Speichert …' : 'Schutz speichern'}</Button></div>
       </form>
     {:else}
-      <p class="m-0 text-sm">{d.enabled ? 'Der Schutz ist eingeschaltet.' : 'Der Schutz ist aus.'} Ändern darf, wer die Einstellungen des Kunden verwalten darf.</p>
+      <p class="m-0 text-sm">{d.enabled ? 'Der Schutz ist eingeschaltet.' : 'Der Schutz ist aus.'} Ändern darf, wer die Einstellungen des Newsletters verwalten darf.</p>
     {/if}
 
     <div class="grid gap-3">
