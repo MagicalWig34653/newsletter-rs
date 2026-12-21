@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images mail-editor-images
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images mail-editor-images convert-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -102,6 +102,13 @@ mail-editor-images: frontend
 # Page „Medien“: all states (390 px and desktop, light and dark) to docs/bilder/media/, also a browser test.
 media-images: frontend
 	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
+
+# Pasted mail into blocks: comparison and states, light and dark, computer and phone (docs/bilder/convert/, WebP),
+# also a browser test.
+convert-images: frontend
+	E2E_ONLY_CONVERT=1 CONVERT_IMAGES=$(CURDIR)/target/convert-images scripts/e2e.sh
+	mkdir -p docs/bilder/convert
+	for f in target/convert-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/convert/$$(basename "$$f" .png).webp"; done
 
 # Mail servers (one default, another one per newsletter): all states (390 px and desktop, light and dark) to
 # docs/bilder/mail-servers/, also a browser test.

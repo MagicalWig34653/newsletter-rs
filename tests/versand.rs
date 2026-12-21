@@ -925,7 +925,7 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
 }
 
 #[tokio::test]
-async fn zwei_mailserver_der_zugewiesene_wird_genutzt() {
+async fn two_mail_servers_the_assigned_one_is_used() {
     let st = frisch().await;
     let standard = standard_id(&st).await;
     let zweiter = mailserver(&st, "Verein", "verein@example.test", false).await;

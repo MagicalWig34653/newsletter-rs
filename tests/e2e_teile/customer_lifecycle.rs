@@ -20,15 +20,7 @@ async fn second_customer(app: &App, chef: &Verwalter, name: &str) -> (u64, Strin
         .await;
     assert_eq!(s, 200, "{v}");
     app.store_website_key(id, WEBSITE_KEY).await;
-    let (s, v) = app
-        .k_post(
-            chef,
-            id,
-            "einstellungen",
-            json!({"turnstile_secret": "turnstile-geheim"}),
-        )
-        .await;
-    assert_eq!(s, 200, "{v}");
+    app.store_turnstile_secret(id, "turnstile-geheim").await;
     let key: String = sqlx::query_scalar("SELECT kennung FROM mandanten WHERE id = ?")
         .bind(id)
         .fetch_one(app.store.pool())

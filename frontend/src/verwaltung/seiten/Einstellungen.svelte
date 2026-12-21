@@ -35,7 +35,6 @@
       datenschutz_url: string | null;
       impressum_url: string | null;
       website: boolean;
-      turnstile: boolean;
     };
     link_address: LinkAddress;
     /** Those this person may rename. */
@@ -54,7 +53,7 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false, turnstile: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
     newsletters: [],
   };
@@ -74,7 +73,6 @@
     pruefadressen: '',
   });
   let mailAn = $state(true);
-  let turnstile = $state('');
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
@@ -97,7 +95,6 @@
     d = r.daten;
     if (keepForm) return;
     for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
-    turnstile = '';
     mailAn = r.daten.bestaetigungsmail;
   }
   onMount(() => void laden());
@@ -115,10 +112,7 @@
 
   function speichern(e: SubmitEvent) {
     e.preventDefault();
-    // Das Geheimnis nur mitschicken, wenn neu eingegeben: leer heißt hier „bleibt“.
-    const geheim: Record<string, string> = {};
-    if (turnstile.trim()) geheim.turnstile_secret = turnstile.trim();
-    void senden({ ...f, ...geheim, bestaetigungsmail: mailAn }, 'Gespeichert.');
+    void senden({ ...f, bestaetigungsmail: mailAn }, 'Gespeichert.');
   }
 </script>
 
@@ -249,12 +243,9 @@
             <p class="m-0 text-sm text-muted-foreground">Nur nötig, wenn die Website die PHP-Bibliothek benutzt. Den Schlüssel dafür gibt es als Datei: unten unter „Adresse in E-Mails“, Weg „Über Ihre Website (SDK)“, Knopf „Schlüsseldatei erzeugen“.</p>
           </div>
           <p class="m-0 text-sm">{d.kunde.website ? 'Ein Schlüssel ist eingerichtet.' : 'Noch kein Schlüssel eingerichtet.'}</p>
-          <Feld id="turnstile" titel="Turnstile-Geheimnis" hinweis="Nur für den Spamschutz (Cloudflare Turnstile) in Ihrem Formular. Wird verschlüsselt gespeichert und nie wieder angezeigt.">
-            <Input id="turnstile" type="password" autocomplete="new-password" placeholder={d.kunde.turnstile ? 'hinterlegt – leer = unverändert' : ''} bind:value={turnstile} />
-          </Feld>
-          {#if d.kunde.website || d.kunde.turnstile}
+          {#if d.kunde.website}
             <div class="flex flex-wrap items-start gap-2">
-              <Button type="button" variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={() => senden({ website_schluessel: '', turnstile_secret: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
+              <Button type="button" variant="outline" size="sm" class="min-h-9" disabled={laeuft} onclick={() => senden({ website_schluessel: '' }, 'Die Anbindung der Website ist entfernt.')}>Anbindung entfernen</Button>
               {#if d.kunde.website}<Assign type="website_connection" what={`Website-Anbindung von „${d.kunde.name}“`} ariaLabel="Website-Anbindung einem anderen Newsletter zuweisen" ondone={() => laden(true)} />{/if}
             </div>
           {/if}

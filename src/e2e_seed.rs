@@ -110,7 +110,6 @@ impl Seed {
             rueckmeldung_an: self.report_to.clone(),
             pruefadressen: self.test_addresses.clone(),
             website_schluessel: self.website_key.clone(),
-            turnstile_secret: self.turnstile_secret.clone(),
             ..Default::default()
         })
     }
@@ -162,6 +161,16 @@ async fn apply_changes(
         mandanten::angaben_setzen(store, &details, key, None, now)
             .await
             .map_err(|e| fail("customer details", &e))?;
+        // The customer-wide Turnstile secret of the earlier setup is no longer editable in the administration; the
+        // forms have their own. Tests that still need the old value set it straight in the table.
+        if let Some(secret) = &seed.turnstile_secret {
+            sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+                .bind(key.verschluesseln(secret))
+                .bind(MANDANT)
+                .execute(store.pool())
+                .await
+                .map_err(|e| fail("turnstile secret", &e))?;
+        }
         // Newsletter 1 starts with the values of the customer, like a customer created in the administration.
         sqlx::query(
             "UPDATE newsletters n JOIN mandanten m ON m.id = n.mandant_id SET \

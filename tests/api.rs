@@ -80,7 +80,6 @@ async fn env_opts(
             &st,
             &newsletter::mandanten::Angaben {
                 website_schluessel: Some(z.schluessel.clone()),
-                turnstile_secret: Some(z.turnstile_secret.clone()),
                 ..Default::default()
             },
             &newsletter::schluessel::test_schluessel(),
@@ -89,6 +88,11 @@ async fn env_opts(
         )
         .await
         .unwrap();
+        sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
+            .bind(newsletter::schluessel::test_schluessel().verschluesseln(&z.turnstile_secret))
+            .execute(st.pool())
+            .await
+            .unwrap();
     }
     // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
     let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());

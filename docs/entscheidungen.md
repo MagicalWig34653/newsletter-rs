@@ -2232,6 +2232,24 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Formular mit Tag bei bekannter Adresse: Info-Mail statt Bestätigung
+
+- **Entscheidung (Lino 21.12.):** Wer den Newsletter schon bestätigt abonniert hat und sich über ein Formular mit Tag
+  erneut einträgt, wartet nicht auf eine Bestätigung. Der Tag gilt sofort (Nachweis „ohne Bestätigung“, mit dem Text
+  und der Version des Formulars), und eine kurze Info-Mail sagt „Sie sind bereits angemeldet“, bei neuem Tag mit dem
+  Zusatz zum Tag. Wer abgemeldet, unbestätigt oder bereinigt ist oder den Tag selbst zurückgenommen hat, bekommt wie
+  bisher die Bestätigungs-Mail.
+- **Datenschutz:** Die Antwort des Formulars hängt nur von der Einstellung des Tags ab, nie von der Adresse („Danke!
+  Bitte schauen Sie in Ihr Postfach.“, wo eine Bestätigung nötig ist). Nur die Mail verrät den Unterschied, und die geht
+  an die Adresse selbst.
+- **Missbrauch:** Höchstens eine Info-Mail je Adresse in 24 Stunden (`notify_log`, Art `already`). Der Tag wird auch
+  dann gesetzt, wenn die Mail zurückgehalten wird.
+- **Texte:** Die Info-Mail ist eine Systemmail unter „Mails an Leser“ (Art `already_subscribed`, Abschnitt System),
+  mit Abmeldelink im Fuß. Platzhalter „Thema“ = Name des neuen Tags. Der Standardtext kennt zwei Fassungen (mit und
+  ohne neuen Tag); ein eigener Text gilt für beide.
+- **Nicht geändert:** Die Anmeldeseite des Newsletters selbst (ohne Tag) schickt Bekannten weiter keine Mail; ihre
+  Seite „Bitte bestätigen“ sagt das. Offen für Lino: soll auch sie die Info-Mail schicken?
+
 ## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
 - **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
   (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version
@@ -2440,6 +2458,47 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
   nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
 
+## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
+
+- **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
+  er dieselben sichtbaren Wörter und dieselben Links zeigt wie seine Stelle in der Mail und als Baustein gültig ist;
+  sonst bleibt die Stelle unverändert als „HTML-Stück“ (neuer Baustein `html`). Grund: „Nichts geht verloren“ aus dem
+  Konzept; Mailchimp-Platzhalter wie `*|UNSUB|*`, Sternchen im Text oder unbekannte Zeichennamen würden sonst still
+  anders aussehen.
+- **Was bleibt HTML-Stück:** Spalten nebeneinander, nummerierte Listen, versteckte Teile (Vorschautext), Bilder, die
+  nicht aus „Medien“ stammen. Grund: Dafür gibt es (noch) keinen Baustein, der dasselbe zeigt; ein Bild von fremder
+  Adresse in „Medien“ zu laden hieße fremde Adressen abrufen (siehe Regel zu `NEWSLETTER_FOTO_QUELLEN`).
+- **Ausrichtung:** Eine Tabelle beginnt links, egal was die Zelle um sie sagt. Grund: So zeigen Mailprogramme
+  Mailchimp-Vorlagen (die äußere Zelle ist zentriert, die Texte darin nicht).
+- **Speichern:** Umwandeln speichert nur das aus den Bausteinen gebaute HTML und die Bausteine; Betreff und Textfassung
+  bleiben, die Textfassung gilt weiter als selbst geschrieben. Grund: Umwandeln soll nichts still verändern; die
+  Textfassung kann man danach selbst auf „automatisch“ stellen.
+- **Ein Weg zum Speichern:** In der Verwaltung liefert `mail-blocks/convert` nur Vorher/Nachher; „Übernehmen“ setzt die
+  Bausteine in den Mail-Editor, der sie wie jede Änderung speichert (automatisch, mit Rückgängig). Nur der Assistent
+  speichert direkt (`draft_convert_blocks` mit `execute`). Grund: kein zweiter Speicherweg neben dem des Editors; so
+  geht das Umwandeln auch an anderen Stellen des Editors (Systemmails, Bestätigungsseiten).
+- **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
+  erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
+  HTML-Stücke Zeichen für Zeichen zu übernehmen.
+- **Die eingefügte Mail bleibt als frühere Fassung:** Wird aus einer Mail ohne Bausteine eine mit Bausteinen (oder
+  umgekehrt), bewahrt das Speichern den Stand davor immer auf, auch wenn dieselbe Person vor weniger als 2 Minuten
+  gespeichert hat; der Assistent bewahrt ihn vor `execute` ebenso auf. Grund: „Rückgängig“ im Editor gilt nur bis zum
+  Neuladen; unter „Frühere Fassungen“ kommt die eingefügte Mail auch später zurück.
+- **Vergleich auf dem Handy:** Ist der Rahmen schmaler als 640 px, zeigt er die Mail ganz, verkleinert auf seine Breite,
+  statt sie rechts abzuschneiden. Grund: Fremde Vorlagen haben oft feste Spaltenbreiten; im Vergleich soll man die ganze
+  Mail sehen. Die Test-Mail selbst bleibt, wie die Vorlage sie baut.
+- **Bilder einer eingefügten Mail im Editor:** Die Seite der Verwaltung erlaubt Bilder auch von https-Adressen (sonst gilt
+  ihre Richtlinie unverändert; öffentliche Seiten bleiben bei eigenen Bildern). Grund: Nach „Übernehmen“ sahen die Bilder
+  der fremden Mail im Baukasten kaputt aus, obwohl sie in der Mail erhalten sind; die Vorschau zeigte sie schon immer.
+  Skripte, Stile und Abrufe bleiben auf die eigene Adresse beschränkt.
+- **Nachher in der Gestaltung des Baukastens (Lino, 21.12.):** Texte und Links bleiben gleich; das Aussehen darf leicht
+  abweichen, weil Schrift, Abstände und der weiße Kasten vom Baukasten kommen. Kein Angleichen an die alte Gestaltung.
+  Der Dialog sagt das und nennt den Rückweg („Rückgängig“, „Frühere Fassungen“).
+- **Bilder fremder Mails bleiben im HTML-Stück:** Das Programm ruft keine fremden Adressen ab, um Bilder zu prüfen (die
+  Ausnahme für `NEWSLETTER_FOTO_QUELLEN` bleibt, wie sie ist). Der Dialog sagt, dass Bilder im HTML-Stück bleiben und im
+  Editor zu sehen sind.
+- **Hinweis unter „Text ändern“:** Seit Bau 5 auf `main` ist, öffnen eingefügte Mails in „Text ändern“; dort steht der Hinweis „In Bausteine umwandeln …“. Unter „HTML“ steht er nicht ein zweites Mal.
+
 ## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
 
 - **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in
@@ -2457,6 +2516,15 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Assistent:** `draft_text_replace` nennt die Stelle mit ihren Worten; mehrdeutige oder fehlende Stellen werden
   abgelehnt, eine Stelle geht nicht über Hervorhebungen oder Links hinweg. `draft_read` kommt aus dem Baukasten
   (Karte 7B5355B7) und wird nicht doppelt gebaut.
+- **Stellen mit Namen (Abnahme):** `draft_read` liefert bei HTML ohne Bausteine `places` mit Namen (`t0`, … für Texte,
+  `l0`, … für Link-Ziele, in der Reihenfolge der Mail und mit derselben Zählung wie die Marken der Verwaltung).
+  `draft_text_replace` nimmt statt `old` auch `place`; so ändert der Assistent genau eine von zwei gleichen Stellen
+  (etwa zweimal „Mehr erfahren“). Ein Name gilt nur für die gerade gelesene Fassung; nach einer Änderung neu lesen.
+- **Gesperrte Tasten sagen, warum (Abnahme):** Enter, Fett und Kursiv tun im Rahmen nichts; darüber steht dann der
+  Grund (`role="status"`), bis wieder getippt wird: „Fett und Kursiv gehen unter „HTML““ bzw. „Ein Text bleibt ein
+  Absatz“. Eine Leiste mit Fett und Kursiv (Konzept 6.2) ist offene Frage an Lino (Karte 51A9F673); bis dahin gilt die
+  Sperre mit Hinweis (Brain 21.12.). Der Hinweis zur Textfassung nennt sie bei ihrem Namen und führt
+  mit „Zur Textfassung“ hin (in „Versand“ ab 1280 px, sonst unter der Mail).
 - **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
   nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
 - **Nicht für Mails aus Bausteinen:** Deren HTML baut der Baukasten vor dem Versand neu; eine Änderung im HTML ginge
@@ -2567,6 +2635,91 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
 - **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).
 
+
+## 2026-12-20 – Formular ohne Tag, Herkunft je Eintragung, eine Bestätigung je Newsletter, Notizen (Karte 2C527233)
+
+Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nichts vom Konzept „Kunden zu Newslettern“ vorweggenommen.
+
+- **Formular ohne Tag:** `optin_ways.tag_id` darf leer sein. Ein solches Formular meldet zum Newsletter an (Standard-Newsletter
+  des Kunden, mit Bestätigungs-Mail und Einwilligungstext „weg-…“ wie bisher). Auswahl im Dialog: „Kein Tag – nur zum
+  Newsletter anmelden“. **Grund:** Ein Formular in der Fußzeile soll nur den Newsletter abonnieren lassen.
+- **Herkunft je Eintragung:** neue Tabelle `contact_entries` (Weg: Formular, Anmeldeseite, Website, Import, von Hand;
+  Name des Formulars und Tag werden mitgespeichert, damit der Verlauf auch nach dem Löschen des Formulars lesbar bleibt).
+  Ein zweites Formular erscheint als eigene Zeile im Verlauf, nie als Ersatz. Gleicher Weg, gleiche Bezeichnung und gleicher
+  Tag innerhalb 24 Stunden zählen als eine Eintragung. Bestand wird in der Migration aus Einwilligungstext und Quelle abgeleitet.
+  **Verworfen:** die Herkunft in `contacts` überschreiben (ginge beim zweiten Formular verloren).
+- **Eine Bestätigung je Adresse und Newsletter, Tags nie:** Ist die Adresse schon bestätigt (Newsletter abonniert oder
+  bestätigte, nicht zurückgenommene Eintragung), wird der Tag sofort gesetzt, ohne Bestätigung (wer Abonnent ist, bekommt die
+  Info-Mail „Sie sind bereits angemeldet“, siehe die Entscheidung zu Formularen mit Tag am 21.12.). Läuft schon eine Bestätigung
+  (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
+  bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
+  **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
+  trotzdem raus. **Grund:** Die Tag-Bestätigung gilt dem Tag, nicht dem Newsletter.
+- **Notizen:** `contacts.note` (höchstens 2000 Zeichen), in der Oberfläche auf der Seite der Adresse, im Assistenten über
+  `contact` (lesen) und `contact_note_save` (Recht „Kontakte ändern“); jede Änderung steht im Protokoll. Die Person sieht die
+  Notiz nie.
+
+## 2026-12-20 – Turnstile: Site Key und Secret Key gehören zum Formular (Karte 2C527233, Nachtrag)
+
+Lino 20.12.: „Warum ist das nicht pro Formular? Der Sitekey ist doch auch pro Formular. Und die Benamung soll an die von
+Cloudflare angepasst werden.“
+
+- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0063, verschlüsselt, nie angezeigt; leer
+  lassen = unverändert). Er steht im Formular-Dialog direkt unter dem Site Key. Das Feld „Turnstile-Geheimnis“ in den
+  Einstellungen entfällt. **Grund:** Ein Widget in Cloudflare hat genau ein Paar aus Site Key und Secret Key; jede Funktion
+  gibt es nur einmal.
+- **Migration:** Ein bisher für den Kunden gespeicherter Wert wird in jedes Formular mit Turnstile kopiert (gleicher
+  Schlüssel zur Verschlüsselung, der Wert bleibt unverändert). Formulare ohne Turnstile bekommen keinen.
+- **Prüfung:** Das Formular prüft mit seinem eigenen Secret Key. Ist Turnstile an und kein Secret Key gespeichert,
+  lässt sich das Formular nicht speichern („Für die Sicherheitsprüfung fehlt der Secret Key von Cloudflare Turnstile.“).
+- **Namen wie in Cloudflare:** „Site Key“ und „Secret Key“ in Oberfläche, Hinweisen, MCP (`turnstile_site_key`,
+  `turnstile_secret_key`) und Doku; der Hinweis sagt, wo der Wert steht (Turnstile, Widget).
+- **Zuweisen an einen anderen Kunden:** Der Secret Key zieht mit dem Formular um; die frühere Sperre „Ziel hat noch keinen
+  Schlüssel“ entfällt.
+- **Frühere PHP-Aufrufe** `subscribe`/`preregister` ohne Formular bleiben bei dem früheren Kundenschlüssel (aus
+  `NEWSLETTER_TURNSTILE_SECRET` oder der Migration, nicht mehr in der Oberfläche änderbar; „Anbindung entfernen“ löscht ihn mit).
+  Mit dem neuen Parameter `form` (Kennung des Formulars) prüfen sie mit dessen Secret Key; `submitForm` tut das immer.
+  **Offen für Lino:** Soll der Kundenschlüssel nach einer Übergangszeit ganz entfallen?
+
+## 2026-12-20 – Formular ohne Test freischalten, Schnipsel mit festen Klassen (Karten 9DF81BF3, 26BE8AB0)
+
+Lino 20.12.: „wäre schön wenn man den aufwändigen Formulartest überspringen könnte“; „Und ohne meine Klassen? Und die
+Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
+
+- **Freischalten ohne Test:** `way_publish` verlangt den Testeintrag nicht mehr. Der Knopf „Freischalten“ am Formular
+  fragt kurz („Ohne Test freischalten? Eintragungen gehen sofort an alle.“); der Test bleibt ein freiwilliger Weg davor
+  („Erst testen“). Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt (Oberfläche); im Assistenten und in der
+  Schnittstelle bleibt der Standard der Test, außer `publish` ist gesetzt. **Grund:** Der Test ist ein Angebot, keine Pflicht.
+- **Schnipsel:** E-Mail-Feld mit Platzhalter und `aria-label` statt sichtbarem Label; die Einwilligung bleibt sichtbarer
+  Text im Label um das Kästchen (das Skript liest den Text darüber). Feste Klassen `nl-form`, `nl-email`, `nl-consent`,
+  `nl-turnstile`, `nl-submit`, `nl-status`; kein CSS. Das Honigtopf-Feld ist `hidden` und per Inline-Style versteckt.
+  Keine IDs an den Feldern, damit mehrere Formulare auf einer Seite nicht kollidieren.
+- **Turnstile laden:** `api.js?render=explicit` wird nur einmal je Seite nachgeladen, und erst beim ersten Fokus im
+  Formular; das Widget erscheint nur bei Bedarf (`interaction-only`). **Grund:** Drei Formulare auf einer Seite luden
+  dreimal das Skript und drei Widgets, bevor jemand etwas tat.
+- **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
+  sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+
+## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
+- **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
+  sofort eingetragen wird), ist Abonnent des Newsletters und hat den Tag. Eine Person, die vorher nur vorgemerkt war
+  (Status „ohne“), wird dabei Abonnent; die Einwilligung der Eintragung (`tag_anmeldungen`) ist der Nachweis. Wer sich
+  abgemeldet hat, bereinigt oder noch unbestätigt ist, wird dadurch nicht wieder angemeldet. **Grund:** Tag-Personen sind
+  keine eigene Gruppe neben den Abonnenten (HITL 19:06, 19:18, 20:10); die Oberfläche zeigte sie als „kein Newsletter“.
+- **Wer eine Sendung bekommt:** nur Abonnenten, die die gewählten Tags haben (`reached` in `src/versand.rs`). Der
+  frühere Sonderweg „eigene Eintragung ohne Abo“ entfällt; auch der Versandlauf prüft das Abo vor jeder Mail. Wer sich
+  vom Newsletter abmeldet, bekommt keine Sendung mehr, auch keine an einen Tag.
+- **Das Austragen aus einer Tag-Mail** nimmt weiter die Tags der Mail weg und lässt das Abo; bei Abonnenten gehören
+  auch von Hand gesetzte Tags der Mail dazu (so war es schon für Abonnenten).
+- **Migration 0062:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
+  eingetragen) hat, den Eintrag nicht zurückgenommen hat und noch „ohne“ ist, wird Abonnent (Abo des Standard-Newsletters,
+  Nachweis aus dem Eintrag, `ohne_bestaetigung` falls ohne Mail). Nicht angefasst: Unbestätigte, Abgemeldete, Bereinigte,
+  von Mitarbeitern Zugewiesene (`staff`), Zurückgenommene. **Zahl** der betroffenen Adressen je Installation:
+  `SELECT COUNT(DISTINCT c.id) FROM contacts c JOIN tag_anmeldungen a ON a.contact_id = c.id JOIN contact_tags ct ON
+  ct.contact_id = c.id AND ct.tag_id = a.tag_id WHERE c.status = 'ohne' AND a.einwilligung_version <> 'staff' AND
+  a.widerrufen_at IS NULL AND (a.confirmed_at IS NOT NULL OR a.ohne_bestaetigung = 1)` (vor dem Update zählbar).
+
+
 ## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
 
 - **Entscheidung:** Ein Import nimmt höchstens 400.000 Zeilen (alle Dateien zusammen), ein ZIP entpackt zusammen
@@ -2578,6 +2731,20 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   nächsten Pull Request auf.
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
+
+## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
+
+- **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus
+  „Medien“, über Link oder eingebettet, Text daneben, Bild links oder rechts). In der Mail sind es zwei Tabellenzellen
+  zu je 50 %, auf Leserseiten zwei Spalten, die auf schmalen Bildschirmen untereinander stehen. **Grund:** Das
+  Konzept nennt acht Bausteine zum Start; die Abnahme vermisste den achten.
+- **Entscheidung (vorläufig, bis Lino sie sieht):** „Text ändern“ direkt in einer Mail aus Bausteinen kommt nicht mit
+  Karte 7B5355B7, sondern mit der Folgekarte BDCDE5EA (verwandt: 106CCA0B für „Mails an Leser“). Bis dahin ändert man
+  Text in den Einstellungen des Bausteins. **Grund:** Die Bearbeitung in der Mail muss Fett, Kursiv, Link und Liste
+  in den Baustein zurückschreiben; das ist eine eigene Funktion. Vom Brain am 21.12. bestätigt (Befund B2 der Abnahme).
+- **Entscheidung:** Nach dem Anklicken eines Bausteins stehen seine Einstellungen oben in der linken Spalte, und die
+  Ansicht holt sie ins Bild; Mail und Werkzeugspalte bleiben am Rechner beim Blättern stehen. **Grund:** Am Rechner
+  (1280 × 800) lagen die Einstellungen unterhalb des Fensters, am Handy oberhalb (Befund B1).
 
 ## 2026-12-21 – Mail-Grenze je Kunde und Absenderadresse (Karte A1CBBC55)
 
