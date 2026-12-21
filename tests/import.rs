@@ -650,7 +650,10 @@ async fn tags_are_counted_in_the_dry_run_and_created_on_import() {
         .fetch_all(st.pool())
         .await
         .unwrap();
-    let audience = st.tag_counts(&ids, false, None).await.unwrap();
+    let audience = st
+        .tag_counts(&newsletter::versand::TagSet::legacy(&ids, false), None)
+        .await
+        .unwrap();
     assert_eq!((audience.recipients, audience.without_proof), (2, 0));
 }
 

@@ -406,7 +406,8 @@ Dateien (Inhalt) und Einstellungen.
 über den Assistenten. Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
 gedreht, auf 1200 Pixel Breite verkleinert und als JPEG neu gespeichert – ohne Exif-Daten wie Aufnahmeort und
 Gerät. PNG mit Transparenz bleibt PNG, GIF bis 1 MB bleibt unverändert (größere: nur das erste Bild), HEIC wird mit
-einer Anleitung abgelehnt. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
+einer Anleitung abgelehnt. Beim Hochladen zeigt der Dialog Vorher und Nachher (Größe, Format, Pixel) und woran sich der
+Dateiname im Link geändert hat; Bilder lassen sich auch in den Dialog ziehen. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
 `<öffentliche Adresse>/media/<zufall>/<dateiname>` erreichbar; in Mails steht die „Adresse in E-Mails“ des Kunden.
 „Ersetzen“ behält den Link und hebt die bisherige Fassung 30 Tage auf. Gelöscht wird nur von Hand; steckt ein Bild in
 einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen Tag zwischenspeichern.

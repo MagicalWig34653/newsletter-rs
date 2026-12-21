@@ -2103,11 +2103,8 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
             )
             .await
             .ok();
-        assert_eq!(
-            r["selection"],
-            json!({"recipients": recipients, "without_proof": without_proof}),
-            "{mode}"
-        );
+        assert_eq!(r["selection"]["recipients"], recipients, "{mode}");
+        assert_eq!(r["selection"]["without_proof"], without_proof, "{mode}");
     }
     // Two tags need the word "and" or "or".
     let r = e
@@ -2481,7 +2478,10 @@ impl Env {
             .create_campaign(subject, "Text", None, self.t())
             .await
             .unwrap();
-        self.st.set_campaign_tags(id, &[tag], false).await.unwrap();
+        self.st
+            .set_campaign_tags(id, &newsletter::versand::TagSet::legacy(&[tag], false))
+            .await
+            .unwrap();
         if let Err(e) = self.st.approve_campaign(id, self.t()).await {
             assert!(e.to_string().contains("selbst dafür eingetragen"), "{e}");
             return Vec::new();
@@ -3223,9 +3223,12 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         e.st.create_campaign("Shop offen", "Text", None, e.t())
             .await
             .unwrap();
-    e.st.set_campaign_tags(id, &[shop, courses], false)
-        .await
-        .unwrap();
+    e.st.set_campaign_tags(
+        id,
+        &newsletter::versand::TagSet::legacy(&[shop, courses], false),
+    )
+    .await
+    .unwrap();
     e.st.approve_campaign(id, e.t()).await.unwrap();
     let mails = e.delivered().await;
     for who in ["self@example.test", "interested@example.test"] {

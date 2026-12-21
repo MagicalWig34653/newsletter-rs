@@ -132,6 +132,24 @@ pub(super) async fn move_contacts(
         ));
         return Ok(());
     }
+    // nl-frei: `superadmin_gate`
+    let emails: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT email FROM contacts WHERE id IN ({})",
+        ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
+    )))
+    .fetch_all(&mut *c)
+    .await?;
+    for email in emails {
+        if crate::removal::is_blocked(c, r.target, &email).await? {
+            r.preview.blocked.push(format!(
+                "{email} wurde beim Ziel gelöscht und gesperrt. Die Sperre lässt sich dort beim Hinzufügen der \
+                 Adresse aufheben."
+            ));
+        }
+    }
+    if r.blocked() {
+        return Ok(());
+    }
     r.preview.needs_consent = true;
     join_link_groups(c, r.source, r.target).await?;
     let mut merged = Vec::new();

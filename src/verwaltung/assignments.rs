@@ -58,15 +58,25 @@ pub(super) async fn target_gate(
     }
 }
 
-async fn selected(st: &Store, s: &Sitzung, b: &Body) -> Result<Vec<u64>, Response> {
-    let scope = s.zugriff.umfang(RIGHT);
-    let Some(filter) = &b.filter else {
+/// The ticked addresses, or all hits of the list's filter, as far as `right` reaches; ids out of reach drop out.
+pub(super) async fn selected(
+    st: &Store,
+    s: &Sitzung,
+    right: &str,
+    contacts: &[u64],
+    filter: Option<&ContactFilter>,
+) -> Result<Vec<u64>, Response> {
+    let scope = s.zugriff.umfang(right);
+    let Some(filter) = filter else {
         return st
-            .contacts_in_scope(&b.contacts, &scope.kontakte("c"))
+            .contacts_in_scope(contacts, &scope.kontakte("c"))
             .await
             .map_err(|e| store_fehler("Empfänger lesen", e));
     };
-    let (wo, pattern) = filter_sql(filter, s.mandant, &scope)?;
+    let filter = filter
+        .with_campaign(st, &s.zugriff.umfang("versand.lesen"))
+        .await?;
+    let (wo, pattern) = filter_sql(&filter, s.mandant, &scope)?;
     let q = format!("SELECT c.id FROM contacts c WHERE {wo}");
     let mut query = sqlx::query_scalar::<_, u64>(sqlx::AssertSqlSafe(q));
     if let Some(p) = pattern {
@@ -101,7 +111,7 @@ async fn run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
         return r;
     }
     let st = a.o.store.fuer(s.mandant);
-    let ids = match selected(&st, &s, &b).await {
+    let ids = match selected(&st, &s, RIGHT, &b.contacts, b.filter.as_ref()).await {
         Ok(ids) => ids,
         Err(r) => return r,
     };

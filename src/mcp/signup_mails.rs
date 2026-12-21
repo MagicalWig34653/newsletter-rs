@@ -84,15 +84,61 @@ impl Server {
             .await
             .map_err(|e| e.to_string())?;
         let current = &v["current"];
+        let mut notes = vec![];
+        if v["sent"] == false {
+            notes.push(
+                "Hinweis: Die Bestätigungs-Mail ist für diesen Newsletter ausgeschaltet; diese Mail geht gerade nicht \
+                 raus (Anmeldungen gelten sofort)."
+                    .to_string(),
+            );
+        }
+        if let Some(missing) = v["missing_legal"].as_array().filter(|m| !m.is_empty()) {
+            let names: Vec<&str> = missing.iter().filter_map(Value::as_str).collect();
+            notes.push(format!(
+                "Hinweis: Im Fuß fehlt {}, weil in den Einstellungen nichts eingetragen ist.",
+                names.join(" und ")
+            ));
+        }
+        let versions: Vec<String> = v["versions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| {
+                let when = if x["published_at"].is_null() {
+                    "nicht übernommene Änderung".to_string()
+                } else {
+                    format!(
+                        "übernommen {}",
+                        x["published_at"].as_str().unwrap_or_default()
+                    )
+                };
+                format!(
+                    "- version {}: „{}“ ({when}, ersetzt {})",
+                    x["id"],
+                    x["subject"].as_str().unwrap_or_default(),
+                    x["replaced_at"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        let versions = if versions.is_empty() {
+            "Frühere Fassungen: keine.".to_string()
+        } else {
+            format!(
+                "Frühere Fassungen (zurückholen mit signup_mail_restore):\n{}",
+                versions.join("\n")
+            )
+        };
         Ok((
             format!(
-                "{} „{}“ ({}). Betreff: {}\n\n{}\n\nFeste Teile, die das Programm anhängt: {}",
+                "{} „{}“ ({}). Betreff: {}\n\n{}\n\nFeste Teile, die das Programm anhängt: {}\n{}{}",
                 v["label"].as_str().unwrap_or_default(),
                 v["name"].as_str().unwrap_or_default(),
                 state_text(&v),
                 current["subject"].as_str().unwrap_or_default(),
                 current["text"].as_str().unwrap_or_default(),
                 v["fixed_parts"].as_str().unwrap_or_default(),
+                notes.iter().map(|n| format!("{n}\n")).collect::<String>(),
+                versions,
             ),
             v,
         ))
@@ -116,6 +162,7 @@ impl Server {
             newsletter,
             kind,
             t,
+            a["revision"].as_str(),
             "Assistent",
             chrono::Utc::now(),
         )
@@ -224,8 +271,8 @@ impl Server {
         let (newsletter, kind) = self.signup_target(a, u).await?;
         if a["confirm"] != true {
             return Err(
-                "Das entfernt den eigenen Text und eine offene Änderung. Erst nach Zustimmung der Person mit \
-                 confirm=true wiederholen."
+                "Danach bekommen neue Anmeldungen den Standardtext; der eigene Text und eine offene Änderung bleiben \
+                 unter den früheren Fassungen. Erst nach Zustimmung der Person mit confirm=true wiederholen."
                     .into(),
             );
         }
@@ -241,6 +288,44 @@ impl Server {
         )
         .await;
         Ok(("Zurück auf den Standardtext.".into(), v))
+    }
+
+    pub(super) async fn signup_mail_restore(
+        &self,
+        a: &Value,
+        u: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let Some(version) = a["version"].as_u64() else {
+            return Err(
+                "version fehlt: die Nummer einer früheren Fassung aus signup_mail_read.".into(),
+            );
+        };
+        let n = self.signup_newsletters(u).await?;
+        let v = service::restore(
+            &self.signup_ctx(&n),
+            newsletter,
+            kind,
+            version,
+            "Assistent",
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.protokoll(
+            user,
+            "signup_mail.restore",
+            object(newsletter),
+            &service::key(newsletter, kind),
+        )
+        .await;
+        Ok((
+            "Die frühere Fassung ist jetzt die offene Änderung; Leser bekommen weiter die bisherige. Nächster \
+             Schritt: signup_mail_test, danach mit Zustimmung der Person signup_mail_publish."
+                .into(),
+            v,
+        ))
     }
 
     pub(super) async fn signup_mail_welcome(
@@ -323,7 +408,8 @@ pub(super) fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{tag}}, {{valid_days}}, {{topic}}, {{confirm_link}}"},
-                "html": {"type": "string", "description": "Optional: HTML-Fassung"}
+                "html": {"type": "string", "description": "Optional: HTML-Fassung"},
+                "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
             })), "required": ["subject", "text"]},
             "annotations": change(false)}),
         json!({"name": "signup_mail_test", "title": "Test-Mail einer Anmelde-Mail",
@@ -339,12 +425,20 @@ pub(super) fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": target},
             "annotations": change(false)}),
         json!({"name": "signup_mail_reset", "title": "Anmelde-Mail auf Standard",
-            "description": "Entfernt eigenen Text und offene Änderung; danach gilt der Standardtext. Ohne confirm=true nur \
-                            die Rückfrage.",
+            "description": "Danach gilt der Standardtext; eigener Text und offene Änderung bleiben unter den früheren \
+                            Fassungen (signup_mail_restore). Ohne confirm=true nur die Rückfrage.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: wirklich zurücksetzen"}
             }))},
             "annotations": change(true)}),
+        json!({"name": "signup_mail_restore", "title": "Frühere Fassung einer Anmelde-Mail zurückholen",
+            "description": "Holt eine frühere Fassung (Nummer aus signup_mail_read, „Frühere Fassungen“) als offene Änderung \
+                            zurück; Leser bekommen sie erst nach signup_mail_test und signup_mail_publish. Eine offene \
+                            Änderung bleibt unter den früheren Fassungen.",
+            "inputSchema": {"type": "object", "properties": with(json!({
+                "version": {"type": "integer", "description": "Nummer der früheren Fassung"}
+            })), "required": ["version"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}}),
         json!({"name": "signup_mail_welcome", "title": "Willkommens-Mail an- oder ausschalten",
             "description": "Schaltet die Willkommens-Mail eines Newsletters an oder aus; gilt sofort.",
             "inputSchema": {"type": "object", "properties": {
