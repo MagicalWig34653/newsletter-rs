@@ -229,7 +229,8 @@ await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine 
 await canvas.locator(`img[src*="/media/${bareToken}/"]`).waitFor();
 await saved();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
-await p.getByText(/Das Bild in Baustein 4 hat noch keine Beschreibung/).waitFor();
+// The refusal comes as a message; the spam assessment names the same image as a hint.
+await p.getByRole('alert').filter({ hasText: /Das Bild in Baustein 4 hat noch keine Beschreibung/ }).waitFor();
 await image('bild-ohne-beschreibung');
 await p.getByLabel('Beschreibung', { exact: true }).fill('Der neue Garten');
 await p.getByLabel('Beschreibung', { exact: true }).press('Enter');

@@ -217,7 +217,8 @@ await p.setViewportSize(HANDY);
   await gestalten.waitFor();
   assert.equal(await gestalten.getAttribute('aria-pressed'), 'true');
   assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Gestalten“ schon da');
-  // Below the column „Versand“, but on the first screen.
+  // Below the column „Versand“, but on the first screen; the text version has moved below the mail by then.
+  await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor({ state: 'detached' });
   const tabBox = await vorschauTab.boundingBox();
   assert.ok(tabBox.y + tabBox.height <= HANDY.height, `Umschalter nicht auf dem ersten Bildschirm (y=${tabBox.y})`);
   await vorschauTab.click();
