@@ -225,7 +225,7 @@
       <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
+  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
     <div class="flex min-w-0 flex-col gap-6">
       {#if mail!.kind === 'welcome'}
         <section class="flex flex-col gap-1.5 rounded-xl border p-5">
@@ -260,7 +260,7 @@
           <Input id="signup-subject" bind:value={subject} maxlength={200} aria-invalid={fieldErrors.subject ? 'true' : undefined} aria-describedby={fieldErrors.subject ? 'signup-subject-fehler' : undefined} />
         </Field>
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} htmlError={fieldErrors.html ?? null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
         {#if !isPage}
@@ -288,6 +288,9 @@
         </div>
       </form>
 
+      {#if wide}{@render editorPreview()}{/if}
+    </div>
+    <div class="flex min-w-0 flex-col gap-6 xl:sticky xl:top-[76px]">
       <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="steps-title">
         <h2 id="steps-title" class="m-0 text-base">Prüfen und übernehmen</h2>
         {#if isPage}
@@ -312,9 +315,6 @@
         {/if}
       </section>
     </div>
-    {#if wide}
-      <div class="min-w-0 xl:sticky xl:top-[76px] xl:max-h-[calc(100vh-92px)] xl:overflow-y-auto">{@render editorPreview()}</div>
-    {/if}
   </div>
 
   <Dialog.Root bind:open={resetOpen}>
