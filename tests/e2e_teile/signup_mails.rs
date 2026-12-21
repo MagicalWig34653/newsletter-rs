@@ -571,3 +571,61 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["confirm_mail"], key, "{v}");
 }
+
+#[tokio::test]
+async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let public = || async {
+        app.get("/api/einstellungen")
+            .await
+            .json::<serde_json::Value>()
+            .await
+            .unwrap()
+    };
+    assert!(public().await.get("contact").is_none(), "nothing entered yet");
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"contact_name": "  Beispielpraxis am Markt ", "contact_street": "Musterweg 1",
+                   "contact_city": "12345 Musterstadt", "contact_phone": "+49 30 1234567",
+                   "contact_email": " Praxis@Example.test ", "contact_website": "https://praxis.example.test"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert_eq!(v["eigene"]["contact_name"], "Beispielpraxis am Markt", "{v}");
+    assert_eq!(v["kunde"]["contact"]["phone"], "+49 30 1234567", "{v}");
+    let contact = public().await["contact"].clone();
+    assert_eq!(contact["street"], "Musterweg 1", "{contact}");
+    assert_eq!(contact["email"], "Praxis@example.test", "{contact}");
+
+    for (field, value, named) in [
+        ("contact_email", "praxis", "Kontakt-E-Mail"),
+        ("contact_website", "javascript:alert(1)", "Kontakt-Website"),
+        ("contact_phone", "+49\n30", "Telefon"),
+        ("contact_phone", "no number", "Telefon"),
+        ("contact_street", "a\nb", "Straße"),
+    ] {
+        let (status, v) = app.v_post(&chef, "einstellungen", json!({field: value})).await;
+        assert_eq!(status, 422, "{field} {value}: {v}");
+        assert!(v["fehler"].as_str().unwrap().starts_with(named), "{v}");
+    }
+    assert_eq!(public().await["contact"]["street"], "Musterweg 1");
+
+    // The assistant sees and changes the same fields.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(data["contact_city"], "12345 Musterstadt", "{data}");
+    let (err, text, _) = mcp.werkzeug(
+        "newsletter_settings_save",
+        json!({"contact_phone": "", "contact_city": "54321 Beispielstadt"}),
+    );
+    assert!(!err, "{text}");
+    let contact = public().await["contact"].clone();
+    assert!(contact.get("phone").is_none(), "{contact}");
+    assert_eq!(contact["city"], "54321 Beispielstadt", "{contact}");
+}
