@@ -1965,6 +1965,23 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
 
+## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
+
+- **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
+  übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
+  entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
+- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
+  zeigen. `action=media` kann die neue Bibliothek zusätzlich.
+- **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
+  gesehen hat.
+- **Hochladen als Base64 in JSON** (höchstens 21 MiB je Anfrage): dieselben CSRF-Regeln wie alle Änderungen.
+- **`Cache-Control: max-age=86400`** statt ein Jahr unveränderlich, sonst käme „Ersetzen“ nicht an.
+- **Rechtegrenze:** Ein Bild, das in einem Newsletter steckt, den die Person nicht bearbeiten darf, kann sie weder
+  ersetzen noch zurückholen noch löschen (Verwaltung und Assistent; sonst änderte sie fremde Mails mit). Ansehen,
+  Link kopieren und Beschreibung ändern bleiben möglich.
+
+
 ## 2026-12-20 – Seitenleiste einklappbar, Entwurf ohne Breitendeckel (Karte 9C68877E)
 
 - **Entscheidung:** Ab 1024 px klappt die Seitenleiste auf einen Streifen mit Symbolen ein (64 px): Knopf oben
@@ -2037,6 +2054,20 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   (Oberfläche, zweiter Reiter); der Assistent bekommt wie bei allen Werkzeugen „gibt es nicht“ und es wird nichts gelöscht.
 - **Die Leiste klebt bei 68 px,** unter der 60 px hohen Kopfzeile (vorher 8 px: sie rutschte dahinter).
 - **Bilder** liegen an der Karte, nicht im Repo (`make draft-selection-images`).
+
+## 2026-12-20 – Protokoll als eigene Seite (Karte D39D6B66)
+
+- **Ein Ort:** eigener Menüpunkt „Protokoll“ unter „Verwaltung“ (Recht `benutzer.verwalten`). Der Reiter in „Personen &
+  Rechte“ ist weg, `/personen/protokoll` leitet weiter.
+- **Ein Katalog** (`src/audit.rs`): jede Aktion mit Bereich und deutschem Satz. Seite, Seite je Person und Assistent
+  nehmen die Texte von dort. Eine neue Aktion ohne Katalog-Zeile fällt im Test und im Debug-Lauf auf.
+- **Kein eigener Kunden-Filter:** Das Protokoll zeigt immer den in der Leiste gewählten Kunden, wie jede andere Seite.
+  **Verworfen:** ein zweiter Umschalter im Filter (Abweichung vom Konzept), er wäre derselbe Weg doppelt.
+- **Filterleiste** von „Empfänger“ und „Protokoll“ ist ein Baustein (`FilterBar.svelte`); die Auswahl steht in der
+  Adresse.
+- **Keine Empfänger-Adressen beim Lesen:** Gespeicherte Zeilen bleiben, wie sie sind; beim Anzeigen wird die Adresse
+  entfernt, der Verweis „Empfänger ansehen“ führt zur Person.
+- **Schnittstelle** `GET /verwaltung/api/audit-log` (ersetzt `…/protokoll`), Werkzeug `audit_log` mit denselben Filtern.
 
 ## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
 - **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
