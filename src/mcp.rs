@@ -53,11 +53,11 @@ einen neuen Code. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
-Gibt es mehrere Kunden, gib bei jedem Werkzeug kunde an (die Namen zeigt kunden); frag die Person, \
-für welchen Kunden es gehen soll, und rate nie. Führt ein Kunde mehrere Newsletter, gilt das ebenso für newsletter \
-(kunden nennt sie); die Person sieht und ändert nur die Newsletter, für die ihre Gruppe Rechte hat. \
+Gibt es mehrere Newsletter, gib bei jedem Werkzeug newsletter an (die Namen zeigt newsletters); frag die Person, \
+für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die ihre \
+Gruppe Rechte hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
-Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
+Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
 Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
 kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
 import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
@@ -76,9 +76,9 @@ pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub settings: versand::Settings,
-    /// Erlaubte Empfänger von Test-Mails des Kunden (klein geschrieben); der Server je Kunde (`fuer`) setzt sie.
+    /// Allowed recipients of test mails of the newsletter (lower case); the server per newsletter (`fuer`) sets them.
     pub pruefadressen: Vec<String>,
-    /// Empfänger der Rückmeldung nach einem Versand (der Kunde); `fuer` setzt sie.
+    /// Recipients of the feedback after a send (the newsletter's); `fuer` sets them.
     pub rueckmeldung: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
@@ -110,24 +110,77 @@ impl Server {
     }
 }
 
+/// Tool names of the previous version, accepted for one more version.
+fn current_tool(name: &str) -> &str {
+    match name {
+        "kunden" => "newsletters",
+        "newsletter_liste" => "campaign_list",
+        "customer_rename" => "newsletter_rename",
+        "customer_settings" => "newsletter_settings",
+        "customer_settings_save" => "newsletter_settings_save",
+        "customer_link_check" => "newsletter_link_check",
+        "person_customers" => "person_newsletters",
+        "customer_assign" => "assign_to_newsletter",
+        "customer_create" => "newsletter_create",
+        "customer_archive" => "newsletter_archive",
+        "customer_restore" => "newsletter_restore",
+        "customer_consent_proofs" => "newsletter_consent_proofs",
+        "customer_delete" => "newsletter_delete",
+        n => n,
+    }
+}
+
+/// Parameter names of the previous version, accepted for one more version: `customer` of the tools that name a
+/// second newsletter.
+fn current_args(tool: &str, args: &Value) -> Value {
+    fn rename(v: &mut Value, old: &str, new: &str) {
+        if v.get(new).is_none_or(Value::is_null)
+            && let Some(x) = v.get(old).cloned()
+        {
+            v[new] = x;
+        }
+    }
+    let mut args = args.clone();
+    match tool {
+        "person_newsletters"
+        | "newsletter_rename"
+        | "person_create"
+        | "newsletter_archive"
+        | "newsletter_restore"
+        | "newsletter_consent_proofs"
+        | "newsletter_delete" => rename(&mut args, "customer", "newsletter"),
+        "assign_to_newsletter" => {
+            // `target_newsletter` used to name the list inside the target.
+            if args.get("target_customer").is_some() {
+                rename(&mut args, "target_newsletter", "target_list");
+            }
+            rename(&mut args, "source_customer", "source_newsletter");
+            rename(&mut args, "target_customer", "target_newsletter");
+        }
+        _ => {}
+    }
+    args
+}
+
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
-    match werkzeug {
+    match current_tool(werkzeug) {
         "bericht"
         | "check_draft"
-        | "newsletter_liste"
-        | "kunden"
+        | "campaign_list"
+        | "newsletters"
+        | "newsletter_groups"
         | "tags"
         | "groups"
         | "contacts"
         | "people"
         | "person"
-        | "customer_settings"
+        | "newsletter_settings"
         | "signup_protection"
         | "rights_groups"
         | "interessenten"
         | "optin_ways"
-        | "customer_link_check"
+        | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
         | "media_list"
@@ -161,18 +214,21 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_test"
         | "optin_way_publish"
         | "optin_way_link_address"
-        | "person_customers"
+        | "person_newsletters"
         | "person_edit"
         | "person_access"
         | "person_create"
-        | "customer_assign"
-        | "customer_rename"
-        | "customer_create"
-        | "customer_archive"
-        | "customer_restore"
-        | "customer_consent_proofs"
-        | "customer_delete"
-        | "customer_settings_save"
+        | "assign_to_newsletter"
+        | "newsletter_rename"
+        | "newsletter_create"
+        | "newsletter_archive"
+        | "newsletter_restore"
+        | "newsletter_consent_proofs"
+        | "newsletter_delete"
+        | "newsletter_group_save"
+        | "newsletter_group_assign"
+        | "newsletter_group_delete"
+        | "newsletter_settings_save"
         | "signup_protection_save"
         | "rights_group_edit"
         | "draft_copy"
@@ -199,13 +255,13 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 
 /// The right the same action needs in the administration. The chat right alone is never enough: every tool needs
 /// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices; `people`,
-/// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
+/// `person_newsletters` and `assign_to_newsletter` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get"
-        | "draft_read" | "template_list" => Some("versand.lesen"),
+        "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
+        | "template_list" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
-        "customer_link_check" | "customer_settings" | "signup_protection" => {
+        "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
         "entwurf_speichern"
@@ -224,7 +280,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_create_from_template" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
+        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
@@ -271,6 +327,7 @@ mod customers;
 mod groups;
 mod mail_servers;
 mod media;
+mod newsletter_groups;
 mod people;
 mod signup_mails;
 mod signup_protection;
@@ -320,7 +377,7 @@ impl Server {
         self.handle_fuer(zeile, None).await
     }
 
-    /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
+    /// The newsletters `user` may use this tool for; without a person (stdio) all.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
         let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
@@ -342,7 +399,7 @@ impl Server {
         Ok(erlaubt)
     }
 
-    /// Derselbe Server, beschränkt auf den gewählten Kunden: dessen Daten, Prüfadressen und Rückmeldung.
+    /// The same server, limited to the chosen newsletter: its data, test addresses and feedback.
     async fn fuer_kunden(
         &self,
         user: Option<u64>,
@@ -363,28 +420,28 @@ impl Server {
                 .find(|m| m.name.to_lowercase() == *w || m.kennung.as_deref() == Some(w.as_str()))
                 .ok_or_else(|| {
                     format!(
-                        "Diesen Kunden gibt es für dich nicht. Zur Wahl: {}.",
+                        "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
                         namen()
                     )
                 })?,
-            // Ohne Angabe: beim lokalen Test der erste Kunde, sonst nur, wenn es nichts zu wählen gibt.
+            // Without a name: in the local test the first newsletter, otherwise only when there is nothing to choose.
             None => match (user, erlaubt.as_slice()) {
                 (None, _) => erlaubt
                     .iter()
                     .find(|m| m.id == MANDANT)
-                    .ok_or("kein Kunde")?,
+                    .ok_or("kein Newsletter")?,
                 (Some(_), [einer]) => einer,
                 (Some(_), []) => return Err("Dafür fehlt dir das Recht.".into()),
                 _ => {
                     return Err(format!(
-                        "Für welchen Kunden? Frag die Person und gib kunde an. Zur Wahl: {}.",
+                        "Für welchen Newsletter? Frag die Person und gib newsletter an. Zur Wahl: {}.",
                         namen()
                     ));
                 }
             },
         };
         let store = self.store.fuer(m.id);
-        // Ohne Person (stdio, lokale Tests) gilt alles; sonst die Rechte der Person bei diesem Kunden.
+        // Without a person (stdio, local tests) everything counts; otherwise the person's rights at this newsletter.
         let zugriff = match user {
             None => Zugriff::alles(),
             Some(u) => crate::rechte::zugriff(&store, u)
@@ -490,11 +547,14 @@ impl Server {
     }
 
     async fn kunden(&self, user: Option<u64>) -> Ergebnis {
-        let erlaubt = self.erlaubte(user, "kunden").await?;
+        let erlaubt = self.erlaubte(user, "newsletters").await?;
         let namen: Vec<String> = erlaubt.iter().map(|m| m.name.clone()).collect();
-        // Je Kunde die Newsletter, die die Person ansehen darf (assistent.lesen).
+        // Per newsletter the lists inside that the person may see (assistent.lesen).
         let mut je_kunde = serde_json::Map::new();
-        let mut text = format!("Kunden, für die du arbeiten kannst: {}.", namen.join(", "));
+        let mut text = format!(
+            "Newsletter, für die du arbeiten kannst: {}.",
+            namen.join(", ")
+        );
         let mut mehrere = false;
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
@@ -511,7 +571,7 @@ impl Server {
             if n.len() > 1 {
                 mehrere = true;
                 let l: Vec<String> = n.iter().map(|(_, k, nm)| format!("{nm} ({k})")).collect();
-                text.push_str(&format!(" {}: Newsletter {}.", m.name, l.join(", ")));
+                text.push_str(&format!(" {}: mehrere Listen {}.", m.name, l.join(", ")));
             }
             je_kunde.insert(
                 m.name.clone(),
@@ -523,7 +583,7 @@ impl Server {
             );
         }
         if mehrere {
-            text.push_str(" Bei mehreren Newslettern gib newsletter an.");
+            text.push_str(" Bei mehreren Listen nenne eine davon als newsletter.");
         }
         // Who manages all customers also learns which ones are deactivated (restore, delete).
         let mut archived = Vec::new();
@@ -548,13 +608,13 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
+            json!({"newsletters": namen, "lists": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
     /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
     /// it needs a passkey confirmation).
-    async fn customer_link_check(&self) -> Ergebnis {
+    async fn newsletter_link_check(&self) -> Ergebnis {
         let m = self.store.kunde().await.map_err(|e| e.to_string())?;
         let url = m.basis(&self.settings.public_url);
         let mode = link_mode(&m);
@@ -595,23 +655,29 @@ impl Server {
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
+        let name = current_tool(name);
+        let args = &current_args(name, args);
         match name {
-            "kunden" => return self.kunden(user).await,
+            "newsletters" => return self.kunden(user).await,
             // People and assignments reach across all customers: no customer selection, superadmins only.
             "people" => return self.people(user).await,
-            "person_customers" => return self.person_customers(args, user).await,
+            "person_newsletters" => return self.person_newsletters(args, user).await,
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
             "person_create" => return self.person_create(args, user).await,
-            "customer_assign" => return self.customer_assign(args, user).await,
-            "customer_rename" => return self.customer_rename(args, user).await,
-            "customer_create" => return self.customer_create(args, user).await,
-            "customer_archive" => return self.customer_archive(args, user).await,
-            "customer_restore" => return self.customer_restore(args, user).await,
-            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
-            "customer_delete" => return self.customer_delete(args, user).await,
-            // Mail servers belong to the installation: no customer selection, superadmins only.
+            "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
+            "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_create" => return self.newsletter_create(args, user).await,
+            "newsletter_archive" => return self.newsletter_archive(args, user).await,
+            "newsletter_restore" => return self.newsletter_restore(args, user).await,
+            "newsletter_consent_proofs" => return self.newsletter_consent_proofs(args, user).await,
+            "newsletter_delete" => return self.newsletter_delete(args, user).await,
+            "newsletter_groups" => return self.newsletter_groups(user).await,
+            "newsletter_group_save" => return self.newsletter_group_save(args, user).await,
+            "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
+            "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
+            // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
@@ -620,34 +686,45 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let english = [
-            "contacts",
-            "customer_link_check",
-            "customer_settings",
-            "customer_settings_save",
-            "signup_protection",
-            "signup_protection_save",
-            "rights_groups",
-            "rights_group_edit",
-            "draft_copy",
-            "audit_log",
-            "draft_delete",
-            "template_save",
-            "template_list",
-            "template_rename",
-            "template_delete",
-            "draft_create_from_template",
-            "contact_delete",
-        ];
-        let customer = if english.contains(&name)
-            || name.starts_with("mail_server")
-            || name.starts_with("media_")
-        {
-            args["customer"].as_str().or(args["kunde"].as_str())
-        } else {
-            args["kunde"].as_str()
-        };
+        // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
+        let mut args = args.clone();
+        let mut named = args["kunde"]
+            .as_str()
+            .or(args["customer"].as_str())
+            .map(str::to_string);
+        if let (None, Some(wanted)) = (&named, args["newsletter"].as_str()) {
+            let wanted = wanted.trim().to_lowercase();
+            named = self
+                .erlaubte(user, name)
+                .await?
+                .into_iter()
+                .find(|m| {
+                    m.name.to_lowercase() == wanted || m.kennung.as_deref() == Some(wanted.as_str())
+                })
+                .map(|m| m.name);
+        }
+        let customer = named.as_deref();
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
+        // `newsletter` that only named the whole newsletter is not a list inside it.
+        if customer.is_some() && args["newsletter"].is_string() {
+            let lists = s
+                .store
+                .newsletter_liste()
+                .await
+                .map_err(|e| e.to_string())?;
+            let wanted = args["newsletter"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            if !lists
+                .iter()
+                .any(|l| l.name.to_lowercase() == wanted || l.kennung.to_lowercase() == wanted)
+            {
+                args.as_object_mut().map(|o| o.remove("newsletter"));
+            }
+        }
+        let args = &args;
         if !may_use(&z, name) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
@@ -655,8 +732,8 @@ impl Server {
         let u = tool_scope(&z, name);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
-            "customer_settings" => s.customer_settings().await,
-            "customer_settings_save" => s.customer_settings_save(args, user).await,
+            "newsletter_settings" => s.newsletter_settings().await,
+            "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
@@ -676,7 +753,7 @@ impl Server {
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
-            "newsletter_liste" => s.liste(args, &u).await,
+            "campaign_list" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args, user).await,
             "media_list" => s.media_list().await,
@@ -699,7 +776,7 @@ impl Server {
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
             "optin_ways" => s.optin_ways(&z).await,
-            "customer_link_check" => s.customer_link_check().await,
+            "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
             "mail_server_assign" => s.mail_server_assign(args, user).await,
@@ -1220,11 +1297,11 @@ impl Server {
     async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
-        // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
+        // The folder is on the server and belongs to the first newsletter.
         if self.store.mandant() != MANDANT {
             return Err(
-                "Aus dem Server-Ordner wird nur für den ersten Kunden importiert. Für diesen \
-                        Kunden bitte in der Verwaltung unter Empfänger importieren."
+                "Aus dem Server-Ordner wird nur für den ersten Newsletter importiert. Für diesen \
+                        Newsletter bitte in der Verwaltung unter Empfänger importieren."
                     .into(),
             );
         }
@@ -1349,7 +1426,7 @@ fn zahlen(r: &versand::Report) -> String {
 }
 
 fn nicht_da(id: u64) -> String {
-    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug newsletter_liste.")
+    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
 
 /// Fehlertext der Datenbankschicht mit verständlichem „nicht gefunden“.
@@ -1418,7 +1495,7 @@ fn bucket_names(c: &versand::Campaign, bucket: &str) -> Vec<String> {
         .collect()
 }
 
-/// Tags belong to the whole customer: sending to one needs the right for all newsletters.
+/// Tags belong to the whole newsletter: sending to one needs the right for all newsletters.
 fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
     if *umfang == Umfang::Alle {
         Ok(())
@@ -1429,15 +1506,13 @@ fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
 
 /// Tool descriptions for `tools/list`.
 fn werkzeuge() -> Value {
-    let id =
-        json!({"type": "integer", "description": "Nummer des Newsletters (aus newsletter_liste)"});
-    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (Liste, in der der Kunde mehrere führt); nur nötig, wenn es mehrere gibt (siehe kunden)"});
-    let kunde = json!({"type": "string", "description": "Name des Kunden; nur nötig, wenn es mehrere gibt (siehe kunden)"});
+    let id = json!({"type": "integer", "description": "Nummer des Versands (aus campaign_list)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let mut liste = json!([
         {
             "name": "entwurf_speichern",
-            "title": "Newsletter-Entwurf speichern",
-            "description": "Legt einen Newsletter-Entwurf an (ohne id) oder ändert ihn (mit id), auch Betreff und Text \
+            "title": "Entwurf speichern",
+            "description": "Legt einen Entwurf an (ohne id) oder ändert ihn (mit id), auch Betreff und Text \
                             eines angehaltenen Versands. Verschickt nichts. \
                             Nach jeder Änderung ist eine neue Test-Mail nötig.",
             "inputSchema": {"type": "object", "properties": {
@@ -1508,7 +1583,7 @@ fn werkzeuge() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
         },
         {
-            "name": "newsletter_liste",
+            "name": "campaign_list",
             "title": "Newsletter auflisten",
             "description": "Die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Versandzahlen, neueste zuerst. \
                             Hilft, wenn die Nummer nicht bekannt ist.",
@@ -1581,19 +1656,11 @@ fn werkzeuge() -> Value {
         }
     ]);
     for w in liste.as_array_mut().into_iter().flatten() {
-        w["inputSchema"]["properties"]["kunde"] = kunde.clone();
-        let name = w["name"].as_str().unwrap_or_default();
-        if name != "foto_uebernehmen"
-            && !name.starts_with("tag")
-            && name != "interessenten"
-            && !name.starts_with("optin")
-        {
-            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
-        }
+        w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
     }
     if let Some(l) = liste.as_array_mut() {
         for mut w in tags::werkzeuge().into_iter().chain(groups::tools()) {
-            w["inputSchema"]["properties"]["kunde"] = kunde.clone();
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
             l.push(w);
         }
         l.push(contacts::tool());
@@ -1603,23 +1670,24 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
-            "name": "customer_link_check",
+            "name": "newsletter_link_check",
             "title": "Adresse in E-Mails prüfen",
-            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Kunden customer_settings_save.",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters newsletter_settings_save.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
+                "newsletter": newsletter
             }},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));
         l.push(json!({
-            "name": "kunden",
-            "title": "Kunden auflisten",
-            "description": "Für welche Kunden (Absender mit eigenen Empfängern und Newslettern) du arbeiten kannst.",
+            "name": "newsletters",
+            "title": "Newsletter auflisten",
+            "description": "Für welche Newsletter (Absender mit eigenen Empfängern, Mailserver und Anmeldeseite) du arbeiten kannst.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }));

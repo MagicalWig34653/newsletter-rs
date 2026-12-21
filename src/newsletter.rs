@@ -154,17 +154,18 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         .fetch_one(st.pool())
         .await?;
         p.zeilen.push(format!(
-            "Kunde {k}: {nl} Newsletter, {kontakte} Kontakte, {abos} Abos (angemeldet {angem}, wartend {wartend}, abgemeldet {abgem})"
+            "Newsletter {k}: {nl} Listen, {kontakte} Kontakte, {abos} Abos (angemeldet {angem}, wartend {wartend}, abgemeldet {abgem})"
         ));
         if nl == 0 {
-            p.abweichungen.push(format!("Kunde {k}: kein Newsletter"));
+            p.abweichungen.push(format!("Newsletter {k}: keine Liste"));
         }
         if nl != 1 {
             continue; // ab dem zweiten Newsletter ist der Spiegel nicht mehr eins zu eins
         }
         if kontakte != abos {
-            p.abweichungen
-                .push(format!("Kunde {k}: {kontakte} Kontakte, aber {abos} Abos"));
+            p.abweichungen.push(format!(
+                "Newsletter {k}: {kontakte} Kontakte, aber {abos} Abos"
+            ));
         }
         // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
         let status: i64 = sqlx::query_scalar(
@@ -175,8 +176,9 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         .fetch_one(st.pool())
         .await?;
         if status > 0 {
-            p.abweichungen
-                .push(format!("Kunde {k}: bei {status} Abos weicht der Status ab"));
+            p.abweichungen.push(format!(
+                "Newsletter {k}: bei {status} Abos weicht der Status ab"
+            ));
         }
         // nl-frei: Systemlauf: Umzug und Prüfzahlen von Stufe B (Kundenebene)
         let tokens: i64 = sqlx::query_scalar(
@@ -188,7 +190,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
         .await?;
         if tokens > 0 {
             p.abweichungen.push(format!(
-                "Kunde {k}: bei {tokens} Abos weichen Bestätigungs- oder Abmelde-Token ab"
+                "Newsletter {k}: bei {tokens} Abos weichen Bestätigungs- oder Abmelde-Token ab"
             ));
         }
     }
@@ -210,7 +212,7 @@ pub async fn pruefen(st: &Store) -> Result<Pruefung, StoreError> {
     .await?;
     if waisen > 0 {
         p.abweichungen.push(format!(
-            "{waisen} Abos verbinden Person und Newsletter verschiedener Kunden"
+            "{waisen} Abos verbinden Person und Liste verschiedener Newsletter"
         ));
     }
     Ok(p)
@@ -296,6 +298,15 @@ pub async fn aendern(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // The one list is the newsletter: its name is the newsletter's name.
+    if name.is_some() && alle.len() == 1 {
+        let unit = crate::mandanten::name_pruefen(&mut tx, neuer_name, st.mandant()).await?;
+        sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
+            .bind(unit)
+            .bind(st.mandant())
+            .execute(&mut *tx)
+            .await?;
+    }
     crate::benutzer::protokollieren(
         &mut *tx,
         st.mandant(),

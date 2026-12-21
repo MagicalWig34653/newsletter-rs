@@ -184,7 +184,7 @@ impl App {
         };
         gefunden.map_err(|e| match e {
             StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
-            e => failure("Kunde lesen", e),
+            e => failure("read newsletter", e),
         })
     }
 }
@@ -2242,7 +2242,7 @@ async fn confirmed_page(
             .fuer(c.mandant_id)
             .kunde()
             .await
-            .map_err(|e| failure("Kunde lesen", e))?;
+            .map_err(|e| failure("read newsletter", e))?;
     let n = match id {
         Some(id) => Some(
             a.o.store
@@ -2270,7 +2270,7 @@ async fn welcome(
 ) -> Result<(Option<String>, String), Response> {
     let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
         Ok(m) => m,
-        Err(e) => return Err(failure("Kunde lesen", e)),
+        Err(e) => return Err(failure("read newsletter", e)),
     };
     // Beim Wechsel der Adresse gehört der Link zu keinem Newsletter.
     let nl = match id {
@@ -2462,7 +2462,7 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     };
     let kunde = match a.o.store.fuer(r.contact.mandant_id).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let n = match r.newsletter {
         Some(id) => match a.o.store.newsletter(id).await {

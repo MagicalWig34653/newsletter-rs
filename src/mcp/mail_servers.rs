@@ -1,6 +1,6 @@
 //! Mail servers for the assistant: the same steps as on the page „Mailserver“, with the same rights. Passwords are
 //! only ever entered in the administration and never appear in an answer. Every server belongs to the installation,
-//! one is the default of all, a customer may be assigned another one (card 9BF35111).
+//! one is the default of all, a newsletter may be assigned another one (card 9BF35111).
 
 use super::{Ergebnis, Server};
 use crate::mailserver::{Eingabe, MANDANT, Mailserver, tls_text};
@@ -9,7 +9,8 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name of the customer (see kunden)"});
+    let newsletter =
+        json!({"type": "string", "description": "Name of the newsletter (see newsletters)"});
     let id = json!({"type": "integer", "description": "Id of the server (see mail_servers); or give name"});
     let name = json!({"type": "string", "description": "Label of the server"});
     vec![
@@ -17,9 +18,9 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "mail_servers",
             "title": "List mail servers",
             "description": "Every mail server of the installation, which one is the default of all and which one the \
-                            customer sends over. Who manages all customers also sees where each server connects to \
+                            newsletter sends over. Who manages all newsletters also sees where each server connects to \
                             and who it is assigned to.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
@@ -28,17 +29,17 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Connects to the server step by step (address, port, encryption, login, sender) without \
                             sending a message, and looks up SPF, DKIM, DMARC and MX of the sender domain. Says what \
                             is missing and what to enter.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name,
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name,
                 "dkim_selector": {"type": "string", "description": "DKIM selector named by the mail provider"}}},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "mail_server_assign",
-            "title": "Choose the mail server of a customer",
-            "description": "The customer's campaigns and automatic mails go over this server. With default: true it \
+            "title": "Choose the mail server of a newsletter",
+            "description": "The newsletter's campaigns and automatic mails go over this server. With default: true it \
                             follows the default of all again. Open drafts move along and need a new test mail. Only \
                             on explicit request.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name,
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name,
                 "default": {"type": "boolean", "description": "Follow the default of all"}}},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
@@ -46,13 +47,13 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "mail_server_test",
             "title": "Send a test mail over a mail server",
             "description": "Sends one test mail over this server to your own address.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "id": id, "name": name}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         }),
         json!({
             "name": "mail_server_default",
             "title": "Choose the default mail server of all",
-            "description": "Only for people who manage all customers. Every customer without its own assignment \
+            "description": "Only for people who manage all newsletters. Every newsletter without its own assignment \
                             sends over this server from now on. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {"id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
@@ -60,7 +61,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "mail_server_save",
             "title": "Create or change a mail server",
-            "description": "Only for people who manage all customers. Creates a server, or changes the one named by \
+            "description": "Only for people who manage all newsletters. Creates a server, or changes the one named by \
                             id or name. The password is entered in the administration, never here. Where a server in \
                             use connects to is changed in the administration only.",
             "inputSchema": {"type": "object", "properties": {
@@ -78,8 +79,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "mail_server_delete",
             "title": "Delete a mail server",
-            "description": "Only for people who manage all customers. Not the default of all, and only while no \
-                            customer needs it. Only on explicit request.",
+            "description": "Only for people who manage all newsletters. Not the default of all, and only while no \
+                            newsletter needs it. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {"id": id, "name": name}},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }),
@@ -263,7 +264,7 @@ impl Server {
             .await;
         Ok((
             format!(
-                "Dieser Kunde verschickt jetzt über „{}“{}. Offene Entwürfe brauchen eine neue Test-Mail.",
+                "Dieser Newsletter verschickt jetzt über „{}“{}. Offene Entwürfe brauchen eine neue Test-Mail.",
                 now.bezeichnung,
                 if chosen.is_none() {
                     " (Standard für alle)"
@@ -422,7 +423,7 @@ impl Server {
             .await;
         Ok((
             format!(
-                "„{}“ ist jetzt der Standard für alle Kunden ohne eigene Zuweisung.",
+                "„{}“ ist jetzt der Standard für alle Newsletter ohne eigene Zuweisung.",
                 m.bezeichnung
             ),
             json!({"id": m.id}),
