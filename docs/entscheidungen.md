@@ -2254,3 +2254,11 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   (Karte 7B5355B7) und wird nicht doppelt gebaut.
 - **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
   nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
+- **Nicht für Mails aus Bausteinen:** Deren HTML baut der Baukasten vor dem Versand neu; eine Änderung im HTML ginge
+  dabei verloren. Die Seite bietet „Text ändern“ darum nur für Mails mit eigenem HTML an, und `draft_text_replace`
+  lehnt Baustein-Mails ab (Texte darin ändert `entwurf_speichern` mit `blocks`).
+- **`contenteditable="true"` statt `"plaintext-only"`:** Chromium zeigt bei `plaintext-only` Zeilenumbrüche und
+  Einrückungen aus dem Quelltext, die Mail sähe beim Ändern anders aus als beim Empfang. Fett, Kursiv und eingefügte
+  Formatierung blockt die Seite; Einfügen und Ziehen bringen nur den Text. Gelesen wird ohnehin nur der Text.
+- **Der Rahmen ist so hoch wie die Mail:** keine leere Fläche darunter und keine zweite Bildlaufleiste, auch auf dem
+  Handy; nach Eingaben und bei anderer Breite wird neu gemessen.
