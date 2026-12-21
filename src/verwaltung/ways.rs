@@ -77,7 +77,7 @@ fn way_error(what: &str, e: StoreError) -> Response {
 pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&str>) -> Value {
     let mut v = json!(w);
     v["snippet"] = json!(crate::ways::snippet(public_url, w, protection));
-    v["install_instructions"] = json!(crate::ways::install_instructions(w.integration));
+    v["install_instructions"] = json!(crate::ways::install_instructions(w, protection.is_some()));
     v["status"] = json!(w.status());
     v
 }

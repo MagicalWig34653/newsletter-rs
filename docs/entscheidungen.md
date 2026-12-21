@@ -2761,3 +2761,19 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   Fehlt die Prüfung, wird die Anmeldung sichtbar abgewiesen. Der Assistent fragt vor dem Abschalten nach.
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
+
+## 2026-12-21 – Formular-Code nur mit der Prüfung, die an ist (Karte 58A2A8A5)
+
+Lino (HITL 12:45): „Bei den Opt-in-Formularen im Code steht noch was mit Turnstile, obwohl ich Turnstile bei dem deaktiviert
+habe.“
+
+- **Ursache:** Der Code-Erzeuger (`src/ways.rs`) ließ ohne Prüfung Reste stehen: das leere Feld `turnstile: ""` im Skript,
+  `$field('cf-turnstile-response')` im PHP-Beispiel und die Klasse `nl-turnstile` im Einbau-Hinweis, der für jedes Formular
+  gleich war.
+- **Entscheidung:** Eine Stelle (`Check::of`) entscheidet je Formular „keine Prüfung“, „Turnstile“ oder „Schutz vor
+  automatischen Anmeldungen“; Code und Hinweis folgen ihr (Verwaltung, MCP, PHP-Beispiel). Ohne Prüfung steht nichts davon
+  im Code. Mit dem Schutz heißt das Feld `nl-check` (Hinweis nennt es so), kein Cloudflare-Skript, keine Cloudflare-Klasse,
+  kein Site Key. Die Ladefunktion heißt neutral (`window.nlCheck`). **Grund:** Turnstile-Teile nur bei „an“ (Karte).
+- **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
+  des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
+  (gestaltete Seiten bleiben gültig).

@@ -602,6 +602,12 @@ await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
 const phpCode = await editor.getByLabel('Code für die Website').inputValue();
 assert.match(phpCode, /^<\?php/);
 assert.match(phpCode, /submitForm/);
+// Card 58A2A8A5: without Turnstile the code and its instructions say nothing about it.
+const noTurnstile = async (label, codeText) => {
+  assert.doesNotMatch(codeText, /turnstile|cloudflare/i, `${label}: code`);
+  assert.doesNotMatch(await editor.innerText(), /turnstile|cloudflare/i, `${label}: dialog`);
+};
+await noTurnstile('PHP form without Turnstile', phpCode);
 await bilder(p, 'forms-php-code');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
@@ -619,6 +625,7 @@ await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
+await noTurnstile('Turnstile switched off again', code);
 await editor.getByRole('button', { name: 'Code kopieren' }).click();
 await editor.getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), code);
@@ -851,6 +858,9 @@ const securedCode = await editor.getByLabel('Code für die Website').inputValue(
 if (process.env.SNIPPET_OUT) writeFileSync(process.env.SNIPPET_OUT, securedCode);
 assert.doesNotMatch(securedCode, /<script[^>]*\ssrc=/, 'the snippet has no script tag that loads api.js on its own');
 assert.doesNotMatch(securedCode, /class="cf-turnstile"/, 'no implicit widget');
+assert.match(securedCode, /<div class="nl-turnstile" data-sitekey="0x4AAAA-e2e"><\/div>/, 'Turnstile on: its widget');
+assert.match(securedCode, /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, 'Turnstile on: its script');
+assert.match(await editor.innerText(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 {
