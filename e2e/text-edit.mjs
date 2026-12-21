@@ -100,6 +100,8 @@ assert.equal(await place('ab Montag gelten').evaluate((e) => getComputedStyle(e)
 assert.notEqual(await frame.locator('html').evaluate((d) => d.ownerDocument.title), 'script ran', 'the mail script never runs');
 // The picture starts at the hint above the mail, so the mail itself is in view on the phone too.
 await image('text-aendern-offen', undefined, editRegion, 'start');
+// The mode switch on the phone: every label on one line.
+await image('text-aendern-umschalter', [['handy', PHONE]], p.getByRole('toolbar', { name: 'Mail bearbeiten' }));
 
 // ---------------------------------------------------------------- Type into a text; markup typed in stays text
 const paragraph = place('ab Montag gelten');
