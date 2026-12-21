@@ -104,7 +104,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await bild('website-anbindung');
     await seite('/verwaltung/personen', 'Vera Vorstand');
     await bild('personen');
-    await s.getByRole('button', { name: 'Person einladen' }).click();
+    await s.getByRole('button', { name: 'Person anlegen' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Karl Kassenwart');
     await s.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('karl.kasse@example.test');
     await s.getByRole('dialog').getByLabel('Verwaltung').check();

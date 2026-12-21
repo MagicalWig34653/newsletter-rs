@@ -506,7 +506,7 @@ pub struct Choice {
 
 pub async fn targets(st: &Store) -> Result<Vec<Target>, StoreError> {
     let mut out = Vec::new();
-    for m in crate::mandanten::liste(st).await? {
+    for m in crate::mandanten::active(st).await? {
         let groups =
             sqlx::query_as("SELECT id, name FROM user_groups WHERE mandant_id = ? ORDER BY name")
                 .bind(m.id)

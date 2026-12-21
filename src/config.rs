@@ -458,7 +458,7 @@ impl Config {
                 .map_err(|e| format!("NEWSLETTER_ENCRYPTION_KEY_OLD: {e}"))?,
             report_to: crate::mcp::adressliste(&val("NEWSLETTER_REPORT_TO", "")),
             test_addresses: crate::mcp::adressliste(&val("NEWSLETTER_MCP_TEST_ADDRESSES", "")),
-            photo_sources: crate::fotos::quellen(&val("NEWSLETTER_FOTO_QUELLEN", ""))?,
+            photo_sources: crate::media::sources(&val("NEWSLETTER_FOTO_QUELLEN", ""))?,
             import_dir: gesetzt("NEWSLETTER_MCP_IMPORT_DIR")
                 .map(Into::into)
                 .or_else(|| {

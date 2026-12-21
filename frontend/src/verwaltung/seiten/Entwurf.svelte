@@ -8,6 +8,7 @@
   import { anfrage, app, geheZu, href, zahl, zeit } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Assign from '../Assign.svelte';
+  import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -157,6 +158,12 @@
   });
 
   const bearbeitbar = $derived(app.darf('versand.bearbeiten'));
+
+  // The list shows what became of it: this page has nothing left to show.
+  function deleted(result: Deletion) {
+    app.meldung = deletionMessage(result);
+    geheZu('/drafts');
+  }
   // Test-Mail zum aktuellen Stand ist raus: ab jetzt ist der Code dran (Schritt 2).
   const getestet = $derived(!!d?.versand.getestet && !geaendert);
 
@@ -237,8 +244,11 @@
     {#if d}<p class="m-0 text-muted-foreground">{resume ? 'Angehaltener Versand' : 'Entwurf'} · angelegt {zeit(d.versand.angelegt)}</p>{/if}
     <!-- In the head, not as a box above the columns: at 1280x800 a box pushes the resume button out of view. -->
     {#if resume && d}<p class="m-0 text-sm font-medium">{d.bericht.sent === 0 ? 'Noch hat niemand die Mail bekommen.' : `${people(d.bericht.sent)} ${d.bericht.sent === 1 ? 'hat' : 'haben'} die Mail schon.`} {d.bericht.pending === 1 ? 'Änderungen bekommt nur die eine noch offene Person.' : `Änderungen bekommen nur die ${zahl(d.bericht.pending)} noch offenen Empfänger.`}</p>{/if}
-    {#if d && !neu && !resume && app.darf('superadmin')}
-      <div class="mt-3"><Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} /></div>
+    {#if d && !neu && !resume && (app.darf('superadmin') || (bearbeitbar && !locked))}
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <Assign type="campaign" ids={[d.versand.id]} what={`Entwurf „${d.versand.betreff}“`} ondone={() => geheZu('/drafts')} />
+        {#if bearbeitbar && !locked}<DeleteDrafts size="sm" choice={[{ id: d.versand.id, subject: d.versand.betreff }]} ondone={deleted} />{/if}
+      </div>
     {/if}
   </div>
 

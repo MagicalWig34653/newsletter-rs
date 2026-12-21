@@ -144,7 +144,7 @@ assert.equal(await choice.locator('option:checked').textContent(), `Standard (�
 await choice.selectOption({ label: OTHER });
 await p.getByText(`Dieser Newsletter versendet jetzt über „${OTHER}“.`, { exact: false }).waitFor();
 await card(p, OTHER).getByText('Versendet diesen Newsletter').waitFor();
-await card(p, OTHER).getByText(`„${NORTH}“`).waitFor();
+await card(p, OTHER).getByText(`„${NORTH}“`, { exact: true }).waitFor();
 await images(p, '05-operator-assigned');
 await chooseCustomer(p, 'Standard');
 assert.equal(await choice.locator('option:checked').textContent(), `Standard („${DEFAULT}“)`);
@@ -221,10 +221,13 @@ await chooseCustomer(p, NORTH);
 await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
 await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
+// The preview shows the sender of the assigned server.
+await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielpraxis <nord@example.test>').waitFor();
 await images(p, '11-draft-sends-over-assigned');
 await inNorth(`versaende/${campaign}/test`, {});
 const testMail = await mail('chef@example.test', 'Vereinsnachricht');
-assert.match(testMail, /nord@example\.test/, 'the test mail did not go out with the assigned sender');
+const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
+assert.ok(fromAssigned.messages?.length >= 1, 'the test mail did not go out with the assigned sender');
 await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
 await inNorth(`versaende/${campaign}/freigeben`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
 for (let i = 0; !(await inNorth(`versaende/${campaign}`)).bericht.outage; i++) {

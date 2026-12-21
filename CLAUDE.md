@@ -38,8 +38,14 @@
   browser test
 - `make editability-images` – edit later (rights group, newsletter name, paused and sent campaigns), all states
   (`docs/bilder/editability/`), also a browser test
+- `make audit-log-images` – audit log with filters, one opened entry and all states (`docs/bilder/audit-log/`), also a
+  browser test
 - `make mail-server-images` – mail servers in administration (one default, another one per newsletter), all states
   (`docs/bilder/mail-servers/`), also a browser test
+- `make media-images` – page „Medien“, all states, 390 px and desktop, light and dark (`docs/bilder/media/`), also
+  a browser test
+- `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states
+  (`docs/bilder/draft-selection/`, not committed), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)

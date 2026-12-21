@@ -226,6 +226,8 @@ impl Store {
             .await
             .map_err(|e| StoreError::Db(e.into()))?;
         crate::benutzer::mitgliedschaften_nachziehen(self).await?;
+        // Photos of the table `fotos` (also those stored by the previous image after a way back) become media.
+        self.adopt_photos().await?;
         // Newsletter 1 je Kunde, Abos aus contacts, Ausgaben zuordnen. Im Swarm laufen beim Update noch alte
         // Repliken, die `contacts` ohne `abos` schreiben: eine Abweichung wird darum erst nach erneutem Abgleich
         // gemeldet (drei Versuche).

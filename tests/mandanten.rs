@@ -602,7 +602,7 @@ async fn daten_der_kunden_sind_getrennt() {
         .clone();
     assert_eq!(zeile["gruppen"], json!(["Verwaltung"]), "{zeile}");
     assert_eq!(zeile["gesperrt"], false, "{zeile}");
-    let p = e.get(Some(&zwei), "/verwaltung/api/protokoll").await.ok();
+    let p = e.get(Some(&zwei), "/verwaltung/api/audit-log").await.ok();
     assert!(!p.to_string().contains("Nur Praxis"), "{p}");
 
     // Import landet beim gewählten Kunden.

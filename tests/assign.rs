@@ -754,8 +754,8 @@ async fn campaigns_move_with_photos_and_numbers() {
     let tag = e.tag(e.north, "Kurs", "kurs").await;
     let photo = "p".repeat(43);
     e.run(&format!(
-        "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) \
-         VALUES ({}, '{photo}', 1, 1, 'x', NOW(3))",
+        "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, data, created_at) \
+         VALUES ({}, '{photo}', 'foto.jpg', 'image/jpeg', 1, 1, 1, 'x', NOW(3))",
         e.north
     ))
     .await;
@@ -795,7 +795,7 @@ async fn campaigns_move_with_photos_and_numbers() {
     );
     assert_eq!(
         e.number(&format!(
-            "SELECT CAST(mandant_id AS SIGNED) FROM fotos WHERE token = '{photo}'"
+            "SELECT CAST(customer_id AS SIGNED) FROM media WHERE token = '{photo}'"
         ))
         .await as u64,
         e.south
