@@ -17,6 +17,8 @@ if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 // ---------------------------------------------------------------- Fake DNS
 const TXT = 16;
 const MX = 15;
+// The password the fake mail server accepts; the test changes it like a provider would.
+let accepted = 'geheim-4711';
 const records = {
   'TXT example.test': ['v=spf1 mx include:spf.example.test ~all'],
   'MX example.test': ['10 mx.example.test'],
@@ -73,7 +75,7 @@ function session(socket, secure) {
         return;
       } else if (verb === 'AUTH') {
         const password = Buffer.from(line.split(' ')[2] ?? '', 'base64').toString().split('\0')[2];
-        socket.write(password === 'geheim-4711' ? '235 ok\r\n' : '535 5.7.8 credentials invalid\r\n');
+        socket.write(password === accepted ? '235 ok\r\n' : '535 5.7.8 credentials invalid\r\n');
       } else if (verb === 'QUIT') socket.end('221 bye\r\n');
       else socket.write('250 OK\r\n');
     }
@@ -201,11 +203,10 @@ await images('03-check-all-good');
 await button(dialog, 'Schließen').click();
 await dialog.waitFor({ state: 'detached' });
 
-// A wrong password: the login step fails with advice, the sender is not tried.
-await button(p, `${NAME} bearbeiten`).click();
-await dialog.locator('#ms-passwort').fill('falsch');
-await button(dialog, 'Speichern').click();
-await dialog.waitFor({ state: 'detached' });
+// The provider no longer accepts the stored password (e.g. the account is locked): the login step fails with advice,
+// the sender is not tried. A wrong password cannot be saved in the form: this server is in use, so saving sends a test
+// mail over the new details first and refuses (covered with Mailpit in e2e/mailservers.mjs).
+accepted = 'gesperrt';
 await button(p, `Verbindung testen (${NAME})`).click();
 await dialog.locator('[data-testid="check-step-login"][data-status="failed"]').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'skipped');
@@ -218,11 +219,8 @@ await images('04-check-login-refused');
 await button(dialog, 'Schließen').click();
 await dialog.waitFor({ state: 'detached' });
 
-// The right password again: the same check now passes.
-await button(p, `${NAME} bearbeiten`).click();
-await dialog.locator('#ms-passwort').fill('geheim-4711');
-await button(dialog, 'Speichern').click();
-await dialog.waitFor({ state: 'detached' });
+// The provider accepts the password again (account unlocked): the same check now passes.
+accepted = 'geheim-4711';
 await button(p, `Verbindung testen (${NAME})`).click();
 await step('sender').waitFor({ timeout: 20000 });
 assert.equal(await step('sender').getAttribute('data-status'), 'ok');
