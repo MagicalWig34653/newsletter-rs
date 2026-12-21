@@ -95,16 +95,24 @@ async function uncovered(target, name) {
   assert.ok(free, `${name} is covered at ${JSON.stringify(p.viewportSize())}`);
 }
 
-async function image(name) {
+async function image(name, { details = false } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
+  const toggle = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
+  let opened = false;
   for (const [device, size] of [['rechner', DESKTOP[1]], ['handy', PHONE]]) {
     await p.setViewportSize(size);
+    // On the phone the details of "Versand" are folded away; the picture of them shows them open.
+    if (details && device === 'handy' && (await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false') {
+      await toggle.click();
+      opened = true;
+    }
     for (const scheme of ['light', 'dark']) {
       await p.emulateMedia({ colorScheme: scheme });
       await p.waitForTimeout(700); // the preview is rebuilt after a short pause
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
+    if (opened) await toggle.click();
   }
   await p.emulateMedia({ colorScheme: 'light' });
   await p.setViewportSize(before);
@@ -153,7 +161,7 @@ await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
 await reasonList.waitFor();
 for (const reason of ['Abgemeldet', 'Anmeldung noch nicht bestätigt', 'Adresse dauerhaft unzustellbar']) await reasonList.getByText(reason).waitFor();
 await onScreen(send.getByRole('button', { name: 'Wer nicht dabei ist, ansehen' }), 'link to the people left out');
-await image('entwurf-nicht-dabei');
+await image('entwurf-nicht-dabei', { details: true });
 await send.getByRole('button', { name: 'Liste ansehen' }).click();
 await p.waitForURL(new RegExp(`/verwaltung/empfaenger\\?.*campaign=${id}`));
 await p.getByText(`Bekommt Entwurf ${id}`).waitFor();
@@ -177,7 +185,7 @@ await p.reload();
 await saved();
 await send.getByText('0 Personen', { exact: true }).waitFor();
 await reasonList.getByText('Anmeldung noch nicht bestätigt').waitFor();
-await image('entwurf-niemand-dabei');
+await image('entwurf-niemand-dabei', { details: true });
 sql("UPDATE contacts SET status = 'subscribed' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
 await p.reload();
 await saved();
@@ -334,7 +342,7 @@ await saved();
 await send.getByRole('button', { name: 'Nicht dabei: 3' }).click();
 await send.getByText('Die Liste der Personen sehen nur, wem die Verwaltung das Lesen der Empfänger erlaubt hat.').waitFor();
 assert.equal(await send.getByRole('button', { name: 'Liste ansehen' }).count(), 0, 'the list is offered without the right');
-await image('entwurf-ohne-empfaengerrecht');
+await image('entwurf-ohne-empfaengerrecht', { details: true });
 await p.unroute(session);
 
 // ---------------------------------------------------------------- Release with the code of the last test mail
