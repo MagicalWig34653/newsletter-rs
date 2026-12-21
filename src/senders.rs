@@ -203,8 +203,13 @@ impl Input {
         e.name = e.name.trim().to_string();
         e.address = e.address.trim().to_string();
         e.reply_to = e.reply_to.trim().to_string();
-        if e.name.is_empty() || e.name.chars().count() > 200 || e.name.chars().any(char::is_control)
-        {
+        if e.name.is_empty() {
+            return Err(invalid(
+                "name",
+                "Bitte den Namen eingeben, der im Postfach erscheinen soll, z. B. „Praxis Muster“.",
+            ));
+        }
+        if e.name.chars().count() > 200 || e.name.chars().any(char::is_control) {
             return Err(invalid(
                 "name",
                 "Bitte einen Namen mit höchstens 200 Zeichen eingeben.",

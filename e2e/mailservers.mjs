@@ -169,7 +169,7 @@ await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ v
 await dialog.locator('#sender-address').fill('versand@example.test');
 await button(dialog, 'Anlegen').click();
 const nameField = dialog.locator('#sender-name');
-await dialog.locator('#sender-name-fehler').getByText('Bitte einen Namen', { exact: false }).waitFor();
+await dialog.locator('#sender-name-fehler').getByText('Bitte den Namen eingeben, der im Postfach erscheinen soll', { exact: false }).waitFor();
 assert.equal(await nameField.getAttribute('aria-invalid'), 'true');
 assert.match(await nameField.getAttribute('aria-describedby'), /sender-name-fehler/);
 assert.ok(await nameField.evaluate((el) => el === document.activeElement), 'the field with the error has the focus');
