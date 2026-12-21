@@ -118,6 +118,9 @@ async function image(name, focus = editor) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
       await p.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
+      // Content fades in (0.2 s): the picture waits until it is fully there.
+      await p.waitForFunction(() =>
+        !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
       await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
     }
   }
@@ -197,7 +200,7 @@ assert.equal(await blocks.count(), 3);
 // The image is taken before images join the mail: the preview loads images over https only, this test serves http.
 await mode('HTML').click();
 await p.locator('#mail-html').waitFor();
-await image('html-mit-bausteinen');
+await image('html-mit-bausteinen', p.getByRole('region', { name: 'Vorschau' }));
 await mode('Gestalten').click();
 
 // ---------------------------------------------------------------- Image from „Medien“, by link
@@ -334,6 +337,13 @@ for (const [device, size] of [['1280', { width: 1280, height: 800 }], ['handy', 
   await block(4).click();
   await block(1).click();
   await settingsInView(`chosen block, ${device}`);
+  {
+    // The bar of the chosen block does not cover „+ Baustein“ above it.
+    const slot = p.locator('.mail-slot').nth(1);
+    const [bar, add] = await Promise.all([slot.locator('.block-bar').boundingBox(), slot.locator('.add-between').boundingBox()]);
+    const apart = bar.x >= add.x + add.width || add.x >= bar.x + bar.width || bar.y >= add.y + add.height || add.y >= bar.y + bar.height;
+    assert.ok(apart, `${device}: the bar of the chosen block covers „+ Baustein“: ${JSON.stringify({ bar, add })}`);
+  }
   if (!IMAGES) continue;
   for (const scheme of ['light', 'dark']) {
     await setScreenshotColorScheme(p, scheme);
