@@ -286,7 +286,8 @@ pub fn router(o: Options) -> Router {
             get(spa).post(one_click_preregistration),
         )
         .route("/assets/{*path}", get(asset))
-        .route("/fotos/{datei}", get(foto))
+        .route("/media/{token}/{filename}", get(media_file))
+        .route("/fotos/{datei}", get(photo))
         .route("/thema.css", get(theme_css))
         // Die öffentlichen Seiten weiterer Kunden.
         .route("/k/{kennung}/anmelden", get(kunden_spa))
@@ -693,26 +694,65 @@ async fn asset(Path(path): Path<String>) -> Response {
     }
 }
 
-/// Foto aus dem Chat (siehe `crate::fotos`); der Name ist zufällig und ändert sich nie.
-async fn foto(State(a): St, Path(datei): Path<String>) -> Response {
-    let nicht_da = || (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
-    let Some(token) = datei.strip_suffix(".jpg").filter(|t| t.len() == 43) else {
-        return nicht_da();
-    };
-    match a.o.store.foto(token).await {
-        Ok(Some(jpeg)) => {
-            let mut r = jpeg.into_response();
+/// A medium under its link (see `crate::media`). The name in the link is cosmetic; the token decides.
+/// `?v=` is the thumbnail of the administration; it is no reader and is not counted.
+async fn media_file(
+    State(a): St,
+    Path((token, _)): Path<(String, String)>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    serve_counted(
+        &a,
+        &token,
+        a.o.store.public_medium(&token).await,
+        !q.contains_key("v"),
+    )
+    .await
+}
+
+/// Photos from before the media library: `/fotos/<token>.jpg`.
+async fn photo(State(a): St, Path(file): Path<String>) -> Response {
+    let token = file.strip_suffix(".jpg").unwrap_or_default();
+    serve_counted(&a, token, a.o.store.public_medium(token).await, true).await
+}
+
+/// Serves a medium and counts the fetch (see `Store::count_fetch`) when something was found.
+async fn serve_counted(
+    a: &App,
+    token: &str,
+    found: Result<Option<(String, Vec<u8>)>, sqlx::Error>,
+    count: bool,
+) -> Response {
+    if count && matches!(found, Ok(Some(_))) {
+        a.o.store.count_fetch(token).await;
+    }
+    serve_medium(found)
+}
+
+fn serve_medium(found: Result<Option<(String, Vec<u8>)>, sqlx::Error>) -> Response {
+    match found {
+        Ok(Some((mime, data))) => {
+            let mut r = data.into_response();
             let h = r.headers_mut();
-            h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            h.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_str(&mime)
+                    .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+            );
+            // One day, so that a replaced file reaches every reader by the next day.
             h.insert(
                 header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=31536000, immutable"),
+                HeaderValue::from_static("public, max-age=86400"),
+            );
+            h.insert(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
             );
             r
         }
-        Ok(None) => nicht_da(),
+        Ok(None) => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
         Err(e) => {
-            tracing::error!("Foto laden: {e}");
+            tracing::error!("reading a medium: {e}");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }
@@ -1921,16 +1961,8 @@ async fn website_photo(
     if b.token.len() != 43 {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     }
-    match a.o.store.fuer(kunde.id).customer_photo(&b.token).await {
-        Ok(Some(jpeg)) => {
-            let mut r = jpeg.into_response();
-            r.headers_mut()
-                .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
-            r
-        }
-        Ok(None) => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
-        Err(e) => failure("Foto der Website", e),
-    }
+    let found = a.o.store.fuer(kunde.id).customer_medium(&b.token).await;
+    serve_counted(&a, &b.token, found, true).await
 }
 
 async fn website_link(
