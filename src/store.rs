@@ -575,6 +575,20 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
+    /// sqlx reads the applied versions once before it runs: two files with one version break every start.
+    #[test]
+    fn migration_versions_are_unique() {
+        let mut seen = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")).unwrap()
+        {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let version = name.split('_').next().unwrap().to_string();
+            if let Some(other) = seen.insert(version.clone(), name.clone()) {
+                panic!("migration version {version} twice: {other} and {name}");
+            }
+        }
+    }
+
     fn t0() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 12, 3, 10, 0, 0).unwrap()
     }
@@ -638,6 +652,31 @@ mod tests {
                 .is_err(),
             "ungültiger Status"
         );
+    }
+
+    /// A database from before card 75584588 (up to 0046_media_fetches) takes 0048_draft_edited on the next start.
+    #[tokio::test]
+    async fn a_database_from_before_draft_edited_migrates_on() {
+        let url = testdb::fresh_url().await;
+        let s = Store::connect(&url).await.expect("fresh database");
+        for sql in [
+            "DELETE FROM _sqlx_migrations WHERE version = 48",
+            "ALTER TABLE campaigns DROP COLUMN edited_at, DROP COLUMN edited_by",
+        ] {
+            sqlx::query(sql).execute(&s.pool).await.unwrap();
+        }
+        drop(s);
+        let s = Store::connect(&url)
+            .await
+            .expect("start after the renumbering");
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() \
+             AND table_name = 'campaigns' AND column_name IN ('edited_at', 'edited_by')",
+        )
+        .fetch_one(&s.pool)
+        .await
+        .unwrap();
+        assert_eq!(n, 2);
     }
 
     #[tokio::test]
