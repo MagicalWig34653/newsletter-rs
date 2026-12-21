@@ -2445,6 +2445,13 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
   einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung (dritte Abnahme, f-fdc5cc99):** „Keine Treffer“ nennt die Ursache wieder, diesmal aus den gezählten
+  Schritten statt aus einem festen Text: haben die Pflicht-Tags allein 0 Treffer, steht „Niemand hat „A“ und „B“
+  zugleich.“; sonst heißen die Einschränkungen, deren Wegfall wieder Empfänger bringt („Der Filter „Status“ schließt alle
+  aus, die die übrigen Filter durchlassen.“ bzw. „Die Filter „Tags“ und „Status“ passen nicht zusammen.“). Schritte mit
+  gleichen Empfängern erscheinen einmal (der erste bleibt). **Hauptaktion:** bei Tags ohne gemeinsame Person „Ein passender
+  Tag reicht“, sonst der Schritt mit den meisten Empfängern; ohne Schritt das Zurücksetzen. Das Zurücksetzen ist sonst ein
+  ruhiger Link und heißt ohne Suche „Alle Filter zurücksetzen“. **Grund:** Befunde 1–3 der Abnahme f-fdc5cc99.
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
 
