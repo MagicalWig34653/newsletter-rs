@@ -1,0 +1,71 @@
+// Saves a draft by itself: a moment after the last change, one request at a time, and again after a failure.
+
+export type SaveState = 'saved' | 'pending' | 'saving' | 'failed' | 'invalid' | 'conflict';
+export type SaveResult = 'saved' | 'failed' | 'invalid' | 'conflict';
+
+const PAUSE = 1000;
+const RETRY = 10000;
+
+export class Autosave {
+  state = $state<SaveState>('saved');
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #running: Promise<unknown> | null = null;
+  #dirty: () => boolean;
+  #save: () => Promise<SaveResult>;
+
+  constructor(dirty: () => boolean, save: () => Promise<SaveResult>) {
+    this.#dirty = dirty;
+    this.#save = save;
+  }
+
+  /** Call after every change of the content. */
+  changed() {
+    // A conflict waits for the person; a failed save keeps its message and its own retry.
+    if (this.state === 'conflict' || (this.state === 'failed' && this.#dirty())) return;
+    clearTimeout(this.#timer);
+    if (!this.#dirty()) {
+      if (!this.#running) this.state = 'saved';
+      return;
+    }
+    this.state = 'pending';
+    this.#timer = setTimeout(() => void this.run(), PAUSE);
+  }
+
+  /** Saves now. False if the content is not stored. */
+  async run(): Promise<boolean> {
+    clearTimeout(this.#timer);
+    while (this.#running) await this.#running;
+    if (this.state === 'conflict') return false;
+    if (!this.#dirty()) {
+      this.state = 'saved';
+      return true;
+    }
+    if (this.state !== 'failed') this.state = 'saving';
+    const request = this.#save();
+    this.#running = request;
+    const result = await request;
+    this.#running = null;
+    if (result === 'saved') {
+      this.state = 'saved';
+      // Typed on while the request was under way.
+      this.changed();
+    } else {
+      this.state = result;
+      clearTimeout(this.#timer);
+      if (result === 'failed') this.#timer = setTimeout(() => void this.run(), RETRY);
+    }
+    return result === 'saved';
+  }
+
+  /** Everything typed so far is stored before an action that depends on it. */
+  async flush(): Promise<boolean> {
+    while (this.#dirty()) if (!(await this.run())) return false;
+    return true;
+  }
+
+  /** The content on screen is the stored one again (loaded anew). */
+  reset() {
+    clearTimeout(this.#timer);
+    this.state = 'saved';
+  }
+}

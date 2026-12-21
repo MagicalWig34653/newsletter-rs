@@ -200,9 +200,9 @@ await message('Als neuer Entwurf übernommen.');
 await p.unrouteAll({ behavior: 'wait' });
 assert.match(new URL(p.url()).pathname, /\/drafts\/\d+$/);
 assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
+// The copy is a draft like any other: it saves by itself.
 await p.getByLabel('Betreff').fill('Winterpause');
-await button('Speichern').click();
-await message('Gespeichert. Für die Freigabe bitte eine neue Test-Mail schicken.');
+await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
 await images('copied-draft');
 assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
 
