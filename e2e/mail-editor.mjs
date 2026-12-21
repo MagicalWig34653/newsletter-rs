@@ -107,11 +107,13 @@ const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
 
-async function image(name) {
+/** Images of the current state; on the phone the page is first scrolled to `focus` (the part the state is about). */
+async function image(name, focus = editor) {
   if (!IMAGES) return;
   const before = p.viewportSize();
   for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
     await p.setViewportSize(size);
+    if (device === 'handy' && focus) await focus.first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
@@ -156,7 +158,7 @@ assert.match(await block(1).getAttribute('aria-label'), /^Knopf, Baustein 2 von 
 await p.getByLabel('Beschriftung').fill('Termin buchen');
 await p.getByLabel('Link', { exact: true }).fill('javascript:alert(1)');
 await p.getByText('Baustein 2 (Knopf)').first().waitFor();
-await image('fehler-link');
+await image('fehler-link', canvas);
 await p.getByLabel('Link', { exact: true }).fill('https://example.test/termine');
 await shows('Termin buchen');
 assert.equal(await canvas.locator('.broken').count(), 0, 'the block is fine again');
@@ -181,17 +183,17 @@ await kind('Bild').click();
 assert.equal(await blocks.count(), 4);
 const imageSettings = p.getByTestId('image-settings');
 await imageSettings.getByText('Noch kein Bild gewählt.').waitFor();
-await image('bild-leer');
+await image('bild-leer', imageSettings);
 await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
 const picker = p.getByTestId('media-picker');
 await picker.getByText('praxis-garten.png').waitFor();
 await picker.getByText('Beschreibung fehlt').waitFor();
-await image('bild-waehlen');
+await image('bild-waehlen', null);
 await picker.getByRole('button', { name: /praxis-garten\.png/ }).click();
 await p.getByLabel('Beschreibung', { exact: true }).waitFor();
 assert.equal(await p.getByLabel('Beschreibung', { exact: true }).inputValue(), 'Garten hinter der Praxis');
 await canvas.locator(`img[src*="/media/${describedToken}/"]`).waitFor();
-await image('bild-link');
+await image('bild-link', canvas.locator('img'));
 
 // The draft saves itself once it exists.
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -231,7 +233,13 @@ await saved();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 // The refusal comes as a message; the spam assessment names the same image as a hint.
 await p.getByRole('alert').filter({ hasText: /Das Bild in Baustein 4 hat noch keine Beschreibung/ }).waitFor();
-await image('bild-ohne-beschreibung');
+// The settings are long; while they scroll, the mail stays in view, so the block being set stays visible.
+await imageSettings.getByLabel('In die Mail einbetten').scrollIntoViewIfNeeded();
+{
+  const box = await block(3).boundingBox();
+  assert.ok(box && box.y < DESKTOP.height && box.y + box.height > 120, `image block out of view: ${JSON.stringify(box)}`);
+}
+await image('bild-ohne-beschreibung', p.getByRole('alert').filter({ hasText: /Baustein 4/ }));
 await p.getByLabel('Beschreibung', { exact: true }).fill('Der neue Garten');
 await p.getByLabel('Beschreibung', { exact: true }).press('Enter');
 await imageSettings.getByText('Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.').waitFor({ state: 'detached' });
@@ -282,7 +290,7 @@ assert.equal(await blocks.count(), 4, 'nothing changed after „Abbrechen“');
 await p.setViewportSize(PHONE);
 await kind('Trennlinie').click();
 assert.equal(await blocks.count(), 5);
-await image('bausteine');
+await image('bausteine', canvas);
 // Saved by itself: the stored blocks follow.
 let stored = [];
 for (let i = 0; i < 100 && stored.length !== 5; i++) {
@@ -297,11 +305,11 @@ await p.setViewportSize(DESKTOP);
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const versions = p.getByTestId('draft-versions');
 await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
-await image('fruehere-fassungen');
+await image('fruehere-fassungen', null);
 const count = await versions.getByRole('button', { name: 'Zurückholen …' }).count();
 assert.ok(count >= 1, 'at least the draft as created');
 await versions.getByRole('button', { name: 'Zurückholen …' }).nth(count - 1).click();
-await image('fruehere-fassung-fragen');
+await image('fruehere-fassung-fragen', null);
 await versions.getByRole('button', { name: 'Zurückholen', exact: true }).click();
 await versions.waitFor({ state: 'detached' });
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 4);

@@ -282,7 +282,7 @@ pub(crate) fn kennung_aus(name: &str, leer: &str) -> String {
     if k.is_empty() { leer.into() } else { k.into() }
 }
 
-async fn name_pruefen(
+pub(crate) async fn name_pruefen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     name: &str,
     ausser: u64,
@@ -301,7 +301,7 @@ async fn name_pruefen(
         .any(|(id, n)| *id != ausser && n.to_lowercase() == name.to_lowercase())
     {
         return Err(StoreError::State(
-            "Einen Kunden mit diesem Namen gibt es schon.".into(),
+            "Einen Newsletter mit diesem Namen gibt es schon.".into(),
         ));
     }
     Ok(name.to_string())
@@ -407,6 +407,16 @@ pub async fn umbenennen(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // The one list inside carries the same name; with several, each keeps its own.
+    sqlx::query(
+        "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
+         AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
+    )
+    .bind(&name)
+    .bind(id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     protokollieren(
         &mut *tx,
         id,

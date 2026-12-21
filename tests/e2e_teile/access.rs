@@ -241,7 +241,7 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
 
     let (err, text, d) = mcp.werkzeug(
         "person_create",
-        json!({"email": email, "name": "Ada", "customer": "Standard", "groups": ["Adresspflege"],
+        json!({"email": email, "name": "Ada", "newsletter": "Standard", "groups": ["Adresspflege"],
                "send_invitation": false}),
     );
     assert!(!err, "{text}");

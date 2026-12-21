@@ -54,7 +54,7 @@ pub(super) fn tools() -> Vec<Value> {
             "format": {"type": "string", "enum": ["text", "html"], "description": "nur rewrite: Art des Ausschnitts"},
             "blocks": {"type": "array", "description": "nur generate: die Bausteine der Mail, wie sie jetzt sind", "items": {"type": "object"}},
             "html": {"type": "string", "description": "generate: aktuelles HTML; repair: das HTML"},
-            "customer": {"type": "string", "description": "Kunde (nur bei mehreren)"}
+            "newsletter": {"type": "string", "description": "Name of the newsletter (only if there are several)"}
         }, "required": ["action"]},
         "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}}),
     ]

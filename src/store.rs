@@ -224,7 +224,7 @@ impl Store {
             // „Vor der Migration: N Kunden“ liest die Rückweg-Sperre von update.sh (kunden_aus_bericht).
             let text: Vec<String> = je.iter().map(|(s, n)| format!("{s} {n}")).collect();
             tracing::info!(
-                "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}",
+                "Vor der Migration: {kunden} Kunden, Kontakte je Status: {}", // old-wording: update.sh reads this line
                 if text.is_empty() {
                     "keine".into()
                 } else {

@@ -198,7 +198,7 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["id", "name"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),
         json!({"name": "template_list", "title": "Vorlagen auflisten",
-            "description": "Die Vorlagen des Kunden mit Namen, Betreff und Bausteinen.",
+            "description": "Die Vorlagen des Newsletters mit Namen, Betreff und Bausteinen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
         json!({"name": "template_rename", "title": "Vorlage umbenennen",
