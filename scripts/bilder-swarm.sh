@@ -57,7 +57,7 @@ echo "Wegwerf-Swarm bereit (Knoten $KNOTEN), Test-Datenbank und Mailpit laufen"
 
 mkdir -p "$P/deploy/swarm"
 cp .env.example CHANGELOG.md "$P/"
-cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml deploy/swarm/stack.smtp-pass.yaml deploy/swarm/stack.database-url.yaml "$P/deploy/swarm/"
+cp deploy/swarm/*.sh deploy/swarm/*.tsv deploy/swarm/stack.yaml "$P/deploy/swarm/"
 D="export DOCKER_HOST=tcp://$DOCKER_PORT"
 
 echo "== Swarm: setup.sh (drei Themen) bis zum laufenden Stack"

@@ -217,11 +217,6 @@ const BAUWERT: (&str, &[&str]) = (
     "nur beim Bau des Abbilds gesetzt, kein Wert des Einsatzes",
     &["NEWSLETTER_REVISION"],
 );
-const ABGESCHAFFT: (&str, &[&str]) = (
-    "abgeschafft: das Programm bricht mit einem Hinweis ab, wenn die Variable noch gesetzt ist",
-    &["NEWSLETTER_TRUST_PROXY"],
-);
-
 /// Einstellungen ohne `<NAME>_FILE`-Varianten; ein als Datei übergebenes Geheimnis zählt als durchgereicht.
 fn pruefe_durchgereicht(was: &str, env: &Namen, ausnahmen: Ausnahmen) {
     let mut soll = liest_das_programm();
@@ -243,7 +238,6 @@ fn compose_reicht_jede_einstellung_bis_auf_begruendete_ausnahmen_durch() {
         &[
             TESTHAKEN,
             BAUWERT,
-            ABGESCHAFFT,
             (
                 "Compose bringt eine eigene MariaDB mit und gibt dem Programm die ganze DATABASE_URL",
                 &["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"],
@@ -261,7 +255,14 @@ fn swarm_stack_reicht_jede_einstellung_bis_auf_begruendete_ausnahmen_durch() {
     pruefe_durchgereicht(
         "Swarm-Stack samt Zusätzen, Dienst app",
         &env,
-        &[TESTHAKEN, BAUWERT, ABGESCHAFFT],
+        &[
+            TESTHAKEN,
+            BAUWERT,
+            (
+                "Swarm gibt dem Programm Host, Name, Benutzer und das Passwort als Secret statt einer ganzen DATABASE_URL",
+                &["DATABASE_URL"],
+            ),
+        ],
     );
 }
 
@@ -281,7 +282,7 @@ fn die_stacks_geben_dem_programm_nur_was_es_liest() {
         geprueft += env.len();
         abgleich(&format!("{datei}, Dienst {dienst}"), &env, &lesbar, &[]);
     }
-    assert!(geprueft > 80, "Umgebung nicht erkannt: {geprueft}");
+    assert!(geprueft > 25, "Umgebung nicht erkannt: {geprueft}");
 }
 
 #[test]
@@ -296,34 +297,8 @@ fn env_vorlage_nennt_was_die_stacks_holen_bis_auf_begruendete_ausnahmen() {
                 &["ENCRYPTION_KEY_OLD_SECRET"],
             ),
             (
-                "Übernahme beim ersten Start nach dem Update, danach gilt die Verwaltung",
-                &[
-                    "NEWSLETTER_ACCENT_COLOR",
-                    "NEWSLETTER_CONSENT_VERSION",
-                    "NEWSLETTER_TOPIC",
-                    "NEWSLETTER_SIGNUP_HEADING",
-                    "NEWSLETTER_SIGNUP_INTRO",
-                    "NEWSLETTER_SIGNUP_BUTTON",
-                    "NEWSLETTER_TRUSTED_PROXIES",
-                    "NEWSLETTER_REPORT_TO",
-                    "NEWSLETTER_MCP_TEST_ADDRESSES",
-                    "NEWSLETTER_FOTO_QUELLEN",
-                    "NEWSLETTER_MCP_HTTP",
-                    "NEWSLETTER_MCP_IMPORT_DIR",
-                    "NEWSLETTER_SENDER_NAME",
-                    "SMTP_HOST",
-                    "SMTP_PORT",
-                    "SMTP_TLS",
-                    "SMTP_USER",
-                    "SMTP_PASS",
-                    "SMTP_FROM",
-                    "NEWSLETTER_SEND_PER_MINUTE",
-                    "NEWSLETTER_SEND_PER_HOUR",
-                    "NEWSLETTER_SEND_PER_DAY",
-                    "NEWSLETTER_WEBSITE_KEY",
-                    "NEWSLETTER_TURNSTILE_SECRET",
-                    "NEWSLETTER_ENCRYPTION_KEY_OLD",
-                ],
+                "nur in den Zusätzen und im Programm gelesen, im Stack leer durchgereicht",
+                &["NEWSLETTER_MCP_IMPORT_DIR", "NEWSLETTER_ENCRYPTION_KEY_OLD"],
             ),
             (
                 "feste Werte, nur für Sonderfälle überschreibbar",
@@ -338,13 +313,7 @@ fn env_vorlage_nennt_was_die_stacks_holen_bis_auf_begruendete_ausnahmen() {
             ),
             (
                 "Namen der Swarm-Secrets: legen setup.sh und settings.sh an und tragen update.sh bzw. sie ein",
-                &[
-                    "DB_PASSWORD_SECRET",
-                    "ENCRYPTION_KEY_SECRET",
-                    "WEBSITE_KEY_SECRET",
-                    "TURNSTILE_SECRET_SECRET",
-                    "DATABASE_URL_SECRET",
-                ],
+                &["DB_PASSWORD_SECRET", "ENCRYPTION_KEY_SECRET"],
             ),
         ],
     );
@@ -442,34 +411,6 @@ fn env_vorlage_laesst_sich_wie_in_update_sh_einlesen() {
         String::from_utf8_lossy(&aus.stdout),
         "https://newsletter.example.test"
     );
-}
-
-/// Inhalte (Farbe, Einwilligungsstand, Texte) reichen die Stacks nur leer durch: Ein Standardwert würde ab dem
-/// zweiten Start bei jeder Installation die Warnung „steht noch in der Umgebung“ auslösen.
-#[test]
-fn stacks_reichen_inhalte_nur_leer_durch() {
-    const INHALTE: &[&str] = &[
-        "NEWSLETTER_ACCENT_COLOR",
-        "NEWSLETTER_CONSENT_VERSION",
-        "NEWSLETTER_TOPIC",
-        "NEWSLETTER_SIGNUP_HEADING",
-        "NEWSLETTER_SIGNUP_INTRO",
-        "NEWSLETTER_SIGNUP_BUTTON",
-        "NEWSLETTER_MCP_HTTP",
-    ];
-    for datei in [COMPOSE, "deploy/swarm/stack.yaml"] {
-        let text = ohne_kommentare(&lies(datei));
-        for k in INHALTE {
-            let zeile = text
-                .lines()
-                .find(|z| z.trim_start().starts_with(&format!("{k}:")))
-                .unwrap_or_else(|| panic!("{datei}: {k} fehlt"));
-            assert!(
-                zeile.ends_with(&format!("${{{k}:-}}")),
-                "{datei}: {k} muss leer durchgereicht werden: {zeile}"
-            );
-        }
-    }
 }
 
 /// Interne Stellschrauben stehen fest im Stack; weder ein Eintrag in `.env` noch die Umgebung ändert sie.

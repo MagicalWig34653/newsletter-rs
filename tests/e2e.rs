@@ -3,6 +3,7 @@
 //! E2E_MAILPIT_API).
 #![cfg(feature = "e2e")]
 
+use newsletter::e2e_seed::Seed;
 use newsletter::store::{Contact, Store, testdb};
 use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
@@ -45,6 +46,8 @@ mod newsletter_groups;
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
 mod reader_pages;
+#[path = "e2e_teile/removed_variables.rs"]
+mod removed_variables;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/tag_buckets.rs"]
@@ -103,25 +106,84 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
 }
 
 /// The program with the environment every end-to-end start shares; callers add only what differs.
-fn program(db: &str, base: &str, smtp: &str) -> Command {
-    let (smtp_host, smtp_port) = smtp.rsplit_once(':').expect("E2E_SMTP_ADDR host:port");
+/// The mail server and the texts are not part of it: they live in the database ([`seed_for`]).
+fn program(db: &str, base: &str) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
     c.env_clear()
         .env("DATABASE_URL", db)
         .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
         .env("NEWSLETTER_PUBLIC_URL", base)
-        .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-        .env("NEWSLETTER_SENDER_NAME", "Beispielpraxis")
-        .env("SMTP_HOST", smtp_host)
-        .env("SMTP_PORT", smtp_port)
-        // Mailpit speaks no TLS; plaintext only on explicit request (audit F4).
-        .env("SMTP_TLS", "none")
-        .env("SMTP_FROM", "newsletter@example.test")
         // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
         // mail server targets (dedicated tests turn it off).
         .env("NEWSLETTER_MAILSERVER_INTERN", "an")
         .env("RUST_LOG", "warn");
     c
+}
+
+/// Splits what a test passes as `extra`: names of the former environment variables set up the database (mail
+/// server, texts, switches) the way an operator does it in the administration; everything else stays an
+/// environment variable of the program.
+fn seed_for<'a>(smtp: &str, extra: &[(&'a str, &'a str)]) -> (Seed, Vec<(&'a str, &'a str)>) {
+    let mut seed = Seed {
+        smtp: Some(smtp.to_string()),
+        consent_version: Some("e2e-1".into()),
+        ..Seed::default()
+    };
+    let mut rest = Vec::new();
+    for &(k, v) in extra {
+        let num = || v.parse::<u32>().expect("number");
+        let text = || Some(v.to_string());
+        match k {
+            // An empty sender address means: no mail server.
+            "SMTP_FROM" if v.is_empty() => seed.smtp = None,
+            "SMTP_FROM" => seed.sender_address = text(),
+            "SMTP_TLS" => {
+                seed.smtp_tls = Some(if v.is_empty() {
+                    "required".into()
+                } else {
+                    v.into()
+                })
+            }
+            "SMTP_USER" => seed.smtp_user = text(),
+            "SMTP_PASS" => seed.smtp_pass = text(),
+            "NEWSLETTER_SENDER_NAME" => seed.sender_name = text(),
+            "NEWSLETTER_SEND_PER_MINUTE" => seed.per_minute = Some(num()),
+            "NEWSLETTER_SEND_PER_HOUR" => seed.per_hour = Some(num()),
+            "NEWSLETTER_SEND_PER_DAY" => seed.per_day = Some(num()),
+            "NEWSLETTER_REPORT_TO" => seed.report_to = text(),
+            "NEWSLETTER_MCP_TEST_ADDRESSES" => seed.test_addresses = text(),
+            "NEWSLETTER_MCP_HTTP" => seed.mcp_http = v == "an",
+            "NEWSLETTER_TRUSTED_PROXIES" => seed.proxies = text(),
+            "NEWSLETTER_FOTO_QUELLEN" => seed.photo_sources = text(),
+            "NEWSLETTER_SIGNUP_HEADING" => seed.heading = text(),
+            "NEWSLETTER_SIGNUP_INTRO" => seed.intro = text(),
+            "NEWSLETTER_SIGNUP_BUTTON" => seed.button = text(),
+            "NEWSLETTER_TOPIC" => seed.topic = text(),
+            "NEWSLETTER_ACCENT_COLOR" => seed.accent = text(),
+            "NEWSLETTER_CONSENT_VERSION" => seed.consent_version = text(),
+            "NEWSLETTER_WEBSITE_KEY" => seed.website_key = text(),
+            "NEWSLETTER_TURNSTILE_SECRET" => seed.turnstile_secret = text(),
+            _ => rest.push((k, v)),
+        }
+    }
+    (seed, rest)
+}
+
+/// Sets the database up before the program starts. A database that already has a mail server (a second start
+/// on the same data) keeps it.
+async fn seed_database(db: &str, base: &str, mut seed: Seed) {
+    let store = Store::connect(db).await.unwrap();
+    let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    if have > 0 {
+        seed.smtp = None;
+    }
+    let key = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
+    newsletter::e2e_seed::apply(&store, &key, base, &seed)
+        .await
+        .unwrap();
 }
 
 async fn start_auf(
@@ -137,11 +199,13 @@ async fn start_auf(
     let smtp = smtp.unwrap_or_else(|| env("E2E_SMTP_ADDR"));
     let port = free_port();
     let base = format!("http://{host}:{port}");
+    let (seed, rest) = seed_for(&smtp, extra);
+    seed_database(&db, &base, seed).await;
     let mut child = Proc(
-        program(&db, &base, &smtp)
+        program(&db, &base)
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("NEWSLETTER_SEND_POLL_MS", "100")
-            .envs(extra.iter().copied())
+            .envs(rest)
             .stdout(Stdio::null())
             .spawn()
             .expect("Programm starten"),
@@ -512,7 +576,7 @@ impl App {
 
     /// Ruft ein Unterkommando des Programms mit derselben Konfiguration auf (`benutzer anlegen …`).
     fn befehl(&self, args: &[&str]) -> (bool, String, String) {
-        let out = program(&self.db, &self.base, &self.smtp)
+        let out = program(&self.db, &self.base)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1164,7 +1228,6 @@ async fn start_scheitert(extra: &[(&str, &str)]) -> String {
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("SMTP_FROM", "newsletter@example.test")
             .env("NEWSLETTER_PUBLIC_URL", "http://localhost:8080")
             .envs(extra.iter().copied())
             .stdout(Stdio::piped())
@@ -1323,14 +1386,6 @@ async fn n2_weitergereichte_anmeldung_ueber_den_website_server() {
         app.contact(&e).await.signup_ip.as_deref(),
         Some("192.0.2.99")
     );
-}
-
-#[tokio::test]
-async fn o_alte_variable_oder_ungueltige_liste_verhindert_den_start() {
-    let out = start_scheitert(&[("NEWSLETTER_TRUST_PROXY", "1")]).await;
-    assert!(out.contains("NEWSLETTER_TRUSTED_PROXIES"), "{out}");
-    let out = start_scheitert(&[("NEWSLETTER_TRUSTED_PROXIES", "10.0.0.0/8, kein-netz")]).await;
-    assert!(out.contains("kein-netz"), "{out}");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1506,7 +1561,7 @@ impl Mcp {
 impl App {
     /// Startet `newsletter mcp` mit derselben Konfiguration und führt die Begrüßung durch.
     fn mcp(&self, extra: &[(&str, &str)]) -> Mcp {
-        let mut child = program(&self.db, &self.base, &self.smtp)
+        let mut child = program(&self.db, &self.base)
             .envs(extra.iter().copied())
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -2665,7 +2720,8 @@ async fn smtp_ohne_starttls() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
 }
 
 /// F4 (Audit 03.12.): Ohne TLS gehen weder Zugangsdaten noch Mails an den SMTP-Server. Standard ist
-/// `SMTP_TLS=required`; Klartext nur ausdrücklich mit `none` und ohne Zugangsdaten.
+/// Encryption `required`; plain text only explicitly with `none` and without credentials (checked when the mail
+/// server is saved, see the unit tests of `mailserver`).
 #[tokio::test]
 async fn sec_f4_smtp_verlangt_tls() {
     let (addr, log) = smtp_ohne_starttls().await;
@@ -2702,15 +2758,6 @@ async fn sec_f4_smtp_verlangt_tls() {
         }),
         "Klartext an den SMTP-Server: {zeilen:?}"
     );
-
-    // `none` mit Zugangsdaten startet nicht.
-    let fehler = start_scheitert(&[
-        ("SMTP_TLS", "none"),
-        ("SMTP_USER", "nutzer"),
-        ("SMTP_PASS", "geheim"),
-    ])
-    .await;
-    assert!(fehler.contains("SMTP_TLS"), "{fehler}");
 }
 
 /// F5 (Audit 03.12.): Eine Anmeldung mit `vİctim@` (İ U+0130) ändert `victim@` nicht und schickt dessen
@@ -3723,8 +3770,6 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
     std::fs::create_dir_all(&dir).unwrap();
     let datei = dir.join("database_url");
     std::fs::write(&datei, format!("{db}\n")).unwrap();
-    let smtp = env("E2E_SMTP_ADDR");
-    let (smtp_host, smtp_port) = smtp.rsplit_once(':').unwrap();
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
     let programm = || {
@@ -3734,12 +3779,6 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
             .env("DATABASE_URL_FILE", &datei)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
-            .env("SMTP_HOST", smtp_host)
-            .env("SMTP_PORT", smtp_port)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("NEWSLETTER_WEBSITE_KEY", "x".repeat(40))
-            .env("NEWSLETTER_TURNSTILE_SECRET", "turnstile-geheimnis")
             .env("NEWSLETTER_MAILSERVER_INTERN", "an")
             .env("RUST_LOG", "warn");
         c
@@ -3795,27 +3834,6 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
-    // Die Replik startete vor der Migration: Website-Schlüssel (und SMTP_*) aus der Umgebung müssen trotzdem
-    // übernommen werden, sobald das Schema steht. Ohne Signatur: 401 (ohne Übernahme wäre es 404).
-    let mut code = 0;
-    for _ in 0..100 {
-        code = http
-            .post(format!("{base}/api/website/anmelden"))
-            .header("content-type", "application/json")
-            .body("{}")
-            .send()
-            .await
-            .map(|r| r.status().as_u16())
-            .unwrap_or(0);
-        if code == 401 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(
-        code, 401,
-        "Website-Anbindung nach später Migration nicht übernommen"
-    );
     let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
         .env_clear()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
@@ -4758,64 +4776,6 @@ async fn ms_zwei_mailserver_der_zugewiesene_verschickt() {
     assert_eq!(app.bericht(&id)["sent"], 1);
 }
 
-/// Einmalige Übernahme: erster Start legt den Mailserver aus SMTP_* an, ein zweiter Start (auch mit anderen
-/// Werten) legt keinen weiteren an und ändert nichts.
-#[tokio::test]
-async fn ms_uebernahme_aus_der_umgebung_nur_einmal() {
-    let db = testdb::fresh_url().await;
-    let app = start_with(
-        Some(db.clone()),
-        None,
-        &[
-            ("NEWSLETTER_SENDER_NAME", "Beispielpraxis Alt"),
-            ("NEWSLETTER_SEND_PER_MINUTE", "7"),
-        ],
-    )
-    .await;
-    let liste = app.store.mailserver_liste(1).await.unwrap();
-    assert_eq!(liste.len(), 1, "{liste:?}");
-    let m = &liste[0];
-    assert!(m.default_for_all);
-    assert_eq!(m.absender_name, "Beispielpraxis Alt");
-    assert_eq!(m.absender_adresse, "newsletter@example.test");
-    assert_eq!(m.grenzen.per_minute, 7);
-    drop(app);
-
-    let app = start_with(
-        Some(db),
-        None,
-        &[
-            ("NEWSLETTER_SENDER_NAME", "Ganz Anders"),
-            ("SMTP_FROM", "anders@example.test"),
-            ("NEWSLETTER_SEND_PER_MINUTE", "99"),
-        ],
-    )
-    .await;
-    let nachher = app.store.mailserver_liste(1).await.unwrap();
-    assert_eq!(nachher.len(), 1, "keine Dublette: {nachher:?}");
-    assert_eq!(nachher[0].absender_name, "Beispielpraxis Alt");
-    assert_eq!(nachher[0].absender_adresse, "newsletter@example.test");
-    assert_eq!(nachher[0].grenzen.per_minute, 7);
-    // Die Bestätigungs-Mail geht weiter über den gespeicherten Mailserver.
-    let leser = unique("msuebernahme");
-    let r = app
-        .post_json(
-            "/api/anmelden",
-            json!({"email": leser, "einwilligung": true}),
-        )
-        .await;
-    assert_eq!(r.status(), 200);
-    let mid = app.mail_id(&leser, "").await;
-    let from = app.mail_headers(&mid).await["From"][0]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(
-        from.contains("newsletter@example.test") && from.contains("Beispielpraxis Alt"),
-        "{from}"
-    );
-}
-
 /// Nur mit dem Recht „Mailserver einrichten“: alle Mailserver-Routen sind sonst 403, auch die Zuweisung.
 #[tokio::test]
 async fn ms_rechte() {
@@ -5035,67 +4995,6 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
         h[0].contains(m["bezeichnung"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
         "{u}"
     );
-}
-
-/// Auch die einmalige Übernahme aus `NEWSLETTER_SENDER_NAME` nimmt keinen Namen mit Adresse an: Das Programm
-/// startet nicht und sagt, welcher Wert zu ändern ist; mit dem Namen allein läuft es.
-#[tokio::test]
-async fn ms_uebernahme_lehnt_adresse_im_absendernamen_ab() {
-    let db = testdb::fresh_url().await;
-    let (smtp_host, smtp_port) = {
-        let s = env("E2E_SMTP_ADDR");
-        let (h, p) = s.rsplit_once(':').unwrap();
-        (h.to_string(), p.to_string())
-    };
-    let port = free_port();
-    let log = std::env::temp_dir().join(format!("newsletter-e2e-uebernahme-{port}.log"));
-    let datei = std::fs::File::create(&log).unwrap();
-    let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-            .env("DATABASE_URL", &db)
-            .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-            .env("NEWSLETTER_PUBLIC_URL", format!("http://127.0.0.1:{port}"))
-            .env("NEWSLETTER_CONSENT_VERSION", "e2e-1")
-            .env("NEWSLETTER_SENDER_NAME", "Name <a@example.test>")
-            .env("SMTP_HOST", smtp_host)
-            .env("SMTP_PORT", smtp_port)
-            .env("SMTP_TLS", "none")
-            .env("SMTP_FROM", "newsletter@example.test")
-            .env("RUST_LOG", "warn")
-            .stdout(datei.try_clone().unwrap())
-            .stderr(datei)
-            .spawn()
-            .expect("Programm starten"),
-    );
-    let mut ende = None;
-    for _ in 0..600 {
-        ende = child.0.try_wait().unwrap();
-        if ende.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let ausgabe = std::fs::read_to_string(&log).unwrap();
-    let _ = std::fs::remove_file(&log);
-    let ende = ende.unwrap_or_else(|| panic!("Programm läuft mit Adresse im Namen: {ausgabe}"));
-    assert!(!ende.success(), "{ausgabe}");
-    assert!(
-        ausgabe.contains("NEWSLETTER_SENDER_NAME") && ausgabe.contains("Praxis Muster"),
-        "{ausgabe}"
-    );
-
-    // Nichts halb gespeichert: mit dem Namen allein entsteht der Mailserver.
-    let app = start_with(
-        Some(db),
-        None,
-        &[("NEWSLETTER_SENDER_NAME", "Beispielpraxis")],
-    )
-    .await;
-    let liste = app.store.mailserver_liste(1).await.unwrap();
-    assert_eq!(liste.len(), 1, "{liste:?}");
-    assert_eq!(liste[0].absender_name, "Beispielpraxis");
 }
 
 /// Die Zeile „Anmeldung“ an der Karte und der Hinweis darüber sagen dasselbe: Passwort gespeichert, fehlt oder
@@ -5613,7 +5512,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// .env-Bereinigung: Übernahme der Umgebung beim ersten Start, danach gilt die Verwaltung
+// Texts and colour live in the database: a change in the administration applies without a restart
 // ---------------------------------------------------------------------------------------------
 
 async fn einstellungen_seite(app: &App) -> Value {
@@ -5621,25 +5520,33 @@ async fn einstellungen_seite(app: &App) -> Value {
 }
 
 #[tokio::test]
-async fn n_umgebung_wird_beim_ersten_start_uebernommen_und_aenderungen_gelten_ohne_neustart() {
-    // Alter Stand: die Texte stehen noch in der Umgebung.
-    let alt = [
+async fn n_text_changes_in_the_administration_apply_without_restart() {
+    // A fresh installation shows the default texts.
+    let fresh = start().await;
+    let s = einstellungen_seite(&fresh).await;
+    assert_eq!(s["ueberschrift"], "Newsletter", "{s}");
+    assert_eq!(s["knopf"], "Anmelden");
+    assert_eq!(s["akzentfarbe"], "#0054a3");
+    drop(fresh);
+
+    // Texts set up in the database before the start (the harness does it through the same functions as the pages).
+    let seeded = [
         ("NEWSLETTER_SIGNUP_HEADING", "Neues aus der Beispielpraxis"),
         ("NEWSLETTER_SIGNUP_BUTTON", "Dabei sein"),
         ("NEWSLETTER_ACCENT_COLOR", "#aa2200"),
     ];
-    let app = start_with(None, None, &alt).await;
+    let app = start_with(None, None, &seeded).await;
     let s = einstellungen_seite(&app).await;
     assert_eq!(s["ueberschrift"], "Neues aus der Beispielpraxis", "{s}");
     assert_eq!(s["knopf"], "Dabei sein");
     assert_eq!(s["akzentfarbe"], "#aa2200");
-    // Der Rest bleibt beim Standardtext des Programms.
+    // The rest stays at the default text of the program.
     assert!(
         s["einleitung"].as_str().unwrap().contains("Neuigkeiten"),
         "{s}"
     );
 
-    // Änderung in der Verwaltung (dieselbe Speicherung wie die Oberfläche): gilt beim nächsten Abruf, ohne Neustart.
+    // A change in the administration (same saving as the page) applies on the next request, without a restart.
     newsletter::mandanten::angaben_setzen(
         &app.store,
         &newsletter::mandanten::Angaben {
@@ -5655,21 +5562,6 @@ async fn n_umgebung_wird_beim_ersten_start_uebernommen_und_aenderungen_gelten_oh
     let s = einstellungen_seite(&app).await;
     assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
     assert_eq!(s["knopf"], "Dabei sein");
-
-    // Neustart mit der alten Umgebung auf derselben Datenbank: die Verwaltung gewinnt, nie die Umgebung.
-    let db = app.db.clone();
-    drop(app);
-    let neu = start_with(Some(db), None, &alt).await;
-    let s = einstellungen_seite(&neu).await;
-    assert_eq!(s["ueberschrift"], "Aus der Verwaltung", "{s}");
-    assert_eq!(s["akzentfarbe"], "#aa2200");
-
-    // Frische Installation ohne Werte in der Umgebung: Standardtexte.
-    let frisch = start().await;
-    let s = einstellungen_seite(&frisch).await;
-    assert_eq!(s["ueberschrift"], "Newsletter", "{s}");
-    assert_eq!(s["knopf"], "Anmelden");
-    assert_eq!(s["akzentfarbe"], "#0054a3");
 }
 
 /// Zwei Repliken an einer Datenbank: Was der Superadmin unter „Server“ in der einen ändert, gilt kurz danach auch
@@ -6287,81 +6179,6 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
             .all(|x| x["art"] != "wartet"),
         "{u}"
     );
-}
-
-/// Wie die Stacks (leer durchgereichte Übernahmewerte, sonst nichts aus den Inhalten): Das Protokoll warnt weder
-/// beim ersten noch beim zweiten Start vor „steht noch in der Umgebung“.
-#[tokio::test]
-async fn n_saubere_umgebung_warnt_auch_ab_dem_zweiten_start_nicht() {
-    let db = testdb::fresh_url().await;
-    let mut protokolle = Vec::new();
-    for lauf in 0..2 {
-        let port = free_port();
-        let datei = std::env::temp_dir().join(format!(
-            "newsletter-rs-e2e-protokoll-{}-{lauf}.txt",
-            newsletter::links::new_token()
-        ));
-        let mut kind = Proc(
-            Command::new(env!("CARGO_BIN_EXE_newsletter"))
-                .env_clear()
-                .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
-                .env("DATABASE_URL", &db)
-                .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
-                .env("NEWSLETTER_PUBLIC_URL", format!("http://127.0.0.1:{port}"))
-                // die Stacks reichen diese Werte leer durch
-                .env("SMTP_HOST", "")
-                .env("SMTP_PORT", "")
-                .env("SMTP_TLS", "")
-                .env("SMTP_FROM", "")
-                .env("NEWSLETTER_ACCENT_COLOR", "")
-                .env("NEWSLETTER_CONSENT_VERSION", "")
-                .env("NEWSLETTER_TOPIC", "")
-                .env("NEWSLETTER_SIGNUP_HEADING", "")
-                .env("NEWSLETTER_SIGNUP_INTRO", "")
-                .env("NEWSLETTER_SIGNUP_BUTTON", "")
-                .env("NEWSLETTER_TRUSTED_PROXIES", "")
-                .env("NEWSLETTER_REPORT_TO", "")
-                .env("NEWSLETTER_MCP_TEST_ADDRESSES", "")
-                .env("NEWSLETTER_FOTO_QUELLEN", "")
-                .env("NEWSLETTER_MCP_HTTP", "")
-                .env("RUST_LOG", "warn")
-                .stdout(Stdio::null())
-                .stderr(std::fs::File::create(&datei).unwrap())
-                .spawn()
-                .expect("Programm starten"),
-        );
-        let http = reqwest::Client::new();
-        let mut bereit = false;
-        for _ in 0..600 {
-            if let Ok(r) = http
-                .get(format!("http://127.0.0.1:{port}/healthz"))
-                .send()
-                .await
-                && r.status() == 200
-            {
-                bereit = true;
-                break;
-            }
-            if let Ok(Some(st)) = kind.0.try_wait() {
-                panic!(
-                    "Programm beendet: {st}: {}",
-                    std::fs::read_to_string(&datei).unwrap_or_default()
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        assert!(bereit, "Programm antwortet nicht");
-        drop(kind);
-        protokolle.push(std::fs::read_to_string(&datei).unwrap());
-        let _ = std::fs::remove_file(&datei);
-    }
-    for (i, p) in protokolle.iter().enumerate() {
-        assert!(
-            !p.contains("steht noch in der Umgebung"),
-            "Start {}: Warnung trotz sauberer Umgebung:\n{p}",
-            i + 1
-        );
-    }
 }
 
 /// Rückfrage vor jeder Mail aus der Verwaltung (Karte C7D02F07), mit echtem Postausgang und Mailpit: Der erste

@@ -22,16 +22,14 @@ schluessel_ablegen() { # ORDNER KEY WERT
 secret_namen() { # Namen der Swarm-Secrets des Stacks (STACK): aus .env, sonst <STACK>_<Zweck>
   export DB_PASSWORD_SECRET="${DB_PASSWORD_SECRET:-${STACK}_db_password}"
   export ENCRYPTION_KEY_SECRET="${ENCRYPTION_KEY_SECRET:-${STACK}_encryption_key}"
-  export WEBSITE_KEY_SECRET="${WEBSITE_KEY_SECRET:-${STACK}_website_key}"
-  export TURNSTILE_SECRET_SECRET="${TURNSTILE_SECRET_SECRET:-${STACK}_turnstile_secret}"
 }
 
-# Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
+# Schlüssel der Mailserver-Passwörter: fehlt das Secret (z. B. von Hand entfernt), wird es einmal erzeugt.
 # Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
 schluessel_sicherstellen() {
   local s="$ENCRYPTION_KEY_SECRET"
   docker secret inspect "$s" >/dev/null 2>&1 && return 0
-  step "Secret $s fehlt (Update vom alten Stand): wird einmal neu erzeugt (openssl rand -base64 32)"
+  step "Secret $s fehlt: wird einmal neu erzeugt (openssl rand -base64 32)"
   if [[ $DRY == 1 ]]; then echo "    [trocken] docker secret create $s - (Wert über stdin)"; return; fi
   command -v openssl >/dev/null || fail "openssl fehlt (für das Secret $s)"
   local wert
@@ -52,7 +50,6 @@ secret_ersetzen() { # KEY WERT -> neues Secret, Name zum Speichern vorgemerkt
     NEWSLETTER_ENCRYPTION_KEY) ref=ENCRYPTION_KEY_SECRET basis=encryption_key ;;
     *)
       GEHEIM_ERR="ersetzen lassen sich nur: ${SECRET_KEYS[*]}"
-      ! nur_start "$1" || GEHEIM_ERR="$(start_hint "$1")"
       return 2 ;;
   esac
   [ -n "$2" ] || { GEHEIM_ERR="$1: leerer Wert"; return 3; }

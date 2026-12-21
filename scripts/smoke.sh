@@ -64,12 +64,11 @@ log "MariaDB und Mailpit (Test-Mailserver) bereit"
 
 PORT=$(frei)
 BASE=http://127.0.0.1:$PORT
-# SMTP_* legen beim ersten Start einmalig den Mailserver an (Übernahme); danach gilt die Verwaltung.
+# Mailserver und Absender stehen nicht in der Umgebung, sondern in der Datenbank (Verwaltung); sie werden unten angelegt.
 docker run -d --name "$APP" --platform "$PLATTFORM" --network "$NETZ" -p "127.0.0.1:$PORT:8080" \
   -e DATABASE_URL="mysql://newsletter:$DB_PW@db:3306/newsletter" \
-  -e NEWSLETTER_PUBLIC_URL="$BASE" -e NEWSLETTER_SENDER_NAME=Beispielpraxis \
+  -e NEWSLETTER_PUBLIC_URL="$BASE" \
   -e NEWSLETTER_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
-  -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=none -e SMTP_FROM=newsletter@example.test \
   "$ABBILD" >/dev/null
 # Unter Emulation (fremde Architektur) startet das Programm langsamer.
 for _ in $(seq 1 240); do
@@ -89,9 +88,14 @@ MIGRIERT=$(docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -N -e \
 [[ "$MIGRIERT" == "$ERWARTET" ]] || fehler "Migrationen: $MIGRIERT von $ERWARTET"
 log "Migrationen: $MIGRIERT von $ERWARTET eingespielt"
 
-# Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
-# hier direkt in der Datenbank). Das Programm liest die Einstellung nach höchstens 2 Sekunden.
-docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -e "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+# Das Abbild kennt keinen Test-Zugang: Mailserver und Absender legt der Betreiber in der Verwaltung an (Seite „Server“).
+# Hier direkt in der Datenbank, mit denselben Spalten wie die Verwaltung (Standard-Mailserver des Kunden 1, ohne TLS,
+# kein Passwort). Mailpit liegt im eigenen Netz; wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei.
+# Das Programm liest die Einstellung nach höchstens 2 Sekunden.
+docker exec "$DB" mariadb -unewsletter -p"$DB_PW" newsletter -e "
+INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, absender_name, absender_adresse, standard)
+  VALUES (1, 'Smoke-Mailserver', 'mailpit', 1025, 'none', '', 'Beispielpraxis', 'newsletter@example.test', 1);
+INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 sleep 3
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/anmelden")
 [[ "$CODE" == 200 ]] || fehler "GET /anmelden: $CODE"
