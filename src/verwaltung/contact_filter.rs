@@ -222,7 +222,14 @@ impl ContactFilter {
             }
         }
         if let Some(yes) = self.deliverable {
-            parts.push(if yes { "zustellbar" } else { "unzustellbar" }.into());
+            parts.push(
+                if yes {
+                    "Zustellbarkeit: zustellbar"
+                } else {
+                    "Zustellbarkeit: unzustellbar"
+                }
+                .into(),
+            );
         }
         Ok(parts.join(" · "))
     }

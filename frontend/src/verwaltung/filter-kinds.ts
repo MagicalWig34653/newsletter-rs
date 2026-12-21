@@ -62,5 +62,5 @@ export function kindSentence(kind: string, values: Values, tags: Named[], groups
     const to = values.signed_up_to ? 'bis ' + day(values.signed_up_to) : '';
     return 'Eingetragen ' + [from, to].filter(Boolean).join(' ');
   }
-  return label('deliverable', values.deliverable);
+  return 'Zustellbarkeit: ' + label('deliverable', values.deliverable);
 }

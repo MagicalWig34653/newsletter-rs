@@ -2204,3 +2204,17 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
+
+- **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen
+  Empfänger zurückbringt; die Zahl steht im Satz davor. Das Fach „mindestens einen“ wird nie mit „muss alle haben“
+  zusammengelegt: „Ein passender Tag reicht“ gibt es nur, wenn dieses Fach leer ist. **Grund:** Befund 1 der Abnahme
+  f-5141819a: Der Vorschlag nannte die falsche Ursache, landete wieder bei 0 und warf die Bedingung der Person um.
+  **Verworfen:** eine feste Erklärung „Kein Empfänger hat alle Tags“ ohne Zählung, sie stimmte nicht, wenn der Status
+  die Ursache war.
+- **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
+  einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
+  und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
+  Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.

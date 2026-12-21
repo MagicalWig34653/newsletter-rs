@@ -289,7 +289,8 @@ await p.getByRole('button', {name:'Adventsmarkt hinzufügen'}).click();
 await p.getByRole('button', {name:'0 Treffer anzeigen'}).click();
 await p.getByText('Niemand hat diesen Tag.').waitFor();
 await bilder(p, 'empfaenger-tag-leer');
-await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+// One filter, one main action: no second button that does the same.
+await p.getByRole('button', { name: 'Filter „Tags“ entfernen' }).click();
 await filter.waitFor({state:'hidden'});
 
 // ---------------------------------------------------------------- Empfänger einzeln

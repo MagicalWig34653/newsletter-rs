@@ -20,7 +20,7 @@ if (process.argv.includes('--filters')) {
   await button('Weiter zur Verwaltung').click();
   await page.getByRole('heading', { name: 'Übersicht' }).first().waitFor();
   await page.goto(BASE + '/verwaltung/empfaenger');
-  const capture = async (state) => {
+  const capture = async (state, fullPage = false) => {
     if (!process.env.FILTER_IMAGES) return;
     for (const width of [1280, 390])
       for (const colorScheme of ['light', 'dark']) {
@@ -31,6 +31,7 @@ if (process.argv.includes('--filters')) {
         await page.screenshot({
           path: process.env.FILTER_IMAGES + '/' + state + '-' + width + '-' + colorScheme + '.png',
           animations: 'disabled',
+          fullPage,
         });
       }
     await page.setViewportSize({ width: 1280, height: 850 });
@@ -162,7 +163,7 @@ if (process.argv.includes('--filters')) {
     await box.getByText('Wenn ein passender Tag reicht, wären es 4 Empfänger.').waitFor();
     await box.getByText('Ohne den Filter „Tags“ wären es 5 Empfänger.').waitFor();
     assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen']);
-    await capture('nohit-tag-contradiction');
+    await capture('nohit-tag-contradiction', true);
     await button(relax).click();
     await page.getByText('4 Empfänger', { exact: true }).waitFor();
     assert.ok(/tags_any=/.test(page.url()) && !/tags_all=/.test(page.url()), page.url());
@@ -173,7 +174,7 @@ if (process.argv.includes('--filters')) {
     await box.getByText('Ohne den Filter „Status“ wären es 2 Empfänger.').waitFor();
     await box.getByText('Wenn ein passender Tag reicht, wäre es 1 Empfänger.').waitFor();
     assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen', 'Filter „Status“ entfernen', 'Suche und Filter zurücksetzen']);
-    await capture('nohit-tags-and-status');
+    await capture('nohit-tags-and-status', true);
     await button(relax).click();
     await page.getByText('1 Empfänger', { exact: true }).waitFor();
     assert.deepEqual(await page.locator('tbody tr a').allTextContents(), ['emil@example.test']);
@@ -206,9 +207,10 @@ if (process.argv.includes('--filters')) {
   // 6. An old link with „zustellbar“ reads as a sentence.
   await scenario('old link chip', async () => {
     await page.goto(BASE + '/verwaltung/empfaenger?deliverable=false');
-    await button('Zustellbarkeit: unzustellbar').waitFor();
+    // The chip (a plain label, it can only be removed) and the sentence under the bar read the same.
+    await page.getByText('Zustellbarkeit: unzustellbar', { exact: true }).nth(1).waitFor();
     await page.goto(BASE + '/verwaltung/empfaenger?deliverable=true');
-    await button('Zustellbarkeit: zustellbar').waitFor();
+    await page.getByText('Zustellbarkeit: zustellbar', { exact: true }).nth(1).waitFor();
   });
   // Escape closes an open suggestion list first; the dialog and the picked tags stay. A second Escape closes the dialog.
   await scenario('escape', async () => {
