@@ -217,7 +217,8 @@ await p.setViewportSize(HANDY);
   await gestalten.waitFor();
   assert.equal(await gestalten.getAttribute('aria-pressed'), 'true');
   assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Gestalten“ schon da');
-  // Below the column „Versand“, but on the first screen.
+  // Below the column „Versand“, but on the first screen; the text version has moved below the mail by then.
+  await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor({ state: 'detached' });
   const tabBox = await vorschauTab.boundingBox();
   assert.ok(tabBox.y + tabBox.height <= HANDY.height, `Umschalter nicht auf dem ersten Bildschirm (y=${tabBox.y})`);
   await vorschauTab.click();
@@ -431,8 +432,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
         else await box.scrollIntoViewIfNeeded();
         // The mail beside the box must be there, not half loaded.
         if (device === 'rechner') {
-          // A draft with pasted HTML opens on its HTML, with the preview beside it.
-          await leinwand.or(vorschau).first().waitFor();
+          // A draft with pasted HTML opens on „Text ändern“ with the mail in it (card 51A9F673).
+          await leinwand.or(vorschau).or(p.getByRole('region', { name: 'Text ändern' }).locator('iframe')).first().waitFor();
           await p.waitForTimeout(700);
         }
         await p.mouse.move(0, 0);
