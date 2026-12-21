@@ -40,7 +40,8 @@ Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
- einer) oder \"all\" (und: alle). Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
+ einer) oder \"all\" (und: alle). Für „A und (B oder C), aber nicht D“ nimm statt dessen tags_all [A], tags_any [B, C] \
+und tags_none [D]. Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
 und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
 eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
@@ -804,27 +805,38 @@ impl Server {
                 "Das Feld heißt tags und ist eine Liste, bei mehreren Tags mit tag_match.".into(),
             );
         }
-        let choice = match a.get("tags").filter(|v| !v.is_null()) {
-            None => None,
-            Some(list) => {
-                let list = list.as_array().ok_or("tags muss eine Liste sein")?;
-                let mut ids = vec![];
-                for t in list {
-                    let t = t.as_str().map(str::trim).unwrap_or_default();
-                    tag_send_allowed(umfang)?;
-                    let found = self.store.tag_finden(t).await;
-                    ids.push(
-                        found
-                            .map_err(|_| format!("Den Tag „{t}“ gibt es nicht."))?
-                            .id,
-                    );
-                }
-                ids.sort_unstable();
-                ids.dedup();
-                let all = versand::match_all(ids.len(), a["tag_match"].as_str())?;
-                Some((ids, all))
+        // Names or identifiers of one list; a tag that does not exist is named in the refusal.
+        let resolve = async |field: &str| -> Result<Option<Vec<u64>>, String> {
+            let Some(list) = a.get(field).filter(|v| !v.is_null()) else {
+                return Ok(None);
+            };
+            let list = list
+                .as_array()
+                .ok_or(format!("{field} muss eine Liste sein"))?;
+            let mut ids = vec![];
+            for t in list {
+                let t = t.as_str().map(str::trim).unwrap_or_default();
+                tag_send_allowed(umfang)?;
+                let found = self.store.tag_finden(t).await;
+                ids.push(
+                    found
+                        .map_err(|_| format!("Den Tag „{t}“ gibt es nicht."))?
+                        .id,
+                );
             }
+            Ok(Some(ids))
         };
+        let (tags, all, any, none) = (
+            resolve("tags").await?,
+            resolve("tags_all").await?,
+            resolve("tags_any").await?,
+            resolve("tags_none").await?,
+        );
+        let choice = versand::TagSet::from_request(
+            tags.as_deref(),
+            a["tag_match"].as_str(),
+            [all.as_deref(), any.as_deref(), none.as_deref()],
+        )?;
         let mut paused = false;
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
@@ -855,9 +867,9 @@ impl Server {
                     .map_err(|e| e.to_string())?
             }
         };
-        if let Some((tags, all)) = &choice {
+        if let Some(set) = &choice {
             self.store
-                .set_campaign_tags(id, tags, *all)
+                .set_campaign_tags(id, set)
                 .await
                 .map_err(|e| meldung(e, id))?;
         }
@@ -878,7 +890,11 @@ impl Server {
         } else {
             format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
         };
-        Ok((message, json!({"id": id})))
+        Ok((
+            message,
+            json!({"id": id, "tags_all": bucket_names(&c, "all"), "tags_any": bucket_names(&c, "any"),
+                   "tags_none": bucket_names(&c, "none")}),
+        ))
     }
 
     async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
@@ -933,9 +949,8 @@ impl Server {
             (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string(),
             (0, Some(_)) => format!(
-                "Achtung: Niemand hat sich selbst für {} {} eingetragen; freigeben geht erst, wenn das jemand tut.",
-                if c.match_all { "die Tags" } else { "den Tag" },
-                c.tag_names()
+                "Achtung: Niemand hat sich selbst für {} eingetragen; freigeben geht erst, wenn das jemand tut.",
+                c.entry_tags()
             ),
             _ => format!(
                 "Bei Freigabe geht der Newsletter an {}.",
@@ -1319,11 +1334,21 @@ fn tag_names(c: &versand::Campaign) -> Value {
 }
 
 fn tag_match(c: &versand::Campaign) -> Value {
+    let set = c.tag_set();
     match c.tag_id {
         None => Value::Null,
-        Some(_) if c.match_all => json!("all"),
+        Some(_) if set.all.len() > 1 && set.is_plain() => json!("all"),
         Some(_) => json!("any"),
     }
+}
+
+/// The names of the tags in one bucket of the draft.
+fn bucket_names(c: &versand::Campaign, bucket: &str) -> Vec<String> {
+    c.tags
+        .iter()
+        .filter(|t| t.bucket == bucket)
+        .map(|t| t.name.clone().unwrap_or_else(|| "(gelöscht)".into()))
+        .collect()
 }
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
@@ -1354,7 +1379,10 @@ fn werkzeuge() -> Value {
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
-                "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"}
+                "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
+                "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
+                "tags_any": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, von denen jede Person mindestens einen haben muss (Fach „Muss mindestens einen haben“)"},
+                "tags_none": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die keine Person haben darf (Fach „Darf keinen haben“). Nur dieses Fach gefüllt = alle Abonnenten ohne diese Tags. Ein Tag steht in höchstens einem Fach"}
             }, "required": ["betreff", "text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
