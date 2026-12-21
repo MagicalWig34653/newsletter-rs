@@ -4,7 +4,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 
 const BASE = process.env.BASE;
-// Zweite Instanz mit eigenen Texten aus der Konfiguration (NEWSLETTER_SIGNUP_* und NEWSLETTER_TOPIC).
+// Zweite Instanz mit eigenen Texten aus der Konfiguration (`e2e-seed --heading/--intro/--button/--topic`).
 const BASE_TEXTE = process.env.BASE_TEXTE;
 // Dritte Instanz mit zwei öffentlichen Newslettern („Praxis-Neuigkeiten“, „Rezepte & Tipps“).
 const BASE_ABOS = process.env.BASE_ABOS;

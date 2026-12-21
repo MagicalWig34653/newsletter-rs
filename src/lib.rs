@@ -8,6 +8,8 @@ pub mod benutzer;
 pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;
+#[cfg(feature = "e2e")]
+pub mod e2e_seed;
 pub mod fotos;
 pub mod healthcheck;
 pub mod hilfe;

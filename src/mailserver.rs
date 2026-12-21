@@ -1,6 +1,5 @@
 //! Mailserver und Absender als Datensätze (Konzept Mandanten): mehrere je Mandant, genau einer ist Standard,
-//! Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver. Einmalige Übernahme der
-//! bisherigen Werte aus der Umgebung ([`env_uebernehmen`]).
+//! Passwort verschlüsselt ([`crate::schluessel`]), Versandgrenzen je Mailserver.
 
 use crate::config::SmtpTls;
 use crate::schluessel::Schluessel;
@@ -1346,93 +1345,6 @@ impl Store {
         tx.commit().await?;
         Ok(m)
     }
-}
-
-/// Ergebnis der einmaligen Übernahme beim Start.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Uebernahme {
-    /// Mailserver aus der Umgebung angelegt (ID).
-    Angelegt(u64),
-    /// Erster Start ohne Werte in der Umgebung: nichts angelegt, ab jetzt gilt die Verwaltung.
-    Nichts,
-    /// Schon früher übernommen; Werte in der Umgebung gelten nicht mehr (`true` = es stehen noch welche da).
-    SchonErledigt(bool),
-}
-
-/// Übernimmt beim ersten Start einmalig die Werte aus der Umgebung als ersten Mailserver des Mandanten 1 und
-/// merkt sich das (auch ohne Werte). Unter Zeilensperre: zwei gleichzeitig startende Instanzen legen nichts
-/// doppelt an. Bestehende Newsletter ohne Mailserver bekommen den neuen.
-pub async fn env_uebernehmen(
-    store: &Store,
-    env: Option<&Eingabe>,
-    s: &Schluessel,
-    now: DateTime<Utc>,
-) -> Result<Uebernahme, StoreError> {
-    let mut tx = store.pool().begin().await?;
-    let erledigt: Option<NaiveDateTime> =
-        sqlx::query_scalar("SELECT env_uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(MANDANT)
-            .fetch_one(&mut *tx)
-            .await?;
-    if erledigt.is_some() {
-        tx.commit().await?;
-        return Ok(Uebernahme::SchonErledigt(env.is_some()));
-    }
-    let vorhanden: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver WHERE mandant_id = ?")
-        .bind(MANDANT)
-        .fetch_one(&mut *tx)
-        .await?;
-    let mut ergebnis = Uebernahme::Nichts;
-    if let (Some(e), 0) = (env, vorhanden) {
-        let (e, _) = e.pruefen().map_err(|f| {
-            StoreError::State(format!(
-                "Werte aus SMTP_* und NEWSLETTER_SENDER_NAME lassen sich nicht übernehmen: {f}"
-            ))
-        })?;
-        let passwort = e
-            .passwort
-            .as_deref()
-            .filter(|p| !p.is_empty() && !e.benutzer.is_empty())
-            .map(|p| s.verschluesseln(p));
-        let r = sqlx::query(
-            "INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name, \
-             absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, 1, ?, ?)",
-        )
-        .bind(MANDANT)
-        .bind(&e.bezeichnung)
-        .bind(&e.host)
-        .bind(e.port)
-        .bind(&e.tls)
-        .bind(&e.benutzer)
-        .bind(passwort)
-        .bind(&e.absender_name)
-        .bind(&e.absender_adresse)
-        .bind(e.pro_minute)
-        .bind(e.pro_stunde)
-        .bind(e.pro_tag)
-        .bind(millis(now))
-        .bind(millis(now))
-        .execute(&mut *tx)
-        .await?;
-        let id = r.last_insert_id();
-        // nl-frei: Systemlauf: Übernahme des Mailservers aus der Umgebung beim Start
-        sqlx::query(
-            "UPDATE campaigns SET mailserver_id = ? WHERE mandant_id = ? AND mailserver_id IS NULL",
-        )
-        .bind(id)
-        .bind(MANDANT)
-        .execute(&mut *tx)
-        .await?;
-        ergebnis = Uebernahme::Angelegt(id);
-    }
-    sqlx::query("UPDATE mandanten SET env_uebernommen = ? WHERE id = ?")
-        .bind(millis(now))
-        .bind(MANDANT)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(ergebnis)
 }
 
 /// Test-Mail eines Mailservers an die angemeldete Person.

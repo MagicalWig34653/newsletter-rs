@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Update-Probe: Eine Installation vom Stand vor der Mailserver-Verwaltung (Dateien aus ALT_REF, veröffentlichtes
+# Update-Probe: Eine Installation vom ältesten unterstützten Stand (v0.12.0: Betriebsdateien aus ALT_REF, veröffentlichtes
 # Abbild ALT_ABBILD) bekommt Altdaten, wird auf das neue Abbild aktualisiert, zurückgesetzt und erneut aktualisiert.
+# Mailserver, Einstellungen und Daten müssen dabei erhalten bleiben. Ältere Installationen gehen zuerst auf v0.16.0.
 #   scripts/update-probe.sh compose|swarm [NEUES-ABBILD]     (Standard: newsletter-rs-update:neu)
 #
 # Eigene Container (Compose-Projekt bzw. Wegwerf-Swarm newsletter-rs-update*), nur Mailpit, nur example.test.
@@ -9,9 +10,9 @@ cd "$(dirname "$0")/.."
 REPO_DIR=$PWD
 WEG=${1:?Aufruf: scripts/update-probe.sh compose|swarm [ABBILD]}
 NEU_ABBILD=${2:-newsletter-rs-update:neu}
-ALT_REF=${ALT_REF:-df20f23}
+ALT_REF=${ALT_REF:-v0.12.0}
 REPO=ghcr.io/magicalwig34653/newsletter-rs
-TAG_ALT=sha-$ALT_REF
+TAG_ALT=sha-$(git rev-parse --short=7 "$ALT_REF^{commit}") # das Abbild eines Release-Tags trägt auch den Tag sha-<kurz>
 TAG_NEU=sha-0000neu # nur lokaler Name für das neue Abbild, wird nie gepusht
 ALT_ABBILD=${ALT_ABBILD:-$REPO:$TAG_ALT}
 ARCH=$(docker version --format '{{.Server.Arch}}')
@@ -142,17 +143,21 @@ altdaten() {
   [[ "$VORHER" == "6 Kontakte, 3 Newsletter, 4 versendet, 2 offen" ]] || fehler "unerwarteter Altstand: $VORHER"
 }
 
-# Kurz vor dem Update stehen in .env die Werte wie im Betrieb (Anmeldung mit Benutzer und STARTTLS). Mailpit kann
-# beides nicht, darum erst jetzt (die Tagesgrenze ist erreicht, es geht bis zur Prüfung nichts raus).
-postausgang_mit_anmeldung() {
-  env_setzen SMTP_USER postausgang
-  env_setzen SMTP_TLS required
+# Der alte Stand legt den Mailserver beim ersten Start aus SMTP_* in der Datenbank an, hier mit den Werten wie im
+# Betrieb (STARTTLS, Benutzer, Passwort). Mailpit kann beides nicht: Für den Altbestand wird die Zeile auf Mailpit gestellt
+# (das verschlüsselte Passwort bleibt gemerkt) und kurz vor dem Update wieder auf den Betriebsstand; ab dann gilt nur noch die
+# Datenbank, die Werte in der .env sind belanglos.
+postausgang_fuer_altdaten() {
+  PW_BETRIEB=$(sql "SELECT passwort FROM mailserver")
+  [[ "$PW_BETRIEB" == v1:* ]] || fehler "alter Stand hat das Postausgangs-Passwort nicht verschlüsselt abgelegt"
+  sql "UPDATE mailserver SET tls='none', benutzer='', passwort=NULL"
+  # Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber es auf der Seite „Server“ frei (hier direkt in der
+  # Datenbank; das Programm liest es nach höchstens 2 Sekunden).
+  sql "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
+  sleep 3
 }
-postausgang_mailpit() {
-  env_setzen SMTP_USER ""
-  env_setzen SMTP_TLS none
-  # Das alte Abbild liest nach einem Rückweg auch die Versandgrenzen wieder aus .env und zählt die heutigen mit.
-  env_setzen NEWSLETTER_SEND_PER_DAY 500
+postausgang_wie_im_betrieb() {
+  sql "UPDATE mailserver SET tls='required', benutzer='postausgang', passwort='$PW_BETRIEB'"
 }
 
 # Mehrfach-Newsletter Stufe B: Bestand verlustfrei als „Newsletter 1“, Prüfzahlen, alte Links gelten weiter.
@@ -187,7 +192,7 @@ newsletter_pruefen() {
 }
 
 pruefe_neu() {
-  log "Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand"
+  log "Prüfen: Daten, Mailserver, Anmeldung, Weiterversand"
   [[ "$(stand)" == "$VORHER" ]] || fehler "Bestand verändert: $(stand) statt $VORHER"
   [[ "$(sql "SELECT id,email,status FROM contacts ORDER BY id")" == "$KONTAKTE" ]] || fehler "Empfänger verändert"
   # Mandanten Stufe 2: alles Alte gehört dem einen Kunden „Standard“, jede Person ist dort Mitglied.
@@ -199,14 +204,13 @@ pruefe_neu() {
   ms=$(sql "SELECT CONCAT_WS('|',host,port,tls,absender_name,absender_adresse,pro_minute,pro_stunde,pro_tag,standard,benutzer,
     IF(passwort LIKE 'v1:%','Passwort verschlüsselt','PASSWORT FEHLT')) FROM mailserver")
   log "Mailserver: $ms"
-  [[ "$ms" == "$SOLL_MS" ]] || fehler "Übernahme falsch, erwartet $SOLL_MS"
+  [[ "$ms" == "$SOLL_MS" ]] || fehler "Mailserver verändert, erwartet $SOLL_MS"
+  [[ "$(sql "SELECT passwort FROM mailserver")" == "$PW_BETRIEB" ]] || fehler "verschlüsseltes Passwort des Mailservers verändert"
   [[ "$(sql "SELECT COUNT(*) FROM campaigns WHERE mailserver_id IS NULL")" == 0 ]] || fehler "Newsletter ohne Mailserver"
-  # Weiter über Mailpit (ohne Anmeldung), wie man es in der Verwaltung ändern würde.
-  postausgang_mailpit
+  # Weiter über Mailpit (ohne Anmeldung), wie man es in der Verwaltung ändern würde; die Freigabe für Mailserver im
+  # eigenen Netz blieb beim Update erhalten.
+  [[ "$(sql "SELECT wert FROM einstellungen WHERE name='interne_mailserver'")" == an ]] || fehler "Einstellung der Verwaltung verloren"
   sql "UPDATE mailserver SET tls='none', benutzer='', passwort=NULL"
-  # Mailpit liegt im eigenen Netz: wie der Betreiber nach dem Update gibt man es auf der Seite „Server“ frei (hier
-  # direkt in der Datenbank; das Programm liest es nach höchstens 2 Sekunden).
-  sql "INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
   sleep 3
   anmelden neu-1@example.test
   # Die Verwaltung würde die Grenze ändern; hier direkt: der alte Versand läuft dann ohne weiteres zu Ende.
@@ -256,11 +260,11 @@ pruefe_rueckweg() {
   warte "Versand mit dem alten Abbild" "SELECT status FROM campaigns WHERE id=$D" "done"
   [[ "$(mails alt-1@example.test "Rundbrief nach Rueckweg")" == 1 ]] || fehler "Mail vom alten Abbild fehlt"
   F=$(entwurf_verwaltung "Entwurf aus dem Rueckweg")
-  # Eine Person, die das alte Abbild anlegt: es kennt keine Kunden-Mitgliedschaft.
+  # Eine Person, die das alte Abbild anlegt: sie muss nach dem erneuten Update vollständig dastehen.
   verwaltung benutzer '{"email":"rueck-person@example.test","name":"Neu im Rückweg","gruppen":["Adresspflege"]}' >/dev/null ||
     fehler "Einladen mit dem alten Abbild"
-  [[ "$(sql "SELECT COUNT(*) FROM users u JOIN mandant_mitglieder k ON k.user_id=u.id WHERE u.email='rueck-person@example.test'")" == 0 ]] ||
-    fehler "altes Abbild legt schon Mitgliedschaften an: Probe prüft nichts"
+  [[ "$(sql "SELECT COUNT(*) FROM users u JOIN mandant_mitglieder k ON k.user_id=u.id WHERE u.email='rueck-person@example.test'")" == 1 ]] ||
+    fehler "altes Abbild legt keine Kunden-Mitgliedschaft an"
   log "Rückweg läuft: $(stand)"
 }
 
@@ -270,7 +274,7 @@ pruefe_erneut() {
   newsletter_pruefen "nach Rückweg und erneutem Update"
   [[ "$(sql "SELECT COUNT(*) FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='rueck-1@example.test'")" == 1 ]] ||
     fehler "Person aus dem Rückweg fehlt in abos"
-  [[ "$(sql "SELECT COUNT(*) FROM mailserver")" == 1 ]] || fehler "Mailserver doppelt übernommen"
+  [[ "$(sql "SELECT COUNT(*) FROM mailserver")" == 1 ]] || fehler "Mailserver doppelt"
   [[ "$(sql "SELECT GROUP_CONCAT(k.mandant_id) FROM users u JOIN mandant_mitglieder k ON k.user_id=u.id WHERE u.email='rueck-person@example.test'")" == 1 ]] ||
     fehler "Person aus dem Rückweg hat keine Kunden-Mitgliedschaft"
   [[ "$(sql "SELECT COUNT(*) FROM users u WHERE NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id=u.id)")" == 0 ]] ||
@@ -281,56 +285,32 @@ pruefe_erneut() {
   log "Erneut aktualisiert: $(stand)"
 }
 
-# Ab dem zweiten Kunden verweigert update.sh den Rückweg auf ein Abbild ohne Kundentrennung und ändert nichts.
-pruefe_sperre() { # compose|swarm
-  log "Zweiter Kunde: update.sh --rollback auf $TAG_ALT muss abbrechen"
-  sql "INSERT INTO mandanten (name, kennung, created_at) VALUES ('Zweite Praxis', 'zweite', UTC_TIMESTAMP(3))"
-  local vorher
-  vorher=$(docker inspect -f '{{.Config.Image}}' "$APP_C")
-  if "$P/deploy/$1/update.sh" --rollback --tag "$TAG_ALT" --yes >"$TMP/sperre.out" 2>&1; then fehler "Rückweg trotz zwei Kunden"; fi
-  sed 's/^/    /' "$TMP/sperre.out"
-  grep -q "2 Kunden" "$TMP/sperre.out" && grep -q "trennt keine Kunden" "$TMP/sperre.out" || fehler "Abbruch ohne Begründung"
-  grep -qx "NEWSLETTER_IMAGE_TAG=$TAG_NEU" "$P/.env" || fehler ".env trotz Abbruch geändert"
-  bereit "nach der Sperre"
-  [[ "$(docker inspect -f '{{.Config.Image}}' "$APP_C")" == "$vorher" ]] || fehler "App trotz Abbruch ersetzt"
-  # das Zählen (migrate) legt dem neuen Kunden seinen Newsletter an
-  sql "DELETE n FROM newsletters n JOIN mandanten m ON m.id=n.mandant_id WHERE m.kennung='zweite'; DELETE FROM mandanten WHERE kennung='zweite'"
-}
-
 compose_probe() {
   APP=http://127.0.0.1:38871
   MAILPIT=http://127.0.0.1:38872
   SOLL_MS="mailpit|1025|required|Praxis am Beispielweg|newsletter@example.test|100|1000|4|1|postausgang|Passwort verschlüsselt"
-  log "Compose: Installation Stand $ALT_REF ($ALT_ABBILD)"
+  log "Compose: Installation Stand $ALT_REF ($ALT_ABBILD), Mailserver beim ersten Start aus SMTP_* angelegt"
   auschecken "$ALT_REF"
   cp "$P/.env.example" "$P/.env"
   for kv in COMPOSE_PROJECT_NAME=$CP NEWSLETTER_IMAGE_TAG=$TAG_ALT \
     NEWSLETTER_PLATFORM=linux/$ARCH NEWSLETTER_PORT=38871 MAILPIT_UI_PORT=38872 MARIADB_PASSWORD=$DBPW \
     MARIADB_ROOT_PASSWORD=$DBPW NEWSLETTER_PUBLIC_URL=http://newsletter.example.test SMTP_HOST=mailpit SMTP_PORT=1025 \
-    SMTP_TLS=none SMTP_PASS=altes-postausgang-passwort SMTP_FROM=newsletter@example.test \
+    SMTP_TLS=required SMTP_USER=postausgang SMTP_PASS=altes-postausgang-passwort SMTP_FROM=newsletter@example.test \
     NEWSLETTER_SEND_PER_MINUTE=100 NEWSLETTER_SEND_PER_HOUR=1000 NEWSLETTER_SEND_PER_DAY=4 NEWSLETTER_SEND_POLL_MS=300; do
     env_setzen "${kv%%=*}" "${kv#*=}"
   done
+  env_setzen NEWSLETTER_ENCRYPTION_KEY "$(openssl rand -base64 32)"
   env_setzen NEWSLETTER_SENDER_NAME "'Praxis am Beispielweg'"
   docker compose -p "$CP" down -v >/dev/null 2>&1 || true
   dc up -d >"$TMP/alt.out" 2>&1 || { tail -15 "$TMP/alt.out"; fehler "alter Stand startet nicht"; }
   bereit "alter Stand"
+  postausgang_fuer_altdaten
   altdaten
 
-  log "Update ohne Schlüssel: muss vor jeder Änderung abbrechen"
+  log "Update: neuer Checkout und neues Abbild; die SMTP_*-Zeilen bleiben in der .env stehen und werden nicht mehr gelesen"
   auschecken arbeit
   env_setzen NEWSLETTER_IMAGE_TAG $TAG_NEU
-  postausgang_mit_anmeldung
-  local vorher=$APP_C
-  if dc up -d >"$TMP/ohne.out" 2>&1; then fehler "up ohne Schlüssel lief durch"; fi
-  sed 's/^/    /' "$TMP/ohne.out"
-  grep -q "NEWSLETTER_ENCRYPTION_KEY fehlt in .env" "$TMP/ohne.out" && grep -q "openssl rand -base64 32" "$TMP/ohne.out" ||
-    fehler "Abbruch ohne klare Anleitung"
-  [[ "$(docker inspect -f '{{.Id}} {{.State.Running}}' "$vorher")" == "$vorher"*" true" ]] || fehler "alte App verändert"
-  [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == 13 ]] || fehler "Datenbank schon verändert"
-
-  log "Update mit Schlüssel (eine Zeile in .env wie in der Anleitung)"
-  env_setzen NEWSLETTER_ENCRYPTION_KEY "$(openssl rand -base64 32)"
+  postausgang_wie_im_betrieb
   dc up -d >/dev/null 2>&1 || fehler "Update scheitert"
   bereit "neuer Stand"
   pruefe_neu
@@ -347,7 +327,6 @@ compose_probe() {
   dc up -d >/dev/null 2>&1 || fehler "erneutes Update scheitert"
   bereit "erneutes Update"
   pruefe_erneut
-  pruefe_sperre compose
 }
 
 swarm_probe() {
@@ -379,35 +358,37 @@ swarm_probe() {
   for _ in $(seq 1 60); do curl -fs "$MAILPIT/api/v1/info" >/dev/null && break; sleep 1; done
   SOLL_MS="$knoten|1025|required|Praxis am Beispielweg|newsletter@example.test|100|1000|4|1|postausgang|Passwort verschlüsselt"
 
-  log "Installation Stand $ALT_REF mit dem alten setup.sh"
+  log "Installation Stand $ALT_REF mit dem alten setup.sh, Mailserver beim ersten Start aus SMTP_* angelegt"
   auschecken "$ALT_REF"
   printf '%s\n' "$DBPW" >"$TMP/db-pw"
-  printf 'altes-postausgang-passwort\n' >"$TMP/smtp-pw"
   "$P/deploy/swarm/setup.sh" --yes --tag "$TAG_ALT" \
-    --public-url http://newsletter.example.test --sender-name "Praxis am Beispielweg" \
-    --smtp-from newsletter@example.test --smtp-host "$knoten" --smtp-port 1025 --smtp-tls none \
-    --smtp-password-file "$TMP/smtp-pw" \
-    --report-to pruefer@example.test --test-addresses pruefer@example.test \
-    --db-host "$knoten" --db-tls aus --db-password-file "$TMP/db-pw" \
+    --public-url http://newsletter.example.test \
+    --db-host "$knoten" --db-password-file "$TMP/db-pw" \
     --backup-command "echo sicherung >> $TMP/sicherungen" >"$TMP/setup.out" 2>&1 ||
     { tail -20 "$TMP/setup.out"; fehler "altes setup.sh scheitert"; }
-  env_setzen NEWSLETTER_SEND_PER_MINUTE 100
-  env_setzen NEWSLETTER_SEND_PER_HOUR 1000
-  env_setzen NEWSLETTER_SEND_PER_DAY 4
-  env_setzen NEWSLETTER_SEND_POLL_MS 300
+  # Der alte Stand liest Postausgang, Absender und Versandgrenzen beim ersten Start aus der Umgebung (Passwort als Secret).
+  printf 'altes-postausgang-passwort\n' | docker secret create "newsletter_smtp_pass" - >/dev/null
+  for kv in NEWSLETTER_SENDER_NAME="'Praxis am Beispielweg'" SMTP_HOST="$knoten" SMTP_PORT=1025 SMTP_TLS=required \
+    SMTP_USER=postausgang SMTP_FROM=newsletter@example.test NEWSLETTER_SEND_PER_MINUTE=100 \
+    NEWSLETTER_SEND_PER_HOUR=1000 NEWSLETTER_SEND_PER_DAY=4 NEWSLETTER_SEND_POLL_MS=300; do
+    env_setzen "${kv%%=*}" "${kv#*=}"
+  done
   "$P/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "redeploy des alten Stands"
   bereit "alter Stand"
+  postausgang_fuer_altdaten
   altdaten
-  ! docker secret inspect newsletter_encryption_key >/dev/null 2>&1 || fehler "Altstand hat schon einen Schlüssel"
 
   log "Update mit dem neuen Checkout: update.sh --dry-run, dann update.sh --tag $TAG_NEU --yes (keine Handarbeit)"
   auschecken arbeit
-  postausgang_mit_anmeldung
+  postausgang_wie_im_betrieb
   cp "$P/.env" "$TMP/env-vorher"
   "$P/deploy/swarm/update.sh" --tag "$TAG_NEU" --dry-run >/dev/null || fehler "Trockenlauf scheitert"
   cmp -s "$P/.env" "$TMP/env-vorher" || fehler "Trockenlauf hat .env geändert"
-  ! docker secret inspect newsletter_encryption_key >/dev/null 2>&1 || fehler "Trockenlauf hat den Schlüssel angelegt"
   "$P/deploy/swarm/update.sh" --tag "$TAG_NEU" --yes || fehler "Update scheitert"
+  ! docker service inspect --format '{{json .Spec.TaskTemplate.ContainerSpec}}' newsletter_app | grep -q smtp_pass ||
+    fehler "App bindet das Secret smtp_pass noch ein"
+  ! docker service inspect --format '{{json .Spec.TaskTemplate.ContainerSpec}}' newsletter_app | grep -Eq 'SMTP_|SENDER_NAME|SEND_PER_' ||
+    fehler "App bekommt noch Werte, die nur die Datenbank kennt"
   bereit "neuer Stand"
   pruefe_neu
 
@@ -415,24 +396,23 @@ swarm_probe() {
   "$P/deploy/swarm/update.sh" --rollback --yes || fehler "Rückweg scheitert"
   bereit "Rückweg"
   [[ "$(docker inspect -f '{{.Config.Image}}' "$APP_C")" == "$REPO:$TAG_ALT"* ]] || fehler "App nicht auf $TAG_ALT"
-  docker inspect -f '{{json .Config.Env}}' "$APP_C" | grep -q 'SMTP_PASS_FILE=/run/secrets/smtp_pass' ||
-    fehler "altes Abbild ohne Postausgangs-Passwort"
   pruefe_rueckweg
 
   log "Erneutes Update"
   "$P/deploy/swarm/update.sh" --tag "$TAG_NEU" --yes >/dev/null 2>&1 || fehler "erneutes Update scheitert"
   bereit "erneutes Update"
   pruefe_erneut
-  pruefe_sperre swarm
 
-  log "Aufräumen nach bestandener Test-Mail wie in der Anleitung: altes Secret smtp_pass entfernen"
-  docker service update --secret-rm newsletter_smtp_pass --env-rm SMTP_PASS_FILE newsletter_app >/dev/null || fehler "secret-rm"
-  docker secret rm newsletter_smtp_pass >/dev/null || fehler "secret rm"
-  "$P/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "redeploy ohne smtp_pass scheitert"
-  bereit "ohne smtp_pass"
-  ! docker service inspect --format '{{json .Spec.TaskTemplate.ContainerSpec}}' newsletter_app | grep -q smtp_pass ||
-    fehler "smtp_pass noch eingebunden"
-  log "Ohne altes Secret läuft der Stack weiter: $(stand)"
+  log "Aufräumen wie in der Anleitung: das nicht mehr eingebundene Secret smtp_pass entfernen, alte Zeilen aus der .env nehmen"
+  docker secret rm newsletter_smtp_pass >/dev/null || fehler "altes Secret smtp_pass lässt sich nicht entfernen"
+  for k in SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_FROM NEWSLETTER_SENDER_NAME NEWSLETTER_SEND_PER_MINUTE \
+    NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY; do
+    "$P/deploy/swarm/settings.sh" --unset "$k" >/dev/null || fehler "settings.sh --unset $k scheitert"
+  done
+  "$P/deploy/swarm/settings.sh" --check >/dev/null || fehler "settings.sh --check meldet nach dem Aufräumen Fehler"
+  "$P/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "redeploy nach dem Aufräumen scheitert"
+  bereit "nach dem Aufräumen"
+  log "Nach dem Aufräumen läuft der Stack weiter: $(stand)"
 }
 
 log "Update-Probe $WEG: $ALT_ABBILD -> $NEU_ABBILD ($ARCH)"

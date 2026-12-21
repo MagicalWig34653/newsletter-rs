@@ -5,9 +5,10 @@ MARIADB_IMAGE=${MARIADB_IMAGE:-mariadb:11}
 MAILPIT_IMAGE=${MAILPIT_IMAGE:-axllent/mailpit}
 DB_ROOT_PW=${DB_ROOT_PW:-testpw}
 
-# Fester Schlüssel für die Mailserver-Passwörter (nur Tests und Bilder, nie im Betrieb). SMTP_* unten sind nur
-# noch die Quelle der einmaligen Übernahme: beim ersten Start entsteht daraus ein Mailserver. Mit APP_SMTP_FROM=
-# (leer) gibt es keine Übernahme, die Verwaltung startet ohne Mailserver.
+# Fester Schlüssel für die Mailserver-Passwörter (nur Tests und Bilder, nie im Betrieb). Die Einstellungen
+# (Mailserver, Absender, Texte, Grenzen) legt `newsletter e2e-seed` in die leere Datenbank, wie sie sonst die
+# Verwaltung speichert; das Programm liest sie nicht aus der Umgebung. Mit APP_SMTP_FROM= (leer) bekommt die
+# Datenbank keinen Mailserver, die Verwaltung startet ohne.
 TEST_SCHLUESSEL=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 
 # mariadb_start NAME -> setzt TEST_DATABASE_URL
@@ -48,22 +49,41 @@ playwright_bereit() {
     --prefix "$ROOT/scripts" "playwright@${PLAYWRIGHT_VERSION:-1.65.1}" >/dev/null
 }
 
-# app_start BINARY LOGDATEI [ZUSÄTZLICHE VARIABLEN...] -> setzt APP_PID und BASE
-# Braucht eine leere Datenbank in $APP_DB_URL.
+# app_seed BINARY [SEED-OPTIONEN …] -> füllt die leere Datenbank $APP_DB_URL einmal mit den Einstellungen für den Test:
+# Mailserver auf Mailpit (außer APP_SMTP_FROM= ist leer), Absender Beispielpraxis und was die Optionen sonst nennen
+# (Optionen: `src/e2e_seed.rs`, nur im E2E-Build). Ein zweiter Aufruf für dieselbe Datenbank tut nichts (neue_db setzt zurück).
+app_seed() {
+  local bin=$1
+  shift
+  [[ ${APP_SEEDED:-0} != 1 ]] || return 0
+  local -a opts=()
+  if [[ -n "${APP_SMTP_FROM-newsletter@example.test}" ]]; then
+    opts+=(--smtp "$E2E_SMTP_ADDR" --sender-address "${APP_SMTP_FROM:-newsletter@example.test}")
+  fi
+  env -i PATH="$PATH" DATABASE_URL="$APP_DB_URL" NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" NEWSLETTER_PUBLIC_URL="$BASE" \
+    "$bin" e2e-seed ${opts[@]+"${opts[@]}"} "$@" >/dev/null || return 1
+  APP_SEEDED=1
+}
+
+# app_start BINARY LOGDATEI [VARIABLE=WERT …] [-- SEED-OPTIONEN …] -> setzt APP_PID und BASE
+# Braucht eine leere Datenbank in $APP_DB_URL. Die Variablen gehen an das Programm (nur Testhaken wie
+# NEWSLETTER_TURNSTILE_VERIFY_URL); alles hinter -- geht an app_seed.
 app_start() {
   local bin=$1 log=$2
   shift 2
+  local -a vars=() seed=()
+  while [[ $# -gt 0 && $1 != -- ]]; do vars+=("$1"); shift; done
+  [[ $# -eq 0 ]] || { shift; seed=("$@"); }
   local port
   port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   # localhost statt IP: Passkeys (WebAuthn) brauchen einen Namen.
   BASE=http://localhost:$port
-  env -i PATH="$PATH" "$@" \
+  app_seed "$bin" ${seed[@]+"${seed[@]}"} || { echo "e2e-seed fehlgeschlagen" >&2; return 1; }
+  env -i PATH="$PATH" ${vars[@]+"${vars[@]}"} \
     NEWSLETTER_LISTEN=127.0.0.1:$port \
     DATABASE_URL="$APP_DB_URL" \
     NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" NEWSLETTER_MAILSERVER_INTERN="${APP_INTERN:-an}" \
     NEWSLETTER_PUBLIC_URL="$BASE" \
-    NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM="${APP_SMTP_FROM-newsletter@example.test}" \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 600); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
@@ -80,8 +100,6 @@ app_befehl() {
     DATABASE_URL="$APP_DB_URL" \
     NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" NEWSLETTER_MAILSERVER_INTERN=an \
     NEWSLETTER_PUBLIC_URL="$BASE" \
-    NEWSLETTER_SENDER_NAME="${NEWSLETTER_SENDER_NAME:-Beispielpraxis}" \
-    SMTP_HOST="${E2E_SMTP_ADDR%:*}" SMTP_PORT="${E2E_SMTP_ADDR##*:}" SMTP_TLS=none SMTP_FROM="${APP_SMTP_FROM-newsletter@example.test}" \
     "$bin" "$@"
 }
 
@@ -91,6 +109,7 @@ neue_db() {
   if [[ -n "$1" ]]; then
     docker exec "$1" mariadb -uroot -p"$DB_ROOT_PW" -e "DROP DATABASE IF EXISTS $2; CREATE DATABASE $2" >/dev/null
   fi
+  APP_SEEDED=0
   APP_DB_URL="$TEST_DATABASE_URL/$2"
 }
 

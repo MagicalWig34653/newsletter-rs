@@ -61,10 +61,15 @@ async fn env() -> Env {
     )
     .await;
     let (url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::website_uebernehmen(
+    newsletter::mandanten::angaben_setzen(
         &st,
-        Some((WEBSITE_KEY, "turnstile-geheim")),
+        &newsletter::mandanten::Angaben {
+            website_schluessel: Some(WEBSITE_KEY.into()),
+            turnstile_secret: Some("turnstile-geheim".into()),
+            ..Default::default()
+        },
         &newsletter::schluessel::test_schluessel(),
+        None,
         Utc::now(),
     )
     .await

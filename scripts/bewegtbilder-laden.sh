@@ -26,7 +26,7 @@ mariadb_start "$DB_NAME"
 mailpit_start "$MP_NAME"
 cargo build --features e2e
 neue_db "$DB_NAME" bewegt
-app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
+app_start "$ROOT/target/debug/newsletter" "$TMP/app.log" -- --proxies 127.0.0.1
 VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
 echo "Bewegtbilder nach $OUT …"
 BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API OUT=$OUT FRAMES=${FRAMES:-} DAUER=${DAUER:-4.8} TMP=$TMP VERWALTER_LINK=$VERWALTER_LINK DB_CONTAINER=$DB_NAME \
