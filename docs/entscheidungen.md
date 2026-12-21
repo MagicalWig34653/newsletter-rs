@@ -2774,5 +2774,10 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Absendername:** `{{customer}}` ist der Absendername des Mailservers. Teilen sich mehrere Newsletter einen
   Mailserver, steht der Name des Newsletters deshalb ausgeschrieben im Text; den Fuß setzt das Programm weiter mit dem
   Absendernamen.
+- **Farbe (Lino 21.12., Review 6F8341A2):** Akzentfarbe ist die Hauptfarbe der Kunden-Website, nicht die Logofarbe.
+  Trägt sie weiße Schrift nicht mit 4,5 : 1, dunkelt das Programm sie für die Seiten selbst ab (`src/theme.rs`); die
+  HTML-Fassung der Mails nimmt dieselben Werte (hell der abgedunkelte Ton mit weißer Schrift, dunkel der Originalton
+  mit dunkler Schrift). Was in der Mail wichtig ist, steht inline: Webmailer schreiben `body`-Selektoren um, sodass
+  Regeln für den angehängten Fuß dort nicht greifen.
 - **Grund:** Alles Kundenspezifische ist Konfiguration (Leitplanke des Repos); die Wege für Änderung, Prüfung und
   Übernahme gibt es schon (Karten DD603CB1, 336C5489).
