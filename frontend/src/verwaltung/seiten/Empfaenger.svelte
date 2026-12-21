@@ -296,23 +296,6 @@
       </label>
     {/if}
   </div>
-  {#if mayAssign}
-    <SelectionBar count={selectedCount} onclear={clearSelection}>
-      {#snippet note()}
-        {#if everyHit}
-          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
-        {:else if d!.gesamt > selected.length}
-          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
-        {/if}
-      {/snippet}
-      {#snippet actions()}
-        {#if assignable && !everyHit}
-          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
-        {/if}
-        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
-      {/snippet}
-    </SelectionBar>
-  {/if}
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
@@ -391,6 +374,23 @@
         <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
       </nav>
     {/if}
+  {/if}
+  {#if mayAssign}
+    <SelectionBar count={selectedCount} onclear={clearSelection}>
+      {#snippet note()}
+        {#if everyHit}
+          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
+        {:else if d!.gesamt > selected.length}
+          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
+        {/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
+        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+      {/snippet}
+    </SelectionBar>
   {/if}
   </div>
 {/if}

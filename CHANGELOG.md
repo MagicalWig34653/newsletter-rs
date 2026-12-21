@@ -37,6 +37,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
 
 ### Geändert
+- Auswahlleiste bei Entwürfen und Empfängern: Sie sitzt jetzt am unteren Rand unter der Liste und schiebt beim ersten
+  Haken keine Zeile mehr weg; am Handy ist sie nur noch etwa halb so hoch. Nach dem Löschen springt der Tastaturfokus
+  auf die Meldung, und ein Hinweis zu einer früheren Aktion verschwindet, sobald man weiterarbeitet.
 - Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
   Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
 
