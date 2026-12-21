@@ -54,8 +54,8 @@
   nach `docs/bilder/deploy/swarm-node-*.png`
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
   die Karte hängen, nicht committen
-- `make update-probe` – Update und Rückweg vom Stand vor der Mailserver-Verwaltung (veröffentlichtes altes Abbild,
-  Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`)
+- `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,
+  Compose und Wegwerf-Swarm, eigene Container `newsletter-rs-update*`); ältere Installationen zuerst auf v0.16.0
 - `make image` – Multi-Arch-Build ohne Push
 - `newsletter campaign …` – internes Unterkommando für Newsletter (anlegen, testen, freigeben, Bericht); nur gegen
   Mailpit und Testdaten verwenden
