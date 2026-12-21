@@ -281,6 +281,110 @@ async fn image_blocks_by_link_or_embedded() {
     assert_eq!(a["html"], b["html"]);
 }
 
+/// "Zwei Spalten (Bild und Text)": an image from "Medien" beside a text, the same from the UI and the assistant.
+#[tokio::test]
+async fn two_columns_image_and_text() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    app.kontakt(&unique("columnsreader"), "subscribed").await;
+    let picture = b"\x89PNG\r\n\x1a\n garden picture".to_vec();
+    let (garden, garden_token) = medium(&app, "garten.png", &picture, "").await;
+    let blocks = json!([
+        {"type": "columns", "media": garden, "embed": true,
+         "text": "**Neu:** der Garten hinter der Praxis.\n\n- Bänke im Schatten", "image_right": false}
+    ]);
+    let id = app
+        .ok_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Spalten", "text": "", "blocks": blocks}),
+        )
+        .await["id"]
+        .as_u64()
+        .expect("id");
+
+    // The image needs a description before the test mail goes out, as in an image block.
+    let (s, v) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{v}");
+    assert!(
+        v["fehler"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Baustein 1"),
+        "{v}"
+    );
+    sqlx::query("UPDATE media SET alt_text = 'Der Garten' WHERE id = ?")
+        .bind(garden)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    // Saved again, the mail carries the description.
+    app.ok_post(
+        &w,
+        &format!("versaende/{id}"),
+        json!({"betreff": "Spalten", "text": "", "blocks": blocks}),
+    )
+    .await;
+
+    // The assistant builds the same mail.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"betreff": "Spalten", "blocks": blocks}),
+    );
+    assert!(!err, "{text}");
+    let a = draft(&app, &w, id).await;
+    let b = draft(&app, &w, data["id"].as_u64().expect("id")).await;
+    assert_eq!(a["html"], b["html"], "byte-identical HTML");
+    assert_eq!(a["text"], b["text"]);
+    let html = a["html"].as_str().expect("html");
+    let image = html.find("alt=\"Der Garten\"").expect("image");
+    let words = html.find("der Garten hinter der Praxis").expect("text");
+    assert!(image < words, "image left, text right: {html}");
+    assert_eq!(
+        html.matches("width=\"50%\"").count(),
+        2,
+        "two columns: {html}"
+    );
+    assert!(
+        a["text"]
+            .as_str()
+            .unwrap()
+            .contains("der Garten hinter der Praxis"),
+        "{a}"
+    );
+
+    // The test mail carries the image as a part of the mail, beside the text.
+    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&w.email, "[Test] Spalten").await;
+    let sent = mail_html(&app, &mail).await;
+    assert!(
+        sent.contains(&format!("cid:media-{garden_token}@newsletter")),
+        "{sent}"
+    );
+    assert!(sent.contains("<strong>Neu:</strong>"), "{sent}");
+
+    // Image on the right: the text comes first.
+    let mut right = blocks.clone();
+    right[0]["image_right"] = json!(true);
+    app.ok_post(
+        &w,
+        &format!("versaende/{id}"),
+        json!({"betreff": "Spalten", "text": "", "blocks": right}),
+    )
+    .await;
+    let now = draft(&app, &w, id).await;
+    let html = now["html"].as_str().expect("html");
+    assert!(
+        html.find("der Garten hinter der Praxis").unwrap()
+            < html.find("alt=\"Der Garten\"").unwrap(),
+        "{html}"
+    );
+}
+
 #[tokio::test]
 async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let app = start().await;

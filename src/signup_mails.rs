@@ -635,7 +635,7 @@ impl Footer {
             .join(" · ");
         format!(
             "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} {links}</p>",
+             <p style=\"font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} {links}</p>",
             html_escape(&self.reason)
         )
     }

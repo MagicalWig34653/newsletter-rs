@@ -91,6 +91,20 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
                         },
                         ctx,
                     ),
+                    Block::Columns {
+                        media,
+                        text,
+                        image_right,
+                        ..
+                    } => mail_blocks::render_part(
+                        &Block::Columns {
+                            media: *media,
+                            embed: false,
+                            text: text.clone(),
+                            image_right: *image_right,
+                        },
+                        ctx,
+                    ),
                     _ => mail_blocks::render_part(b, ctx),
                 },
                 Err(_) => String::new(),

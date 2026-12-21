@@ -1,6 +1,6 @@
 <script lang="ts">
   // Image block (concept view M.4): pick from "Medien", the description is the medium's own (it is written there),
-  // load over the link (default) or send inside the mail.
+  // load over the link (default) or send inside the mail. "Zwei Spalten" uses the same image part, with a text beside it.
   import { AlignCenter, AlignLeft } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -10,7 +10,7 @@
   import MediaPicker from './MediaPicker.svelte';
   import type { Block } from './blocks';
 
-  type Image = Extract<Block, { type: 'image' }>;
+  type Image = Extract<Block, { type: 'image' | 'columns' }>;
   let { block, error, onchange, ondescribed, target = 'mail' }: { block: Image; error: string | null; onchange: (b: Block) => void; ondescribed: () => void; target?: 'mail' | 'page' } = $props();
 
   let picking = $state(false);
@@ -42,13 +42,13 @@
     } else saveError = r.fehler ?? 'Die Beschreibung ließ sich nicht speichern.';
   }
 
-  const set = (patch: Partial<Image>) => onchange({ ...block, ...patch });
+  const set = (patch: Partial<Image>) => onchange({ ...block, ...patch } as Block);
   const tool = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted aria-pressed:bg-muted';
   const choice = 'flex cursor-pointer gap-2 rounded-lg border p-3 has-[:checked]:border-foreground/50 has-[:checked]:bg-muted';
 </script>
 
 <section class="flex flex-col gap-3" aria-labelledby="image-settings-title" data-testid="image-settings">
-  <h3 id="image-settings-title" class="m-0 text-sm font-semibold">Bild einstellen</h3>
+  <h3 id="image-settings-title" class="m-0 text-sm font-semibold">{block.type === 'columns' ? 'Zwei Spalten einstellen' : 'Bild einstellen'}</h3>
   {#if medium}
     <div class="flex items-center gap-3">
       <img src={medium.preview} alt="" class="size-16 rounded border object-cover" />
@@ -82,6 +82,20 @@
   </fieldset>
   {/if}
 
+  {#if block.type === 'columns'}
+    <div class="flex flex-col gap-1.5">
+      <label for="columns-text" class="text-sm font-medium">Text neben dem Bild</label>
+      <textarea id="columns-text" rows="6" class="w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm" value={block.text} oninput={(e) => set({ text: e.currentTarget.value })} aria-describedby="columns-text-hinweis"></textarea>
+      <p id="columns-text-hinweis" class="m-0 text-xs text-muted-foreground">Leerzeile = neuer Absatz. **fett**, *kursiv*, [Linktext](https://…), Zeilen mit „- “ werden eine Liste.</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-sm" id="columns-side">Bild steht</span>
+      <div class="flex gap-1" role="group" aria-labelledby="columns-side">
+        <button type="button" class="h-8 cursor-pointer rounded-md border bg-background px-3 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold" aria-pressed={!block.image_right} onclick={() => set({ image_right: false })}>Links</button>
+        <button type="button" class="h-8 cursor-pointer rounded-md border bg-background px-3 text-sm hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold" aria-pressed={!!block.image_right} onclick={() => set({ image_right: true })}>Rechts</button>
+      </div>
+    </div>
+  {:else}
   <Feld id="image-link" titel="Link beim Antippen (freiwillig)" hinweis="Leer lassen, dann ist das Bild kein Link.">
     <Input id="image-link" type="url" inputmode="url" placeholder="https://" value={block.link ?? ''} oninput={(e) => set({ link: e.currentTarget.value })} />
   </Feld>
@@ -92,6 +106,7 @@
       <button type="button" class={tool} aria-pressed={(block.align ?? 'left') === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
     </div>
   </div>
+  {/if}
 </section>
 
 <MediaPicker bind:open={picking} onpick={(m) => set({ media: m.id })} />

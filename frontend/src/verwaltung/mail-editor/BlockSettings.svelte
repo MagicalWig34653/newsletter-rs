@@ -35,7 +35,7 @@
   </div>
 {/snippet}
 
-{#if block.type === 'image'}
+{#if block.type === 'image' || block.type === 'columns'}
   <ImageSettings {block} {error} {onchange} {target} ondescribed={onrefresh} />
 {:else}
 <section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
