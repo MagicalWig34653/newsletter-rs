@@ -277,6 +277,31 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("newsletter.aendern", Area::Settings, "Newsletter geändert"),
     ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
+    (
+        "signup_mail.save",
+        Area::Settings,
+        "Mail oder Seite an Leser gespeichert",
+    ),
+    (
+        "signup_mail.test",
+        Area::Settings,
+        "Mail oder Seite an Leser geprüft",
+    ),
+    (
+        "signup_mail.publish",
+        Area::Settings,
+        "Mail oder Seite an Leser übernommen",
+    ),
+    (
+        "signup_mail.reset",
+        Area::Settings,
+        "Mail oder Seite an Leser auf Standard zurückgesetzt",
+    ),
+    (
+        "signup_mail.enabled",
+        Area::Settings,
+        "Willkommens-Mail geschaltet",
+    ),
     ("media.upload", Area::Drafts, "Bild hochgeladen"),
     ("media.replace", Area::Drafts, "Bild ersetzt"),
     (
@@ -569,6 +594,24 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
         },
         "form.link_address" => text.replace("customer default", "Standard des Kunden"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
+        a if a.starts_with("signup_mail.") => {
+            // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".
+            let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
+            let kind = key
+                .splitn(3, '-')
+                .nth(2)
+                .and_then(crate::signup_mails::Kind::parse);
+            let mail = match kind {
+                Some(k) if k.is_page() => format!("Seite „{}“", k.label()),
+                Some(k) => k.label().to_string(),
+                None => "Mail an Leser".to_string(),
+            };
+            match state {
+                "an" => format!("{mail} eingeschaltet"),
+                "aus" => format!("{mail} ausgeschaltet"),
+                _ => mail,
+            }
+        }
         _ => text,
     }
 }
@@ -871,6 +914,44 @@ mod tests {
             .filter(|s| !known(s) && *s != "newsletter.php")
             .collect();
         assert!(missing.is_empty(), "missing in the catalog: {missing:?}");
+    }
+
+    #[test]
+    fn signup_mail_details_name_the_mail_not_its_key() {
+        assert!(
+            known("signup_mail.save")
+                && known("signup_mail.publish")
+                && known("signup_mail.enabled")
+        );
+        assert_eq!(
+            readable("signup_mail.save", "newsletter", "newsletter-3-confirm"),
+            "Bestätigungs-Mail"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.enabled",
+                "newsletter",
+                "newsletter-3-welcome: aus"
+            ),
+            "Willkommens-Mail ausgeschaltet"
+        );
+        // The system mail and the pages of "Mails an Leser" (card 336C5489) are named, not taken for the confirmation mail.
+        assert_eq!(
+            readable(
+                "signup_mail.publish",
+                "newsletter",
+                "newsletter-3-page_confirmed"
+            ),
+            "Seite „Anmeldung bestätigt“"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.save",
+                "newsletter",
+                "newsletter-12-unsubscribe_link"
+            ),
+            "Neuer Abmelde-Link"
+        );
     }
 
     #[test]
