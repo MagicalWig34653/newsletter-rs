@@ -2690,6 +2690,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("newsletter.verwalten"),
     ),
+    (
+        "draft_text_replace",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
     ("media_list", "assistent.lesen", Some("versand.lesen")),
     ("media_get", "assistent.lesen", Some("versand.lesen")),
     (

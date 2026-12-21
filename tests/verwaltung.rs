@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/text-edit/{token}"),
     ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
@@ -597,6 +598,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
         ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
+        ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
@@ -967,6 +970,9 @@ async fn audit_zeilen(e: &Env) -> i64 {
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
+    // "Text ändern" only computes; the draft page saves the result like any change (logged there).
+    "/verwaltung/api/versaende/text-edit",
+    "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/signup-mails/{key}/preview",

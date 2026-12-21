@@ -511,6 +511,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
     for (art, pfad) in &dateien {
         let (daten, name) = datei(pfad)?;
         gelesen.push(import::lesen(*art, &name, &daten, tz)?);
+        import::check_row_total(&name, &gelesen)?;
     }
     let store = Store::connect(&database_url()?).await?;
     let mut bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;

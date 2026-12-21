@@ -2440,6 +2440,34 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
   nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
 
+## 2026-12-21 – „Text ändern“ direkt in der Mail (Karte 51A9F673, Bau 5)
+
+- **Nur Textstellen und Link-Ziele ändern sich, der Rest bleibt Byte für Byte:** Der Server liest die Mail einmal in
+  Stellen (Text zwischen Tags, ohne Kopf, Stile, Skripte und Kommentare; `href` von Links) und schreibt nur diese
+  Bereiche neu, maskiert (`src/text_edit.rs`). Darum geht es mit jedem HTML, auch aus Mailchimp. Eingetipptes HTML
+  erscheint als Text; Link-Ziele nur `https://`, `http://`, `mailto:` oder `tel:`.
+- **Die Mail läuft im Rahmen ohne Skripte, die Verwaltung liest nur mit:** Die markierte Mail kommt wie die Vorschau
+  aus `vorschauen` (nur für die Person, die sie geöffnet hat), aber ohne `sandbox` in der Richtlinie und im Rahmen mit
+  `allow-same-origin`, damit die Seite das Getippte lesen kann. Skripte bleiben aus (kein `allow-scripts`,
+  `default-src 'none'`). Eine gewöhnliche Vorschau wird nie als änderbar ausgeliefert (Marke am Anfang).
+- **Rechnen statt Speichern:** Öffnen und Übernehmen speichern nichts; die Seite speichert das Ergebnis wie jede
+  andere Änderung (automatisches Speichern mit Fassungsprüfung, danach neue Test-Mail). Kein zweiter Speicherweg.
+- **Textfassung zieht mit, wenn die Stelle dort wörtlich steht** (Leerraum zählt als ein Leerzeichen), sonst nennt die
+  Seite sie. Gilt gleich für den Assistenten (`draft_text_replace`).
+- **Assistent:** `draft_text_replace` nennt die Stelle mit ihren Worten; mehrdeutige oder fehlende Stellen werden
+  abgelehnt, eine Stelle geht nicht über Hervorhebungen oder Links hinweg. `draft_read` kommt aus dem Baukasten
+  (Karte 7B5355B7) und wird nicht doppelt gebaut.
+- **Kein eigener Umschalter:** „Text ändern“ ist der Platz `textEdit` im Mail-Editor des Baukastens; Bau 5 geht erst
+  nach ihm auf `main` (Brain 21.12.). Grund: jede Funktion gibt es nur einmal.
+- **Nicht für Mails aus Bausteinen:** Deren HTML baut der Baukasten vor dem Versand neu; eine Änderung im HTML ginge
+  dabei verloren. Die Seite bietet „Text ändern“ darum nur für Mails mit eigenem HTML an, und `draft_text_replace`
+  lehnt Baustein-Mails ab (Texte darin ändert `entwurf_speichern` mit `blocks`).
+- **`contenteditable="true"` statt `"plaintext-only"`:** Chromium zeigt bei `plaintext-only` Zeilenumbrüche und
+  Einrückungen aus dem Quelltext, die Mail sähe beim Ändern anders aus als beim Empfang. Fett, Kursiv und eingefügte
+  Formatierung blockt die Seite; Einfügen und Ziehen bringen nur den Text. Gelesen wird ohnehin nur der Text.
+- **Der Rahmen ist so hoch wie die Mail:** keine leere Fläche darunter und keine zweite Bildlaufleiste, auch auf dem
+  Handy; nach Eingaben und bei anderer Breite wird neu gemessen.
+
 ## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
 
 - **Ein Löschpfad:** `removal::delete_contacts` für Liste, Seite des Empfängers und Assistent (`contact_delete`). Ohne
@@ -2602,3 +2630,15 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   dreimal das Skript und drei Widgets, bevor jemand etwas tat.
 - **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
   sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+
+## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
+
+- **Entscheidung:** Ein Import nimmt höchstens 400.000 Zeilen (alle Dateien zusammen), ein ZIP entpackt zusammen
+  höchstens 50 MB (vorher nur je Datei). Die Verwaltung liest die Dateien neben den übrigen Anfragen
+  (`spawn_blocking`). **Grund:** Ein einzelner Import darf den Dienst nicht für alle anhalten und den Speicher nicht
+  füllen; echte Verteiler liegen weit darunter.
+- **Entscheidung:** `cargo audit` läuft im CI-Lauf `test`; RUSTSEC-2026-0459 ist ausgenommen, weil der
+  SQLite-Treiber nur in `Cargo.lock` steht und nicht gebaut wird. **Grund:** Bekannte Lücken fallen so beim
+  nächsten Pull Request auf.
+- **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
+  Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
