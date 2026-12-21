@@ -1227,7 +1227,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         // Tags, Interessenten und Formulare gehören zum Kunden, nicht zu einem Newsletter.
         if matches!(
             name,
-            "kunden" | "foto_uebernehmen" | "contacts" | "interessenten" | "customer_link_check"
+            "kunden" | "foto_uebernehmen" | "contacts" | "overview" | "interessenten" | "customer_link_check"
                 // Across customers, only for who manages all of them.
                 | "people" | "person_customers" | "customer_assign"
                 | "person" | "person_edit" | "person_access" | "person_create"
@@ -2502,6 +2502,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("newsletter.verwalten"),
     ),
     ("contacts", "assistent.lesen", Some("kontakte.lesen")),
+    ("overview", "assistent.lesen", Some("kontakte.lesen")),
     ("groups", "assistent.lesen", Some("kontakte.lesen")),
     (
         "group_save",

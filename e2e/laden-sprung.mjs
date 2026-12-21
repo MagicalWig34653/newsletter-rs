@@ -43,7 +43,7 @@ export const ansichten = ({ versandNr }) => [
     ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
   ].map(([titel, warnungen]) => ({
     // Warnungen sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus). Der Platzhalter
-    // weiß vorher nichts davon: Sie dürfen deshalb nichts verschieben, was schon da ist (sie stehen unter dem Inhalt).
+    // weiß vorher nichts davon: Sie stehen als eine Zeile oben, die es auch im Platzhalter schon gibt („Keine Hinweise“): nichts verschiebt sich.
     name: `Übersicht mit ${titel}`,
     pfad: '',
     api: /\/verwaltung\/api\/uebersicht(\?|$)/,

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { CircleCheck, TriangleAlert } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
+  import OverviewCharts from '../OverviewCharts.svelte';
+  import type { Range, Series } from '../overview-chart';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
@@ -47,7 +50,56 @@
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
   }
-  onMount(laden);
+
+  // The series of the three charts: one request per range, kept for the large view and for switching back.
+  let range = $state<Range>('30d');
+  let series = $state<Series | null>(null);
+  let seriesError = $state<string | null>(null);
+  const cache = new Map<Range, Series>();
+  async function fetchSeries(r: Range): Promise<Series> {
+    const cached = cache.get(r);
+    if (cached) return cached;
+    const res = await anfrage<Series>('GET', `overview/series?range=${r}`);
+    if (res.status !== 200) throw new Error(res.fehler ?? 'Fehler');
+    cache.set(r, res.daten);
+    return res.daten;
+  }
+  async function loadSeries() {
+    seriesError = null;
+    const wanted = range;
+    try {
+      const s = await fetchSeries(wanted);
+      if (wanted === range) series = s;
+    } catch (e) {
+      if (wanted === range) seriesError = e instanceof Error ? e.message : 'Fehler';
+    }
+  }
+  function setRange(r: Range) {
+    if (r === range) return;
+    range = r;
+    series = cache.get(r) ?? null;
+    loadSeries();
+  }
+  // Warnings are always one line on top; "Ansehen" opens the list. The line is there with and without warnings,
+  // so the page below never moves.
+  let warningsOpen = $state(false);
+  const warningLabels: Record<string, string> = {
+    angehalten: 'Versand angehalten',
+    fehlschlaege: 'Sendungen gescheitert',
+    wartet: 'Versand wartet',
+    outage: 'Versand stockt',
+    mailserver: 'Mailserver fehlt',
+    absendername: 'Absendername prüfen',
+    grenze: 'Mengengrenze erreicht',
+  };
+  function warningLabel(w: { art: string }, d: Daten): string {
+    if (w.art === 'unzustellbar') return `${zahl(d.unzustellbar)} ${d.unzustellbar === 1 ? 'Adresse' : 'Adressen'} unzustellbar`;
+    return warningLabels[w.art] ?? 'Hinweis';
+  }
+  onMount(() => {
+    laden();
+    loadSeries();
+  });
 
   const kachel = 'rounded-xl border bg-card p-4 sm:p-5';
   // Mit und ohne Versand gleich hoch (mindestens so hoch wie die gefüllte Karte, auch mit den breiteren Schriften der CI), damit die Zeile darunter nicht springt.
@@ -77,12 +129,56 @@
   };
 </script>
 
-<Kopf titel="Übersicht" text="Wie es um den Newsletter steht." />
+<Kopf titel="Übersicht" text="Wie es um den Newsletter steht.">
+  {#snippet aktionen()}
+    <div class="inline-flex rounded-md border p-0.5" role="group" aria-label="Zeitraum der Diagramme">
+      {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
+        <button
+          type="button"
+          class="min-h-8 rounded px-3 text-sm {range === r ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60'}"
+          aria-pressed={range === r}
+          data-testid="range-{r}"
+          onclick={() => setRange(r as Range)}
+        >{label}</button>
+      {/each}
+    </div>
+  {/snippet}
+</Kopf>
 
-{#snippet inhalt(d: Daten, mailServerMissing = false)}
+{#snippet warningLine(warnings: Daten['warnungen'], d: Daten | null)}
+  <section class="mb-3" aria-label="Warnungen" data-testid="warnings">
+    <div class="flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm {warnings.length ? 'border-warn/40 bg-warn-soft text-warn' : 'text-muted-foreground'}">
+      {#if !d}
+        <span class="laden-wert">Keine Hinweise</span>
+      {:else if warnings.length === 0}
+        <CircleCheck size={16} class="shrink-0" aria-hidden="true" /><span>Keine Hinweise</span>
+      {:else}
+        <TriangleAlert size={16} class="shrink-0" aria-hidden="true" /><span class="min-w-0 truncate"><span class="font-medium">{warnings.length} {warnings.length === 1 ? 'Hinweis' : 'Hinweise'}:</span> {warnings.map((w) => warningLabel(w, d)).join(' · ')}</span>
+        <button type="button" class="ml-auto shrink-0 font-medium text-brand underline underline-offset-4" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
+      {/if}
+    </div>
+    {#if d && warnings.length && warningsOpen}
+      <div class="mt-2 flex flex-col gap-2">
+        {#each warnings as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
+          <Meldung art="warnung">
+            {w.text}
+            {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
+              <a class="ml-1 font-medium underline underline-offset-4" href={href('/mailserver')}>Zu den Mailservern</a>
+            {/if}
+            {#if w.versand && app.darf('versand.lesen')}
+              <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
+            {/if}
+          </Meldung>
+        {/each}
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
+{#snippet inhalt(d: Daten, mailServerMissing = false, loadingCharts = false)}
   <!-- Noch gar keine Empfänger: die Nullen treten zurück, der nächste Schritt steht darunter. -->
   {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
-  <h2 class="text-base font-semibold">Auf einen Blick</h2>
+  <h2 class="sr-only">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
@@ -104,9 +200,19 @@
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
     </a>
+
+    <OverviewCharts
+      series={loadingCharts ? null : series}
+      error={seriesError}
+      retry={loadSeries}
+      load={fetchSeries}
+      loading={loadingCharts}
+      sentBefore={d.letzter_versand != null}
+      {mailServerMissing}
+    />
   </div>
 
-  <h2 class="mt-8 text-base font-semibold lg:mt-4">Letzter Versand</h2>
+  <h2 class="mt-4 text-base font-semibold">Letzter Versand</h2>
   {#if d.letzter_versand}
     {@const l = d.letzter_versand}
     <div class="{kachel} {versandHoehe} grid gap-4 sm:grid-cols-[1fr_auto]">
@@ -163,31 +269,17 @@
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />
 {:else if !d}
-  <div class="page-scroll"><Laden form="kacheln">{@render inhalt(BEISPIEL)}</Laden></div>
+  <div class="page-scroll">{@render warningLine([], null)}<Laden form="kacheln">{@render inhalt(BEISPIEL, false, true)}</Laden></div>
 {:else}
   {@const pendingTasks = d.setup_tasks?.filter((task) => Object.hasOwn(setupTasks, task)) ?? []}
   {@const needsMailServer = pendingTasks.includes('mail_server')}
   {@const mailServerMissing = needsMailServer || d.warnungen.some((warning) => warning.art === 'mailserver')}
   {@const warnings = d.warnungen.filter((warning) => warning.art !== 'mailserver' || !needsMailServer)}
   <div class="page-scroll inhalt-ein">
+  {@render warningLine(warnings, d)}
   {#if needsMailServer}{@render setupChecklist(pendingTasks, true)}{/if}
   {@render inhalt(d, mailServerMissing)}
   {#if !needsMailServer && pendingTasks.length}{@render setupChecklist(pendingTasks, false)}{/if}
 
-  {#if warnings.length}
-    <section class="mt-6 flex flex-col gap-2 lg:mt-4" aria-label="Warnungen">
-      {#each warnings as w (`${w.art}-${w.versand ?? ''}-${w.text}`)}
-        <Meldung art="warnung">
-          {w.text}
-          {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
-            <a class="ml-1 font-medium underline underline-offset-4" href={href('/mailserver')}>Zu den Mailservern</a>
-          {/if}
-          {#if w.versand && app.darf('versand.lesen')}
-            <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
-          {/if}
-        </Meldung>
-      {/each}
-    </section>
-  {/if}
   </div>
 {/if}

@@ -113,6 +113,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "overview"
         | "people"
         | "person"
         | "customer_settings"
@@ -166,7 +167,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
-        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
+        "contacts" | "overview" | "tags" | "groups" | "interessenten" | "optin_ways" => {
+            Some("kontakte.lesen")
+        }
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy"
         | "draft_delete" => Some("versand.bearbeiten"),
@@ -214,6 +217,7 @@ mod contacts;
 mod customers;
 mod groups;
 mod mail_servers;
+mod overview;
 mod people;
 mod tags;
 
@@ -537,6 +541,7 @@ impl Server {
         }
         let english = [
             "contacts",
+            "overview",
             "customer_link_check",
             "customer_settings",
             "customer_settings_save",
@@ -577,6 +582,7 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u).await,
+            "overview" => s.overview(args, &u, &z).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1406,6 +1412,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(overview::tool());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());

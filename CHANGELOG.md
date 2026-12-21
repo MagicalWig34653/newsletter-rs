@@ -6,6 +6,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Übersicht: drei Diagramme (Angemeldete Empfänger, Anmeldungen und Abmeldungen, Letzte Versände) für 30 Tage oder
+  12 Monate. Ein Klick öffnet die Großansicht mit genauen Zahlen, dem Zeitraum „Alles“ und einer Tabelle; jedes
+  Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
+  „2 Hinweise … Ansehen“). Der Assistent kennt das Werkzeug `overview` mit denselben Zahlen und Reihen
+  (`GET /verwaltung/api/overview/series`). Keine neue Datenbank-Tabelle.
 - „Personen & Rechte“: Eine Person lässt sich ohne Einladungsmail anlegen. Der Einrichtungslink wird dann angezeigt
   und von Hand weitergegeben (48 Stunden, einmal benutzbar); später auch auf der Seite der Person, solange sie noch
   nicht eingerichtet ist. Der Assistent (`person_create`) legt Personen an, zeigt aber nie einen Link.

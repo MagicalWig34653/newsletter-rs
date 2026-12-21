@@ -1469,6 +1469,8 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
+  // The warnings are one line on top; the list opens with "Ansehen".
+  await warnung.getByRole('button', { name: 'Ansehen' }).click();
   await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
   await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
   await h1(p, 'Mailserver');

@@ -2043,3 +2043,34 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-21 – Übersicht mit drei Diagrammen: eine Quelle, Warnungen als feste Zeile oben (Karte BB3B43B3, Bau 8)
+
+- **Entschieden (Lino, 20.12., Konzepte `overview-charts.md` und `overview-widgets.md`):** Die Übersicht zeigt oben eine
+  Zeile mit den Warnungen, darunter die Zahlen von heute, drei Diagramme (Angemeldete Empfänger, Anmeldungen und
+  Abmeldungen, Letzte Versände) und „Letzter Versand“. Ein Klick auf ein Diagramm öffnet die Großansicht mit genauen
+  Zahlen beim Darüberfahren oder mit den Pfeiltasten und einer Tabelle mit denselben Zahlen. Der Standard passt am
+  Rechner (1280 × 800) ohne Scrollen, auch in der breiteren Schrift der CI.
+- **Ersetzt die Entscheidung von f-c4b59d57 (Warnungen unter dem Inhalt):** Damals stand die Warnung unten, damit beim Laden
+  nichts springt. Jetzt gibt es die Zeile immer, auch im Platzhalter („Keine Hinweise“, bei Hinweisen „2 Hinweise: … ·
+  Ansehen“); sie ist immer eine Zeile hoch, also verschiebt auch eine späte Warnung nichts. „Ansehen“ klappt die
+  vollständigen Meldungen mit den Links auf.
+- **Eine Quelle, ein Weg:** `GET /verwaltung/api/overview/series?range=30d|12m|all` rechnet in SQL aus `contacts`,
+  `campaigns` und `deliveries`; es gibt keine neue Tabelle. Die Oberfläche und das MCP-Werkzeug `overview` lesen
+  dieselbe Funktion (`verwaltung::overview`), die Zahlen oben (`counts`) kommen auch von dort. Ein E2E-Test vergleicht
+  API, MCP und Tabelle der Oberfläche.
+- **Wann jemand „angemeldet“ zählt:** Zu einem Stichtag zählt, wer bis dahin bestätigt und nicht abgemeldet war.
+  Tage und Monate sind UTC. Es werden keine Nullen vor dem ersten Eintrag erfunden; vor dem ersten Eintrag fehlt die
+  Linie (Leerzustand). „Bereinigt“, „unbestätigt“ und ohne Bestätigung zählen nie mit.
+- **Wer was sieht:** Die Reihen der Versände nur mit `versand.lesen`; ohne das Recht gibt es die Kachel nicht und im
+  MCP `sends: null`. Bei „Kunden“ mit Auswahl zählt nur, was im Umfang liegt (`Umfang::kontakte`, `Umfang::versaende`).
+  Wer zu einem anderen Kunden verschoben wurde, fehlt in der Vergangenheit des alten Kunden.
+- **Zeiträume:** 30 Tage (täglich) und 12 Monate (monatlich) schaltet der Knopf oben um; „Alles“ gibt es nur in der
+  Großansicht (monatlich, ab dem ersten Eintrag).
+- **Darstellung:** reines SVG ohne Bibliothek. Die Achse der Linie beginnt nicht bei 0 (und der Satz darunter sagt das),
+  keine Füllung; Blau für Anmeldungen und Zugestellt, Orange für Abmeldungen und Gescheitert (hell `#257de0`/`#f47230`,
+  dunkel `#338ced`/`#e76624`). Jedes Diagramm hat einen Text für Vorlesegeräte und die Tabelle in der Großansicht.
+  Öffnungs- und Klickraten bleiben ungezählt.
+- **Erstes Einrichten:** Solange „Noch offen“ zu sehen ist, darf der Teil unter dem Kopf innen scrollen (wie bisher); die
+  Seite selbst nie. Sobald alles eingerichtet ist, passt alles auf den Bildschirm; das prüft `e2e/overview.mjs`.
+- **Bilder** liegen an der Karte, nicht im Repo (`make overview-images`).
