@@ -4738,7 +4738,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
 /// Zwei Mailserver: der dem Newsletter zugewiesene verschickt (Absender in Mailpit), der andere bleibt Standard; ein
 /// freigegebener Versand behält seinen Server, und im Entwurf gibt es keine zweite Wahl (Karte 9BF35111).
 #[tokio::test]
-async fn ms_zwei_mailserver_der_zugewiesene_verschickt() {
+async fn ms_two_mail_servers_the_assigned_one_sends() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
