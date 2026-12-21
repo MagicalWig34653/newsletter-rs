@@ -2377,6 +2377,10 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
 - **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
   Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Nach der Abnahme (Needs changes):** Die Sperre prüft auch „Adresse ändern“ und den Bestätigungs-Link eines
+  Adresswechsels; gemeinsamer Prüfschritt `block_gate` für Hinzufügen und Adresse ändern. Löschen nach Filter schickt
+  die im Dialog genannte Zahl mit (`count`); passen mehr, wird nichts gelöscht. „Löschen“ ist auf der Seite der Person
+  die betonte Aktion, „Empfänger abmelden“ umrandet: das Endgültige wiegt schwerer als das Umkehrbare.
 - **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.

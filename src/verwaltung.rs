@@ -2421,34 +2421,11 @@ async fn empfaenger_anlegen(
     };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
-    // A deleted and blocked address comes back only when the person lifts the block on purpose.
-    let blocked = match st.pool().acquire().await {
-        Ok(mut c) => crate::removal::is_blocked(&mut c, s.mandant, &email).await,
-        Err(e) => Err(e.into()),
+    let may_lift = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
+    let lift = match block_gate(&st, &email, b.unblock, may_lift).await {
+        Ok(lift) => lift,
+        Err(r) => return r,
     };
-    let lift = matches!(blocked, Ok(true));
-    match blocked {
-        Ok(false) => {}
-        Ok(true) if !b.unblock => {
-            let may = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
-            return api(
-                StatusCode::CONFLICT,
-                json!({
-                    "fehler": "Diese Adresse wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird.",
-                    "gesperrt": true,
-                    "darf_aufheben": may,
-                }),
-            );
-        }
-        Ok(true) if !s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel) => {
-            return fehler(
-                StatusCode::FORBIDDEN,
-                "Die Sperre aufheben darf nur, wer Empfänger löschen darf.",
-            );
-        }
-        Ok(true) => {}
-        Err(e) => return store_fehler("Sperre lesen", e),
-    }
     let kunde = match st.kunde().await {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
@@ -2667,6 +2644,39 @@ async fn ziel_pruefen(
     }
 }
 
+/// A deleted and blocked address comes back only when someone who may delete lifts the block on purpose (adding a
+/// recipient or giving one a new address). `Ok(true)`: blocked and to be lifted, by the caller once nothing can be
+/// cancelled any more (after the question about the mail).
+async fn block_gate(
+    st: &crate::store::Store,
+    email: &str,
+    unblock: bool,
+    may_lift: bool,
+) -> Result<bool, Response> {
+    let blocked = match st.pool().acquire().await {
+        Ok(mut c) => crate::removal::is_blocked(&mut c, st.mandant(), email).await,
+        Err(e) => Err(e.into()),
+    };
+    match blocked {
+        Ok(false) => Ok(false),
+        Ok(true) if !unblock => Err(api(
+            StatusCode::CONFLICT,
+            json!({
+                "fehler": "Diese Adresse wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird.",
+                "gesperrt": true,
+                "darf_aufheben": may_lift,
+                "feld": "email",
+            }),
+        )),
+        Ok(true) if !may_lift => Err(fehler(
+            StatusCode::FORBIDDEN,
+            "Die Sperre aufheben darf nur, wer Empfänger löschen darf.",
+        )),
+        Ok(true) => Ok(true),
+        Err(e) => Err(store_fehler("Sperre lesen", e)),
+    }
+}
+
 fn keine_adresse() -> Response {
     api(
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -2692,6 +2702,13 @@ async fn empfaenger_adresse(
     // Read before the change: if that fails, no change is left without a mail. A changed address belongs to no
     // newsletter; the standard newsletter's confirmation mail applies.
     let st = a.o.store.fuer(s.mandant);
+    let may_lift = kontakt_gate(&a, &s, id, &s.zugriff.umfang(contact_delete::RIGHT))
+        .await
+        .is_ok();
+    let lift = match block_gate(&st, &email, b.unblock, may_lift).await {
+        Ok(lift) => lift,
+        Err(r) => return r,
+    };
     let kunde = match st.kunde().await {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
@@ -2744,6 +2761,13 @@ async fn empfaenger_adresse(
             None
         }
     };
+    // Only now, after the question about the mail: a cancelled dialog leaves the block in place.
+    if lift
+        && let Err(e) =
+            crate::removal::unblock(&st, &email, (Some(s.benutzer.id), "web"), (a.o.clock)()).await
+    {
+        return store_fehler("Sperre aufheben", e);
+    }
     let token = match a
         .o
         .store
