@@ -12,6 +12,6 @@
     referrerpolicy="no-referrer"
     tabindex="-1"
     loading="lazy"
-    class="pointer-events-none absolute top-0 left-0 block h-[36rem] w-[40rem] origin-top-left scale-[0.3] border-0 bg-white"
+    class="pointer-events-none absolute top-0 left-0 block h-[24.5rem] w-[222.3%] origin-top-left scale-[0.45] border-0 bg-white"
   ></iframe>
 </div>

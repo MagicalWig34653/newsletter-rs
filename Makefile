@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images template-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -68,6 +68,11 @@ audit-log-images: frontend
 # docs/bilder/draft-selection/, also a browser test (not committed: attach to the card).
 draft-selection-images: frontend
 	E2E_ONLY_SELECTION=1 SELECTION_IMAGES=$(CURDIR)/docs/bilder/draft-selection scripts/e2e.sh
+
+# Templates: save a draft, list, rename, new draft from a template, delete, all states (390 px and desktop, light and
+# dark) in docs/bilder/templates/, also a browser test (not committed: attach to the card).
+template-images: frontend
+	E2E_ONLY_TEMPLATES=1 TEMPLATE_IMAGES=$(CURDIR)/docs/bilder/templates scripts/e2e.sh
 
 # Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
 # browser test.

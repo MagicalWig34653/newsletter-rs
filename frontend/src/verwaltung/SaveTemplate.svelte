@@ -46,7 +46,7 @@
         <Dialog.Title>Als Vorlage speichern</Dialog.Title>
         <Dialog.Description>Bausteine und Text dieses Entwurfs werden für spätere Newsletter gemerkt, ohne Empfänger. Der Entwurf bleibt, wie er ist. Neue Entwürfe aus der Vorlage lassen sich beliebig ändern.</Dialog.Description>
       </Dialog.Header>
-      <Feld id="template-name" titel="Name der Vorlage" hinweis="Zum Beispiel „Monatsbrief“. Der Name ist nur für Sie sichtbar.">
+      <Feld id="template-name" titel="Name der Vorlage" hinweis="Zum Beispiel „Monatsbrief“. Der Name erscheint nur in der Verwaltung.">
         <Input id="template-name" bind:value={name} maxlength={120} required autocomplete="off" />
       </Feld>
       {#if error}<Meldung>Die Vorlage ist nicht gespeichert. {error}</Meldung>{/if}
