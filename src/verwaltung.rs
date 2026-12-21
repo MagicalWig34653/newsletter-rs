@@ -243,6 +243,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/mail-blocks/render",
             post(mail_editor::render),
         )
+        .route("/verwaltung/api/ai-assist/status", get(ai_assist::status))
+        .route("/verwaltung/api/ai-assist", post(ai_assist::suggest))
         .route(
             "/verwaltung/api/templates",
             get(templates::list).post(templates::save),
@@ -691,6 +693,7 @@ macro_rules! koerper {
     };
 }
 
+mod ai_assist;
 mod assign;
 mod assignments;
 mod contact_delete;
@@ -5044,11 +5047,20 @@ fn installation_antwort(a: &App) -> Value {
     })
 }
 
+async fn installation_antwort_voll(a: &App) -> Response {
+    let mut v = installation_antwort(a);
+    match crate::ai_assist::settings_json(&a.o.store).await {
+        Ok(c) => v["claude"] = c,
+        Err(e) => return failure("Claude-Einstellungen lesen", e),
+    }
+    ok(v)
+}
+
 async fn installation_lesen(State(a): St, h: HeaderMap) -> Response {
     if let Err(r) = superadmin(&a, &h, false).await {
         return r;
     }
-    ok(installation_antwort(&a))
+    installation_antwort_voll(&a).await
 }
 
 async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -5059,7 +5071,24 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
     // Security relevant: public access, fetching foreign addresses, trusting forwarded headers.
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: crate::installation::Aenderung = koerper!(body);
+    let claude: crate::ai_assist::SettingsChange = koerper!(body);
     let now = (a.o.clock)();
+    // Check the Claude settings first so that a bad value changes nothing at all.
+    if !claude.is_empty()
+        && let Err(e) = crate::ai_assist::save_settings(
+            &a.o.store,
+            &a.o.schluessel,
+            &claude,
+            Some(s.benutzer.id),
+            now,
+        )
+        .await
+    {
+        return fehler(StatusCode::BAD_REQUEST, &e);
+    }
+    if change.is_empty() {
+        return installation_antwort_voll(&a).await;
+    }
     match a
         .o
         .installation
@@ -5077,7 +5106,7 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
             if let Err(e) = a.o.store.wartende_aller_wecken(now).await {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(installation_antwort(&a))
+            installation_antwort_voll(&a).await
         }
         Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }

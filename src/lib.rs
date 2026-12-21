@@ -1,6 +1,7 @@
 //! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
 
 pub mod abos;
+pub mod ai_assist;
 pub mod anmeldung;
 pub mod assign;
 pub mod assignments;

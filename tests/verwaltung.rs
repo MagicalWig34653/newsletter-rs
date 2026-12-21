@@ -604,6 +604,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("GET", "/verwaltung/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("GET", "/verwaltung/api/templates", 0, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
@@ -962,6 +964,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/ai-assist",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",

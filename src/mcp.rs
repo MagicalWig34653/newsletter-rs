@@ -137,7 +137,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mails"
         | "signup_mail_read"
         | "draft_read"
-        | "template_list" => Some("assistent.lesen"),
+        | "template_list"
+        | "ai_assist" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -224,7 +225,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_save"
         | "template_rename"
         | "template_delete"
-        | "draft_create_from_template" => Some("versand.bearbeiten"),
+        | "draft_create_from_template"
+        | "ai_assist" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
@@ -267,6 +269,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod ai_assist;
 mod assign;
 mod audit;
 mod contacts;
@@ -636,6 +639,7 @@ impl Server {
             "template_delete",
             "draft_create_from_template",
             "contact_delete",
+            "ai_assist",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -662,6 +666,7 @@ impl Server {
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "ai_assist" => s.ai_assist(args, user).await,
             "template_save" => s.template_save(args, &u, user).await,
             "template_list" => s.template_list(&u).await,
             "template_rename" => s.template_rename(args, &u, user).await,
@@ -1702,6 +1707,7 @@ fn werkzeuge() -> Value {
         l.extend(people::tools());
         l.extend(customers::tools());
         l.extend(templates::tools());
+        l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(signup_mails::tools());
