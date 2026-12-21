@@ -12,6 +12,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
+- Empfänger im Entwurf in drei Fächern: „Muss alle haben“, „Muss mindestens einen haben“ und „Darf keinen haben“, zum
+  Beispiel „A und (B oder C), aber nicht D“. Die Zahl im Entwurf, die Liste und der Versand nutzen dieselbe Regel.
+  Bisherige Entwürfe gehen an dieselben Adressen wie vorher. Auch über den Assistenten (`tags_all`, `tags_any`,
+  `tags_none`). Rückweg: Ein älteres Abbild liest das Fach „Darf keinen haben“ als „oder“.
+- Im Entwurf steht, wer die Mail bekommt und wer nicht dabei ist, mit dem Grund (zum Beispiel abgemeldet oder noch
+  nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
+
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
