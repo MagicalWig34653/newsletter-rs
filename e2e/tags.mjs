@@ -761,7 +761,14 @@ try {
     await guest.goto(`http://127.0.0.1:${plainSite.address().port}/`);
     await guest.getByLabel('E-Mail-Adresse').fill(plainTest);
     await guest.getByRole('checkbox').check();
+    // The previous form and hosted signup tests used the same source address.
+    // Start both entries of this form in a fresh minute window.
+    await guest.waitForTimeout(61_000);
+    const submitted = guest.waitForResponse((response) =>
+      response.url().startsWith(`${BASE}/api/ways/`) && response.request().method() === 'POST');
     await guest.getByRole('button', { name: 'Eintragen' }).click();
+    const signup = await submitted;
+    assert.equal(signup.status(), 200, await signup.text());
     await guest.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
     const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
     await guest.goto(confirmLink);
@@ -774,8 +781,6 @@ try {
     await formRow(plainName).getByText('Für alle frei', { exact: true }).waitFor();
     // The same address comes in again through a second form: its way is a second line of the history, not a replacement.
     const knownEmail = 'kartenverkauf-leser@example.test';
-    // The entries of one address count per minute (429 in the same window): wait for a fresh window.
-    await p.waitForTimeout(61_000);
     const second = await neueSeite();
     await second.goto(`http://127.0.0.1:${plainSite.address().port}/`);
     await second.getByLabel('E-Mail-Adresse').fill(knownEmail);
