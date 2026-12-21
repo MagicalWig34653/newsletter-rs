@@ -1196,15 +1196,22 @@ impl Server {
                 self.pruefadressen.join(", ")
             ));
         }
-        let (c, n) = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse)
-            .await
-            .map_err(|e| {
-                if e == "nicht gefunden" {
-                    nicht_da(id)
-                } else {
-                    e
-                }
-            })?;
+        let (c, n) = versand::send_test(
+            versand::CodeEntry::Chat,
+            &self.store,
+            &*self.mailer,
+            &self.settings,
+            id,
+            adresse,
+        )
+        .await
+        .map_err(|e| {
+            if e == "nicht gefunden" {
+                nicht_da(id)
+            } else {
+                e
+            }
+        })?;
         let folge = match (n, c.tag_id) {
             (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string(),
