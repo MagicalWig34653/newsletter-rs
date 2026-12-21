@@ -14,7 +14,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Bitte schauen Sie in Ihr Postfach.“; ob jemand schon bekannt ist, steht nur in der Mail.
 - Eintragung über ein Formular mit Tag meldet jetzt auch beim Newsletter an: Wer sich einträgt und bestätigt (oder ohne
   Bestätigungs-Mail eingetragen wird), ist Abonnent und hat den Tag; die Oberfläche zeigt ihn nicht mehr als „kein
-  Newsletter“. Das Update macht bestehende, bestätigte Tag-Eintragungen mit Status „ohne“ zu Abonnenten (Migration 0061);
+  Newsletter“. Das Update macht bestehende, bestätigte Tag-Eintragungen mit Status „ohne“ zu Abonnenten (Migration 0062);
   Abgemeldete, Bereinigte und Unbestätigte bleiben, wie sie sind. Sendungen an einen Tag erreichen nur noch Abonnenten:
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 

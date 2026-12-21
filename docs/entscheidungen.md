@@ -2568,7 +2568,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   vom Newsletter abmeldet, bekommt keine Sendung mehr, auch keine an einen Tag.
 - **Das Austragen aus einer Tag-Mail** nimmt weiter die Tags der Mail weg und lässt das Abo; bei Abonnenten gehören
   auch von Hand gesetzte Tags der Mail dazu (so war es schon für Abonnenten).
-- **Migration 0061:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
+- **Migration 0062:** Wer über ein Formular einen Tag eingetragen und bestätigt (oder ohne Bestätigungs-Mail
   eingetragen) hat, den Eintrag nicht zurückgenommen hat und noch „ohne“ ist, wird Abonnent (Abo des Standard-Newsletters,
   Nachweis aus dem Eintrag, `ohne_bestaetigung` falls ohne Mail). Nicht angefasst: Unbestätigte, Abgemeldete, Bereinigte,
   von Mitarbeitern Zugewiesene (`staff`), Zurückgenommene. **Zahl** der betroffenen Adressen je Installation:

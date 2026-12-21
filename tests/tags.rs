@@ -3501,7 +3501,7 @@ async fn the_update_makes_confirmed_tag_entries_subscribers_and_leaves_everybody
     }
     // The temporary table of the migration lives on one connection.
     let mut conn = e.st.pool().acquire().await.unwrap();
-    for statement in include_str!("../migrations/0061_tag_signups_subscribe.sql")
+    for statement in include_str!("../migrations/0062_tag_signups_subscribe.sql")
         .split(';')
         .filter(|s| {
             s.lines()
