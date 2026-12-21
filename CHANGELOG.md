@@ -6,6 +6,22 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
+  30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
+  und die Beschreibung ändern. Auch über den Assistenten.
+- „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
+  Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
+
+### Geändert
+- Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
+  Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
+- Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
+- Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
+  GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+
+## [0.17.0] – 2026-12-20
+
+### Neu
 - Newsletter stilllegen und endgültig löschen (nur für Betreiber): „Stilllegen“ schaltet einen Newsletter ab (keine
   Anmeldung, kein Versand, alles bleibt gespeichert) und lässt sich mit „Wieder einschalten“ zurücknehmen. „Endgültig
   löschen“ ist auch direkt aus einem aktiven Newsletter möglich: Der Dialog zeigt vorher, was verschwindet (Personen,
@@ -30,6 +46,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [0.16.0] – 2026-12-20
 
 ### Neu
+- „Protokoll“ ist ein eigener Punkt unter „Verwaltung“ (vorher ein Reiter in „Personen & Rechte“, die alte Adresse
+  leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
+  Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
+  (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+
 - Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
   erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
 

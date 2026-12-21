@@ -51,7 +51,10 @@ env_setzen() { # Schlüssel Wert
 auschecken() { # REF|arbeit: .env.example und deploy/ wie ein Checkout dieses Stands; .env bleibt
   rm -rf "$P/deploy"
   mkdir -p "$P"
-  if [[ $1 == arbeit ]]; then cp -R "$REPO_DIR/deploy" "$REPO_DIR/.env.example" "$P/"
+  if [[ $1 == arbeit ]]; then
+    cp -R "$REPO_DIR/deploy" "$REPO_DIR/.env.example" "$P/"
+    # deploy/swarm/update.sh lädt Hilfen aus scripts/ (wie im Checkout auf dem Server).
+    mkdir -p "$P/scripts" && cp "$REPO_DIR/scripts/swarm-deploy.sh" "$P/scripts/"
   else git -C "$REPO_DIR" archive "$1" .env.example deploy | tar -x -C "$P"; fi
 }
 container() { # app|db -> ID des laufenden Containers
@@ -136,6 +139,10 @@ altdaten() {
   warte "zweiter Versand hängt an der Tagesgrenze" \
     "SELECT COUNT(*) FROM deliveries WHERE campaign_id=$B AND status='sent'" 1
   E=$(entwurf "Entwurf Alt drei")
+  # Ein Foto aus dem Chat im alten Stand: sein Link muss über „Medien“, Update und Rückweg weitergelten.
+  FOTO=probe-foto-$(date +%s)-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  FOTO=${FOTO:0:43}
+  sql "INSERT INTO fotos (token, breite, hoehe, daten, created_at) VALUES ('$FOTO', 1, 1, UNHEX('FFD8FFD9'), UTC_TIMESTAMP(3))"
   VORHER=$(stand)
   KONTAKTE=$(sql "SELECT id,email,status FROM contacts ORDER BY id")
   log "Altstand: $VORHER"
@@ -186,8 +193,18 @@ newsletter_pruefen() {
     fehler "Verwaltung oder Adresspflege sieht nicht mehr alle Newsletter"
 }
 
+# Das alte Foto: Link unverändert erreichbar, im neuen Stand als Medium geführt.
+foto_pruefen() { # $1 = mit Medium?
+  [[ "$(curl -s -o /dev/null -w '%{http_code}' "$APP/fotos/$FOTO.jpg")" == 200 ]] || fehler "Foto-Link $1 nicht erreichbar"
+  if [[ "$1" == "nach dem Update" || "$1" == "nach erneutem Update" ]]; then
+    warte "Foto als Medium übernommen" "SELECT COUNT(*) FROM media WHERE token='$FOTO'" 1
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' "$APP/media/$FOTO/foto.jpg")" == 200 ]] || fehler "Medien-Link $1 nicht erreichbar"
+  fi
+}
+
 pruefe_neu() {
   log "Prüfen: Daten, übernommener Mailserver, Anmeldung, Weiterversand"
+  foto_pruefen "nach dem Update"
   [[ "$(stand)" == "$VORHER" ]] || fehler "Bestand verändert: $(stand) statt $VORHER"
   [[ "$(sql "SELECT id,email,status FROM contacts ORDER BY id")" == "$KONTAKTE" ]] || fehler "Empfänger verändert"
   # Mandanten Stufe 2: alles Alte gehört dem einen Kunden „Standard“, jede Person ist dort Mitglied.
@@ -242,6 +259,7 @@ entwurf_verwaltung() { # Betreff -> ID
 
 pruefe_rueckweg() {
   log "Prüfen auf dem alten Abbild mit migrierter Datenbank: Anmeldung, neuer Versand über die Verwaltung"
+  foto_pruefen "nach dem Rückweg"
   local letzte
   letzte=$(ls "migrations" | grep -Eo '^[0-9]+' | sort -n | tail -1 | sed 's/^0*//')
   [[ "$(sql "SELECT MAX(version) FROM _sqlx_migrations")" == "$letzte" ]] || fehler "Datenbank nicht auf Migration $letzte"
@@ -266,6 +284,7 @@ pruefe_rueckweg() {
 
 pruefe_erneut() {
   log "Prüfen nach erneutem Update: Mailserver unverändert, Entwurf aus dem Rückweg geht raus"
+  foto_pruefen "nach erneutem Update"
   # Das vorige Abbild kennt abos nicht: Person und Versand aus dem Rückweg müssen nachgezogen sein.
   newsletter_pruefen "nach Rückweg und erneutem Update"
   [[ "$(sql "SELECT COUNT(*) FROM abos a JOIN contacts c ON c.id=a.contact_id WHERE c.email='rueck-1@example.test'")" == 1 ]] ||

@@ -13,12 +13,14 @@ $keyFile = getenv('NEWSLETTER_KEY_FILE') ?: __DIR__ . '/../newsletter-key.txt';
 $page = (new Newsletter\LinkPage($systemUrl, Newsletter\Key::fromFile($keyFile)))
     ->handle($_GET, $_POST, $_SERVER);
 
-if ($page['action'] === 'photo') {
-    // Photos of newsletters are public by design (they are in the mails); the browser may keep them.
+if ($page['action'] === 'photo' || $page['action'] === 'media') {
+    // Images and documents of newsletters are public by design (they are in the mails). A replaced file reaches
+    // every reader by the next day.
     http_response_code($page['status']);
-    if ($page['state'] === 'photo') {
-        header('Content-Type: image/jpeg');
-        header('Cache-Control: public, max-age=31536000, immutable');
+    if ($page['raw'] !== null) {
+        header('Content-Type: ' . $page['type']);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: public, max-age=86400');
         echo $page['raw'];
     }
     return;

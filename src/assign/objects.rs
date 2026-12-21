@@ -420,26 +420,28 @@ async fn move_photos(
     .bind(campaign)
     .fetch_one(&mut *c)
     .await?;
-    let tokens: BTreeSet<String> = body
-        .split("/fotos/")
-        .skip(1)
-        .filter_map(|rest| rest.get(..43))
-        .map(String::from)
-        .collect();
+    // The token alone: the link may have any of its forms (`/media/`, `/fotos/`, the customer's address).
+    let tokens: Vec<String> = sqlx::query_scalar(
+        "SELECT token FROM media WHERE customer_id = ? AND LOCATE(token, ?) > 0 ORDER BY token",
+    )
+    .bind(r.source)
+    .bind(&body)
+    .fetch_all(&mut *c)
+    .await?;
     for token in tokens {
-        let like = format!("%/fotos/{token}%");
         // nl-frei: `superadmin_gate`
         let elsewhere: Vec<u64> = sqlx::query_scalar(
-            "SELECT id FROM campaigns WHERE mandant_id = ? AND (body_text LIKE ? OR body_html LIKE ?)",
+            "SELECT id FROM campaigns WHERE mandant_id = ? AND (LOCATE(?, body_text) > 0 \
+             OR LOCATE(?, COALESCE(body_html, '')) > 0)",
         )
         .bind(r.source)
-        .bind(&like)
-        .bind(&like)
+        .bind(&token)
+        .bind(&token)
         .fetch_all(&mut *c)
         .await?;
         r.touch("photo", &token);
         if elsewhere.iter().all(|id| moving.contains(id)) {
-            sqlx::query("UPDATE fotos SET mandant_id = ? WHERE token = ? AND mandant_id = ?")
+            sqlx::query("UPDATE media SET customer_id = ? WHERE token = ? AND customer_id = ?")
                 .bind(r.target)
                 .bind(&token)
                 .bind(r.source)
@@ -449,8 +451,10 @@ async fn move_photos(
         }
         let copy = crate::links::new_token();
         let copied = sqlx::query(
-            "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) \
-             SELECT ?, ?, breite, hoehe, daten, created_at FROM fotos WHERE token = ? AND mandant_id = ?",
+            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
+             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, width, height, \
+             original_bytes, first_frame_only, alt_text, data, created_at FROM media \
+             WHERE token = ? AND customer_id = ?",
         )
         .bind(r.target)
         .bind(&copy)
