@@ -18,6 +18,8 @@ struct Body {
     contacts: Vec<u64>,
     /// All hits of this filter of the list instead of single ids.
     filter: Option<ContactFilter>,
+    /// With `filter`: the number of hits the dialog showed; never more are deleted.
+    count: Option<usize>,
     block: bool,
     confirm: bool,
 }
@@ -26,7 +28,11 @@ struct Body {
 pub(super) async fn delete(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some(RIGHT));
     let b: Body = koerper!(body);
-    if !b.confirm || (b.filter.is_none() && (b.contacts.is_empty() || b.contacts.len() > 1000)) {
+    let unconfirmed = match &b.filter {
+        Some(_) => b.count.is_none(),
+        None => b.contacts.is_empty() || b.contacts.len() > 1000,
+    };
+    if !b.confirm || unconfirmed {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Bitte wählen Sie höchstens 1000 Empfänger und bestätigen Sie das Löschen.",
@@ -37,6 +43,16 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(ids) => ids,
         Err(r) => return r,
     };
+    // Matches that came in after the dialog are not confirmed: then nothing is deleted.
+    if let Some(n) = b.count
+        && b.filter.is_some()
+        && ids.len() > n
+    {
+        return fehler(
+            StatusCode::CONFLICT,
+            "Inzwischen passen mehr Empfänger zum Filter, als Sie bestätigt haben. Bitte die Liste neu laden und noch einmal wählen.",
+        );
+    }
     // Ticked numbers out of reach count as gone; with a filter only the hits count.
     let asked = if b.filter.is_some() {
         ids.len()

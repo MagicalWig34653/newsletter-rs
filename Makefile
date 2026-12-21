@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -79,13 +79,14 @@ draft-selection-images: frontend
 contact-delete-images: frontend
 	E2E_ONLY_CONTACT_DELETE=1 CONTACT_DELETE_IMAGES=$(CURDIR)/target/contact-delete-images scripts/e2e.sh
 
-# Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
-# browser test.
+# Page „Medien“: all states (390 px and desktop, light and dark) to docs/bilder/media/, also a browser test.
 media-images: frontend
 	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
 
-shared-mail-server-images: frontend
-	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/shared-mail-servers scripts/e2e.sh
+# Mail servers (one default, another one per newsletter): all states (390 px and desktop, light and dark) to
+# docs/bilder/mail-servers/, also a browser test.
+mail-server-images: frontend
+	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/mail-servers scripts/e2e.sh
 
 # Tags und Vormerkung: alle Zustände (390 px und Rechner, hell und dunkel) nach docs/bilder/tags/, nebenbei Browser-Test.
 bilder-tags: frontend

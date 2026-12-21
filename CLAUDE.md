@@ -41,8 +41,8 @@
 - `make draft-editor-images` – draft view, all states (`docs/bilder/draft-editor/`), also a browser test
 - `make audit-log-images` – audit log with filters, one opened entry and all states (`docs/bilder/audit-log/`), also a
   browser test
-- `make shared-mail-server-images` – shared mail servers in administration, all states (`docs/bilder/shared-mail-servers/`),
-  also a browser test
+- `make mail-server-images` – mail servers in administration (one default, another one per newsletter), all states
+  (`docs/bilder/mail-servers/`), also a browser test
 - `make media-images` – page „Medien“, all states, 390 px and desktop, light and dark (`docs/bilder/media/`), also
   a browser test
 - `make draft-selection-images` – ticking several drafts (delete, assign to another customer), all states

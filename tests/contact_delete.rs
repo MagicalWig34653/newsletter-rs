@@ -444,3 +444,44 @@ async fn pending_deliveries_of_a_deleted_recipient_go_with_them() {
         .unwrap();
     assert_eq!(left, 0, "a mail that never left is no report number");
 }
+
+#[tokio::test]
+async fn an_address_change_is_not_confirmed_when_the_new_address_was_blocked_meanwhile() {
+    let st = testdb::fresh().await;
+    let token = st
+        .signup(&input("emil@example.test"))
+        .await
+        .unwrap()
+        .expect("confirmation token")
+        .0;
+    let id = st
+        .confirm_abo(&token, Utc::now(), "198.51.100.7")
+        .await
+        .unwrap()
+        .0
+        .id;
+    // A member asks for a new address; before the link is clicked, that address is deleted elsewhere and blocked.
+    let change = st
+        .adresse_aendern(id, "frida@example.test", Utc::now())
+        .await
+        .unwrap()
+        .expect("confirmation token for the new address");
+    let other = signed_up(&st, "frida@example.test").await;
+    assert_eq!(
+        delete(&st, &[other], &Umfang::Alle, true, true)
+            .await
+            .blocked,
+        1
+    );
+    // The link no longer brings the blocked address in.
+    assert!(
+        st.confirm_abo(&change, Utc::now(), "198.51.100.7")
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        st.contact_by_email("emil@example.test").await.unwrap().id,
+        id
+    );
+    assert!(st.contact_by_email("frida@example.test").await.is_err());
+}

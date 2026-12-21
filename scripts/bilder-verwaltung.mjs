@@ -350,11 +350,16 @@ for (const modus of modi) {
     // Nach einem Wechsel des Mailservers zeigt die Vorschau gleich den neuen Absender (Von und Fußzeile).
     sql("INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', 'mail.example.test', 587, 'required', 'Verein am Beispielweg', 'verein@example.test')");
     await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
-    await p.getByLabel('Versenden über').selectOption({ label: 'Verein' });
+    // Der Newsletter bekommt ihn zugewiesen; der Entwurf zieht mit.
+    sql("UPDATE mandanten SET default_global_mailserver_id = (SELECT id FROM mailserver WHERE bezeichnung = 'Verein') WHERE id = 1");
+    sql(`UPDATE campaigns SET mailserver_id = (SELECT id FROM mailserver WHERE bezeichnung = 'Verein') WHERE id = ${vSommer.id}`);
+    await p.reload();
+    await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
     await vorschauZeigen(p);
     await vor.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
     await vor.locator('iframe').contentFrame().getByText('Newsletter von Verein am Beispielweg').waitFor();
     await bild(p, 'vorschau-mailserver', modus, geraet, true, vorschauBereich);
+    sql('UPDATE mandanten SET default_global_mailserver_id = NULL WHERE id = 1');
     sql(`UPDATE campaigns SET mailserver_id = NULL WHERE id = ${vSommer.id}`);
     sql("DELETE FROM mailserver WHERE bezeichnung = 'Verein'");
     // Laden und Fehler: die Antwort wird festgehalten bzw. scheitert, damit der Zustand im Bild steht.

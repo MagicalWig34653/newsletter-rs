@@ -4684,9 +4684,10 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
 }
 
-/// Zwei Mailserver: der im Newsletter gewählte verschickt (Absender in Mailpit), der andere bleibt Standard.
+/// Zwei Mailserver: der dem Newsletter zugewiesene verschickt (Absender in Mailpit), der andere bleibt Standard; ein
+/// freigegebener Versand behält seinen Server, und im Entwurf gibt es keine zweite Wahl (Karte 9BF35111).
 #[tokio::test]
-async fn ms_zwei_mailserver_der_gewaehlte_verschickt() {
+async fn ms_zwei_mailserver_der_zugewiesene_verschickt() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
@@ -4696,6 +4697,7 @@ async fn ms_zwei_mailserver_der_gewaehlte_verschickt() {
         l["mailserver"][0]["absender_adresse"],
         "newsletter@example.test"
     );
+    let standard = l["mailserver"][0]["id"].as_u64().unwrap();
     let (s, a) = app
         .v_post(
             &w,
@@ -4705,32 +4707,18 @@ async fn ms_zwei_mailserver_der_gewaehlte_verschickt() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
-    let (s, aw) = app.v_get(&w, "mailserver/auswahl").await;
-    assert_eq!(s, 200);
-    assert_eq!(aw["mailserver"].as_array().unwrap().len(), 2, "{aw}");
+    let (s, t) = app
+        .v_post(&w, "mailserver/assignment", json!({"mailserver": verein}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (_, l) = app.v_get(&w, "mailserver").await;
+    assert_eq!(l["assignment"], json!(verein), "{l}");
 
     let leser = unique("msleser");
     app.kontakt(&leser, "subscribed").await;
     let betreff = format!("Vereinsnachrichten {}", &leser[7..13]);
     let id = app.newsletter(&betreff);
-    let (s, t) = app
-        .v_post(
-            &w,
-            &format!("versaende/{id}/mailserver"),
-            json!({"mailserver": verein}),
-        )
-        .await;
-    assert_eq!(s, 200, "{t}");
-    // Test-Mail und Freigabe nach der Wahl (die Wahl gehört zum geprüften Stand).
-    assert_eq!(app.freigeben(&id).await, "1");
-    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
-    let m = app.mails_an(&leser).await;
-    assert_eq!(m.len(), 1, "{m:?}");
-    let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
-    let from = h["From"][0].as_str().unwrap();
-    assert!(from.contains("verein@example.test"), "{from}");
-    // Nach der Freigabe lässt sich der Mailserver nicht mehr ändern.
-    let standard = l["mailserver"][0]["id"].as_u64().unwrap();
+    // Die Wahl je Entwurf gibt es nicht mehr.
     let (s, _) = app
         .v_post(
             &w,
@@ -4738,8 +4726,23 @@ async fn ms_zwei_mailserver_der_gewaehlte_verschickt() {
             json!({"mailserver": standard}),
         )
         .await;
-    assert_eq!(s, 409);
-    // In Benutzung gewesen, aber fertig: löschbar; der Newsletter behält seinen Bericht.
+    assert!(s >= 400, "{s}");
+    assert_eq!(app.freigeben(&id).await, "1");
+    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    let m = app.mails_an(&leser).await;
+    assert_eq!(m.len(), 1, "{m:?}");
+    let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
+    let from = h["From"][0].as_str().unwrap();
+    assert!(from.contains("verein@example.test"), "{from}");
+    // Zugewiesen: nicht löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält seinen Bericht.
+    let (s, t) = app
+        .v_post(&w, &format!("mailserver/{verein}/loeschen"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let (s, t) = app
+        .v_post(&w, "mailserver/assignment", json!({"mailserver": null}))
+        .await;
+    assert_eq!(s, 200, "{t}");
     let (s, t) = app
         .v_post(&w, &format!("mailserver/{verein}/loeschen"), json!({}))
         .await;
@@ -4764,7 +4767,7 @@ async fn ms_uebernahme_aus_der_umgebung_nur_einmal() {
     let liste = app.store.mailserver_liste(1).await.unwrap();
     assert_eq!(liste.len(), 1, "{liste:?}");
     let m = &liste[0];
-    assert!(m.standard);
+    assert!(m.default_for_all);
     assert_eq!(m.absender_name, "Beispielpraxis Alt");
     assert_eq!(m.absender_adresse, "newsletter@example.test");
     assert_eq!(m.grenzen.per_minute, 7);
@@ -4805,8 +4808,7 @@ async fn ms_uebernahme_aus_der_umgebung_nur_einmal() {
     );
 }
 
-/// Nur mit dem Recht „Mailserver einrichten“: alle Mailserver-Routen sind sonst 403; die Auswahl im Newsletter
-/// braucht nur „Versände bearbeiten“.
+/// Nur mit dem Recht „Mailserver einrichten“: alle Mailserver-Routen sind sonst 403, auch die Zuweisung.
 #[tokio::test]
 async fn ms_rechte() {
     let app = start().await;
@@ -4860,13 +4862,15 @@ async fn ms_rechte() {
             403
         );
     }
-    let (s, aw) = app.v_get(&red, "mailserver/auswahl").await;
-    assert_eq!(s, 200, "{aw}");
-    assert!(
-        !aw.to_string().contains("\"host\""),
-        "Auswahl ohne Zugangsdaten: {aw}"
-    );
-    assert_eq!(app.v_get(&pflege, "mailserver/auswahl").await.0, 403);
+    // Den Mailserver des Newsletters wählt nur, wer Mailserver einrichten darf (Karte 9BF35111).
+    for w in [&red, &pflege] {
+        assert_eq!(
+            app.v_post(w, "mailserver/assignment", json!({"mailserver": null}))
+                .await
+                .0,
+            403
+        );
+    }
     assert_eq!(app.v_get(&chef, "mailserver").await.0, 200);
     assert_eq!(
         app.store.mailserver_liste(1).await.unwrap().len(),
@@ -4908,7 +4912,11 @@ async fn ms_zum_standard_machen() {
         .await;
     assert_eq!(s, 200, "{j}");
     let liste = app.store.mailserver_liste(1).await.unwrap();
-    let standard: Vec<u64> = liste.iter().filter(|m| m.standard).map(|m| m.id).collect();
+    let standard: Vec<u64> = liste
+        .iter()
+        .filter(|m| m.default_for_all)
+        .map(|m| m.id)
+        .collect();
     assert_eq!(standard, vec![neu], "{liste:?}");
     // Der alte ist jetzt löschbar, der neue Standard nicht.
     let (s, _) = app
