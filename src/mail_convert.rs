@@ -670,8 +670,8 @@ mod tests {
         c.images.insert(
             7,
             ImageRef {
-                link: "https://newsletter.example.test/media/k3x9wartezimmer.jpg".into(),
-                token: "k3x9wartezimmer".into(),
+                link: "https://newsletter.example.test/media/bild-vom-wartezimmer.jpg".into(),
+                token: "bild-vom-wartezimmer".into(),
                 alt: "Wartezimmer der Beispielpraxis".into(),
                 width: 1200,
                 height: 800,
@@ -768,7 +768,7 @@ mod tests {
         let c = ctx();
         let html = "<body><table><tr><td align=\"center\">\
                     <a href=\"https://beispielpraxis.example.test/rundgang\">\
-                    <img src=\"https://news.beispielpraxis.example.test/media/k3x9wartezimmer.jpg\" alt=\"x\"></a>\
+                    <img src=\"https://news.beispielpraxis.example.test/media/bild-vom-wartezimmer.jpg\" alt=\"x\"></a>\
                     </td></tr></table><p>Bis bald!</p></body>";
         let conv = convert(html, &c).unwrap();
         assert_eq!(
