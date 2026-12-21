@@ -204,6 +204,7 @@ for (const wide of [false, true]) {
   await section.evaluate((e) => { e.scrollTop = 0; });
   const cut = await submit.evaluate((b) => b.getBoundingClientRect().bottom - Math.min(b.closest('section').getBoundingClientRect().bottom, window.innerHeight));
   assert.ok(cut <= 0, `resume button cut off by ${cut}px at 1280x800${wide ? ' in a wide font' : ''}`);
+  await nothingHidden(`code entered${wide ? ' in a wide font' : ''}`);
 }
 // Back to the normal font, so the pictures that follow look like the real thing.
 await p.evaluate(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1); });

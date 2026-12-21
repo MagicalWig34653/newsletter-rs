@@ -40,7 +40,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Gruppen und Rechte“: Der Knopf heißt „Ändern“ (das Fenster ändert Name und Beschreibung), der Fenstertitel
   „Gruppe ändern“.
 - Angehaltener Versand am Laptop: „Test und Fortsetzen“ ist etwas breiter und verdeckt keinen Text mehr hinter dem
-  Feld für den Code; Schritt 3 lautet „Danach läuft der Versand weiter.“
+  Feld für den Code; Schritt 3 lautet „Danach läuft der Versand weiter.“ Der Hinweis unter dem Textfeld eines Entwurfs
+  ist kürzer („Reiner Text; Abmeldelink kommt von selbst.“), damit das Textfeld in der schmaleren Spalte hoch genug bleibt.
 
 ## [0.16.0] – 2026-12-20
 
