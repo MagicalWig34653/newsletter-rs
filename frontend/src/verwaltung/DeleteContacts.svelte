@@ -39,14 +39,13 @@
   import { anfrage, zahl } from './api.svelte';
   import Meldung from './Meldung.svelte';
 
-  let { ids, filter, count, emails = [], variant = 'destructive', ondone }: {
+  let { ids, filter, count, emails = [], ondone }: {
     /** Ticked recipients; empty when `filter` stands for all hits of the list. */
     ids: number[];
     filter?: Record<string, unknown>;
     count: number;
     /** The ticked addresses, as far as the page knows them. */
     emails?: string[];
-    variant?: 'destructive' | 'outline';
     ondone: (result: ContactDeletion) => unknown;
   } = $props();
 
@@ -60,7 +59,7 @@
   async function remove() {
     running = true;
     error = null;
-    const r = await anfrage<ContactDeletion>('POST', 'contacts/delete', filter ? { filter, block, confirm: true } : { contacts: ids, block, confirm: true });
+    const r = await anfrage<ContactDeletion>('POST', 'contacts/delete', filter ? { filter, count, block, confirm: true } : { contacts: ids, block, confirm: true });
     running = false;
     if (r.status !== 200) {
       error = r.fehler;
@@ -71,7 +70,7 @@
   }
 </script>
 
-<Button type="button" {variant} class={variant === 'outline' ? 'text-destructive hover:text-destructive' : ''} onclick={() => { error = null; block = false; open = true; }}>
+<Button type="button" variant="destructive" onclick={() => { error = null; block = false; open = true; }}>
   <Trash2 size={16} aria-hidden="true" />Löschen
 </Button>
 

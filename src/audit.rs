@@ -184,6 +184,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Mailserver als Standard gewählt",
     ),
     (
+        "mailserver.assign",
+        Area::MailServers,
+        "Mailserver des Newsletters gewählt",
+    ),
+    (
         "mailserver.check",
         Area::MailServers,
         "Verbindung und DNS geprüft",
@@ -291,22 +296,27 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "signup_mail.save",
         Area::Settings,
-        "Anmelde-Mail gespeichert",
+        "Mail oder Seite an Leser gespeichert",
     ),
     (
         "signup_mail.test",
         Area::Settings,
-        "Test-Mail einer Anmelde-Mail geschickt",
+        "Mail oder Seite an Leser geprüft",
     ),
     (
         "signup_mail.publish",
         Area::Settings,
-        "Anmelde-Mail übernommen",
+        "Mail oder Seite an Leser übernommen",
     ),
     (
         "signup_mail.reset",
         Area::Settings,
-        "Anmelde-Mail auf Standard zurückgesetzt",
+        "Mail oder Seite an Leser auf Standard zurückgesetzt",
+    ),
+    (
+        "signup_mail.restore",
+        Area::Settings,
+        "Frühere Fassung einer Anmelde-Mail zurückgeholt",
     ),
     (
         "signup_mail.enabled",
@@ -613,16 +623,21 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
         "form.link_address" => text.replace("customer default", "Standard des Kunden"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
         a if a.starts_with("signup_mail.") => {
+            // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".
             let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
-            let mail = if key.ends_with("-welcome") {
-                "Willkommens-Mail"
-            } else {
-                "Bestätigungs-Mail"
+            let kind = key
+                .splitn(3, '-')
+                .nth(2)
+                .and_then(crate::signup_mails::Kind::parse);
+            let mail = match kind {
+                Some(k) if k.is_page() => format!("Seite „{}“", k.label()),
+                Some(k) => k.label().to_string(),
+                None => "Mail an Leser".to_string(),
             };
             match state {
                 "an" => format!("{mail} eingeschaltet"),
                 "aus" => format!("{mail} ausgeschaltet"),
-                _ => mail.to_string(),
+                _ => mail,
             }
         }
         _ => text,
@@ -977,6 +992,7 @@ mod tests {
     fn signup_mail_details_name_the_mail_not_its_key() {
         assert!(
             known("signup_mail.save")
+                && known("signup_mail.restore")
                 && known("signup_mail.publish")
                 && known("signup_mail.enabled")
         );
@@ -991,6 +1007,23 @@ mod tests {
                 "newsletter-3-welcome: aus"
             ),
             "Willkommens-Mail ausgeschaltet"
+        );
+        // The system mail and the pages of "Mails an Leser" (card 336C5489) are named, not taken for the confirmation mail.
+        assert_eq!(
+            readable(
+                "signup_mail.publish",
+                "newsletter",
+                "newsletter-3-page_confirmed"
+            ),
+            "Seite „Anmeldung bestätigt“"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.save",
+                "newsletter",
+                "newsletter-12-unsubscribe_link"
+            ),
+            "Neuer Abmelde-Link"
         );
     }
 

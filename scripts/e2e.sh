@@ -35,13 +35,14 @@ else
 fi
 
 # E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
-# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the shared mail servers.
+# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the mail servers.
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts.
-# E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Anmelde-Mails".
+# E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
-NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_CONVERT:-}"
+NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_CONVERT:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -122,17 +123,6 @@ selection_browser() {
     { tail -40 "$TMP/selection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SELECTION:-}" ]]; then selection_browser; echo "E2E (draft selection only) green."; exit 0; fi
-mail_editor_browser() {
-  echo "Browser E2E: mail editor …"
-  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
-  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
-  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
-    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
-    { tail -40 "$TMP/mail-editor.log"; exit 1; }
-}
-if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 convert_blocks_browser() {
   echo "Browser E2E: pasted mail into blocks …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -157,6 +147,17 @@ contact_delete_browser() {
     { tail -40 "$TMP/contact-delete.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_CONTACT_DELETE:-}" ]]; then contact_delete_browser; echo "E2E (deleting recipients only) green."; exit 0; fi
+mail_editor_browser() {
+  echo "Browser E2E: mail editor …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
+  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
+    { tail -40 "$TMP/mail-editor.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -167,20 +168,25 @@ signup_mails_browser() {
     { tail -40 "$TMP/signup-mails.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SIGNUP_MAILS:-}" ]]; then signup_mails_browser; echo "E2E (signup mails only) green."; exit 0; fi
+filters_browser() {
+  neue_db "$DB_CONTAINER" browser_filters
+  app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
+  docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
+    INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
+    INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
+    ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
+    ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID()),
+    ('emil@example.test','pending','website',NOW(),UUID());
+    INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
+    SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
+      (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%' AND c.email NOT LIKE 'emil%')
+      OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
+  VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
+  BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+}
+if [[ -n "${E2E_ONLY_FILTERS:-}" ]]; then filters_browser; echo "E2E (filters only) green."; exit 0; fi
 if [[ -z "$NUR" ]]; then
-neue_db "$DB_CONTAINER" browser_filters
-app_start "$ROOT/target/debug/newsletter" "$TMP/filters.log"
-docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" browser_filters -e "
-  INSERT INTO tags (mandant_id,kennung,name) VALUES (1,'info','Patienteninfo'),(1,'concert','Konzerte'),(1,'board','Vorstand'),(1,'alumni','Ehemalige');
-  INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES
-  ('anna@example.test','subscribed','website',NOW(),UUID()),('ben@example.test','subscribed','website',NOW(),UUID()),
-  ('clara@example.test','subscribed','website',NOW(),UUID()),('dora@example.test','subscribed','website',NOW(),UUID());
-  INSERT INTO contact_tags (contact_id,tag_id,seit,herkunft)
-  SELECT c.id,t.id,NOW(),'verwaltung' FROM contacts c CROSS JOIN tags t WHERE
-    (t.kennung='info' AND c.email NOT LIKE 'dora%') OR (t.kennung='concert' AND c.email NOT LIKE 'ben%')
-    OR (t.kennung='board' AND c.email LIKE 'ben%') OR (t.kennung='alumni' AND c.email LIKE 'clara%');"
-VERWALTER_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email admin@example.test --name Anne)
-BASE=$BASE VERWALTER_LINK=$VERWALTER_LINK node "$ROOT/e2e/browser.mjs" --filters
+filters_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETUP:-browser_setup}"
@@ -266,7 +272,7 @@ fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
-echo "Browser E2E: shared mail servers …"
+echo "Browser E2E: mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mailservers.log"

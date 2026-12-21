@@ -20,6 +20,7 @@
     textManual = $bindable(),
     editable = true,
     allowHtml = true,
+    target = 'mail',
     preview,
     textEdit,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
@@ -33,6 +34,8 @@
     editable?: boolean;
     /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
     allowHtml?: boolean;
+    /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
+    target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
     /** "Text ändern": edit texts right in the mail, for any HTML. */
@@ -302,13 +305,13 @@
       <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4" aria-label="Bausteine">
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
-          <p class="m-0 text-xs text-muted-foreground">In die Mail ziehen oder antippen.</p>
+          <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
           <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 lg:grid-cols-1" data-testid="block-palette">
             {#each blockKinds as k (k.type)}
               <li>
                 <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
                   <span class="text-sm font-medium">{k.label}</span>
-                  <span class="hidden text-xs text-muted-foreground lg:block">{k.hint}</span>
+                  <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
                 </button>
               </li>
             {/each}
@@ -317,11 +320,11 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="border-t pt-4">
             {#key keys[selected]}
-              <BlockSettings block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
             {/key}
           </div>
         {:else if blocks?.length}
-          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der Mail anklicken, um ihn hier einzustellen.</p>
+          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
         {/if}
       </aside>
 

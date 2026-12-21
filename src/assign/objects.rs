@@ -1,4 +1,4 @@
-//! Tags, forms, sends, mail servers, address, website connection and a whole newsletter.
+//! Tags, forms, sends, address, website connection and a whole newsletter.
 
 use super::contacts::{move_contacts, move_signup, successor, tag_at_target};
 use super::*;
@@ -466,8 +466,9 @@ async fn move_photos(
         }
         let copy = crate::links::new_token();
         let copied = sqlx::query(
-            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
-             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, width, height, \
+            // The copy happens within the database (storage "db"); another storage copies its object here.
+            "INSERT INTO media (customer_id, token, filename, mime, bytes, width, height, original_bytes, \
+             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, bytes, width, height, \
              original_bytes, first_frame_only, alt_text, data, created_at FROM media \
              WHERE token = ? AND customer_id = ?",
         )
@@ -626,7 +627,7 @@ pub(super) async fn campaigns(
             )
         ));
         r.preview.changes.push(format!(
-            "Entwürfe nutzen den Standard-Mailserver von „{}“ und brauchen eine neue Test-Mail.",
+            "Entwürfe gehen dann über den Mailserver von „{}“ und brauchen eine neue Test-Mail.",
             r.preview.target
         ));
         // nl-frei: `superadmin_gate`
@@ -651,116 +652,6 @@ pub(super) async fn campaigns(
             ),
             r.preview.source
         ));
-    }
-    Ok(())
-}
-
-pub(super) async fn mail_servers(
-    c: &mut MySqlConnection,
-    r: &mut Run,
-    ids: &[u64],
-) -> Result<(), StoreError> {
-    for &id in ids {
-        let (name, standard): (String, bool) =
-            sqlx::query_as(
-                // Shared servers belong to no customer and cannot be assigned.
-                "SELECT bezeichnung, standard IS NOT NULL FROM mailserver WHERE id = ? AND mandant_id IS NOT NULL",
-            )
-                .bind(id)
-                .fetch_one(&mut *c)
-                .await?;
-        r.touch("mail_server", id);
-        if standard && r.source == FIRST_CUSTOMER {
-            r.preview.blocked.push(format!(
-                "„{name}“ verschickt die Anmelde-Mails der Verwaltung. Legen Sie bei „{}“ zuerst einen anderen \
-                 Mailserver als Standard fest.",
-                r.preview.source
-            ));
-            continue;
-        }
-        // nl-frei: `superadmin_gate`
-        let active: Vec<String> = sqlx::query_scalar(
-            "SELECT subject FROM campaigns WHERE mailserver_id = ? AND status IN ('approved', 'sending', 'paused') \
-             ORDER BY subject",
-        )
-        .bind(id)
-        .fetch_all(&mut *c)
-        .await?;
-        if !active.is_empty() {
-            r.preview.blocked.push(format!(
-                "Ein freigegebener Versand nutzt „{name}“: „{}“. Bitte warten Sie, bis er fertig ist.",
-                active.join("“, „")
-            ));
-            continue;
-        }
-        let target_has_standard: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM mailserver WHERE mandant_id = ? AND standard = 1",
-        )
-        .bind(r.target)
-        .fetch_one(&mut *c)
-        .await?;
-        let new = free_name(c, "mailserver", "bezeichnung", r.target, &name, 100).await?;
-        sqlx::query(
-            "UPDATE mailserver SET mandant_id = ?, bezeichnung = ?, standard = ? WHERE id = ?",
-        )
-        .bind(r.target)
-        .bind(&new)
-        .bind((target_has_standard == 0).then_some(1u8))
-        .bind(id)
-        .execute(&mut *c)
-        .await?;
-        if standard {
-            sqlx::query(
-                "UPDATE mailserver SET standard = 1 WHERE mandant_id = ? ORDER BY id LIMIT 1",
-            )
-            .bind(r.source)
-            .execute(&mut *c)
-            .await?;
-        }
-        // nl-frei: `superadmin_gate`
-        let drafts = sqlx::query(
-            "UPDATE campaigns SET mailserver_id = IF(status = 'done', NULL, \
-             (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = ? AND m.is_default)), tested_hash = NULL, \
-             test_code = NULL WHERE mailserver_id = ? AND mandant_id <> ?",
-        )
-        .bind(r.source)
-        .bind(id)
-        .bind(r.target)
-        .execute(&mut *c)
-        .await?
-        .rows_affected();
-        sqlx::query("UPDATE newsletters SET mailserver_id = NULL WHERE mailserver_id = ? AND mandant_id <> ?")
-            .bind(id)
-            .bind(r.target)
-            .execute(&mut *c)
-            .await?;
-        r.preview.moves.push(format!(
-            "Mailserver „{name}“ mit Zugangsdaten, Absender und Versandgrenzen."
-        ));
-        if drafts > 0 {
-            r.preview.changes.push(format!(
-                "Entwürfe und Versände von „{}“, die ihn nicht mehr nutzen, sondern den Standard-Mailserver: {drafts}.",
-                r.preview.source
-            ));
-            r.preview.warnings.push(
-                "Die Mailserver-Wahl der Entwürfe kommt durch Zurückweisen nicht wieder.".into(),
-            );
-        }
-        if target_has_standard > 0 {
-            r.preview.changes.push(format!(
-                "Bei „{}“ bleibt der bisherige Standard; dieser kommt als weiterer dazu.",
-                r.preview.target
-            ));
-        }
-        if new != name {
-            r.preview.existing.push(format!(
-                "„{name}“ gibt es beim Ziel schon: Der zugewiesene heißt dort „{new}“."
-            ));
-            r.preview
-                .warnings
-                .push("Die Bezeichnung mit „(2)“ bleibt beim Zurückweisen.".into());
-        }
-        r.names.push(name);
     }
     Ok(())
 }

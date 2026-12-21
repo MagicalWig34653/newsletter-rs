@@ -6,7 +6,7 @@
   import { applyMarkup, blockLabel, type Align, type Block } from './blocks';
 
   // Settings of the chosen block in the left column. Every change goes up as a whole new block.
-  let { block, error, onchange, onrefresh = () => {} }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void } = $props();
+  let { block, error, onchange, onrefresh = () => {}, target = 'mail' }: { block: Block; error: string | null; onchange: (b: Block) => void; onrefresh?: () => void; target?: 'mail' | 'page' } = $props();
 
   let area = $state<HTMLTextAreaElement | null>(null);
   const set = (patch: Partial<Block>) => onchange({ ...block, ...patch } as Block);
@@ -36,7 +36,7 @@
 {/snippet}
 
 {#if block.type === 'image'}
-  <ImageSettings {block} {error} {onchange} ondescribed={onrefresh} />
+  <ImageSettings {block} {error} {onchange} {target} ondescribed={onrefresh} />
 {:else}
 <section class="flex flex-col gap-3" aria-labelledby="block-settings-title" data-testid="block-settings">
   <h3 id="block-settings-title" class="m-0 text-sm font-semibold">{blockLabel(block.type)} einstellen</h3>
@@ -87,7 +87,7 @@
       {#if error}<p id="block-html-fehler" class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
     </div>
   {:else}
-    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der Mail.</p>
+    <p class="m-0 text-sm text-muted-foreground">Eine Trennlinie hat nichts einzustellen. Verschieben, kopieren oder löschen geht in der {target === 'page' ? 'Seite' : 'Mail'}.</p>
   {/if}
 </section>
 {/if}

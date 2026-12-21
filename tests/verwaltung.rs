@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
     ("POST", "/verwaltung/api/anmelden/passwort"),
@@ -448,6 +449,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/verwaltung/api/assign/targets"),
     ("POST", "/verwaltung/api/assign/preview"),
     ("POST", "/verwaltung/api/assign"),
+    // Mail servers belong to the installation (card 9BF35111).
+    ("POST", "/verwaltung/api/mailserver"),
+    ("POST", "/verwaltung/api/mailserver/{id}"),
+    ("POST", "/verwaltung/api/mailserver/{id}/standard"),
+    ("POST", "/verwaltung/api/mailserver/{id}/loeschen"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -476,19 +482,15 @@ async fn jede_route_genau_ein_recht() {
         .find(|g| g.name == "Ziel")
         .unwrap()
         .id;
-    let ms: u64 = sqlx::query_scalar("SELECT id FROM mailserver WHERE standard = 1")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
     let ms2 =
         e.st.mailserver_anlegen(
-            newsletter::mailserver::MANDANT,
             &newsletter::mailserver::Eingabe {
                 standard: false,
+                // A public test address (RFC 5737): the test mail route checks the target before sending.
                 ..newsletter::mailserver::test_eingabe(
                     "Zweiter",
-                    "127.0.0.1",
-                    1025,
+                    "192.0.2.25",
+                    587,
                     "zweiter@example.test",
                 )
             },
@@ -538,10 +540,6 @@ async fn jede_route_genau_ein_recht() {
         media.push(e.st.add_medium(name, bytes, "", e.t()).await.unwrap().id);
     }
     let (medium, medium2) = (media[0], media[1]);
-    let server = |name: &str| {
-        json!({"bezeichnung": name, "host": "192.0.2.25", "port": 587, "tls": "required",
-               "absender_name": "Beispielpraxis", "absender_adresse": "post@example.test"})
-    };
     let entwurf = json!({"betreff": "Neu", "text": "Hallo"});
     let leer = json!({});
     const OK: StatusCode = StatusCode::OK;
@@ -593,8 +591,6 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
-        ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
@@ -638,6 +634,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
         ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -649,12 +646,9 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
         ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", server("Dritter"), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}", ms2, "mailserver.verwalten", server("Umbenannt"), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/standard", ms, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/loeschen", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mailserver/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -957,11 +951,16 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/signup-mails/{key}/restore",
+        "signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed",
+    ),
     (
         "/verwaltung/api/contacts/delete",
         "contact_delete_over_http_one_and_several_with_block",
@@ -2288,6 +2287,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/verwaltung/api/mailserver/1".into()),
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
         ("POST", "/verwaltung/api/mailserver/1/standard".into()),
+        ("POST", "/verwaltung/api/mailserver/assignment".into()),
         ("POST", "/verwaltung/api/einstellungen".into()),
         ("POST", "/verwaltung/api/installation".into()),
         ("POST", "/verwaltung/api/mandanten".into()),

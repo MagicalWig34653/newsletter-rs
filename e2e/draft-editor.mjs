@@ -106,12 +106,13 @@ async function uncovered(target, name) {
   assert.ok(free, `${name} is covered at ${JSON.stringify(p.viewportSize())}`);
 }
 
-async function image(name, { details = false } = {}) {
+async function image(name, { details = false, phone = true } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
   const toggle = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });
   let opened = false;
   for (const [device, size] of [['rechner', DESKTOP[1]], ['handy', PHONE]]) {
+    if (device === 'handy' && !phone) continue;
     await p.setViewportSize(size);
     // On the phone the details of "Versand" are folded away; the picture of them shows them open.
     if (details && device === 'handy' && (await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'false') {
@@ -219,10 +220,19 @@ await currentStep(1);
 await saved();
 await testButton.waitFor();
 assert.ok(await releaseButton.isDisabled(), 'release stays possible after a change');
+// The person is told why the bar went back: the test mail showed the old text, its code is void.
+const voided = release.getByText('Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken Sie sich eine neue Test-Mail.');
+await voided.waitFor();
+await onScreen(voided, 'note that the test mail is void');
+await onScreen(testButton, 'test mail button next to the note');
+await image('entwurf-nach-aenderung');
+// The head names the state of saving once: who saved last stands in "Gespeichert …", the log is one link.
+assert.equal(await p.getByText('Zuletzt geändert').count(), 0, 'the head says twice who saved last');
 await p.reload();
 await saved();
 assert.match(await body.inputValue(), /2\. Januar/, 'the change was not saved');
 await currentStep(1);
+assert.equal(await voided.count(), 0, 'the note outlives the reload');
 
 // ---------------------------------------------------------------- Offline: "not saved" is impossible to miss, nothing is lost
 await context.setOffline(true);
@@ -292,7 +302,7 @@ assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
 await startsOnScreen(canvas, 'mail in fullscreen');
 assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
-await image('entwurf-vollbild');
+await image('entwurf-vollbild', { phone: false }); // the phone has no fullscreen: its tab "Vorschau" is the big view
 await p.keyboard.press('Escape');
 await send.waitFor();
 assert.equal(await leaveFullscreen.count(), 0);
@@ -338,6 +348,7 @@ assert.equal(await subject.count(), 0);
 assert.equal(await body.count(), 0);
 assert.equal(await testButton.count(), 0);
 await onScreen(preview, 'preview without the right');
+assert.equal(await p.getByText('bleibt Pflicht').count(), 0, 'the duty to test is told to somebody who may not test');
 await onScreen(fullscreen, 'fullscreen without the right');
 await image('entwurf-ohne-recht');
 await p.unroute(session);

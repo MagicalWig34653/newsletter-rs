@@ -11,7 +11,7 @@
   import type { Block } from './blocks';
 
   type Image = Extract<Block, { type: 'image' }>;
-  let { block, error, onchange, ondescribed }: { block: Image; error: string | null; onchange: (b: Block) => void; ondescribed: () => void } = $props();
+  let { block, error, onchange, ondescribed, target = 'mail' }: { block: Image; error: string | null; onchange: (b: Block) => void; ondescribed: () => void; target?: 'mail' | 'page' } = $props();
 
   let picking = $state(false);
   let medium = $state<MediumDetail | null>(null);
@@ -67,6 +67,8 @@
   {/if}
   {#if error && block.media}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
 
+  <!-- A page in the browser always loads its images by link; only a mail can carry them inside. -->
+  {#if target === 'mail'}
   <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
     <legend class="mb-1 text-sm font-medium">So kommt das Bild in die Mail</legend>
     <label class={choice}>
@@ -78,6 +80,7 @@
       <span class="text-sm"><span class="font-medium">In die Mail einbetten</span><br /><span class="text-xs text-muted-foreground">Meist sofort sichtbar, aber jede Mail wird um das Bild größer. Gut für kleine Bilder wie ein Logo; ab 300 KB warnt die Spam-Einschätzung.</span></span>
     </label>
   </fieldset>
+  {/if}
 
   <Feld id="image-link" titel="Link beim Antippen (freiwillig)" hinweis="Leer lassen, dann ist das Bild kein Link.">
     <Input id="image-link" type="url" inputmode="url" placeholder="https://" value={block.link ?? ''} oninput={(e) => set({ link: e.currentTarget.value })} />
