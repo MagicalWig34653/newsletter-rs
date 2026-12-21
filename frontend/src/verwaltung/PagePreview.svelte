@@ -82,8 +82,9 @@
       Absender und Ihren Farben.
     </p>
     <div class="preview-frame rounded-lg border bg-muted/40 p-2">
-      <div bind:clientWidth={room}>
-        <div class="mx-auto overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
+      <!-- Its width comes from the page, never from the frame inside, or the frame would hold its own room open. -->
+      <div class="[contain:inline-size]" bind:clientWidth={room}>
+        <div class="mx-auto max-w-full overflow-hidden" style:width="{frameWidth * scale}px" style:height="{height * scale}px">
           <iframe
             title="Vorschau der Seite"
             src={url}

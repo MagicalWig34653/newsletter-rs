@@ -80,7 +80,16 @@ async function shoot(p, name, { foreign = false, show = null } = {}) {
     // The editor column scrolls by itself: bring what the image is about into view.
     if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Mailpit's own page is not ours to check for overflow.
-    if (!foreign) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} overflows on ${device}`);
+    if (!foreign && !(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))) {
+      // Name what sticks out, so the failure says where to look.
+      const wide = await p.evaluate(() =>
+        [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+          .slice(-5)
+          .map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].slice(0, 4).join('.')} ${Math.round(e.getBoundingClientRect().right)}px`),
+      );
+      assert.fail(`${name} overflows on ${device}: ${wide.join(' | ')}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: mode === 'dunkel' ? 'dark' : 'light' });
