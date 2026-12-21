@@ -52,6 +52,7 @@
 - `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
+- `make signup-mail-images` – Bilder der Seite „Anmelde-Mails“ samt Zuständen und Mails (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
