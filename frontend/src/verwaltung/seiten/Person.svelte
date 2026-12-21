@@ -268,7 +268,7 @@
 
 <!-- The four areas of the page with sample values. -->
 {#snippet loading()}
-  <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+  <div class="grid items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_1fr]">
     {#each [['Profil', ['Name', 'E-Mail-Adresse', 'Angelegt', 'Letzte Anmeldung']], ['Anmeldung und Geräte', ['Anmeldung', 'Angemeldet']]] as const as [title, labels] (title)}
       <section class="min-w-0 rounded-xl border p-4">
         <h2 class="m-0 mb-2 text-base">{title}</h2>
@@ -350,7 +350,7 @@
     {/if}
 
     <!-- Four columns on a desktop window; where that is not enough, this area scrolls, not the page. -->
-    <div class="page-scroll grid content-start items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_0.85fr]">
+    <div class="page-scroll grid content-start items-start gap-3 lg:grid-cols-3 xl:grid-cols-[1fr_1fr_1fr_1fr]">
       <section class="min-w-0 rounded-xl border p-4" aria-label="Profil">
         <h2 class="m-0 mb-2 text-base">Profil</h2>
         <dl class="m-0 grid gap-2 text-sm">

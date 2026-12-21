@@ -214,12 +214,12 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "benutzer.kunde_hinzu",
         Area::People,
-        "Zu einem Newsletter hinzugefügt",
+        "Newsletter hinzugefügt",
     ),
     (
         "benutzer.kunde_entfernt",
         Area::People,
-        "Von einem Newsletter entfernt",
+        "Newsletter entfernt",
     ),
     ("benutzer.gruppen", Area::People, "Gruppen geändert"),
     (
