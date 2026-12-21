@@ -156,6 +156,13 @@
         onclick={() => (active = key)}
         oninput={() => (active = key)}
         onkeydown={(e) => {
+          // Escape closes the open suggestion list first; the dialog and the picked tags stay.
+          if (e.key === 'Escape' && active === key) {
+            e.preventDefault();
+            e.stopPropagation();
+            active = '';
+            return;
+          }
           if (e.key === 'Enter' && matches.length) {
             e.preventDefault();
             toggle(key, String(matches[0].id));

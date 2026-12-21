@@ -656,8 +656,9 @@ assert.ok(!(await p.locator('main').innerText()).includes('import-anna@example.t
 await nav(p, 'Empfänger');
 await p.getByLabel('Suche').fill('import-');
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
-// Leerzustand bietet den nächsten Schritt: Suche und Filter zurücksetzen.
-await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).click();
+// The empty state offers the next step: with only a search it is one button, no second one doing the same.
+assert.equal(await p.getByRole('button', { name: 'Suche und Filter zurücksetzen' }).count(), 0);
+await p.getByRole('button', { name: 'Suche entfernen' }).click();
 await p.getByText('Keine Empfänger für diese Auswahl.').waitFor({ state: 'detached' });
 assert.equal(await p.getByLabel('Suche').inputValue(), '', 'Suche geleert');
 await nav(p, 'Import');
