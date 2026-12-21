@@ -9,7 +9,8 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
-    let newsletter = json!({"type": "string", "description": "Name of the newsletter (see newsletters)"});
+    let newsletter =
+        json!({"type": "string", "description": "Name of the newsletter (see newsletters)"});
     let id = json!({"type": "integer", "description": "Id of the server (see mail_servers); or give name"});
     let name = json!({"type": "string", "description": "Label of the server"});
     vec![
@@ -17,7 +18,7 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "mail_servers",
             "title": "List mail servers",
             "description": "Every mail server of the installation, which one is the default of all and which one the \
-                            newsletter sends over. Who manages all customers also sees where each server connects to \
+                            newsletter sends over. Who manages all newsletters also sees where each server connects to \
                             and who it is assigned to.",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
