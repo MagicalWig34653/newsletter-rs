@@ -903,7 +903,7 @@ async fn cd_form_confirms_on_the_website_page() {
     let id = app.mail_id(&email, "Bitte bestätigen").await;
     let confirm = link_on(&app.mail_text(&id).await, &site.url);
     assert!(
-        confirm.starts_with(&format!("{}?action=preregister-confirm&token=", site.url)),
+        confirm.starts_with(&format!("{}?action=confirm&token=", site.url)),
         "{confirm}"
     );
 
