@@ -46,6 +46,10 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-audit
+      # Known advisories in Cargo.lock fail the build. RUSTSEC-2026-0459 (libsqlite3-sys) is only listed in the
+      # lock file: the SQLite driver is not compiled (`cargo tree -i libsqlite3-sys` is empty).
+      - run: cargo audit --ignore RUSTSEC-2026-0459
       - name: Oberfläche prüfen und bauen
         working-directory: frontend
         run: |
