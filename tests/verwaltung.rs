@@ -599,6 +599,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
@@ -965,6 +967,7 @@ async fn audit_zeilen(e: &Env) -> i64 {
 const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/vorschau",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
 ];
@@ -991,6 +994,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/tag-assignments/retry",
         "failed_confirmation_mails_are_listed_and_can_be_sent_again",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/versions/restore",
+        "earlier_versions_come_back_in_the_ui_and_for_the_assistant",
     ),
     (
         "/verwaltung/api/versaende/{id}/freigeben",

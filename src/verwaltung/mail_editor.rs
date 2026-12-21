@@ -26,11 +26,47 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(v) => v,
         Err(e) => return api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": e})),
     };
-    let accent = match a.o.store.fuer(s.mandant).kunde().await {
-        Ok(k) => k.farbe().to_string(),
-        Err(e) => return store_fehler("read newsletter", e),
+    match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .mail_context(&blocks, &a.o.public_url)
+        .await
+    {
+        Ok(ctx) => ok(rendered(&blocks, &ctx)),
+        Err(e) => store_fehler("read newsletter", e),
+    }
+}
+
+/// Blocks sent with a draft: HTML and text come from `mail_blocks` and replace what was sent; returns the blocks to
+/// store next to them and whether the text is the person's own. Without blocks HTML and text stay as sent.
+pub(super) async fn apply_blocks(
+    st: &crate::store::Store,
+    public_url: &str,
+    blocks: Option<&Value>,
+    text: &mut String,
+    html: &mut Option<String>,
+    text_manual: bool,
+) -> Result<(Option<String>, bool), Response> {
+    let Some(value) = blocks.filter(|v| !v.is_null()) else {
+        return Ok((None, true));
     };
-    ok(rendered(&blocks, &Context::new(&accent)))
+    let invalid = |e: String| {
+        api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": e, "feld": "blocks"}),
+        )
+    };
+    let list: Vec<Block> = serde_json::from_value(value.clone())
+        .map_err(|e| invalid(format!("Die Bausteine sind nicht lesbar: {e}")))?;
+    let ctx = st
+        .mail_context(&list, public_url)
+        .await
+        .map_err(|e| store_fehler("read newsletter", e))?;
+    let c = mail_blocks::content(Some(value), text, None, text_manual, &ctx).map_err(invalid)?;
+    *text = c.text;
+    *html = c.html;
+    Ok((c.blocks, c.text_manual))
 }
 
 /// The answer of `render`; also used by the assistant's `draft_read`.
@@ -38,11 +74,25 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     let broken = blocks
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
+    // The editor shows each block in the page: an embedded image loads by its link there.
     let parts: Vec<String> = blocks
         .iter()
         .map(
             |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => mail_blocks::render_part(b, ctx),
+                Ok(()) => match b {
+                    Block::Image {
+                        media, link, align, ..
+                    } => mail_blocks::render_part(
+                        &Block::Image {
+                            media: *media,
+                            embed: false,
+                            link: link.clone(),
+                            align: *align,
+                        },
+                        ctx,
+                    ),
+                    _ => mail_blocks::render_part(b, ctx),
+                },
                 Err(_) => String::new(),
             },
         )
