@@ -16,7 +16,7 @@ async fn contact_delete_over_http_one_and_several_with_block() {
     let three = unique("delthree");
     let stays = unique("delstays");
     for email in [&one, &two, &three, &stays] {
-        app.subscribe(email).await;
+        app.kontakt(email, "subscribed").await;
     }
     let id = |email: &String| {
         let app = &app;
@@ -104,7 +104,7 @@ async fn contact_delete_over_http_one_and_several_with_block() {
 async fn contact_delete_needs_its_own_right() {
     let app = start().await;
     let email = unique("delright");
-    app.subscribe(&email).await;
+    app.kontakt(&email, "subscribed").await;
     let id = app.contact(&email).await.id;
     // "Adresspflege" may add, change and unsubscribe, but not delete.
     let w = app.verwalter(&["Adresspflege"]).await;
@@ -131,8 +131,8 @@ async fn contact_delete_by_the_assistant_waits_for_confirmation() {
     let app = start().await;
     let a = unique("mcpdela");
     let b = unique("mcpdelb");
-    app.subscribe(&a).await;
-    app.subscribe(&b).await;
+    app.kontakt(&a, "subscribed").await;
+    app.kontakt(&b, "subscribed").await;
     let id_a = app.contact(&a).await.id;
     let mut mcp = app.mcp(&[]);
 

@@ -306,7 +306,7 @@ pub async fn delete_contacts(
     d.missing = ids.len() - found.len();
     for c in found {
         if let crate::rechte::Umfang::Auswahl(mine) = req.scope {
-            // nl-frei: counts the newsletters outside the scope (`Umfang`)
+            // nl-frei: counts the newsletters outside the scope of `kontakte.loeschen`
             let others: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM abos WHERE contact_id = ? AND newsletter_id NOT IN ({})",
                 mine.iter()
@@ -322,7 +322,7 @@ pub async fn delete_contacts(
                 continue;
             }
         }
-        // nl-frei: the recipient passed the scope above
+        // nl-frei: the recipient passed the scope of `kontakte.loeschen` above
         let sending: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM deliveries WHERE contact_id = ? AND status = 'sending'",
         )
@@ -339,7 +339,7 @@ pub async fn delete_contacts(
         return Ok(d);
     }
     for c in &d.deleted {
-        // nl-frei: the recipients passed the scope above
+        // nl-frei: the recipients passed the scope of `kontakte.loeschen` above
         each(
             &mut tx,
             &[
@@ -359,7 +359,7 @@ pub async fn delete_contacts(
         .execute(&mut *tx)
         .await?;
         // Takes subscriptions, tags, groups, history, proofs and waiting mails with it (cascade).
-        // nl-frei: the recipients passed the scope above
+        // nl-frei: the recipients passed the scope of `kontakte.loeschen` above
         each(&mut tx, &["DELETE FROM contacts WHERE id = ?"], c.id).await?;
         if req.block {
             d.blocked += sqlx::query(
