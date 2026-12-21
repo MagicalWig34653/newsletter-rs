@@ -297,7 +297,7 @@
     {/if}
   </div>
   {#if d.empfaenger.length === 0}
-    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div data-testid="no-hits" class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
       <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
       {#if values.tags_all?.includes(',')}
