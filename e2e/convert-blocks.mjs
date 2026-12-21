@@ -150,6 +150,12 @@ const id = Number(new URL(p.url()).pathname.split('/').pop());
 await saved();
 const hint = p.getByTestId('convert-hint');
 await hint.waitFor();
+// The hint sits in „Text ändern“, where pasted mails open; „HTML“ does not repeat it.
+assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', 'a pasted mail opens in „Text ändern“');
+await mode('HTML').click();
+assert.equal(await hint.count(), 0, 'no second hint under „HTML“');
+await mode('Text ändern').click();
+await hint.waitFor();
 await image('hinweis', { focus: hint });
 
 // ---------------------------------------------------------------- Before and after; cancel changes nothing
@@ -321,6 +327,7 @@ await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Zwei Spalten');
 await mode('HTML').click();
 await p.locator('#mail-html').fill('<table><tr><td>Links: Sprechzeiten</td><td>Rechts: Anfahrt</td></tr></table>');
+await mode('Text ändern').click();
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
 await dialog.getByText(/keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu erkennen/).waitFor();
 assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take');
