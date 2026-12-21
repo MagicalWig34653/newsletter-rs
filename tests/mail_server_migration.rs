@@ -1,6 +1,6 @@
-//! Migration 0046 (card 9BF35111): every mail server belongs to the installation, exactly one is the default, a
+//! Migration 0049 (card 9BF35111): every mail server belongs to the installation, exactly one is the default, a
 //! customer that sent over another server keeps it as its assignment. Nothing may send differently afterwards.
-//! Real MariaDB (`TEST_DATABASE_URL`), database at migration 0045 with invented data.
+//! Real MariaDB (`TEST_DATABASE_URL`), database at migration 0048 with invented data.
 
 use newsletter::store::{Store, testdb};
 use sqlx::mysql::MySqlPoolOptions;
@@ -36,9 +36,9 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
         .await
         .unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(45, &pool)
+        .run_to(48, &pool)
         .await
-        .expect("migrations up to 0045");
+        .expect("migrations up to 0048");
     sqlx::raw_sql(sqlx::AssertSqlSafe(BEFORE.to_string()))
         .execute(&pool)
         .await

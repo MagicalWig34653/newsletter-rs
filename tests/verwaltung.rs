@@ -44,6 +44,12 @@ struct Resp {
 }
 
 impl Resp {
+    /// The answer must be a success; gives the JSON body.
+    fn ok(&self) -> Value {
+        assert_eq!(self.status, StatusCode::OK, "{}", self.body);
+        self.json()
+    }
+
     fn json(&self) -> Value {
         serde_json::from_str(&self.body)
             .unwrap_or_else(|e| panic!("kein JSON ({e}): {}", self.body))
@@ -510,7 +516,19 @@ async fn jede_route_genau_ein_recht() {
     let weg2 = e.st.way_create(&neuer_weg("Formular 2")).await.unwrap();
     let group = e.st.create_contact_group("Matrix").await.unwrap();
     let group2 = e.st.create_contact_group("Remove").await.unwrap();
-    let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k2]});
+    // A confirmed person: only she can be assigned the tag without asking.
+    let k3 = e.kontakt("zuordnen@example.test").await;
+    sqlx::query("UPDATE contacts SET status = 'subscribed', confirmed_at = signup_at WHERE id = ?")
+        .bind(k3)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    // A former address of the customer, so that removing it has something to remove.
+    sqlx::query("INSERT INTO customer_hosts (host, mandant_id) VALUES ('alt.example.test', 1)")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k3]});
     // A 1×1 PNG, and two media: one to change, one to delete.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let mut media = vec![];
@@ -578,7 +596,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/media/{id}/replace", medium, "versand.bearbeiten", json!({"data": PIXEL}), OK),
         ("POST", "/verwaltung/api/media/{id}/restore", medium, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/media/{id}/delete", medium2, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": false, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
+        ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": true, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
         ("GET", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "gruppen": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/sperren", ziel, "benutzer.verwalten", leer.clone(), OK),
@@ -604,7 +622,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
-        ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), StatusCode::NOT_FOUND),
+        ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
         ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
@@ -657,6 +675,7 @@ async fn jede_route_genau_ein_recht() {
     }
 
     let mut falsch = vec![];
+    let mut ohne_zeile: Vec<String> = vec![];
     for (i, (m, p, id, recht, body, soll)) in routen.into_iter().enumerate() {
         let pfad = p.replace("{id}", &id.to_string());
         let andere: Vec<&str> = RECHTE
@@ -684,6 +703,7 @@ async fn jede_route_genau_ein_recht() {
             json!({key: "recht", "recht": recht}),
             "{m} {pfad}"
         );
+        let vorher = audit_zeilen(&e).await;
         let b = ruf(Some(nur), m, pfad.clone(), body).await;
         if b.status != soll {
             falsch.push(format!(
@@ -691,9 +711,214 @@ async fn jede_route_genau_ein_recht() {
                 b.status, b.body
             ));
         }
+        // Audit rule: a changing route writes exactly one row, a route that changes nothing none.
+        if m == "POST" {
+            let zeilen = audit_zeilen(&e).await - vorher;
+            let soll_zeilen = if OHNE_AENDERUNG_HIER.iter().any(|(r, _)| *r == p) {
+                0
+            } else if b.status != StatusCode::OK {
+                ohne_zeile.push(format!(
+                    "{m} {p}: Status {}, steht nicht in OHNE_AENDERUNG_HIER",
+                    b.status
+                ));
+                0
+            } else if NICHTS_GEAENDERT.contains(&p) {
+                0
+            } else {
+                1
+            };
+            if zeilen != soll_zeilen {
+                ohne_zeile.push(format!("{m} {p}: {zeilen} Zeilen statt {soll_zeilen}"));
+            }
+        }
     }
     assert!(falsch.is_empty(), "{}", falsch.join("\n"));
+    assert!(
+        ohne_zeile.is_empty(),
+        "Protokollzeilen je Route:\n{}",
+        ohne_zeile.join("\n")
+    );
+    // The tests named for the routes that cannot change anything here exist.
+    let tests: String = [
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/e2e_teile"),
+    ]
+    .iter()
+    .flat_map(|dir| std::fs::read_dir(dir).unwrap())
+    .filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok())
+    .collect();
+    for (route, test) in OHNE_AENDERUNG_HIER {
+        assert!(
+            tests.contains(&format!("async fn {test}(")),
+            "{route}: Test {test} fehlt"
+        );
+    }
 }
+
+/// Rows written since `seit` (id of the last row before), as (action, details).
+async fn zeilen_seit(e: &Env, seit: i64) -> Vec<(String, String)> {
+    sqlx::query_as("SELECT action, details FROM audit_log WHERE id > ? ORDER BY id")
+        .bind(seit)
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap()
+}
+
+async fn letzte_zeile(e: &Env) -> i64 {
+    sqlx::query_scalar("SELECT CAST(COALESCE(MAX(id), 0) AS SIGNED) FROM audit_log")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+/// Exactly one row with this action since `seit`; returns its details.
+async fn eine_zeile(e: &Env, seit: i64, action: &str, was: &str) -> String {
+    let z = zeilen_seit(e, seit).await;
+    assert_eq!(z.len(), 1, "{was}: {z:?}");
+    assert_eq!(z[0].0, action, "{was}: {z:?}");
+    z[0].1.clone()
+}
+
+/// Audit rule for the routes of the own account, the login and the operator: each action of a person writes exactly one
+/// row, logins with the device and never with an address of the network.
+#[tokio::test]
+async fn login_and_account_routes_write_one_row_each() {
+    let e = env().await;
+    let (_, _, mut g) = e.verwalter_mit_geraet().await;
+    // Passkey login
+    let seit = letzte_zeile(&e).await;
+    let w = e.anmelden_von(&mut g, MAC).await;
+    let d = eine_zeile(&e, seit, "anmeldung.erfolg", "login").await;
+    assert_eq!(d, "Gerät: Mac");
+    // Failed logins of a known person: with the device, never the address
+    let seit = letzte_zeile(&e).await;
+    let r = e.falsch_anmelden(&mut g).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    let d = eine_zeile(&e, seit, "anmeldung.fehlgeschlagen", "bad passkey").await;
+    assert_eq!(d, "Passkey");
+    let seit = letzte_zeile(&e).await;
+    let r = e
+        .post(
+            None,
+            "/verwaltung/api/anmelden/passwort",
+            json!({"email": "chef@example.test", "passwort": "falsch"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    let d = eine_zeile(&e, seit, "anmeldung.fehlgeschlagen", "bad password").await;
+    assert_eq!(d, "Passwort");
+    // An unknown address belongs to no person and no customer: nothing to write
+    let seit = letzte_zeile(&e).await;
+    let r = e
+        .post(
+            None,
+            "/verwaltung/api/anmelden/passwort",
+            json!({"email": "niemand@example.test", "passwort": "falsch"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    assert!(zeilen_seit(&e, seit).await.is_empty());
+    // Own account
+    let seit = letzte_zeile(&e).await;
+    e.post(
+        Some(&w),
+        "/verwaltung/api/konto/name",
+        json!({"name": "Clara Chef"}),
+    )
+    .await
+    .ok();
+    eine_zeile(&e, seit, "konto.name", "name").await;
+    // Sessions: a second device, end it, a third, end all others
+    e.anmelden_von(&mut g, IPHONE).await;
+    let l = e
+        .get(Some(&w), "/verwaltung/api/konto/sitzungen")
+        .await
+        .json();
+    let fremd = l["sitzungen"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["geraet"] == "iPhone")
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let seit = letzte_zeile(&e).await;
+    e.post(
+        Some(&w),
+        &format!("/verwaltung/api/konto/sitzungen/{fremd}/abmelden"),
+        json!({}),
+    )
+    .await
+    .ok();
+    eine_zeile(&e, seit, "anmeldung.sitzung_beendet", "end one session").await;
+    e.anmelden_von(&mut g, IPHONE).await;
+    let seit = letzte_zeile(&e).await;
+    e.post(
+        Some(&w),
+        "/verwaltung/api/konto/sitzungen/andere-abmelden",
+        json!({}),
+    )
+    .await
+    .ok();
+    eine_zeile(&e, seit, "anmeldung.andere_beendet", "end the others").await;
+    // Logout
+    let seit = letzte_zeile(&e).await;
+    e.post(Some(&w), "/verwaltung/api/abmelden", json!({}))
+        .await
+        .ok();
+    eine_zeile(&e, seit, "anmeldung.abgemeldet", "logout").await;
+    // Never an address of the network in the log, also not through the interface
+    let alle: Vec<String> = sqlx::query_scalar("SELECT details FROM audit_log")
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+    assert!(
+        alle.iter().all(|d| !d.contains("192.0.2.")),
+        "address in the log: {alle:?}"
+    );
+}
+
+async fn audit_zeilen(e: &Env) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM audit_log")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+/// POST routes that only look: preview, dry run. They write no audit row.
+const NICHTS_GEAENDERT: &[&str] = &[
+    "/verwaltung/api/versaende/vorschau",
+    "/verwaltung/api/tag-assignments/preview",
+];
+
+/// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
+/// test runs them with a real change and counts the row.
+const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/people/{id}/setup-link",
+        "access_person_without_mail_gets_a_link_to_hand_over",
+    ),
+    (
+        "/verwaltung/api/ways/{id}/publish",
+        "optin_way_snippet_signup_sets_tag_after_confirmation",
+    ),
+    (
+        "/verwaltung/api/tag-assignments/retry",
+        "failed_confirmation_mails_are_listed_and_can_be_sent_again",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/freigeben",
+        "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/anhalten",
+        "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
+    ),
+    (
+        "/verwaltung/api/versaende/{id}/fortsetzen",
+        "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
+    ),
+];
 
 #[tokio::test]
 async fn csrf_schutz_aendert_nichts() {

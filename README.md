@@ -364,7 +364,7 @@ Werkzeuge:
 | `newsletter_liste` | die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Zahlen – für ein neues Gespräch ohne Nummer |
 | `import_mailchimp` | ohne `ausfuehren_code` Probelauf mit Bericht und Code; mit dem Code des Probelaufs wird gespeichert |
 | `media_upload` | Bild aus dem Chat über den Download-Link des Anhangs in „Medien“ ablegen; liefert Link und ein fertiges `<img>` für `entwurf_speichern`. `foto_uebernehmen` ist der alte Name dafür |
-| `media_list` / `media_get` | Bilder mit Link, Größe, Beschreibung und belegtem Speicher; je Bild die Newsletter, die es zeigen |
+| `media_list` / `media_get` | Bilder mit Link, Größe, Beschreibung, Abrufen und belegtem Speicher; je Bild die Newsletter, die es zeigen |
 | `media_update` | Beschreibung eines Bildes ändern |
 | `media_replace` / `media_restore_previous` | Datei austauschen (der Link bleibt; bei verschickten Mails nur mit `confirm`) und die frühere Fassung 30 Tage lang zurückholen |
 | `media_delete` | Bild löschen; bei verwendeten Bildern nur mit `confirm` |
