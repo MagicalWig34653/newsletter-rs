@@ -2167,6 +2167,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
   „Muss alle haben“.
 
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).
+
 ## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
 
 - **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
