@@ -223,10 +223,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/empfaenger/{id}/adresse",
             post(empfaenger_adresse),
         )
-        .route(
-            "/verwaltung/api/empfaenger/{id}/notiz",
-            post(empfaenger_notiz),
-        )
+        .route("/verwaltung/api/empfaenger/{id}/note", post(recipient_note))
         .route(
             "/verwaltung/api/versaende",
             get(versand_liste).post(versand_anlegen),
@@ -2461,7 +2458,7 @@ async fn empfaenger_daten(
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
             "ohne_bestaetigung": r.get::<bool, _>(14),
-            "notiz": r.get::<String, _>(15),
+            "note": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
@@ -2916,32 +2913,27 @@ async fn empfaenger_adresse(
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct NotizBody {
-    notiz: String,
+struct NoteBody {
+    note: String,
 }
 
 /// Saves the note of an address; an empty note removes it.
-async fn empfaenger_notiz(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
+async fn recipient_note(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kontakte.aendern"));
     if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
         return r;
     }
-    let b: NotizBody = koerper!(body);
-    if b.notiz.chars().count() > crate::entries::NOTE_MAX_CHARS {
+    let b: NoteBody = koerper!(body);
+    if b.note.chars().count() > crate::entries::NOTE_MAX_CHARS {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Die Notiz ist zu lang (höchstens 2000 Zeichen).",
         );
     }
-    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.notiz).await {
-        return store_fehler("Notiz speichern", e);
+    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.note).await {
+        return store_fehler("Save note", e);
     }
-    log(&a, &s, "kontakt.notiz", ("contact", Some(id)), "").await;
+    log(&a, &s, "contact.note", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "gespeichert"}))
 }
 

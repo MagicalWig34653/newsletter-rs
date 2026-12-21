@@ -9,8 +9,9 @@ direkt im Mail-Programm.
 - **Formulare (Opt-in-Wege)** je Newsletter unter „Formulare“: Name, Tag, Anbindung (PHP-SDK oder eigene Domain), eigene
   Wahl der Bestätigungs-Mail und optional Cloudflare Turnstile. Der Code-Dialog zeigt den passenden Ausschnitt samt
   Einbauort. Im Test lässt das Formular nur die festgelegte Testadresse zu. Nach dem erfolgreichen Test genügt
-  „Für alle freischalten“. Der Eintrag setzt nur den gewählten Tag. Betreff und Text der Mail sind je Newsletter beim Tag
-  hinterlegt und direkt aus dem Formular erreichbar.
+  „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
+  Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
+  setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
   direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
