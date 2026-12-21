@@ -674,7 +674,7 @@ impl Server {
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
             "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             "optin_way_link_address" => s.optin_way_link_address(args, &z, user).await,
-            "signup_mails" => s.signup_mails(&u).await,
+            "signup_mails" => s.signup_mails(args, &u).await,
             "signup_mail_read" => s.signup_mail_read(args, &u).await,
             "signup_mail_save" => s.signup_mail_save(args, &u, user).await,
             "signup_mail_test" => s.signup_mail_test(args, &u, user).await,
