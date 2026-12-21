@@ -22,7 +22,8 @@
   // Claude (KI-Hilfe im Mail-Editor): the key is only ever written here, never shown again.
   let claudeKey = $state('');
   let claudeModel = $state('');
-  let claudeLimit = $state('');
+  // A number input binds a number once typed in, so compare as text.
+  let claudeLimit = $state<string | number>('');
   let askRemove = $state(false);
   const modelNames: Record<string, string> = {
     'claude-sonnet-5-5': 'Claude Sonnet 5.5 (schnell und günstig)',
@@ -30,7 +31,7 @@
   };
 
   const installChanged = $derived(!!d && (assistent !== d.assistent_http || internRelay !== d.interne_mailserver || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
-  const claudeChanged = $derived(!!d && (claudeKey.trim() !== '' || claudeModel !== d.claude.model || claudeLimit.trim() !== String(d.claude.daily_limit)));
+  const claudeChanged = $derived(!!d && (claudeKey.trim() !== '' || claudeModel !== d.claude.model || String(claudeLimit).trim() !== String(d.claude.daily_limit)));
   const geaendert = $derived(installChanged || claudeChanged);
 
   function uebernehmen(daten: Daten) {
@@ -74,7 +75,7 @@
     if (installChanged) Object.assign(body, { assistent_http: assistent, interne_mailserver: internRelay, foto_quellen: quellen.trim(), proxys: proxys.trim() });
     if (claudeKey.trim() !== '') body.claude_key = claudeKey.trim();
     if (claudeModel !== d.claude.model) body.claude_model = claudeModel;
-    if (claudeLimit.trim() !== String(d.claude.daily_limit)) body.claude_daily_limit = Number(claudeLimit.trim());
+    if (String(claudeLimit).trim() !== String(d.claude.daily_limit)) body.claude_daily_limit = Number(String(claudeLimit).trim());
     const r = await anfrage<Daten>('POST', 'installation', body);
     laeuft = false;
     if (r.status === 200) {

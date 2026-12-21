@@ -137,6 +137,7 @@ await canvas.getByText('Alte Überschrift').first().waitFor();
 assert.equal(await canvas.getByText('Wir laden Sie zum Sommerfest ein').count(), 0, 'discarded: nothing changed');
 
 await open().click();
+await action('Mail neu schreiben').click();
 await dialog.getByLabel('Was soll in der Mail stehen?').fill('Einladung zum Sommerfest');
 await queue(result(JSON.stringify(generated)));
 await dialog.getByTestId('ai-ask').click();

@@ -59,6 +59,8 @@
   let action = $state<Action>('generate');
   let style = $state<Style>('rewrite');
   let instruction = $state('');
+  /** The optional wish for "Text überarbeiten"; the description of a new mail is a different field. */
+  let wish = $state('');
   let useCurrent = $state(false);
   let step = $state<'form' | 'waiting' | 'result'>('form');
   let error = $state<string | null>(null);
@@ -113,7 +115,7 @@
       body.style = style;
       body.input = source.text;
       body.format = source.kind === 'block' ? 'text' : 'html';
-      body.instruction = instruction;
+      body.instruction = wish;
     } else if (action === 'repair') {
       body.html = html;
     }
@@ -264,7 +266,7 @@
             </fieldset>
             <div class="flex flex-col gap-1.5">
               <label for="ai-wish" class="text-sm font-medium">Wunsch (freiwillig)</label>
-              <input id="ai-wish" maxlength="400" class="h-10 w-full min-w-0 rounded-lg border bg-background px-3 text-sm" placeholder="z. B. freundlicher, ohne Fachwörter" bind:value={instruction} />
+              <input id="ai-wish" maxlength="400" class="h-10 w-full min-w-0 rounded-lg border bg-background px-3 text-sm" placeholder="z. B. freundlicher, ohne Fachwörter" bind:value={wish} />
             </div>
           {:else}
             <Meldung art="info">
