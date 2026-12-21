@@ -99,7 +99,7 @@ const ROUTES = [
   ['import', 'import'],
   ['people', 'personen'],
   ['groups', 'personen/gruppen'],
-  ['log', 'personen/protokoll'],
+  ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
   ['customers', 'kunden'],
@@ -170,19 +170,32 @@ if (!LAYOUT_REPORT_ONLY) {
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
-    const preview = p.getByRole('region', { name: 'Vorschau' });
-    await onScreen(preview, `preview ${at}`);
-    await onScreen(preview.locator('iframe'), `mail view ${at}`);
-    const mailHeight = (await preview.locator('iframe').boundingBox()).height;
-    assert.ok(mailHeight >= 250, `mail view only ${mailHeight} px high ${at}`);
+    // The mail is edited where it is seen (card 7B5355B7): the canvas takes the room the preview and text field had.
+    await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
+    await onScreen(p.getByRole('heading', { name: 'Bausteine', exact: true }), `block palette ${at}`);
+    const canvas = await p.getByTestId('mail-canvas').boundingBox();
+    const shown = Math.min(canvas.y + canvas.height, size.height) - canvas.y;
+    const wanted = size.height >= 900 ? 298 : 260;
+    assert.ok(shown >= wanted, `mail canvas only ${shown} px in view ${at}, wanted ${wanted}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    const textHeight = (await p.getByLabel('Text', { exact: true }).boundingBox()).height;
-    assert.ok(textHeight >= 120, `text field only ${textHeight} px high ${at}`);
-    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // reachable below the text field
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+    // Who gets it is said in the column; the tags to choose from open on request, without the page scrolling.
+    const send = p.getByRole('region', { name: 'Versand', exact: true });
+    await onScreen(send.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
+    const tag = send.getByRole('checkbox', { name: /Sommerfest/ });
+    assert.equal(await tag.isVisible(), false, `tag choice open before it was asked for ${at}`);
+    await send.getByRole('button', { name: 'Ändern', exact: true }).click();
+    await onScreen(send.getByRole('button', { name: 'Fertig', exact: true }), `close the tag choice ${at}`);
+    await tag.scrollIntoViewIfNeeded();
+    await onScreen(tag, `tag to choose ${at}`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls with the tag choice open ${at}`);
+    await send.getByRole('button', { name: 'Fertig', exact: true }).click();
+    await tag.waitFor({ state: 'hidden' });
+    // Test mail, code and release stay in view with the tag choice closed again.
+    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
   }
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
@@ -193,6 +206,76 @@ if (!LAYOUT_REPORT_ONLY) {
   await onScreen(last.getByRole('link').first(), 'last recipient after scrolling the list');
   assert.equal(await p.evaluate(() => window.scrollY), 0, 'the page scrolled instead of the list');
   await onScreen(p.getByRole('button', { name: 'Empfänger hinzufügen' }), 'action of the recipient list');
+
+  // ---------------------------------------------------------------- The sidebar collapses to icons (card 9C68877E)
+  const sidebar = p.getByRole('complementary', { name: 'Seitenleiste' });
+  const widthOf = async (locator) => Math.round((await locator.boundingBox()).width);
+  const sidebarIs = (wanted) => p.waitForFunction((w) => Math.round(document.querySelector('#leiste').getBoundingClientRect().width) === w, wanted, { timeout: 5000 })
+    .catch(async () => assert.fail(`sidebar is ${await widthOf(sidebar)} px wide, wanted ${wanted}`));
+  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await settle();
+  await sidebarIs(256);
+  await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+  await sidebarIs(64);
+  // Only icons, but every entry keeps its name and says it in a tooltip, with the mouse and with the keyboard.
+  const entry = sidebar.getByRole('link', { name: 'Empfänger', exact: true });
+  assert.ok((await widthOf(entry)) <= 48, 'collapsed entry is wider than the icon strip');
+  await entry.hover();
+  await p.getByRole('tooltip').filter({ hasText: 'Empfänger' }).waitFor();
+  await p.mouse.move(600, 400);
+  await p.getByRole('tooltip').waitFor({ state: 'hidden' });
+  await sidebar.getByRole('link', { name: 'Tags', exact: true }).focus();
+  await p.keyboard.press('Shift+Tab');
+  await p.getByRole('tooltip').filter({ hasText: 'Empfänger' }).waitFor();
+  // Which customer is open stays visible; changing it opens the sidebar at the choice.
+  await onScreen(p.getByRole('banner').getByText('Standard'), 'active customer with the sidebar collapsed');
+  // Remembered across a reload.
+  await p.reload();
+  await settle();
+  await sidebarIs(64);
+  await sidebar.getByRole('button', { name: /^Kunde wechseln/ }).click();
+  await sidebarIs(256);
+  await p.waitForFunction(() => document.activeElement === document.querySelector('#leiste select'), null, { timeout: 5000 });
+  // Keyboard shortcut, both ways.
+  await p.locator('main').focus();
+  await p.keyboard.press('ControlOrMeta+b');
+  await sidebarIs(64);
+  await p.keyboard.press('ControlOrMeta+b');
+  await sidebarIs(256);
+  await p.keyboard.press('ControlOrMeta+b');
+  await sidebarIs(64);
+  // The single draft takes the whole width, also on a large screen; the page still does not scroll.
+  for (const size of [{ width: 1920, height: 1080 }, ...SIZES]) {
+    await p.setViewportSize(size);
+    await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    await settle();
+    for (const sidebarWidth of [64, 256]) {
+      await sidebarIs(sidebarWidth);
+      const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
+      assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
+      await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+      await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
+      await p.keyboard.press('ControlOrMeta+b');
+    }
+  }
+  await sidebarIs(64);
+  // On the phone nothing changes: the menu opens as a drawer with names, whatever was remembered for the laptop.
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await settle();
+  assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
+  await p.getByRole('button', { name: 'Navigation öffnen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0, null, { timeout: 5000 }); // slid in
+  await sidebarIs(256);
+  await onScreen(sidebar.getByText('Empfänger', { exact: true }), 'entry name in the phone drawer');
+  await onScreen(sidebar.getByLabel('Kunde'), 'customer choice in the phone drawer');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize(SIZES[1]);
+  await p.goto(`${BASE}/verwaltung/`);
+  await settle();
+  await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
+  await sidebarIs(256);
 }
 
 assert.deepEqual(errors, [], 'console errors');

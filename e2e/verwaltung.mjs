@@ -718,19 +718,21 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
-await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 // HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
+// The preview stands beside the HTML of the mail editor (card 7B5355B7).
+const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+await art('HTML').click();
 // Nur Text: die Vorschau beginnt auf „Text“; unter „HTML“ steht der Hinweis.
 await vorschau.locator('pre').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
-await p.getByText('HTML-Fassung (freiwillig)').click();
-await p.getByLabel('HTML', { exact: true }).fill(
+await p.getByLabel('HTML der Mail', { exact: true }).fill(
   '<html><head><style>h1{color:#0054a3}</style></head><body><h1>Sommerfest der Beispielpraxis</h1>' +
     '<script>document.body.setAttribute("data-gelaufen","ja")</script><a href="https://example.test/ziel">Zum Fest</a></body></html>');
 const rahmen = vorschau.locator('iframe[title="Vorschau der Mail (HTML)"]');
@@ -749,7 +751,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
 {
   const groesse = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true }).click(); // unter 1280 px schaltet man um
+  await art('Vorschau').click(); // unter 1280 px schaltet man um
   await vorschau.getByRole('button', { name: 'Handy' }).click();
   const handyBreit = (await rahmen.boundingBox()).width;
   await vorschau.getByRole('button', { name: 'Rechner' }).click();
@@ -758,6 +760,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
   assert.ok(rechnerBreit >= 700, `Rechner-Ansicht auf dem Handy nicht breit (${rechnerBreit})`);
   await vorschau.getByText('Seitlich wischen zeigt den Rest').waitFor();
   await p.setViewportSize(groesse);
+  await art('HTML').click();
 }
 await vorschau.getByRole('button', { name: 'Text' }).click();
 await vorschau.getByText('Vom Newsletter abmelden:').waitFor();
@@ -771,7 +774,7 @@ const vorschauWeg = async (r) => {
 };
 abbruchErwartet = true;
 await p.route('**/verwaltung/api/versaende/vorschau', vorschauWeg);
-await p.getByLabel('HTML', { exact: true }).fill('<p>Nur ein Absatz</p>');
+await p.getByLabel('HTML der Mail', { exact: true }).fill('<p>Nur ein Absatz</p>');
 await vorschau.getByRole('alert').waitFor();
 await vorschau.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
 assert.equal(await rahmen.count(), 0, 'nach einem Fehler steht noch die alte Vorschau');
@@ -786,7 +789,7 @@ await inhalt.getByText('Nur ein Absatz').waitFor();
 assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
 await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
 // Wieder leer lassen, damit der Ablauf unten wie bisher nur mit Text läuft.
-await p.getByLabel('HTML', { exact: true }).fill('');
+await p.getByLabel('HTML der Mail', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
@@ -891,7 +894,7 @@ await ohneKontaktLinks(p);
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
-    ['/personen/protokoll', 'protokoll', 'Personen & Rechte', 'liste'],
+    ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/kunden', 'mandanten', 'Kunden', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
@@ -998,9 +1001,9 @@ await ohneKontaktLinks(p);
     await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
     await h1(p, 'Neuer Entwurf');
     await p.getByLabel('Betreff').fill(`Sprung ${tag}`);
-    await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
-    await p.getByText('HTML-Fassung (freiwillig)').click();
-    await p.getByLabel('HTML', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
+    await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
+    await art('HTML').click();
+    await p.getByLabel('HTML der Mail', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
     await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
     await h1(p, `Sprung ${tag}`);
     const htmlVersandNr = p.url().match(/drafts\/(\d+)/)[1];
@@ -1101,7 +1104,7 @@ await ohneKontaktLinks(p);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
   await erneut('/personen/gruppen', 'gruppen');
-  await erneut('/personen/protokoll', 'protokoll');
+  await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
   await erneut('/kunden', 'mandanten');
@@ -1145,7 +1148,7 @@ await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 await p.getByText('Du', { exact: true }).waitFor();
 const pflege = `verw-pflege-${tag}@example.test`;
-await p.getByRole('button', { name: 'Person einladen' }).click();
+await p.getByRole('button', { name: 'Person anlegen' }).click();
 const dlg = p.getByRole('dialog');
 await dlg.getByLabel('Name').fill('Paula Pflege');
 await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
@@ -1153,10 +1156,10 @@ await dlg.getByLabel('E-Mail-Adresse').fill(pflege);
 bestaetigungAltern();
 await pGeraet.weg();
 pGeraet = await geraet(p, chefPasskey);
-const einladen = p.getByRole('button', { name: 'Einladen', exact: true });
+const einladen = p.getByRole('button', { name: 'Anlegen und einladen', exact: true });
 const nachfrage = p.getByRole('dialog', { name: 'Bitte bestätigen Sie, dass Sie es sind' });
 await einladen.click();
-await nachfrage.getByText('Sie laden eine Person ein.', { exact: false }).waitFor();
+await nachfrage.getByText('Sie legen eine Person an.', { exact: false }).waitFor();
 await nachfrage.getByText('Die Bestätigung gilt 5 Minuten', { exact: false }).waitFor();
 // Abbrechen: nichts gespeichert, die Eingaben bleiben stehen.
 await nachfrage.getByRole('button', { name: 'Abbrechen' }).click();
@@ -1166,7 +1169,7 @@ await einladen.click();
 await nachfrage.getByRole('button', { name: 'Mit Passkey bestätigen' }).click();
 await p.getByText('Paula Pflege ist angelegt').waitFor();
 chefPasskey = await pGeraet.schluessel();
-await p.getByText('Einladung offen').waitFor();
+await p.getByText('noch nicht eingerichtet').waitFor();
 const einladung = await mail(pflege, 'Zugang');
 assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
 const pp = await neueSeite();
@@ -1175,7 +1178,7 @@ await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'));
 await h1(pp, 'Übersicht');
 await p.reload();
 await h1(p, 'Personen & Rechte');
-assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledigt');
+assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung erledigt');
 
 // Rückfrage vor jeder Mail (Karte C7D02F07): erst die Angaben zur Mail, bis „Ja“ nichts angelegt oder verschickt,
 // danach genau eine Mail, auch bei Doppelklick. Hier zeigt die Seite die Rückfrage (sonst beantwortet mailJa sie).
@@ -1188,13 +1191,13 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   mailFrage.zeigen = true;
   const rueckfrage = p.getByTestId('mail-rueckfrage');
   const rita = `verw-rueckfrage-${tag}@example.test`;
-  await p.getByRole('button', { name: 'Person einladen' }).click();
-  const formular = p.getByRole('dialog', { name: /einladen/ });
+  await p.getByRole('button', { name: 'Person anlegen' }).click();
+  const formular = p.getByRole('dialog', { name: /anlegen/ });
   await formular.getByLabel('Name').fill('Rita Rückfrage');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
   // Formular, Rückfrage und Erfolgsmeldung sagen dasselbe: Über den Link geht Passwort oder Passkey.
   assert.match(await formular.innerText(), /Passwort oder einen Passkey/);
-  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await formular.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
   await rueckfrage.waitFor();
   const angaben = await rueckfrage.innerText();
   for (const teil of [`Jetzt geht eine E-Mail an ${rita} raus`, 'Betreff', 'Ihr Zugang zur Newsletter-Verwaltung', 'Absender', '48 Stunden', 'Einladen und E-Mail senden', 'Zurück']) {
@@ -1207,7 +1210,7 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await warteRuhig();
   assert.equal(await anzahl(rita), 0, 'Mail vor der Bestätigung');
   // Ja, doppelt geklickt: eine Person, eine Mail.
-  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await formular.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
   await rueckfrage.waitFor();
   await rueckfrage.getByRole('button', { name: 'Einladen und E-Mail senden' }).dblclick();
   await p.getByText('Rita Rückfrage ist angelegt').waitFor();
@@ -1220,11 +1223,11 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('link', { name: 'Rita Rückfrage bearbeiten' }).click();
   await h1(p, 'Rita Rückfrage');
   // Noch nie eingerichtet: Der Knopf heißt nach dem, was er tut.
-  const linkKnopf = p.getByRole('button', { name: 'Einladung erneut schicken' });
+  const linkKnopf = p.getByRole('button', { name: 'Einladung per E-Mail schicken' });
   await linkKnopf.click();
   await rueckfrage.waitFor();
   const linkText = await rueckfrage.innerText();
-  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Neuer Zugangslink'), linkText);
+  assert.ok(linkText.includes(`Jetzt geht eine E-Mail an ${rita} raus`) && linkText.includes('Ihr Zugang zur'), linkText);
   await rueckfrage.getByRole('button', { name: 'Zurück' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 1, 'nach „Zurück“ keine zweite Mail');
@@ -1237,16 +1240,62 @@ assert.equal(await p.getByText('Einladung offen').count(), 0, 'Einladung erledig
   await p.getByRole('link', { name: 'Alle Personen' }).click();
   await h1(p, 'Personen & Rechte');
   // Wer schon zu diesem Kunden gehört, bekommt keine Mail: keine Rückfrage, gleich die Meldung des Servers.
-  await p.getByRole('button', { name: 'Person einladen' }).click();
+  await p.getByRole('button', { name: 'Person anlegen' }).click();
   await formular.getByLabel('Name').fill('Doppelt Eingeladen');
   await formular.getByLabel('E-Mail-Adresse').fill(rita);
-  await formular.getByRole('button', { name: 'Einladen', exact: true }).click();
+  await formular.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
   await formular.getByText('Diese Adresse hat schon einen Zugang.').waitFor();
   assert.equal(await rueckfrage.count(), 0, 'keine Rückfrage für eine Mail, die nicht kommt');
   await formular.getByRole('button', { name: 'Abbrechen' }).click();
   await warteRuhig();
   assert.equal(await anzahl(rita), 2, 'keine dritte Mail');
   mailFrage.zeigen = false;
+}
+
+// Without an invitation mail (card A47DE3A2): the link is shown and handed over by hand; later the access is reset.
+{
+  const otto = `verw-ohne-mail-${tag}@example.test`;
+  const mails = async () => ((await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${otto}"`)}`)).json()).messages ?? []).length;
+  await p.getByRole('button', { name: 'Person anlegen' }).click();
+  const form = p.getByRole('dialog');
+  await form.getByLabel('Name').fill('Otto Ohnepost');
+  await form.getByLabel('E-Mail-Adresse').fill(otto);
+  await form.getByLabel('Per E-Mail schicken').uncheck();
+  await form.getByRole('button', { name: 'Anlegen ohne E-Mail' }).click();
+  const shown = p.getByRole('dialog', { name: 'Otto Ohnepost ist angelegt' });
+  const first = await shown.getByLabel('Link').inputValue();
+  assert.match(first, /\/verwaltung\/einrichten\?token=/);
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+  await shown.getByRole('button', { name: 'Link kopieren' }).click();
+  await shown.getByRole('button', { name: 'Kopiert' }).waitFor();
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), first);
+  await shown.getByRole('button', { name: 'Fertig' }).click();
+  await p.getByRole('link', { name: 'Otto Ohnepost bearbeiten' }).click();
+  await h1(p, 'Otto Ohnepost');
+  await p.getByRole('button', { name: 'Link zum Weitergeben anzeigen' }).click();
+  const again = p.getByRole('dialog', { name: 'Link für Otto Ohnepost' });
+  const second = await again.getByLabel('Link').inputValue();
+  assert.notEqual(second, first);
+  await again.getByRole('button', { name: 'Fertig' }).click();
+  assert.equal(await mails(), 0, 'no mail without the invitation');
+  const op = await neueSeite();
+  await geraet(op);
+  await passkeyEinrichten(op, second);
+  await h1(op, 'Übersicht');
+  await op.context().close();
+  await p.reload();
+  await h1(p, 'Otto Ohnepost');
+  assert.equal(await p.getByRole('button', { name: 'Link zum Weitergeben anzeigen' }).count(), 0, 'link to hand over for a set up access');
+  await p.getByRole('button', { name: 'Zugang zurücksetzen' }).click();
+  await p.getByText('Otto Ohnepost bekommt eine E-Mail').waitFor();
+  const reset = link(await mail(otto, 'Neuer Zugangslink'), '/verwaltung/einrichten');
+  const rp = await neueSeite();
+  await geraet(rp);
+  await rp.goto(reset);
+  await rp.getByText('Ihr Zugang wird zurückgesetzt.', { exact: false }).waitFor();
+  await rp.context().close();
+  await p.getByRole('link', { name: 'Alle Personen' }).click();
+  await h1(p, 'Personen & Rechte');
 }
 // Adresspflege: keine Versände in der Leiste, Direktaufruf zeigt „Nicht freigegeben“.
 const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
@@ -1310,7 +1359,7 @@ await p.getByRole('link', { name: 'Alle Personen' }).click();
 // Paula sperren: Sie ist sofort abgemeldet.
 await p.getByRole('link', { name: 'Paula Pflege bearbeiten' }).click();
 await h1(p, 'Paula Pflege');
-await p.getByRole('button', { name: 'Neuen Einrichtungslink schicken' }).waitFor();
+await p.getByRole('button', { name: 'Zugang zurücksetzen' }).waitFor();
 await p.getByRole('button', { name: 'Sperren', exact: true }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
 await p.getByText('Paula Pflege ist gesperrt und sofort abgemeldet.').waitFor();
@@ -1388,11 +1437,14 @@ await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
-await p.getByText('Person gesperrt: Paula Pflege').first().waitFor();
-await p.getByText(`Versand freigegeben: „${betreff}“`).first().waitFor();
-assert.ok(!(await p.locator('main').innerText()).includes('(Nr.'), 'Protokoll mit internen Nummern');
+await p.locator('li').filter({ hasText: 'Person gesperrt' }).first().waitFor();
+await p.locator('li').filter({ hasText: 'Versand freigegeben' }).first().waitFor();
+const logText = await p.locator('main').innerText();
+assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
+assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
+assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
-await p.getByRole('link', { name: 'Chef', exact: true }).click();
+await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();
@@ -1651,7 +1703,7 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
-await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByLabel('Versenden über').waitFor();
 const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver))
@@ -1660,6 +1712,7 @@ await p.getByLabel('Versenden über').selectOption(String(vereinId));
 await p.getByText('Mailserver gewählt.').waitFor();
 // Die Vorschau zeigt sofort den Absender des gewählten Mailservers (Von und Fußzeile), nicht den vorherigen.
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
+await art('HTML').click();
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
 await msVorschau.getByRole('button', { name: 'Text' }).click();
 await msVorschau.locator('pre').getByText('Newsletter von Verein am Beispielweg abonniert', { exact: false }).waitFor();
@@ -1754,7 +1807,7 @@ await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
 await p.getByLabel('Akzentfarbe').fill('gruen');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Akzentfarbe: bitte in der Form').first().waitFor();
 assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Feld');
 // Farbe auch per Auswahlfeld; der Code daneben zieht mit.
@@ -1772,7 +1825,7 @@ await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
 await p.getByLabel('Knopf').fill('Dabei sein');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
-await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.locator('#datenschutz-fehler').filter({ hasText: 'https://' }).waitFor();
 const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
@@ -1858,7 +1911,7 @@ assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
-  await p.getByRole('button', { name: 'Speichern' }).click();
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
   await p.getByText('Gespeichert.').waitFor();
   const s = await neueSeite();
   await s.goto(anmeldeseite);
@@ -1879,13 +1932,13 @@ await p.getByText(mitglied).first().waitFor();
 await nav(p, 'Personen & Rechte');
 await h1(p, 'Personen & Rechte');
 const vorstand = `vorstand-${tag}@example.test`;
-await p.getByRole('button', { name: 'Person einladen' }).click();
+await p.getByRole('button', { name: 'Person anlegen' }).click();
 assert.ok((await p.getByRole('dialog').innerText()).includes('Beispielverein Nord'), 'Einladen-Dialog nennt den Kunden nicht');
 assert.match(await p.getByRole('dialog').innerText(), /Beispielverein Nord\. Die Person/, 'Sätze im Einladen-Dialog kleben zusammen');
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
 await p.getByRole('dialog').getByLabel('Verwaltung').check();
-await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Anlegen und einladen' }).click();
 await p.getByText('Vera Vorstand ist angelegt').waitFor();
 const vp = await neueSeite();
 await geraet(vp);
@@ -1906,10 +1959,10 @@ await h1(p, 'Übersicht');
 // Mit mehreren Kunden zählt der Name, auch „Standard“: so heißt er im Umschalter.
 await kopf(p).filter({ hasText: 'Standard' }).waitFor();
 await nav(p, 'Personen & Rechte');
-await p.getByRole('button', { name: 'Person einladen' }).click();
+await p.getByRole('button', { name: 'Person anlegen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(vorstand);
-await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+await p.getByRole('dialog').getByRole('button', { name: 'Anlegen und einladen' }).click();
 await p.getByText('hatte schon ein Konto').waitFor();
 await nav(p, 'Empfänger');
 await p.getByText(annaDoch).first().waitFor();
@@ -1924,11 +1977,11 @@ assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
     await umschalter(p).selectOption({ label: kunde });
     await h1(p, 'Übersicht');
     await nav(p, 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Nord');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(nora);
     await p.getByRole('dialog').getByLabel('Verwaltung').check();
-    await p.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+    await p.getByRole('dialog').getByRole('button', { name: 'Anlegen und einladen' }).click();
     await p.getByText(kunde === 'Standard' ? 'Nora Nord ist angelegt' : 'hatte schon ein Konto').waitFor();
     // Den Link sofort lesen: Die zweite Mail („auch Zugang“) hat keinen.
     noraLink ??= link(await mail(nora, 'Zugang'), '/verwaltung/einrichten');

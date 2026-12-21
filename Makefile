@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images media-images mail-editor-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe convert-images
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images shared-mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe mail-editor-images convert-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -52,6 +52,11 @@ customer-domain-images: frontend
 assign-images: frontend
 	E2E_NUR_ASSIGN=1 ASSIGN_IMAGES=$(CURDIR)/docs/bilder/assign scripts/e2e.sh
 
+# Signup protection (card C613767C): settings, signup page and statistics, light/dark, desktop/phone, to
+# docs/bilder/signup-protection/, also a browser test.
+protection-images: frontend
+	E2E_ONLY_PROTECTION=1 PROTECTION_IMAGES=$(CURDIR)/docs/bilder/signup-protection scripts/e2e.sh
+
 # docs/bilder/editability/, also a browser test.
 editability-images: frontend
 	E2E_NUR_EDIT=1 EDIT_IMAGES=$(CURDIR)/docs/bilder/editability scripts/e2e.sh
@@ -59,6 +64,15 @@ editability-images: frontend
 # Draft view: every state (390 px and desktop, light and dark) to docs/bilder/draft-editor/, also a browser test.
 draft-editor-images: frontend
 	E2E_NUR_EDITOR=1 DRAFT_EDITOR_IMAGES=$(CURDIR)/docs/bilder/draft-editor scripts/e2e.sh
+
+# Audit log: all states (390 px and desktop, light and dark) to docs/bilder/audit-log/, also a browser test.
+audit-log-images: frontend
+	E2E_NUR_AUDIT=1 AUDIT_IMAGES=$(CURDIR)/docs/bilder/audit-log scripts/e2e.sh
+
+# Ticking several drafts: delete and assign, all states (390 px and desktop, light and dark) to
+# docs/bilder/draft-selection/, also a browser test (not committed: attach to the card).
+draft-selection-images: frontend
+	E2E_ONLY_SELECTION=1 SELECTION_IMAGES=$(CURDIR)/docs/bilder/draft-selection scripts/e2e.sh
 
 # Shared mail servers: all states (390 px and desktop, light and dark) to docs/bilder/shared-mail-servers/, also a
 # browser test.

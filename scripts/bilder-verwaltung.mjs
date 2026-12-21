@@ -209,6 +209,12 @@ const geh = async (p, pfad, titel) => {
 const vorschauZeigen = async (p) => {
   const knopf = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await knopf.isVisible()) await knopf.click();
+  // In a draft the mail editor shows the preview under „Vorschau“ (phone) or beside the HTML (computer).
+  const art = p.getByRole('group', { name: 'Art' });
+  for (const name of ['Vorschau', 'HTML']) {
+    const b = art.getByRole('button', { name, exact: true });
+    if (await b.isVisible()) return b.click();
+  }
 };
 
 for (const modus of modi) {
@@ -415,7 +421,7 @@ for (const modus of modi) {
     await bild(p, 'dialog-abmelden', modus, geraet, false);
     await p.keyboard.press('Escape');
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-einladen', modus, geraet, false);
     await p.keyboard.press('Escape');
@@ -456,11 +462,11 @@ for (const modus of modi) {
     await p.keyboard.press('Escape');
     // Erneute Bestätigung vor einer sensiblen Änderung: über dem offenen Einladen-Dialog, dann abgebrochen.
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
     bestaetigungAlt();
-    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
     const nachfrage = p.getByRole('dialog', { name: 'Bitte bestätigen Sie, dass Sie es sind' });
     await nachfrage.waitFor();
     await bild(p, 'bestaetigen', modus, geraet, false);
@@ -473,30 +479,30 @@ for (const modus of modi) {
     // erneuter Link. Es geht nichts raus, solange nicht „Ja“ gedrückt wird.
     mailFrage.zeigen = true;
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
-    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-einladung', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
     await p.getByTestId('mail-rueckfrage').waitFor({ state: 'detached' });
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(VERA);
     await p.getByRole('dialog').getByLabel('Name').fill('Vera Vorstand');
-    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-einladung-konto', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl', '[data-testid="mail-rueckfrage"] p']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
     // Gehört die Person schon zu diesem Kunden, geht keine Mail raus: keine Rückfrage, gleich die Meldung.
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(PAULA);
     await p.getByRole('dialog').getByLabel('Name').fill('Paula Pflege');
-    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
     await p.getByRole('dialog').getByText('Diese Adresse hat schon einen Zugang.').waitFor();
     if ((await p.getByTestId('mail-rueckfrage').count()) !== 0) throw new Error('Rückfrage für eine Einladung ohne Mail');
     await bild(p, 'mail-rueckfrage-einladung-schon-da', modus, geraet, false, ['[role="alert"]']);
     await p.keyboard.press('Escape');
     await p.getByRole('link', { name: 'Tom Theke bearbeiten' }).click();
-    await p.getByRole('button', { name: /^(Einladung erneut schicken|Neuen Einrichtungslink schicken)$/ }).click();
+    await p.getByRole('button', { name: /^(Einladung per E-Mail schicken|Zugang zurücksetzen)$/ }).click();
     await p.getByTestId('mail-rueckfrage').waitFor();
     await bild(p, 'mail-rueckfrage-link', modus, geraet, false, ['[data-testid="mail-rueckfrage"] dl']);
     await p.getByTestId('mail-rueckfrage').getByRole('button', { name: 'Zurück' }).click();
@@ -773,10 +779,10 @@ for (const modus of modi) {
     const p = await kontext(modus, geraet, zustand);
     bestaetigungFrisch();
     await geh(p, '/personen', 'Personen & Rechte');
-    await p.getByRole('button', { name: 'Person einladen' }).click();
+    await p.getByRole('button', { name: 'Person anlegen' }).click();
     await p.getByRole('dialog').getByLabel('Name').fill('Nora Neu');
     await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill('nora.neu@example.test');
-    await p.getByRole('button', { name: 'Einladen', exact: true }).click();
+    await p.getByRole('button', { name: 'Anlegen und einladen', exact: true }).click();
     // Die Rückfrage davor bestätigt mailFrage selbst.
     await p.getByText('Nora Neu ist angelegt').waitFor();
     await p.getByRole('dialog').waitFor({ state: 'detached' });

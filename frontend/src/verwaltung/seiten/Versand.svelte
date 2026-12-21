@@ -21,7 +21,7 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let nichtDa = $state(false);
-  let meldung = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
 
   async function laden() {

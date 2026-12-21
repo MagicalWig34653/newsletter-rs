@@ -52,8 +52,10 @@ for (const name of ['anna', 'ben', 'clara'])
   sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('${name}@example.test','subscribed','website',NOW(),UUID())`);
 
 const subject = p.getByRole('textbox', { name: 'Betreff' });
-const body = p.getByRole('textbox', { name: 'Text', exact: true });
+// Without blocks the text is written in „Textfassung“; the mail itself is edited on the canvas (card 7B5355B7).
+const body = p.getByRole('textbox', { name: 'Textfassung', exact: true });
 const preview = p.getByRole('region', { name: 'Vorschau' });
+const canvas = p.getByTestId('mail-canvas');
 const send = p.getByRole('region', { name: 'Versand', exact: true });
 const release = p.getByRole('region', { name: 'Test und Freigabe' });
 const state = p.getByTestId('save-state');
@@ -62,7 +64,7 @@ const codeField = p.getByLabel('Code aus der Test-Mail');
 const releaseButton = release.getByRole('button', { name: /freigeben und versenden/i });
 const fullscreen = p.getByRole('button', { name: 'Vollbild', exact: true });
 const leaveFullscreen = p.getByRole('button', { name: 'Vollbild beenden' });
-const tab = (name) => p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name, exact: true });
+const tab = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
 const currentStep = async (n) => {
   await release.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
@@ -110,7 +112,7 @@ async function image(name) {
 // ---------------------------------------------------------------- New draft: nothing is created before the person says so
 await p.goto(`${BASE}/verwaltung/drafts/neu`);
 await subject.waitFor();
-await preview.waitFor();
+await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
 await image('entwurf-leer');
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
@@ -126,8 +128,7 @@ for (const size of DESKTOP) {
   assert.match(await state.innerText(), /von Redaktion/, 'the state does not say who saved');
   assert.equal(await p.getByRole('button', { name: 'Speichern', exact: true }).count(), 0, 'a draft saves by itself');
   await onScreen(subject, 'subject');
-  await onScreen(body, 'text field');
-  await onScreen(preview, 'preview');
+  await onScreen(canvas, 'mail canvas');
   await onScreen(send, 'column "Versand"');
   await onScreen(testButton, 'test mail button');
   await onScreen(codeField, 'code field');
@@ -135,9 +136,8 @@ for (const size of DESKTOP) {
   await send.getByText('3 Personen', { exact: true }).waitFor();
   await currentStep(1);
   const s = await send.boundingBox();
-  const v = await preview.boundingBox();
-  const t = await body.boundingBox();
-  assert.ok(t.x + t.width <= v.x && v.x + v.width <= s.x, 'content, preview and "Versand" are not side by side');
+  const c = await canvas.boundingBox();
+  assert.ok(c.x + c.width <= s.x, 'mail and "Versand" are not side by side');
   const height = await p.evaluate(() => document.documentElement.scrollHeight);
   assert.ok(height <= size.height, `draft page needs scrolling (${height})`);
 }
@@ -196,7 +196,7 @@ assert.match(await body.inputValue(), /ohne Verbindung/);
 // ---------------------------------------------------------------- Somebody else changed it: nothing is overwritten
 const q = await newPage();
 await q.goto(`${BASE}/verwaltung/drafts/${id}`);
-const otherBody = q.getByRole('textbox', { name: 'Text', exact: true });
+const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
 const otherState = q.getByTestId('save-state');
 await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
@@ -223,21 +223,20 @@ await saved();
 assert.equal(await body.inputValue(), 'Meine Fassung gilt.');
 await q.close();
 
-// ---------------------------------------------------------------- Fullscreen: content and preview fill the window
-const narrow = (await preview.boundingBox()).width;
+// ---------------------------------------------------------------- Fullscreen: the mail fills the window
+const narrow = (await canvas.boundingBox()).width;
 await fullscreen.click();
 await leaveFullscreen.waitFor();
 assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
-await onScreen(body, 'text field in fullscreen');
-await onScreen(preview, 'preview in fullscreen');
-assert.ok((await preview.boundingBox()).width > narrow, 'preview is not wider in fullscreen');
+await onScreen(canvas, 'mail in fullscreen');
+assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
 await image('entwurf-vollbild');
 await p.keyboard.press('Escape');
 await send.waitFor();
 assert.equal(await leaveFullscreen.count(), 0);
 
-// ---------------------------------------------------------------- Phone: "Versand" on top, then "Inhalt | Vorschau"
+// ---------------------------------------------------------------- Phone: "Versand" on top, then "Gestalten | Vorschau"
 await p.setViewportSize(PHONE);
 await p.reload();
 await saved();
@@ -245,9 +244,9 @@ await uncovered(subject, 'subject');
 await onScreen(testButton, 'test mail button on the phone');
 await currentStep(1);
 assert.equal(await fullscreen.isVisible(), false, 'on the phone the tab "Vorschau" is the fullscreen view');
-await tab('Inhalt').waitFor();
-assert.equal(await tab('Inhalt').getAttribute('aria-pressed'), 'true');
-assert.ok((await tab('Inhalt').boundingBox()).y > (await release.boundingBox()).y, '"Versand" is not above the tabs');
+await tab('Gestalten').waitFor();
+assert.equal(await tab('Gestalten').getAttribute('aria-pressed'), 'true');
+assert.ok((await tab('Gestalten').boundingBox()).y > (await release.boundingBox()).y, '"Versand" is not above the tabs');
 assert.equal(await preview.isVisible(), false);
 assert.equal(await send.getByText('3 Personen', { exact: true }).isVisible(), false, 'details of "Versand" are open');
 const details = p.getByRole('button', { name: 'Empfänger, Absender und Spam-Einschätzung' });

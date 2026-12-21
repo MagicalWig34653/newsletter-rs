@@ -215,6 +215,9 @@
     flex: 0 1 auto;
     min-height: 10rem;
     overflow: auto;
+    /* Hidden texts for screen readers (absolutely placed) stay inside; otherwise a loading text below the fold makes
+       the whole page scroll, and the content jumps back when it arrives. */
+    position: relative;
     /* Room for focus rings at the edges of the scrolling part. */
     scroll-padding: 0.5rem;
   }
@@ -252,6 +255,10 @@
 /* Side by side (draft, campaign): every column is as high as the rest of the window and scrolls on its own, so the
    preview and the actions stay where they are. */
 @media (min-width: 1280px) and (min-height: 640px) {
+  /* Side by side, the columns need the room: no width cap (card 9C68877E). */
+  .app-main:has(.page-columns) {
+    max-width: none;
+  }
   /* A long subject or a wider font must not add a line to the head, it would push the columns down: the state moves up
      next to the back link and the subject stays on one line. */
   .app-main:has(.page-columns) .page-head > .page-back {
@@ -339,16 +346,18 @@
   .page-columns .draft-text,
   .page-columns .draft-text > div {
     display: flex;
-    flex: 1 0 auto;
+    flex: 1 1 0;
     flex-direction: column;
   }
-  /* The height is only the floor it grows from; pulling the corner replaces it and the column scrolls. */
+  /* The text field takes the height that is left, but stays about as high as 14 lines; below that the column scrolls. */
+  .page-columns .draft-text > div {
+    min-height: 19rem;
+  }
   .page-columns .draft-text textarea {
-    flex: 1 0 auto;
-    height: 7.5rem;
-    min-height: 7.5rem;
+    flex: 1 1 0;
+    min-height: 16.25rem;
     field-sizing: fixed;
-    resize: vertical;
+    resize: none;
   }
   .page-columns .draft-save {
     position: sticky;

@@ -12,6 +12,7 @@ f9149a99bd057a555c287a665e93e5f52a322ad1:docs/bilder/deploy/setup-swarm-mitschni
 7b576e5d66aad54483ffa61629598f57d50c85b3:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:66
 # Erfundener Testschlüssel („0123456789abcdef“ ×2) im Test der festen Werte, kein Geheimnis.
 5029287808321bea24c5af530f4f9812ce08ce0c:src/config.rs:generic-api-key:757
-# Erfundenes Medien-Kürzel („k3x9wartezimmer“) im Test des Umwandelns, kein Geheimnis.
-f1a1b31ba97183a65a6137a377446c135ff053d7:src/mail_convert.rs:generic-api-key:573
+# Erfundener Bildname („k3x9wartezimmer“) in einem Test von mail_convert.rs (Branch der Karte 06C0B994), kein Geheimnis.
 59c1cf456b712037b0a50a733587ee2605c23b64:src/mail_convert.rs:generic-api-key:573
+# Derselbe erfundene Bildname in einem neueren Commit des Branches der Karte 06C0B994, kein Geheimnis.
+f1a1b31ba97183a65a6137a377446c135ff053d7:src/mail_convert.rs:generic-api-key:573

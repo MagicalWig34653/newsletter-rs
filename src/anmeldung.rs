@@ -278,6 +278,34 @@ pub async fn zugang(st: &Store, user_id: u64) -> Result<Option<Zugang>, StoreErr
         .await?)
 }
 
+/// A reset link replaces the access: the passkeys from before go, and the password too unless one is set right now.
+pub async fn replace_access(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    link_id: u64,
+    user_id: u64,
+    new_passkey: Option<u64>,
+) -> Result<(), StoreError> {
+    let replaces: bool = sqlx::query_scalar("SELECT replaces_access FROM setup_links WHERE id = ?")
+        .bind(link_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if !replaces {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM passkeys WHERE user_id = ? AND id <> ?")
+        .bind(user_id)
+        .bind(new_passkey.unwrap_or(0))
+        .execute(&mut **tx)
+        .await?;
+    if new_passkey.is_some() {
+        sqlx::query("UPDATE users SET passwort_hash = NULL WHERE id = ?")
+            .bind(user_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Neues Passwort: alle Sitzungen außer `behalten`, alle Geräte und offenen Anmeldungen fallen weg.
 pub async fn passwort_speichern(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
@@ -366,6 +394,7 @@ pub async fn passwort_per_link(
     if n != 1 {
         return Err(StoreError::NotFound);
     }
+    replace_access(&mut tx, link_id, user_id, None).await?;
     passwort_speichern(&mut tx, user_id, Some(hash), None).await?;
     assistenten_trennen(&mut tx, user_id, now).await?;
     let mandant = crate::benutzer::konto_mandant(&mut *tx, user_id).await?;

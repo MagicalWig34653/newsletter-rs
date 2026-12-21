@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
+  import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
@@ -16,6 +17,9 @@
   import TagMarke from '../TagMarke.svelte';
   import TagAssignDialog, { type Confirmation, type Outcome } from '../TagAssignDialog.svelte';
   import { Checkbox } from '$lib/components/ui/checkbox';
+  import SelectableCard from '../SelectableCard.svelte';
+  import SelectionBar from '../SelectionBar.svelte';
+  import { Selection } from '../selection.svelte';
 
   type Mark = { id: number | null; name: string; newsletter: boolean; state: 'active' | 'waiting' | 'unsubscribed' };
   type Zeile = { id: number; email: string; status: string; herkunft: string; herkunft_text: string; angemeldet_am: string | null; bestaetigt_am: string | null; abgemeldet_am: string | null; unzustellbar: boolean; tags?: Mark[] };
@@ -143,29 +147,30 @@
 
   // Auswahl: einzelne Adressen oder alle Treffer des Filters. Ein anderer Filter hebt sie auf.
   const mayAssign = $derived(app.darf('kontakte.aendern'));
-  let selected = $state<number[]>([]);
+  const selection = new Selection();
+  const selected = $derived(selection.ids);
   let everyHit = $state(false);
   let assigning = $state(false);
   let result = $state<{ outcome: Outcome; confirmation: Confirmation } | null>(null);
   $effect(() => {
     void parameter;
-    selected = [];
+    selection.clear();
     everyHit = false;
     result = null;
   });
   const pageIds = $derived(d?.empfaenger.map((e) => e.id) ?? []);
-  const pageSelected = $derived(pageIds.length > 0 && pageIds.every((id) => selected.includes(id)));
+  const pageSelected = $derived(selection.all(pageIds));
   const selectedCount = $derived(everyHit ? (d?.gesamt ?? 0) : selected.length);
   function toggle(id: number, on: boolean) {
     everyHit = false;
-    selected = on ? [...selected.filter((i) => i !== id), id] : selected.filter((i) => i !== id);
+    selection.toggle(id, on);
   }
   function togglePage(on: boolean) {
     everyHit = false;
-    selected = on ? [...new Set([...selected, ...pageIds])] : selected.filter((i) => !pageIds.includes(i));
+    selection.toggleAll(pageIds, on);
   }
   function clearSelection() {
-    selected = [];
+    selection.clear();
     everyHit = false;
   }
   async function assigned(outcome: Outcome, confirmation: Confirmation) {
@@ -291,23 +296,6 @@
       </label>
     {/if}
   </div>
-  {#if mayAssign && selectedCount > 0}
-    <div class="sticky top-2 z-10 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-foreground bg-background px-3.5 py-2.5">
-      <p class="m-0 text-sm font-semibold" role="status">{zahl(selectedCount)} ausgewählt</p>
-      {#if everyHit}
-        <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d.gesamt)} Treffer dieses Filters</p>
-      {:else if d.gesamt > selected.length}
-        <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d.gesamt)} Treffer dieses Filters auswählen</Button>
-      {/if}
-      <span class="ml-auto flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" onclick={clearSelection}>Auswahl aufheben</Button>
-        {#if assignable && !everyHit}
-          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
-        {/if}
-        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
-      </span>
-    </div>
-  {/if}
   {#if d.empfaenger.length === 0}
     <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
@@ -316,8 +304,9 @@
         <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
         <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
       {/if}
+      <NoHits {values} search={suche.trim()} remove={(keys) => { const next = { ...values }; for (const key of keys) delete next[key]; values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} />
       {#if parameter}
-        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
+        <Button variant="outline" class="mt-4" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
       {/if}
     </div>
   {:else}
@@ -363,12 +352,7 @@
     <!-- Schmal: Karten -->
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
-        <li class="flex items-stretch rounded-xl border" class:bg-muted={everyHit || selected.includes(e.id)}>
-          {#if mayAssign}
-            <label class="flex w-11 shrink-0 cursor-pointer items-center justify-center">
-              <Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} />
-            </label>
-          {/if}
+        <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
           <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
@@ -380,7 +364,7 @@
               <span class="mt-2 flex flex-wrap gap-1.5">{#each e.tags as t (t.id)}<TagMarke name={t.name} newsletter={t.newsletter} state={t.state} />{/each}</span>
             {/if}
           </a>
-        </li>
+        </SelectableCard>
       {/each}
     </ul>
     {#if seiten > 1}
@@ -390,6 +374,23 @@
         <Button variant="outline" disabled={seite >= seiten} onclick={() => (seite += 1)}>Weiter</Button>
       </nav>
     {/if}
+  {/if}
+  {#if mayAssign}
+    <SelectionBar count={selectedCount} onclear={clearSelection}>
+      {#snippet note()}
+        {#if everyHit}
+          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
+        {:else if d!.gesamt > selected.length}
+          <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
+        {/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if assignable && !everyHit}
+          <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
+        {/if}
+        <Button onclick={() => (assigning = true)}>Tag setzen</Button>
+      {/snippet}
+    </SelectionBar>
   {/if}
   </div>
 {/if}

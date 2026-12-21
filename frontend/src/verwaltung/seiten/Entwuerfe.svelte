@@ -1,15 +1,33 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Plus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Checkbox } from '$lib/components/ui/checkbox';
   import { anfrage, app, datum, href } from '../api.svelte';
+  import Assign from '../Assign.svelte';
+  import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import Meldung from '../Meldung.svelte';
+  import SelectableCard from '../SelectableCard.svelte';
+  import SelectionBar from '../SelectionBar.svelte';
+  import { Selection } from '../selection.svelte';
 
-  type V = { id: number; betreff: string; status: string; angelegt: string };
+  type V = { id: number; betreff: string; status: string; angelegt: string; editable?: boolean };
   let liste = $state<V[] | null>(null);
   let fehler = $state<string | null>(null);
+
+  // Also carries the result of deleting the draft that was open.
+  let notice = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(app.meldung);
+  app.meldung = null;
+
+  let noticeBox = $state<HTMLElement | null>(null);
+
+  const selection = new Selection();
+  // Only drafts this person may edit have a tick.
+  const editable = $derived((liste ?? []).filter((v) => v.editable).map((v) => v.id));
+  const chosen = $derived((liste ?? []).filter((v) => selection.has(v.id)));
 
   async function laden() {
     fehler = null;
@@ -19,6 +37,28 @@
     else fehler = r.fehler;
   }
   onMount(laden);
+
+  // A result belongs to the action that made it: a new tick or action ends it.
+  const toggle = (id: number, on: boolean) => { notice = null; selection.toggle(id, on); };
+  const toggleAll = (on: boolean) => { notice = null; selection.toggleAll(editable, on); };
+  const clear = () => { notice = null; selection.clear(); };
+
+  async function reload() {
+    selection.clear();
+    await laden();
+  }
+  // The button that was used is gone with the selection: keyboard focus goes to the result, or to the page.
+  async function deleted(result: Deletion) {
+    await reload();
+    notice = deletionMessage(result);
+    await tick();
+    noticeBox?.focus({ preventScroll: true });
+  }
+  async function assigned() {
+    notice = null;
+    await reload();
+    document.getElementById('inhalt')?.focus({ preventScroll: true });
+  }
 </script>
 
 <Kopf titel="Entwürfe" text="Newsletter schreiben, in der Vorschau ansehen, Test-Mail schicken und freigeben. Nach der Freigabe steht er unter „Versände“.">
@@ -29,7 +69,9 @@
   {/snippet}
 </Kopf>
 
-<div class="page-scroll">
+{#if notice}<div class="mb-4 outline-none" tabindex="-1" bind:this={noticeBox}><Meldung art={notice.art}>{notice.text}</Meldung></div>{/if}
+
+<div class="page-fill">
   {#if fehler}
     <Ladefehler text={fehler} erneut={laden} />
   {:else if !liste}
@@ -39,18 +81,36 @@
       Noch keine Entwürfe. {#if app.darf('versand.bearbeiten')}Mit „Neuer Entwurf“ beginnt der nächste Newsletter.{' '}{/if}Schon verschickte Newsletter stehen unter <a class="font-medium underline underline-offset-4" href={href('/campaigns')}>Versände</a>.
     </div>
   {:else}
-    <ul class="m-0 flex list-none flex-col gap-2 p-0">
-      {#each liste as v (v.id)}
-        <li>
-          <a class="flex flex-col gap-2 rounded-xl border p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" href={href(`/drafts/${v.id}`)}>
-            <span class="min-w-0">
-              <span class="block truncate font-medium">{v.betreff}</span>
-              <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
-            </span>
-            <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>
-          </a>
-        </li>
-      {/each}
-    </ul>
+    {#if editable.length}
+      <label class="mb-2 flex min-h-10 w-fit cursor-pointer items-center gap-2 pr-2 text-sm">
+        <span class="flex w-11 shrink-0 justify-center">
+          <Checkbox checked={selection.all(editable)} indeterminate={!selection.all(editable) && selection.some(editable)} onCheckedChange={(on) => toggleAll(on)} />
+        </span>
+        Alle auswählen
+      </label>
+    {/if}
+    <div class="page-scroll">
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        {#each liste as v (v.id)}
+          <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
+            <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
+              <span class="min-w-0">
+                <span class="block truncate font-medium">{v.betreff}</span>
+                <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
+              </span>
+              <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>
+            </a>
+          </SelectableCard>
+        {/each}
+      </ul>
+    </div>
+    <SelectionBar count={chosen.length} onclear={clear}>
+      {#snippet actions()}
+        {#if app.darf('superadmin')}
+          <Assign type="campaign" size="default" ids={selection.ids} what={chosen.length === 1 ? `Entwurf „${chosen[0].betreff}“` : `${chosen.length} Entwürfe`} ondone={assigned} />
+        {/if}
+        <DeleteDrafts choice={chosen.map((v) => ({ id: v.id, subject: v.betreff }))} ondone={deleted} />
+      {/snippet}
+    </SelectionBar>
   {/if}
 </div>
