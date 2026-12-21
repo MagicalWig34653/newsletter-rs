@@ -104,6 +104,9 @@ pub struct Store {
     pool: MySqlPool,
     /// Der Kunde, in dessen Daten Listen, Suchen und Anlegen arbeiten (siehe [`Store::fuer`]).
     mandant: u64,
+    /// The signup protection of this installation, shared by everything that holds this store.
+    signup_guard:
+        std::sync::Arc<tokio::sync::OnceCell<std::sync::Arc<crate::signup_guard::Module>>>,
 }
 
 impl Store {
@@ -125,6 +128,7 @@ impl Store {
         Ok(Store {
             pool,
             mandant: crate::mailserver::MANDANT,
+            signup_guard: Default::default(),
         })
     }
 
@@ -133,7 +137,14 @@ impl Store {
         Store {
             pool: self.pool.clone(),
             mandant,
+            signup_guard: self.signup_guard.clone(),
         }
+    }
+
+    pub(crate) fn signup_guard_cell(
+        &self,
+    ) -> &tokio::sync::OnceCell<std::sync::Arc<crate::signup_guard::Module>> {
+        &self.signup_guard
     }
 
     pub fn mandant(&self) -> u64 {

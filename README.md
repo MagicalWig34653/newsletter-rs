@@ -97,7 +97,9 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
 | GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
-| POST | `/api/anmelden` | Anmeldung (JSON) |
+| POST | `/api/anmelden` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
+| GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
+| POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
@@ -107,6 +109,13 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
 Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
+
+**Schutz vor automatischen Anmeldungen** (Karte C613767C): unter „Einstellungen“ je Kunde einschaltbar und je Weg
+(Anmeldeseite unter der Systemadresse, unter der eigenen Domain, Formulare auf der Website). Die Seite lädt dann das
+Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/anmelden` mit `422`
+(`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
+angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
 
