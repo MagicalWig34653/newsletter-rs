@@ -129,6 +129,10 @@ async fn assistant_converts_with_a_dry_run_first() {
     );
     let saved = html_of(&app, &w, id).await;
     assert_ne!(saved, NEW_BUILDER);
+    // The pasted mail stays among the earlier versions and comes back from there.
+    let (err, text, versions) = mcp.werkzeug("draft_versions", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(versions["versions"][0]["kind"], "html", "{versions}");
 
     let sent = test_mail_html(&app, &w, id, subject).await;
     same_words_and_links(NEW_BUILDER, &sent);

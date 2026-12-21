@@ -2026,23 +2026,6 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Ein Editor überall:** Orte geben nur an, welche Arten sie zulassen (`allowHtml`); Seiten für Leser bekommen kein
   HTML (Nachtrag `docs/konzept/mail-editor-everywhere.md`).
 
-- **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die
-  zweite Wahl für Anbieter ohne IMAP; das Programm wechselt nie von selbst. Ersetzt „POP3“ aus dem Eintrag vom 18.12.
-  Vorgabe Lino 3.12.: „bevorzugt IMAP, POP3 als Rückfall“.
-- **Grund:** IMAP sieht auch Rückläufer im Spam-Ordner. Mailpit kann kein IMAP; die Tests bekommen dafür eine
-  Server-Attrappe (kein weiterer Testserver, Leitplanke „nur Mocks und Mailpit“).
-- **Entscheidung:** „Spam“ nennt die Seite nur, wenn die Antwort des Mailservers es ausdrücklich sagt. Jede andere
-  unbekannte Ablehnung heißt „Abgelehnt, Grund nicht erkannt“. **Grund:** Ein geratener Grund beantwortet das „warum“
-  falsch.
-- **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
-  Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
-
-## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
-- **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
-  grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
-- **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
-  führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
-
 ## 2026-12-21 – Fremde Mail in Bausteine umwandeln (Karte 06C0B994, Bau 12)
 
 - **Prüfung je Baustein:** Ein erkannter Baustein (Überschrift, Text, Bild, Knopf, Trennlinie) wird nur genommen, wenn
@@ -2065,3 +2048,10 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Ein HTML-Leser:** `src/html_read.rs` (aus der Spam-Einschätzung herausgezogen, um einen Baum mit Quellstellen
   erweitert) statt einer neuen Abhängigkeit. Grund: keine zweite Lösung; das Umwandeln braucht die Quellstellen, um
   HTML-Stücke Zeichen für Zeichen zu übernehmen.
+- **Die eingefügte Mail bleibt als frühere Fassung:** Wird aus einer Mail ohne Bausteine eine mit Bausteinen (oder
+  umgekehrt), bewahrt das Speichern den Stand davor immer auf, auch wenn dieselbe Person vor weniger als 2 Minuten
+  gespeichert hat; der Assistent bewahrt ihn vor `execute` ebenso auf. Grund: „Rückgängig“ im Editor gilt nur bis zum
+  Neuladen; unter „Frühere Fassungen“ kommt die eingefügte Mail auch später zurück.
+- **Breite Spalten auf dem Handy:** Ein HTML-Stück mit festen Spaltenbreiten bleibt auf dem Handy so breit wie vorher
+  (der Vergleich lässt sich seitlich verschieben). Grund: Die Regeln der fremden Vorlage für schmale Bildschirme stehen
+  im Kopf der Mail, den die Bausteine nicht übernehmen; sie mitzunehmen würde die Bausteine verstellen.

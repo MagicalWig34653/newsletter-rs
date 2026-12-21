@@ -817,7 +817,7 @@ impl Server {
                         id,
                         crate::draft_versions::Reason::Save {
                             by: user,
-                            drops_blocks: content.blocks.is_none(),
+                            has_blocks: content.blocks.is_some(),
                         },
                         chrono::Utc::now(),
                     )

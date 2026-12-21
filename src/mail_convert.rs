@@ -48,9 +48,11 @@ pub fn convert(html: &str, ctx: &Context) -> Result<Conversion, String> {
             ..Found::default()
         })
     {
-        return Err("In dieser Mail ist keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu \
-                    erkennen. Sie bleibt, wie sie ist; Texte lassen sich unter „Text ändern“ ändern."
-            .into());
+        return Err(
+            "In dieser Mail ist keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu \
+                    erkennen. Sie bleibt, wie sie ist."
+                .into(),
+        );
     }
     if blocks.len() > MAX_BLOCKS {
         return Err(format!(
@@ -613,8 +615,8 @@ impl Store {
         Ok(Context::new(self.kunde().await?.farbe()))
     }
 
-    /// Converts the HTML of a draft (for the assistant). Saving keeps subject and text version and replaces the
-    /// HTML with the one built from the blocks.
+    /// Converts the HTML of a draft (for the assistant). Saving keeps the pasted mail as an earlier version, keeps
+    /// subject and text version and replaces the HTML with the one built from the blocks.
     pub async fn convert_campaign(
         &self,
         id: u64,
@@ -641,6 +643,13 @@ impl Store {
         if save {
             let blocks = serde_json::to_string(&conversion.blocks).expect("blocks serialize");
             let after = render_html(&conversion.blocks, &ctx);
+            // The pasted mail stays among the earlier versions.
+            self.keep_version(
+                id,
+                crate::draft_versions::Reason::Convert,
+                chrono::Utc::now(),
+            )
+            .await?;
             self.update_campaign(id, &c.subject, &c.body_text, Some(&after))
                 .await?;
             self.set_campaign_blocks(id, Some(&blocks), true).await?;

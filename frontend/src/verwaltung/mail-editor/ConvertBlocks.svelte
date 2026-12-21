@@ -17,6 +17,8 @@
   let result = $state<Converted | null>(null);
   let urls = $state<{ before: string; after: string } | null>(null);
   let failure = $state<string | null>(null);
+  // A refusal from the server (nothing to recognise) does not change on a second try; a lost connection might.
+  let retry = $state(false);
   let side = $state<'before' | 'after'>('after');
   let round = 0;
 
@@ -35,13 +37,15 @@
     const r = await anfrage<Converted>('POST', 'mail-blocks/convert', { html });
     if (mine !== round) return;
     if (r.status !== 200) {
-      failure = r.fehler ?? 'Die Mail lässt sich gerade nicht umwandeln.';
+      retry = r.status !== 422;
+      failure = r.status === 422 && r.fehler ? r.fehler : 'Die Mail lässt sich gerade nicht umwandeln. Sie bleibt, wie sie ist.';
       return;
     }
     const [before, after] = await Promise.all([previewUrl(html), previewUrl(r.daten.html)]);
     if (mine !== round) return;
     if (!before || !after) {
-      failure = 'Der Vergleich lässt sich gerade nicht anzeigen.';
+      retry = true;
+      failure = 'Der Vergleich lässt sich gerade nicht anzeigen. Die Mail bleibt, wie sie ist.';
       return;
     }
     result = r.daten;
@@ -83,8 +87,10 @@
     </Dialog.Header>
 
     {#if failure}
-      <Meldung art="warnung">{failure} Die Mail bleibt, wie sie ist.</Meldung>
-      <div class="flex"><Button type="button" variant="outline" onclick={() => void load()}>Erneut versuchen</Button></div>
+      <Meldung art="warnung">{failure}</Meldung>
+      {#if retry}
+        <div class="flex"><Button type="button" variant="outline" onclick={() => void load()}>Erneut versuchen</Button></div>
+      {/if}
     {:else if !result || !urls}
       <div class="min-h-0 flex-1"><Laden form="vorschau" text="Die Mail wird umgewandelt …" /></div>
     {:else}
@@ -100,7 +106,7 @@
     {/if}
 
     <Dialog.Footer class="gap-2">
-      <Button type="button" variant="outline" onclick={() => (open = false)}>{failure ? 'Schließen' : 'Abbrechen'}</Button>
+      <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
       {#if !failure}
         <Button type="button" disabled={!result || !urls} onclick={take} data-testid="convert-take">Übernehmen</Button>
       {/if}

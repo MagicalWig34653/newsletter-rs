@@ -45,6 +45,8 @@
   a browser test
 - `make mail-editor-images` – mail editor in a draft (blocks, image from „Medien“, HTML), all states, 390 px and desktop,
   light and dark (`docs/bilder/mail-editor/`), also a browser test
+- `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
+  desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)

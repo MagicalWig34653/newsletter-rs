@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images media-images mail-editor-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe
+.PHONY: icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images media-images mail-editor-images shared-mail-server-images editability-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe convert-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -71,6 +71,13 @@ mail-editor-images: frontend
 	E2E_ONLY_MAIL_EDITOR=1 MAIL_EDITOR_IMAGES=$(CURDIR)/target/mail-editor-images scripts/e2e.sh
 	mkdir -p docs/bilder/mail-editor
 	for f in target/mail-editor-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/mail-editor/$$(basename "$$f" .png).webp"; done
+
+# Pasted mail into blocks: comparison and states, light and dark, computer and phone (docs/bilder/convert/, WebP),
+# also a browser test.
+convert-images: frontend
+	E2E_ONLY_CONVERT=1 CONVERT_IMAGES=$(CURDIR)/target/convert-images scripts/e2e.sh
+	mkdir -p docs/bilder/convert
+	for f in target/convert-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/convert/$$(basename "$$f" .png).webp"; done
 
 shared-mail-server-images: frontend
 	E2E_NUR_MAILSERVERS=1 MAILSERVER_IMAGES=$(CURDIR)/docs/bilder/shared-mail-servers scripts/e2e.sh

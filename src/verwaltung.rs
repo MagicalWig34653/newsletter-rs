@@ -3321,7 +3321,7 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
             id,
             crate::draft_versions::Reason::Save {
                 by: Some(s.benutzer.id),
-                drops_blocks: blocks.is_none(),
+                has_blocks: blocks.is_some(),
             },
             (a.o.clock)(),
         )
