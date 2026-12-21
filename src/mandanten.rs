@@ -55,8 +55,6 @@ pub struct Mandant {
     pub website_schluessel: Option<String>,
     /// Verschlüsselt (`v1:…`).
     pub turnstile_secret: Option<String>,
-    /// Public counterpart of the secret, rendered on the hosted sign-up page.
-    pub turnstile_site_key: Option<String>,
     /// Way of the address in mails: `system`, `subdomain` (see [`crate::link_address`]).
     pub link_mode: String,
     /// Checked base of all reader links (`https://news.…`); `None`: the address of the newsletter system.
@@ -70,7 +68,7 @@ macro_rules! select_mandant {
     ($rest:literal) => {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
-            "pruefadressen, website_schluessel, turnstile_secret, turnstile_site_key, datenschutz_url, impressum_url, link_mode, link_url, ",
+            "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -163,7 +161,6 @@ pub struct Angaben {
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
     pub turnstile_secret: Option<String>,
-    pub turnstile_site_key: Option<String>,
     /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
     pub bestaetigungsmail: Option<bool>,
 }
@@ -196,16 +193,6 @@ impl Angaben {
                 return Err(format!(
                     "{name}: bitte eine Zeile mit höchstens {max} Zeichen."
                 ));
-            }
-        }
-        if let Some(v) = &mut self.turnstile_site_key {
-            *v = v.trim().to_string();
-            if v.len() > 100
-                || !v
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-            {
-                return Err("Turnstile-Websiteschlüssel: bitte den Schlüssel unverändert aus Cloudflare kopieren.".into());
             }
         }
         if let Some(f) = &mut self.akzentfarbe {
@@ -469,7 +456,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 12] = [
+    let spalten: [(&str, &str, Option<String>); 11] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -492,11 +479,6 @@ pub async fn angaben_setzen_via(
             "turnstile_secret",
             "Turnstile-Geheimnis",
             geheim(&a.turnstile_secret),
-        ),
-        (
-            "turnstile_site_key",
-            "Turnstile-Websiteschlüssel",
-            a.turnstile_site_key.clone(),
         ),
     ];
     let mut tx = st.pool().begin().await?;

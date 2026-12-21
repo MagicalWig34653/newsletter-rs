@@ -108,16 +108,20 @@
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
-  // Bot check, only sent by the server while the confirmation mail is off.
-  let siteKey = $state('');
-  let turnstile = $state('');
+  // Signup protection: the page loads the widget only if the customer switched it on for this way.
+  type Schutz = { sitekey: string; action: string; script: string; api: string };
+  let schutz = $state<Schutz | null>(null);
+  let schutzFeld = $state<HTMLElement | null>(null);
+  let schutzToken = '';
+  let schutzWartet: (() => void) | null = null;
+  type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
+  const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
   let fehler = $state('');
   let fehlerFeld = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
   // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
-  // The hourly mail limit needs a longer wait than the per-minute throttle.
   let retryHour = $state(false);
 
   const kopf = $derived(ansicht === 'anmelden' ? texte.ueberschrift : titel[ansicht]);
@@ -161,7 +165,8 @@
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
       if (typeof r.daten.frist_tage === 'number') fristTage = r.daten.frist_tage;
-      if (typeof r.daten.turnstile_site_key === 'string') siteKey = r.daten.turnstile_site_key;
+      const p = r.daten.protection as Schutz | undefined;
+      if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
@@ -193,13 +198,58 @@
     }
   });
 
+  // Loads the widget once the form is shown; it starts on the first input and fills in its answer by itself.
+  $effect(() => {
+    const el = schutzFeld;
+    const s = schutz;
+    if (!el || !s) return;
+    const start = () =>
+      widget()?.render(el, {
+        sitekey: s.sitekey,
+        action: s.action,
+        callback: (t: string) => {
+          schutzToken = t;
+          schutzWartet?.();
+        },
+        'expired-callback': () => (schutzToken = ''),
+      });
+    if (widget()) {
+      start();
+      return;
+    }
+    const tag = document.createElement('script');
+    tag.src = `${s.script}?render=explicit`;
+    tag.dataset.apiBase = s.api;
+    tag.onload = start;
+    document.head.append(tag);
+  });
+
+  /** Waits until the widget has its answer (it is usually ready before the person submits). */
+  function schutzBereit(): Promise<void> {
+    if (!schutz || schutzToken) return Promise.resolve();
+    return new Promise((fertig) => {
+      const ende = setTimeout(fertig, 60000);
+      schutzWartet = () => {
+        clearTimeout(ende);
+        schutzWartet = null;
+        fertig();
+      };
+    });
+  }
+
   async function anmelden(e: SubmitEvent) {
     e.preventDefault();
     if (sendet) return;
     sendet = true;
     fehler = '';
     fehlerFeld = '';
+    await schutzBereit();
+    const antwort = schutzToken;
+    // Each answer counts once: after this attempt the widget computes a new one.
+    schutzToken = '';
+    if (schutz && schutzFeld) widget()?.reset(schutzFeld);
     const r = await api('POST', '/api/anmelden', {
+      protection: antwort,
       email: email.trim(),
       // In der Auswahl sind die Haken selbst die Einwilligung.
       einwilligung: mehrere ? gewaehlt.length > 0 : einwilligung,
@@ -207,11 +257,8 @@
       quelle: params.get('quelle') ?? '',
       kunde,
       newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
-      turnstile,
     });
     sendet = false;
-    // An answer of the widget counts once.
-    if (r.status !== 200) resetBotCheck();
     if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
     else if (r.status === 429) {
@@ -219,35 +266,6 @@
       zuvieleBei = 'anmelden';
       zeige('zuviele');
     } else zeige('stoerung');
-  }
-
-  type Widget = { render: (el: HTMLElement, options: Record<string, unknown>) => string; reset: (id: string) => void };
-  const widgetApi = () => (window as unknown as { turnstile?: Widget }).turnstile;
-  let widgetId = '';
-
-  function resetBotCheck() {
-    turnstile = '';
-    if (widgetId) widgetApi()?.reset(widgetId);
-  }
-
-  // Loads Cloudflare only on pages that need it.
-  function botCheck(el: HTMLElement) {
-    const draw = () => {
-      widgetId = widgetApi()?.render(el, {
-        sitekey: siteKey,
-        language: 'de',
-        callback: (token: string) => (turnstile = token),
-        'expired-callback': () => (turnstile = ''),
-      }) ?? '';
-    };
-    if (widgetApi()) draw();
-    else {
-      const script = document.createElement('script');
-      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.onload = draw;
-      script.onerror = () => (fehler = 'Die Sicherheitsprüfung konnte nicht geladen werden. Bitte laden Sie die Seite neu.');
-      document.head.appendChild(script);
-    }
   }
 
   async function fehlerZeigen(daten: Record<string, unknown>) {
@@ -454,8 +472,8 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
-        {#if siteKey}
-          <div class="mb-6 min-h-[65px]" aria-label="Sicherheitsprüfung" role="group" use:botCheck></div>
+        {#if schutz}
+          <div bind:this={schutzFeld} class="mb-4 min-h-6 text-[0.975rem] text-muted-foreground" data-testid="schutz"></div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>

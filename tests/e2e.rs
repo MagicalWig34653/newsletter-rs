@@ -17,8 +17,12 @@ mod access;
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/audience_preview.rs"]
+mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
+#[path = "e2e_teile/contact_delete.rs"]
+mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
@@ -35,6 +39,10 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/signup_mails.rs"]
+mod signup_mails;
+#[path = "e2e_teile/tag_buckets.rs"]
+mod tag_buckets;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
@@ -6578,6 +6586,42 @@ async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let (status, overview) = app.v_get(&admin, "uebersicht").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(overview["setup_tasks"][0], "mail_server");
+}
+
+#[tokio::test]
+async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
+    let app = start_with(None, None, &[]).await;
+    let newsletters: Vec<_> = (1..=31).map(|id| format!("newsletter-{id}")).collect();
+    for newsletter in &newsletters {
+        sqlx::query("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, ?, ?)")
+            .bind(newsletter)
+            .bind(newsletter)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+    }
+    let email = unique("mail-limit");
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": newsletters}),
+        )
+        .await;
+    assert_eq!(response.status(), 429);
+    assert_eq!(response.json::<Value>().await.unwrap()["retry"], "hour");
+    assert!(matches!(
+        app.store.contact_by_email(&email).await,
+        Err(newsletter::store::StoreError::NotFound)
+    ));
+
+    let response = app
+        .post_json(
+            "/api/anmelden",
+            json!({"email": email, "einwilligung": true, "newsletters": [&newsletters[0]]}),
+        )
+        .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(app.contact(&email).await.status, "pending");
 }
 
 /// Karte 07198739: Bestätigungs-Mail je Formular abschaltbar. Website über die PHP-Bibliothek, Schalter über den

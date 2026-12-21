@@ -306,7 +306,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
-               "mail_betreff": null, "mail_text": null, "anzahl": 0, "bestaetigungsmail": true})
+               "anzahl": 0, "bestaetigungsmail": true})
     );
     let r = e
         .post(
@@ -338,10 +338,25 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
+    // The mail text moved to the page "Anmelde-Mails" (card DD603CB1).
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/tags/{id}"),
+            json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("Anmelde-Mails")
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}"),
-        json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}", "mail_text": ""}),
+        json!({"name": "Karten", "mail_betreff": null, "mail_text": ""}),
     )
     .await
     .ok();
@@ -358,12 +373,13 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         t["kennung"], "kartenverkauf-fuer-oeffnung",
         "Kennung bleibt"
     );
-    assert_eq!(t["mail_betreff"], "Ihr Eintrag {{tag}}");
-    assert_eq!(t["mail_text"], Value::Null);
 
     e.eingetragen("leser@example.test", "kartenverkauf-fuer-oeffnung")
         .await;
-    assert_eq!(e.sent().await.last().unwrap().subject, "Ihr Eintrag Karten");
+    assert_eq!(
+        e.sent().await.last().unwrap().subject,
+        "Bitte bestätigen: Karten"
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}/loeschen"),
@@ -988,7 +1004,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         .mcp(
             None,
             "tag_speichern",
-            json!({"tag": "kartenverkauf", "name": "Karten", "mail_betreff": "Hallo {{tag}}"}),
+            json!({"tag": "kartenverkauf", "name": "Karten"}),
         )
         .await;
     assert!(!err, "{text}");
@@ -1187,14 +1203,6 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
-    // The hosted sign-up page further down needs the bot check set up.
-    e.post(
-        Some(&w),
-        "/verwaltung/api/einstellungen",
-        json!({"turnstile_site_key": "0x4AAAA-beispiel"}),
-    )
-    .await
-    .ok();
     // Neu, noch unbestätigt und nur vorgemerkt: alle sofort angemeldet, keine Mail.
     for adresse in ["neu@example.test", "vor@example.test"] {
         e.weiter(Duration::minutes(16));
@@ -1225,22 +1233,19 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
         2
     );
 
-    // Die eigene Anmeldeseite ohne Website-Server verhält sich gleich.
+    // The hosted page requires its own protection before it accepts an immediate signup.
     let r = e
         .post(
             None,
             "/api/anmelden",
-            json!({"email": "seite@example.test", "einwilligung": true, "website": "", "turnstile": "gut"}),
+            json!({"email": "seite@example.test", "einwilligung": true, "website": ""}),
         )
         .await;
-    assert_eq!(r.ok(), json!({"ergebnis": "danke", "sofort": true}));
-    assert_eq!(
-        e.st.contact_by_email("seite@example.test")
-            .await
-            .unwrap()
-            .status,
-        "subscribed"
-    );
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+    assert!(matches!(
+        e.st.contact_by_email("seite@example.test").await,
+        Err(newsletter::store::StoreError::NotFound)
+    ));
     assert_eq!(e.sent().await.len(), 1);
 
     // Wer sich abgemeldet hat, kommt nur per Klick zurück: sonst hebt jeder die Abmeldung eines anderen auf.
@@ -1356,18 +1361,24 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
     let (_, d, _) = e.mcp(None, "tags", json!({})).await;
     assert_eq!(d["tags"][0]["bestaetigungsmail"], json!(false));
 
-    let mut off = json!({"bestaetigungsmail": false});
-    let (_, d, text) = e.mcp(None, "newsletter_aendern", off.clone()).await;
-    assert_eq!(d["changed"], false, "{text}");
-    off["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, d, text) = e.mcp(None, "newsletter_aendern", off).await;
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": false}),
+        )
+        .await;
     assert!(!err, "{text}");
-    assert_eq!(d["bestaetigungsmail"], json!(false));
-    assert_eq!(
-        e.zahl("SELECT CAST(bestaetigungsmail AS SIGNED) FROM newsletters WHERE standard = 1")
-            .await,
-        0
-    );
+    assert_eq!(d["changed"], false, "{text}");
+    let (err, d, text) = e
+        .mcp(
+            None,
+            "newsletter_aendern",
+            json!({"bestaetigungsmail": false, "confirmation_code": d["confirmation_code"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bestaetigungsmail"], false);
     let (err, _, text) = e
         .mcp(
             None,
@@ -1573,7 +1584,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     .await;
     r.ok();
 
-    // This form can turn off mail while the tag keeps its own choice.
+    // Turning off mail on a browser form requires the built-in protection, even with an older Turnstile key.
     e.post(
         Some(&w),
         &format!("/verwaltung/api/ways/{id}"),
@@ -1590,11 +1601,9 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
         json!({"email": "d@example.test", "consent": true, "turnstile": "gut"}),
     )
     .await;
-    let response = r.ok();
-    assert_eq!(response["immediate"], true);
-    assert_eq!(response["sofort"], true);
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
     assert!(e.st.tag(tag).await.unwrap().bestaetigungsmail);
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
 
     // Customer separation: another customer's admin does not see or change the way.
     let fremd = e.mit_rechten("Lesen", &["kontakte.lesen"]).await;
@@ -2093,11 +2102,8 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
             )
             .await
             .ok();
-        assert_eq!(
-            r["selection"],
-            json!({"recipients": recipients, "without_proof": without_proof}),
-            "{mode}"
-        );
+        assert_eq!(r["selection"]["recipients"], recipients, "{mode}");
+        assert_eq!(r["selection"]["without_proof"], without_proof, "{mode}");
     }
     // Two tags need the word "and" or "or".
     let r = e
@@ -2471,7 +2477,10 @@ impl Env {
             .create_campaign(subject, "Text", None, self.t())
             .await
             .unwrap();
-        self.st.set_campaign_tags(id, &[tag], false).await.unwrap();
+        self.st
+            .set_campaign_tags(id, &newsletter::versand::TagSet::legacy(&[tag], false))
+            .await
+            .unwrap();
         if let Err(e) = self.st.approve_campaign(id, self.t()).await {
             assert!(e.to_string().contains("selbst dafür eingetragen"), "{e}");
             return Vec::new();
@@ -3213,9 +3222,12 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         e.st.create_campaign("Shop offen", "Text", None, e.t())
             .await
             .unwrap();
-    e.st.set_campaign_tags(id, &[shop, courses], false)
-        .await
-        .unwrap();
+    e.st.set_campaign_tags(
+        id,
+        &newsletter::versand::TagSet::legacy(&[shop, courses], false),
+    )
+    .await
+    .unwrap();
     e.st.approve_campaign(id, e.t()).await.unwrap();
     let mails = e.delivered().await;
     for who in ["self@example.test", "interested@example.test"] {
@@ -3274,111 +3286,6 @@ async fn a_tag_send_reaches_only_subscribers_of_its_newsletter() {
         e.send_to_tag(&w, tag, "Nur der erste").await,
         ["first@example.test"]
     );
-}
-
-// ---- Entries without a confirmation mail need the bot check ----
-
-fn signup_body(email: &str, turnstile: &str) -> Value {
-    json!({"email": email, "einwilligung": true, "turnstile": turnstile})
-}
-
-#[tokio::test]
-async fn signup_page_without_confirmation_mail_needs_turnstile() {
-    let e = env().await;
-    let w = e.verwalter().await;
-    mail_aus_newsletter(&e, &w).await;
-    e.post(
-        Some(&w),
-        "/verwaltung/api/einstellungen",
-        json!({"turnstile_site_key": "0x4AAAA-beispiel"}),
-    )
-    .await
-    .ok();
-    let s = e.get(None, "/api/einstellungen").await.ok();
-    assert_eq!(s["turnstile_site_key"], "0x4AAAA-beispiel", "{s}");
-
-    for (i, answer) in ["", "schlecht"].into_iter().enumerate() {
-        let r = e
-            .post(
-                None,
-                "/api/anmelden",
-                signup_body(&format!("bot{i}@example.test"), answer),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-        assert_eq!(r.json()["feld"], "turnstile");
-    }
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 0);
-
-    let r = e
-        .post(None, "/api/anmelden", signup_body("a@example.test", "gut"))
-        .await
-        .ok();
-    assert_eq!(r, json!({"ergebnis": "danke", "sofort": true}));
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
-}
-
-#[tokio::test]
-async fn signup_page_with_confirmation_mail_needs_no_turnstile() {
-    let e = env().await;
-    let s = e.get(None, "/api/einstellungen").await.ok();
-    assert!(s.get("turnstile_site_key").is_none(), "{s}");
-    e.post(None, "/api/anmelden", signup_body("a@example.test", ""))
-        .await
-        .ok();
-}
-
-#[tokio::test]
-async fn optin_way_without_confirmation_mail_needs_turnstile() {
-    let e = env().await;
-    let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
-    let refused = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/ways",
-            json!({"name": "Shop", "tag_id": tag, "integration": "domain",
-                   "confirmation_mail": false, "turnstile": false}),
-        )
-        .await;
-    assert_eq!(
-        refused.status,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "{}",
-        refused.body
-    );
-    assert_eq!(
-        refused.json()["feld"],
-        "turnstile_site_key",
-        "{}",
-        refused.body
-    );
-
-    // A form saved like this before the rule refuses entries with a visible error.
-    e.post(
-        Some(&w),
-        "/verwaltung/api/ways",
-        json!({"name": "Shop", "tag_id": tag, "integration": "domain"}),
-    )
-    .await
-    .ok();
-    sqlx::query("UPDATE optin_ways SET confirmation_mail = 0, published = 1")
-        .execute(e.st.pool())
-        .await
-        .unwrap();
-    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
-    let (r, _) = way_post(
-        &e,
-        &public_id,
-        json!({"email": "bot@example.test", "consent": true}),
-    )
-    .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    assert_eq!(r.json()["field"], "turnstile");
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 0);
 }
 
 #[tokio::test]

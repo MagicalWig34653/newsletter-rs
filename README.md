@@ -26,11 +26,11 @@ direkt im Mail-Programm.
   höchstens eine Bestätigungs-Mail je 15 Minuten und höchstens 5 in 24 Stunden raus (in der Datenbank gezählt,
   Tabelle `notify_log`); bis dahin gilt der Link der letzten Mail weiter. Adressen werden in einer eindeutigen
   Normalform gespeichert, verglichen und angeschrieben: lokaler Teil nur ASCII (sonst abgelehnt), Domain nach
-  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`); Mails gehen immer an die gespeicherte Adresse. Je Kunde höchstens 200 und je
-  Absenderadresse höchstens 30 Bestätigungs- und Link-Mails je Stunde; darüber erscheint ein sichtbarer Hinweis und
-  nichts wird gespeichert. Die Antwort verrät dabei nie, ob eine Adresse bekannt ist. Ohne Bestätigungs-Mail braucht
-  jede Anmeldung eine bestandene Sicherheitsprüfung (Cloudflare Turnstile: Websiteschlüssel und Geheimnis in den
-  Einstellungen).
+  IDNA in ASCII und klein (`BÜCHER.example` → `xn--bcher-kva.example`). Mails gehen immer an die gespeicherte Adresse.
+  Je Kunde sind höchstens 200 Bestätigungs- und Link-Mails je Stunde möglich, je Absenderadresse höchstens 30.
+  Wer die Grenze erreicht, erhält einen Hinweis. Die Antwort verrät dabei nie, ob die Adresse bekannt ist.
+  Ohne Bestätigungs-Mail braucht die gehostete Anmeldeseite eine bestandene Torwache-Prüfung. Das gilt auch
+  für eingebettete HTML-Formulare. Bei der PHP-Anbindung kann Cloudflare Turnstile die Prüfung übernehmen.
 - **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
   Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und
@@ -100,7 +100,9 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 | GET | `/thema.css` | Farben aus der Konfiguration |
 | GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Kunden |
 | GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
-| POST | `/api/anmelden` | Anmeldung (JSON) |
+| POST | `/api/anmelden` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
+| GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
+| POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
 | GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
 | GET/POST | `/api/abmelden` | Link prüfen / abmelden |
 | POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
@@ -110,6 +112,13 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
 Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
+
+**Schutz vor automatischen Anmeldungen** (Karte C613767C): unter „Einstellungen“ je Kunde einschaltbar und je Weg
+(Anmeldeseite unter der Systemadresse, unter der eigenen Domain, Formulare auf der Website). Die Seite lädt dann das
+Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/anmelden` mit `422`
+(`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
+angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
 
@@ -398,7 +407,8 @@ Dateien (Inhalt) und Einstellungen.
 über den Assistenten. Angenommen werden JPEG, PNG, GIF und WebP bis 15 MB. Fotos werden nach der Exif-Angabe
 gedreht, auf 1200 Pixel Breite verkleinert und als JPEG neu gespeichert – ohne Exif-Daten wie Aufnahmeort und
 Gerät. PNG mit Transparenz bleibt PNG, GIF bis 1 MB bleibt unverändert (größere: nur das erste Bild), HEIC wird mit
-einer Anleitung abgelehnt. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
+einer Anleitung abgelehnt. Beim Hochladen zeigt der Dialog Vorher und Nachher (Größe, Format, Pixel) und woran sich der
+Dateiname im Link geändert hat; Bilder lassen sich auch in den Dialog ziehen. Die Bilder liegen in der Datenbank (Tabelle `media`) und sind öffentlich unter
 `<öffentliche Adresse>/media/<zufall>/<dateiname>` erreichbar; in Mails steht die „Adresse in E-Mails“ des Kunden.
 „Ersetzen“ behält den Link und hebt die bisherige Fassung 30 Tage auf. Gelöscht wird nur von Hand; steckt ein Bild in
 einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen Tag zwischenspeichern.

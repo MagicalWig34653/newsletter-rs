@@ -6,19 +6,41 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
+  Dialog nennt die Anzahl und die Adressen und erklärt den Unterschied zum Abmelden. Gelöscht werden die Adresse mit
+  Abos, Tags, Verlauf, Einwilligungsnachweis, offenen Bestätigungen und Vormerkungen; Berichte behalten nur Zahlen,
+  das Protokoll nennt nur die Anzahl. Wahlweise (Standard aus) wird die Adresse gesperrt: Dann lässt sie sich weder
+  über die Website noch per Import oder Zuweisen wieder eintragen; gespeichert wird nur ein Prüfwert. Die Sperre hebt
+  nur auf, wer sie beim „Empfänger hinzufügen“ ausdrücklich aufhebt. Neues Recht „Empfänger endgültig löschen“ (bei
+  bestehenden Kunden für die Gruppen, die Gruppen verwalten dürfen). Der Assistent kann dasselbe mit
+  `contact_delete`. Neue Tabelle `blocked_addresses`; ein älteres Abbild ignoriert sie und die Sperre.
+- Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
+  ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
+  Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
+  zwei Jahre sind, werden täglich gelöscht.
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.
+- Beim Hochladen in „Medien“ zeigt der Dialog Vorher und Nachher (z. B. „5,8 MB → 201 KB · JPEG, 1200 px breit“),
+  was sich geändert hat („Transparenz bleibt erhalten“), den Dateinamen im Link und lässt Bilder per Ziehen und
+  Ablegen aufnehmen. Die Seite eines Bildes nennt immer, wie es hochgeladen wurde.
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
+- Empfänger im Entwurf in drei Fächern: „Muss alle haben“, „Muss mindestens einen haben“ und „Darf keinen haben“, zum
+  Beispiel „A und (B oder C), aber nicht D“. Die Zahl im Entwurf, die Liste und der Versand nutzen dieselbe Regel.
+  Bisherige Entwürfe gehen an dieselben Adressen wie vorher. Auch über den Assistenten (`tags_all`, `tags_any`,
+  `tags_none`). Rückweg: Ein älteres Abbild liest das Fach „Darf keinen haben“ als „oder“.
+- Im Entwurf steht, wer die Mail bekommt und wer nicht dabei ist, mit dem Grund (zum Beispiel abgemeldet oder noch
+  nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
+
 ### Sicherheit
-- Die Grenze für Bestätigungs- und Link-Mails gilt je Kunde (200 je Stunde) und je Absenderadresse (30 je Stunde).
-  Wer darüber liegt, sieht einen Hinweis; kein Eintrag geht mehr unbemerkt verloren.
-- Ohne Bestätigungs-Mail nehmen Anmeldeseite und Formulare nur noch Einträge mit bestandener Sicherheitsprüfung
-  (Cloudflare Turnstile) an. **Vor dem Update prüfen:** Wo die Bestätigungs-Mail aus ist, in den Einstellungen
-  Websiteschlüssel und Geheimnis eintragen bzw. beim Formular die Sicherheitsprüfung einschalten, sonst werden
-  Anmeldungen abgewiesen. Der Assistent fragt vor dem Abschalten der Mail nach.
+
+- Die Stundengrenze für Bestätigungs- und Link-Mails gilt je Kunde (200) und je Absenderadresse (30).
+  Wer sie erreicht, sieht einen Hinweis und kann es später erneut versuchen.
+- Ohne Bestätigungs-Mail brauchen gehostete Anmeldeseiten und eingebettete HTML-Formulare die vorhandene
+  Torwache-Prüfung. Bei PHP kann die vorhandene Turnstile-Prüfung übernehmen. Aktivieren Sie vor einem
+  Update den Schutz für die betroffenen Wege. Der Assistent fragt vor dem Abschalten der Bestätigungs-Mail nach.
 
 ### Geändert
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
@@ -26,6 +48,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
 - Website-Anbindung mit der PHP-Bibliothek: Bibliothek und `newsletter.php` neu herunterladen, damit PNG- und
   GIF-Bilder mit dem richtigen Dateityp ausgeliefert werden.
+- Die Seite „Newsletter“ (früher „Kunden“) heißt in Menü, Überschrift, Knöpfen und Meldungen einheitlich Newsletter;
+  ebenso die Titel der Assistenten-Werkzeuge zum Anlegen, Umbenennen, Stilllegen und Löschen.
+- Das Fenster „Endgültig löschen“ bei einem schon stillgelegten Newsletter bietet kein „Stilllegen“ mehr an,
+  sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ## [0.17.0] – 2026-12-20
 
@@ -50,6 +76,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   auf die Meldung, und ein Hinweis zu einer früheren Aktion verschwindet, sobald man weiterarbeitet.
 - Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
   Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+- „Gruppen und Rechte“: Der Knopf heißt „Ändern“ (das Fenster ändert Name und Beschreibung), der Fenstertitel
+  „Gruppe ändern“.
 
 ## [0.16.0] – 2026-12-20
 
@@ -97,6 +125,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
+- Empfängerfilter: Der Chip in der Leiste liest sich als Satz, „keine Treffer“ nennt, welche Einschränkung alle ausschließt,
+  „Unzustellbar“ wählt man nur noch unter „Status“, und der Fokus bleibt im gewählten Fach.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
   Auch über den Assistenten.

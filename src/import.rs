@@ -334,7 +334,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         }
         let (tags, bad): (Vec<String>, Vec<String>) = split_tags(feld(tags_i))
             .into_iter()
-            .partition(|t| crate::tags::eingabe(t, "", "").is_ok());
+            .partition(|t| crate::tags::eingabe(t).is_ok());
         if !bad.is_empty() {
             g.leer_gelassen.push(hinweis(
                 "Tag nicht übernommen (über 100 Zeichen oder mit Steuerzeichen)".into(),
@@ -726,6 +726,17 @@ pub async fn importieren(
         .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
+        if bestand.is_none()
+            && crate::removal::is_blocked(&mut tx, store.mandant(), &z.email).await?
+        {
+            b.uebersprungen.push(Hinweis {
+                datei: z.datei.clone(),
+                zeile: z.zeile,
+                adresse: maskieren(&z.email),
+                grund: "gesperrt, weil die Adresse gelöscht wurde".into(),
+            });
+            continue;
+        }
         let ziel = z.art.status();
         if let Some(c) = &bestand
             && umfang != crate::rechte::Umfang::Alle

@@ -94,12 +94,6 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
         return Err(("tag_id", "Bitte wählen Sie einen Tag."));
     }
     let key = e.turnstile_site_key.as_deref().unwrap_or_default().trim();
-    if e.confirmation_mail == Some(false) && !e.turnstile {
-        return Err((
-            "turnstile_site_key",
-            "Ohne Bestätigungs-Mail braucht das Formular die Sicherheitsprüfung. Bitte schalten Sie sie ein.",
-        ));
-    }
     if e.turnstile && key.is_empty() {
         return Err((
             "turnstile_site_key",
@@ -373,15 +367,34 @@ fn form_fields(widget: &str, consent_text: &str) -> String {
     )
 }
 
-pub fn snippet(public_url: &str, way: &Way) -> String {
-    let (widget, script) = match (&way.turnstile, &way.turnstile_site_key) {
-        (true, Some(key)) => (
+/// `protection`: sitekey of the signup protection for forms; it replaces Cloudflare Turnstile in the embed code.
+pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String {
+    let base = public_url.trim_end_matches('/');
+    let own_script = format!(
+        "\n<script src=\"{}{}\" data-api-base=\"{}{}\" async defer></script>",
+        html_escape(base),
+        crate::signup_guard::SCRIPT_PATH,
+        html_escape(base),
+        crate::signup_guard::API_PATH
+    );
+    let (widget, script) = match (protection, &way.turnstile, &way.turnstile_site_key) {
+        (Some(key), _, _) => (
             format!(
-                "\n  <div class=\"cf-turnstile\" data-sitekey=\"{}\"></div>",
-                html_escape(key)
+                "\n  <div class=\"cf-turnstile\" data-sitekey=\"{}\" data-action=\"{}\"></div>",
+                html_escape(key),
+                crate::signup_guard::ACTION
             ),
-            "\n<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>",
+            own_script.as_str(),
         ),
+        (None, true, Some(key)) if way.confirmation_mail || way.integration == Integration::Php => {
+            (
+                format!(
+                    "\n  <div class=\"cf-turnstile\" data-sitekey=\"{}\"></div>",
+                    html_escape(key)
+                ),
+                "\n<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>",
+            )
+        }
         _ => (String::new(), ""),
     };
     match way.integration {
@@ -498,4 +511,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 </body>
 </html>"#
     )
+}
+
+#[cfg(test)]
+mod protection_tests {
+    use super::*;
+
+    fn way(integration: Integration, turnstile: bool) -> Way {
+        Way {
+            id: 1,
+            public_id: "abcdefghijklmnopqrstuv".into(),
+            name: "Website".into(),
+            tag_id: 1,
+            tag_name: "Info".into(),
+            turnstile,
+            turnstile_site_key: turnstile.then(|| "cf-key".into()),
+            confirmation_mail: true,
+            integration,
+            published: true,
+            test_email: None,
+            tested: true,
+            link_host: None,
+            link_page: None,
+        }
+    }
+
+    #[test]
+    fn the_signup_protection_replaces_turnstile_in_the_embed_code() {
+        let url = "https://news.example.test";
+        let protected = snippet(url, &way(Integration::Domain, true), Some("c1-forms"));
+        assert!(
+            protected.contains("data-sitekey=\"c1-forms\""),
+            "{protected}"
+        );
+        assert!(protected.contains("src=\"https://news.example.test/protection/api.js\""));
+        assert!(protected.contains("data-api-base=\"https://news.example.test/protection/v1/\""));
+        assert!(
+            !protected.contains("challenges.cloudflare.com"),
+            "{protected}"
+        );
+        // without the protection Turnstile stays as configured
+        let plain = snippet(url, &way(Integration::Domain, true), None);
+        assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
+        // the PHP page runs in the reader's browser too; the website's server only hands the answer on
+        let php = snippet(url, &way(Integration::Php, true), Some("c1-forms"));
+        assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
+        assert!(
+            php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
+            "{php}"
+        );
+        assert!(php.contains("$field('cf-turnstile-response')"), "{php}");
+    }
 }

@@ -534,15 +534,15 @@ pub(super) fn tools() -> Vec<Value> {
     let code = json!({"type": "string", "description": "Code aus der vorigen Antwort, erst nach dem Ja der Person"});
     let string = |description: &str| json!({"type": "string", "description": description});
     vec![
-        json!({"name": "customer_rename", "title": "Kunden umbenennen",
+        json!({"name": "customer_rename", "title": "Newsletter umbenennen",
             "description": "Nur für Personen, die alle Kunden verwalten.",
             "inputSchema": {"type": "object", "properties": {
                 "customer": customer, "name": string("Neuer Name")
             }, "required": ["customer", "name"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_create", "title": "Kunden anlegen",
+        json!({"name": "customer_create", "title": "Newsletter anlegen",
             "description": "Nur für Personen, die alle Kunden verwalten.",
-            "inputSchema": {"type": "object", "properties": {"name": string("Name des Kunden")}, "required": ["name"]},
+            "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters")}, "required": ["name"]},
             "annotations": writes(false)}),
         json!({"name": "customer_archive", "title": "Newsletter stilllegen",
             "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
@@ -567,11 +567,11 @@ pub(super) fn tools() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {"customer": customer,
                 "code": string("Code aus der E-Mail an die Person")}, "required": ["customer"]},
             "annotations": writes(true)}),
-        json!({"name": "customer_settings", "title": "Einstellungen eines Kunden ansehen",
+        json!({"name": "customer_settings", "title": "Einstellungen eines Newsletters ansehen",
             "description": "Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
             "inputSchema": {"type": "object", "properties": {"customer": customer}},
             "annotations": reads}),
-        json!({"name": "customer_settings_save", "title": "Einstellungen eines Kunden ändern",
+        json!({"name": "customer_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Rückmeldungen, \
                             Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
                             (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",

@@ -6,7 +6,7 @@ use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
 /// Ein Newsletter.
-#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, sqlx::FromRow)]
 pub struct Campaign {
     pub id: u64,
     /// Kunde, dem der Newsletter gehört.
@@ -22,7 +22,7 @@ pub struct Campaign {
     pub mailserver_id: Option<u64>,
     /// Audience switch: `None` = the newsletter's subscribers, a number = that tag, `0` = several tags.
     pub tag_id: Option<u64>,
-    /// Several tags: a person needs all of them ("and"), otherwise at least one ("or").
+    /// Only for an older image reading the same row: all tags are in the bucket "all" and there are several.
     #[sqlx(rename = "tag_match_all")]
     pub match_all: bool,
     /// The chosen tags, by name; they filter who gets the mail.
@@ -35,6 +35,97 @@ pub struct CampaignTag {
     pub id: u64,
     /// Current name; `None` if the tag was deleted.
     pub name: Option<String>,
+    /// Where the tag sits: `all` (everybody has to have it), `any` (at least one of these) or `none` (nobody may have it).
+    pub bucket: String,
+}
+
+/// The tags of an audience in the three buckets of the filter on the page "Empfänger".
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TagSet {
+    pub all: Vec<u64>,
+    pub any: Vec<u64>,
+    pub none: Vec<u64>,
+}
+
+impl TagSet {
+    /// The older choice: tags with the word "and" or "or".
+    pub fn legacy(ids: &[u64], all: bool) -> Self {
+        let ids = ids.to_vec();
+        if all && ids.len() > 1 {
+            Self {
+                all: ids,
+                ..Self::default()
+            }
+            .sorted()
+        } else {
+            Self {
+                any: ids,
+                ..Self::default()
+            }
+            .sorted()
+        }
+    }
+
+    fn sorted(mut self) -> Self {
+        for bucket in [&mut self.all, &mut self.any, &mut self.none] {
+            bucket.sort_unstable();
+            bucket.dedup();
+        }
+        self
+    }
+
+    /// The choice of a request: the three buckets, or the older `tags` with the word "and"/"or". `None` = not given.
+    pub fn from_request(
+        tags: Option<&[u64]>,
+        word: Option<&str>,
+        buckets: [Option<&[u64]>; 3],
+    ) -> Result<Option<Self>, &'static str> {
+        if buckets.iter().all(Option::is_none) {
+            return match tags {
+                None => Ok(None),
+                Some(ids) => {
+                    let all = match_all(ids.len(), word)?;
+                    Self::legacy(ids, all).checked().map(Some)
+                }
+            };
+        }
+        if tags.is_some() {
+            return Err(
+                "Bitte entweder tags oder die drei Fächer tags_all, tags_any und tags_none angeben.",
+            );
+        }
+        let [all, any, none] = buckets.map(|b| b.unwrap_or_default().to_vec());
+        Self { all, any, none }.checked().map(Some)
+    }
+
+    /// Sorted, without doubles; `Err` if a tag sits in two buckets.
+    pub fn checked(self) -> Result<Self, &'static str> {
+        let set = self.sorted();
+        let mut seen = std::collections::HashSet::new();
+        if set.ids().any(|t| !seen.insert(t)) {
+            return Err("Ein Tag kann nur in einem Fach stehen.");
+        }
+        Ok(set)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty() && self.any.is_empty() && self.none.is_empty()
+    }
+
+    /// Every tag of the choice.
+    pub fn ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.all.iter().chain(&self.any).chain(&self.none).copied()
+    }
+
+    /// The tags a person has to carry (not the excluded ones).
+    pub fn wanted(&self) -> Vec<u64> {
+        self.all.iter().chain(&self.any).copied().collect()
+    }
+
+    /// Whether the old columns can say the same: one bucket, no excluded tag.
+    pub fn is_plain(&self) -> bool {
+        self.none.is_empty() && (self.all.is_empty() || self.any.is_empty())
+    }
 }
 
 /// Several tags need the word "and" or "or"; returns whether a person needs all of them.
@@ -51,10 +142,22 @@ pub fn match_all(tags: usize, word: Option<&str>) -> Result<bool, &'static str> 
 
 /// How many get the campaign, and (tag campaigns only) how many carry the tag but have neither subscribed nor entered
 /// themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Audience {
     pub recipients: u64,
     pub without_proof: u64,
+    /// Who is left out, one entry per reason; empty when nobody is.
+    pub excluded: Vec<Excluded>,
+}
+
+/// People left out of an audience for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Excluded {
+    /// Stable key: `undeliverable`, `unsubscribed`, `pending` or `not_subscribed`.
+    pub reason: &'static str,
+    /// The reason in words for the person.
+    pub label: &'static str,
+    pub count: u64,
 }
 
 /// The audience in words, for test mail and assistant.
@@ -91,37 +194,83 @@ pub fn without_proof_phrase(c: &Campaign, n: u64) -> Option<String> {
     }
 }
 
+/// Names in „quotes“ joined as `„A“, „B“ und „C“`.
+fn quoted(tags: &[&CampaignTag], word: &str) -> String {
+    let names: Vec<String> = tags
+        .iter()
+        .map(|t| format!("„{}“", t.name.as_deref().unwrap_or("(gelöscht)")))
+        .collect();
+    match names.split_last() {
+        None => "„(gelöscht)“".into(),
+        Some((last, [])) => last.clone(),
+        Some((last, first)) => format!("{} {word} {last}", first.join(", ")),
+    }
+}
+
 impl Campaign {
     /// Sets the audience: no tag = the subscribers.
-    pub fn set_tags(&mut self, tags: Vec<CampaignTag>, all: bool) {
+    pub fn set_tags(&mut self, tags: Vec<CampaignTag>) {
         self.tag_id = match tags.as_slice() {
             [] => None,
-            [one] => Some(one.id),
+            [one] if one.bucket == "any" => Some(one.id),
             _ => Some(0),
         };
-        self.match_all = all && tags.len() > 1;
         self.tags = tags;
     }
 
-    /// `„A“, „B“ und „C“` (or `… oder „C“`), a deleted tag as „(gelöscht)“.
-    pub fn tag_names(&self) -> String {
-        let names: Vec<String> = self
-            .tags
-            .iter()
-            .map(|t| format!("„{}“", t.name.as_deref().unwrap_or("(gelöscht)")))
-            .collect();
-        let word = if self.match_all { "und" } else { "oder" };
-        match names.split_last() {
-            None => "„(gelöscht)“".into(),
-            Some((last, [])) => last.clone(),
-            Some((last, first)) => format!("{} {word} {last}", first.join(", ")),
+    /// Several tags and everybody has to have all of them (the older "and").
+    fn several_all(&self) -> bool {
+        let set = self.tag_set();
+        set.all.len() > 1 && set.is_plain()
+    }
+
+    /// The audience of these tags in words, `mit dem Tag „A“ …`; empty without a tag.
+    pub fn sentence(tags: Vec<CampaignTag>) -> String {
+        if tags.is_empty() {
+            return String::new();
         }
+        let mut tags = tags;
+        tags.sort_by_key(|t| (t.name.is_none(), t.name.clone(), t.id));
+        let c = Campaign {
+            tag_id: Some(0),
+            tags,
+            ..Campaign::default()
+        };
+        c.with_tags()
+    }
+
+    /// The tags in their buckets.
+    pub fn tag_set(&self) -> TagSet {
+        let mut set = TagSet::default();
+        for t in &self.tags {
+            match t.bucket.as_str() {
+                "all" => set.all.push(t.id),
+                "none" => set.none.push(t.id),
+                _ => set.any.push(t.id),
+            }
+        }
+        set
+    }
+
+    fn in_bucket(&self, bucket: &str) -> Vec<&CampaignTag> {
+        self.tags.iter().filter(|t| t.bucket == bucket).collect()
+    }
+
+    /// `„A“, „B“ und „C“` (or `… oder „C“`), a deleted tag as „(gelöscht)“. Only the tags a person has to carry.
+    pub fn tag_names(&self) -> String {
+        let wanted: Vec<&CampaignTag> = self.tags.iter().filter(|t| t.bucket != "none").collect();
+        let word = if self.in_bucket("any").is_empty() || !self.in_bucket("all").is_empty() {
+            "und"
+        } else {
+            "oder"
+        };
+        quoted(&wanted, word)
     }
 
     /// `für „A“ …` for the reader's footer. A deleted tag never caused a mail, so no placeholder is named.
     pub fn footer_tags(&self) -> String {
         let mut live = self.clone();
-        live.tags.retain(|t| t.name.is_some());
+        live.tags.retain(|t| t.name.is_some() && t.bucket != "none");
         if live.tags.is_empty() {
             "dafür".into()
         } else {
@@ -129,16 +278,86 @@ impl Campaign {
         }
     }
 
-    /// `Tag „A“`, `Tags „A“ und „B“` or `Tag „A“ oder „B“`.
+    /// `Tag „A“`, `Tags „A“ und „B“` or `Tag „A“ oder „B“`; with several buckets
+    /// `Tag „A“ sowie mindestens einer der Tags „B“ oder „C“, ohne Tag „D“`.
     pub fn tags_label(&self) -> String {
-        let noun = if self.match_all { "Tags" } else { "Tag" };
-        format!("{noun} {}", self.tag_names())
+        if self.tag_set().is_plain() {
+            let noun = if self.several_all() { "Tags" } else { "Tag" };
+            return format!("{noun} {}", self.tag_names());
+        }
+        self.mixed(false)
     }
 
-    /// `mit dem Tag „A“` / `mit den Tags „A“ und „B“`.
+    /// `mit dem Tag „A“` / `mit den Tags „A“ und „B“` / `mit dem Tag „A“ sowie …, ohne den Tag „D“`.
     pub fn with_tags(&self) -> String {
-        let article = if self.match_all { "den" } else { "dem" };
-        format!("mit {article} {}", self.tags_label())
+        if self.tag_set().is_plain() {
+            let article = if self.several_all() { "den" } else { "dem" };
+            return format!("mit {article} {}", self.tags_label());
+        }
+        self.mixed(true)
+    }
+
+    /// How a mixed choice reads; `with` for after „mit“ (dative).
+    fn mixed(&self, with: bool) -> String {
+        let (all, any, none) = (
+            self.in_bucket("all"),
+            self.in_bucket("any"),
+            self.in_bucket("none"),
+        );
+        let mut wanted = vec![];
+        if !all.is_empty() {
+            let (one, many) = if with {
+                ("dem Tag", "den Tags")
+            } else {
+                ("Tag", "Tags")
+            };
+            let noun = if all.len() == 1 { one } else { many };
+            wanted.push(format!("{noun} {}", quoted(&all, "und")));
+        }
+        if !any.is_empty() {
+            wanted.push(match (any.len(), with) {
+                (1, true) => format!("dem Tag {}", quoted(&any, "oder")),
+                (1, false) => format!("Tag {}", quoted(&any, "oder")),
+                (_, true) => format!("mindestens einem der Tags {}", quoted(&any, "oder")),
+                (_, false) => format!("mindestens einer der Tags {}", quoted(&any, "oder")),
+            });
+        }
+        let mut text = if wanted.is_empty() {
+            String::new()
+        } else if with {
+            format!("mit {}", wanted.join(" sowie "))
+        } else {
+            wanted.join(" sowie ")
+        };
+        if !none.is_empty() {
+            let (one, many) = if with {
+                ("den Tag", "die Tags")
+            } else {
+                ("Tag", "Tags")
+            };
+            let noun = if none.len() == 1 { one } else { many };
+            let part = format!("ohne {noun} {}", quoted(&none, "und"));
+            text = if text.is_empty() {
+                part
+            } else {
+                format!("{text}, {part}")
+            };
+        }
+        text
+    }
+
+    /// For „Niemand hat sich selbst für … eingetragen“: the tags a person has to carry.
+    pub fn entry_tags(&self) -> String {
+        if self.tag_set().is_plain() {
+            let article = if self.several_all() {
+                "die Tags"
+            } else {
+                "den Tag"
+            };
+            format!("{article} {}", self.tag_names())
+        } else {
+            self.tags_label()
+        }
     }
 }
 
@@ -187,16 +406,51 @@ fn entered(tag: u64) -> String {
 
 /// A tag is a filter: whoever has it (from import, staff or the person) gets the mail as a subscriber of the
 /// newsletter. Without a subscription only an entry of their own for that tag counts.
-fn reached(tags: &[u64], all: bool, newsletter: &str) -> String {
+fn reached(tags: &TagSet, newsletter: &str) -> String {
     let subscribed = subscriber(newsletter);
-    let by_tag = join_tags(tags, all, |t| {
+    let wanted = wanted_part(tags, |t| {
         format!(
             "{} AND ({subscribed} OR EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {}))",
             has_tag(t),
             own_entry(t)
         )
     });
-    format!("(c.status <> 'cleaned' AND {by_tag})")
+    // Only excluded tags: everybody who subscribed, except those who have one.
+    let mut parts = vec![
+        "c.status <> 'cleaned'".to_string(),
+        wanted.unwrap_or(subscribed),
+    ];
+    parts.extend(none_part(tags));
+    format!("({})", parts.join(" AND "))
+}
+
+/// The wanted tags (`one` says what a person needs for each): all of the first bucket and one of the second.
+fn wanted_part(tags: &TagSet, one: impl Fn(u64) -> String) -> Option<String> {
+    let all = (!tags.all.is_empty()).then(|| join_tags(&tags.all, true, &one));
+    let any = (!tags.any.is_empty()).then(|| join_tags(&tags.any, false, &one));
+    match (all, any) {
+        (Some(a), Some(b)) => Some(format!("({a} AND {b})")),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Nobody may have one of the excluded tags.
+fn none_part(tags: &TagSet) -> Option<String> {
+    (!tags.none.is_empty()).then(|| format!("NOT {}", join_tags(&tags.none, false, has_tag)))
+}
+
+/// The people the choice of tags is about, whether or not they get the mail: those who have the wanted tags and none
+/// of the excluded ones (everybody without a tag).
+fn structure(tags: &TagSet) -> String {
+    let parts: Vec<String> = wanted_part(tags, has_tag)
+        .into_iter()
+        .chain(none_part(tags))
+        .collect();
+    if parts.is_empty() {
+        "TRUE".into()
+    } else {
+        format!("({})", parts.join(" AND "))
+    }
 }
 
 /// The newsletter of campaign `id` of this customer; a not yet saved draft belongs to the standard newsletter.
@@ -300,16 +554,56 @@ pub struct Report {
     pub release_pending: bool,
 }
 
-/// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
-/// campaign's newsletter. With tags: those of them who have the tags (all or at least one), plus whoever entered the
-/// tags themselves without subscribing (separate consent); never permanently excluded addresses.
+/// Who gets mail from a campaign with these tags (all of the first bucket, one of the second, none of the third) on
+/// `newsletter` (an SQL expression). Without a tag: subscribed people with an active subscription to the newsletter.
+/// With tags: those of them who have the tags, plus whoever entered the tags themselves without subscribing (separate
+/// consent); never permanently excluded addresses. Count, preview, list and release all use this one condition.
+// nl-frei: Baustein für Zählung, Liste und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
+fn audience_condition(tags: &TagSet, newsletter: &str) -> String {
+    if tags.is_empty() {
+        subscriber(newsletter)
+    } else {
+        reached(tags, newsletter)
+    }
+}
+
+/// The tags of the campaign; none while it goes to all subscribers.
+fn campaign_tag_set(c: &Campaign) -> TagSet {
+    if c.tag_id.is_none() {
+        return TagSet::default();
+    }
+    c.tag_set()
+}
+
+/// Who gets mail when campaign `k` is released.
 // nl-frei: Baustein für Zählung und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 fn recipient_condition(c: &Campaign) -> String {
-    if c.tag_id.is_none() {
-        return subscriber("k.newsletter_id");
+    audience_condition(&campaign_tag_set(c), "k.newsletter_id")
+}
+
+/// For the list of people (`c`): who of the customer gets campaign `c` (`excluded` false), or is left out of it.
+/// A campaign that was released is judged by its mails: whoever got one is in.
+// nl-frei: Baustein für die Empfängerliste, der Aufrufer hat den Versand gegen den Umfang geprüft
+pub fn audience_filter(c: &Campaign, excluded: bool) -> String {
+    let (included, universe) = if c.status == "draft" {
+        let tags = campaign_tag_set(c);
+        let newsletter = newsletter_of(c.id);
+        (audience_condition(&tags, &newsletter), structure(&tags))
+    } else {
+        // nl-frei: building block for the recipient list, the caller holds `versand_gate` or `versand_pruefen`
+        (
+            format!(
+                "EXISTS (SELECT 1 FROM deliveries d WHERE d.campaign_id = {} AND d.contact_id = c.id)",
+                c.id
+            ),
+            "TRUE".to_string(),
+        )
+    };
+    if excluded {
+        format!("({universe} AND NOT {included})")
+    } else {
+        format!("({included})")
     }
-    let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-    reached(&tags, c.match_all, "k.newsletter_id")
 }
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
@@ -499,35 +793,37 @@ impl Store {
         Ok(())
     }
 
-    /// Sets the audience of a draft: tags of this customer, or none for the subscribers.
-    pub async fn set_campaign_tags(
-        &self,
-        id: u64,
-        tags: &[u64],
-        all: bool,
-    ) -> Result<(), StoreError> {
+    /// Sets the audience of a draft: tags of this customer in three buckets, or none for the subscribers.
+    pub async fn set_campaign_tags(&self, id: u64, tags: &TagSet) -> Result<(), StoreError> {
         let c = self.campaign(id).await?;
-        let mut ids = tags.to_vec();
-        ids.sort_unstable();
-        ids.dedup();
-        for t in &ids {
-            self.tag(*t).await?;
+        let tags = tags
+            .clone()
+            .checked()
+            .map_err(|m| StoreError::State(m.into()))?;
+        for t in tags.ids() {
+            self.tag(t).await?;
         }
         if c.status != "draft" {
             return Err(StoreError::State("nur Entwürfe lassen sich ändern".into()));
         }
-        let column = match ids.as_slice() {
-            [] => None,
-            [one] => Some(*one),
+        // One tag of "at least one" stays in the column as before; everything else is listed in `campaign_tags`.
+        let column = match (
+            tags.is_empty(),
+            tags.any.as_slice(),
+            tags.all.len() + tags.none.len(),
+        ) {
+            (true, _, _) => None,
+            (_, [one], 0) => Some(*one),
             _ => Some(0),
         };
+        let listed = column == Some(0);
         let mut tx = self.pool().begin().await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let changed = sqlx::query(
             "UPDATE campaigns SET tag_id = ?, tag_match_all = ? WHERE id = ? AND status = 'draft'",
         )
         .bind(column)
-        .bind(all && ids.len() > 1)
+        .bind(tags.all.len() > 1 && tags.is_plain())
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -548,13 +844,18 @@ impl Store {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        if ids.len() > 1 {
-            for t in &ids {
-                sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id) VALUES (?, ?)")
+        if listed {
+            for (bucket, ids) in [("all", &tags.all), ("any", &tags.any), ("none", &tags.none)] {
+                for t in ids {
+                    sqlx::query(
+                        "INSERT INTO campaign_tags (campaign_id, tag_id, bucket) VALUES (?, ?, ?)",
+                    )
                     .bind(id)
                     .bind(t)
+                    .bind(bucket)
                     .execute(&mut *tx)
                     .await?;
+                }
             }
         }
         tx.commit().await?;
@@ -585,7 +886,7 @@ impl Store {
         }
         let copy = r.last_insert_id();
         // nl-frei: same campaign as above, checked by the caller
-        sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id) SELECT ?, tag_id FROM campaign_tags WHERE campaign_id = ?")
+        sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id, bucket) SELECT ?, tag_id, bucket FROM campaign_tags WHERE campaign_id = ?")
             .bind(copy)
             .bind(id)
             .execute(&mut *tx)
@@ -780,43 +1081,89 @@ impl Store {
         Ok(n as u64)
     }
 
-    /// Recipients now, and how many have the tags of the campaign but never entered them themselves.
+    /// Who gets the campaign now and who is left out, with the reasons: the same condition the release uses.
     pub async fn audience(&self, c: &Campaign) -> Result<Audience, StoreError> {
-        let without_proof = if c.tag_id.is_some() {
-            let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-            self.tag_counts(&tags, c.match_all, Some(c.id))
-                .await?
-                .without_proof
-        } else {
-            0
-        };
-        Ok(Audience {
-            recipients: self.count_empfaenger(c.id).await?,
-            without_proof,
-        })
+        self.tag_counts(&campaign_tag_set(c), Some(c.id)).await
     }
 
-    /// Both numbers for a selection of tags of this customer: of the saved campaign `id`, or of a not yet saved draft.
-    pub async fn tag_counts(
+    /// The addresses of the first `limit` recipients of the draft `c`, within what the caller may read (`scope` is an
+    /// SQL condition on `c`).
+    pub async fn audience_sample(
         &self,
-        tags: &[u64],
-        all: bool,
-        id: Option<u64>,
-    ) -> Result<Audience, StoreError> {
-        // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
-        let (recipients, without_proof): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT CAST(COALESCE(SUM(is_reached), 0) AS SIGNED), CAST(COALESCE(SUM(1 - is_reached), 0) AS SIGNED) FROM \
-             (SELECT {} AS is_reached FROM contacts c \
-              WHERE c.mandant_id = ? AND c.status <> 'cleaned' AND {}) x",
-            reached(tags, all, &newsletter_of(id.unwrap_or(0))),
-            join_tags(tags, all, has_tag)
+        c: &Campaign,
+        scope: &str,
+        limit: u32,
+    ) -> Result<Vec<String>, StoreError> {
+        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Umfang::kontakte`
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT c.email FROM contacts c WHERE c.mandant_id = ? AND {scope} AND {} ORDER BY c.id LIMIT ?",
+            audience_filter(c, false)
         )))
         .bind(self.mandant())
-        .fetch_one(self.pool())
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// Both numbers and the reasons for a selection of tags of this customer: of the saved campaign `id`, or of a not
+    /// yet saved draft. No tag means everybody who subscribed.
+    pub async fn tag_counts(&self, tags: &TagSet, id: Option<u64>) -> Result<Audience, StoreError> {
+        let newsletter = newsletter_of(id.unwrap_or(0));
+        let universe = structure(tags);
+        // Without a wanted tag the newsletter's subscription decides alone, as without any tag.
+        let by_tag = !tags.wanted().is_empty();
+        let gone = |status: &str| {
+            // nl-frei: counts only, the caller holds `versand_gate` or `versand_pruefen`
+            format!(
+                "(c.status = '{status}' OR EXISTS (SELECT 1 FROM abos ea \
+                 WHERE ea.contact_id = c.id AND ea.newsletter_id = {newsletter} AND ea.status = '{status}'))"
+            )
+        };
+        // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
+        let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT CASE WHEN {} THEN 'recipient' WHEN c.status = 'cleaned' THEN 'undeliverable' \
+                    WHEN {} THEN 'unsubscribed' WHEN {} THEN 'pending' ELSE 'not_subscribed' END AS part, COUNT(*) \
+             FROM contacts c WHERE c.mandant_id = ? AND {universe} GROUP BY part",
+            audience_condition(tags, &newsletter),
+            gone("unsubscribed"),
+            gone("pending"),
+        )))
+        .bind(self.mandant())
+        .fetch_all(self.pool())
         .await?;
+        let count = |part: &str| rows.iter().find(|r| r.0 == part).map_or(0, |r| r.1 as u64);
+        let not_subscribed = if by_tag {
+            "Newsletter nicht abonniert, Tag nur von Hand gesetzt"
+        } else {
+            "Newsletter nicht abonniert"
+        };
+        let excluded: Vec<Excluded> = [
+            ("unsubscribed", "Abgemeldet"),
+            ("pending", "Anmeldung noch nicht bestätigt"),
+            ("undeliverable", "Adresse dauerhaft unzustellbar"),
+            ("not_subscribed", not_subscribed),
+        ]
+        .into_iter()
+        .map(|(reason, label)| Excluded {
+            reason,
+            label,
+            count: count(reason),
+        })
+        .filter(|e| e.count > 0)
+        .collect();
+        let without_proof = if !by_tag {
+            0
+        } else {
+            excluded
+                .iter()
+                .filter(|e| e.reason != "undeliverable")
+                .map(|e| e.count)
+                .sum()
+        };
         Ok(Audience {
-            recipients: recipients as u64,
-            without_proof: without_proof as u64,
+            recipients: count("recipient"),
+            without_proof,
+            excluded,
         })
     }
 
@@ -827,18 +1174,18 @@ impl Store {
         if c.tag_id.is_none() {
             return Ok(view);
         }
-        let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
+        let tags = c.tag_set();
         // nl-frei: a yes/no only, after `versand_gate` or with `versand.bearbeiten` for all newsletters
         let filtered: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT 1 FROM contacts c WHERE c.mandant_id = ? AND {} AND NOT {})",
-            reached(&tags, c.match_all, &newsletter_of(c.id)),
-            join_tags(&tags, false, entered)
+            reached(&tags, &newsletter_of(c.id)),
+            join_tags(&tags.wanted(), false, entered)
         )))
         .bind(self.mandant())
         .fetch_one(self.pool())
         .await?;
         if filtered != 0 {
-            view.set_tags(vec![], false);
+            view.set_tags(vec![]);
         }
         Ok(view)
     }
@@ -1167,9 +1514,9 @@ async fn load_tags(
         Some(0) => {
             sqlx::query_as(
                 "SELECT s.tag_id AS id, COALESCE(t.name, (SELECT n.name FROM moved_tags m JOIN tags n \
-                 ON n.id = m.new_tag_id WHERE m.old_tag_id = s.tag_id LIMIT 1)) AS name \
+                 ON n.id = m.new_tag_id WHERE m.old_tag_id = s.tag_id LIMIT 1)) AS name, s.bucket \
                  FROM campaign_tags s LEFT JOIN tags t ON t.id = s.tag_id \
-                 WHERE s.campaign_id = ? ORDER BY name IS NULL, name, s.tag_id",
+                 WHERE s.campaign_id = ? ORDER BY FIELD(s.bucket, 'all', 'any', 'none'), name IS NULL, name, s.tag_id",
             )
             .bind(c.id)
             .fetch_all(&mut *connection)
@@ -1177,6 +1524,7 @@ async fn load_tags(
         }
         Some(one) => vec![CampaignTag {
             id: one,
+            bucket: "any".into(),
             name: sqlx::query_scalar(
                 "SELECT name FROM tags WHERE id = ? OR id IN (SELECT new_tag_id FROM moved_tags WHERE old_tag_id = ?) \
                  LIMIT 1",
@@ -1333,12 +1681,20 @@ pub fn fingerprint(c: &Campaign) -> String {
     // (and an older image after a rollback refuses to release a tag draft to everybody).
     .chain(match c.tags.as_slice() {
         _ if c.tag_id.is_none() => None,
-        [one] => Some(format!("tag:{}", one.id)),
-        tags => {
-            let mut ids: Vec<u64> = tags.iter().map(|t| t.id).collect();
-            ids.sort_unstable();
-            let word = if c.match_all { "all" } else { "any" };
-            Some(format!("tags:{word}:{ids:?}"))
+        [one] if one.bucket == "any" => Some(format!("tag:{}", one.id)),
+        _ => {
+            let set = c.tag_set();
+            // Choices the older columns can express keep their older text, so drafts tested before stay tested.
+            Some(if set.is_plain() {
+                let (word, ids) = if set.all.is_empty() {
+                    ("any", &set.any)
+                } else {
+                    ("all", &set.all)
+                };
+                format!("tags:{word}:{ids:?}")
+            } else {
+                format!("tags:{:?}:{:?}:{:?}", set.all, set.any, set.none)
+            })
         }
     }) {
         h.update((teil.len() as u64).to_be_bytes());
@@ -1406,11 +1762,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let basis = store
-        .kunde()
-        .await
-        .map_err(|e| e.to_string())?
-        .basis(&s.public_url);
+    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
+    let basis = kunde.basis(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1443,6 +1796,7 @@ pub async fn send_test(
         &crate::media::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
+        &crate::mailer::Legal::of(&kunde),
     );
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
@@ -1530,6 +1884,7 @@ pub fn vorschau_mail(
     liste: Option<&str>,
     c: &Campaign,
     basis: &str,
+    legal: &crate::mailer::Legal,
 ) -> crate::mailer::Mail {
     let platzhalter = Contact {
         id: 0,
@@ -1546,7 +1901,7 @@ pub fn vorschau_mail(
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis)
+    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis, legal)
 }
 
 /// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
@@ -1862,8 +2217,21 @@ async fn pass(
         } else {
             let mut mine = vec![];
             let mut token: Option<String> = None;
-            let mut matching = 0;
+            let mut satisfied = std::collections::HashSet::new();
+            let mut blocked = false;
             for tag in &campaign.tags {
+                if tag.bucket == "none" {
+                    // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                    let has: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                        "SELECT EXISTS (SELECT 1 FROM contacts c WHERE c.id = ? AND {})",
+                        has_tag(tag.id)
+                    )))
+                    .bind(kid)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    blocked |= has != 0;
+                    continue;
+                }
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                 let entry: Option<Option<String>> =
                     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
@@ -1878,7 +2246,7 @@ async fn pass(
                 if let Some(Some(t)) = entry {
                     token.get_or_insert(t);
                     mine.push(tag.clone());
-                    matching += 1;
+                    satisfied.insert(tag.id);
                 } else if subscribed {
                     // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
                     let has: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
@@ -1888,24 +2256,31 @@ async fn pass(
                     .bind(kid)
                     .fetch_one(&mut *tx)
                     .await?;
-                    matching += usize::from(has != 0);
+                    if has != 0 {
+                        satisfied.insert(tag.id);
+                    }
                 }
             }
-            let wanted = if campaign.match_all {
-                matching == campaign.tags.len()
-            } else {
-                matching > 0
-            };
+            let set = campaign.tag_set();
+            let got = |ids: &[u64]| ids.iter().filter(|t| satisfied.contains(t)).count();
+            let wanted = !blocked
+                && got(&set.all) == set.all.len()
+                && (set.any.is_empty() || got(&set.any) > 0)
+                && (!set.all.is_empty() || !set.any.is_empty() || subscribed);
             if mine.is_empty() {
                 // The tags only filtered the subscribers: footer and link of the newsletter.
-                view.set_tags(vec![], false);
+                view.set_tags(vec![]);
             } else {
+                for t in &mut mine {
+                    t.bucket = "all".into();
+                }
                 view.tags = mine;
-                view.match_all = true;
                 // The link in this mail removes the person from its tags, not from the newsletter. With several tags
                 // it names the campaign, so that one click leaves all of them (base64url has no dot).
                 contact.unsubscribe_token = match token {
-                    Some(t) if campaign.tags.len() > 1 => Some(format!("{t}.{cid}")),
+                    Some(t) if campaign.tags.iter().filter(|t| t.bucket != "none").count() > 1 => {
+                        Some(format!("{t}.{cid}"))
+                    }
                     other => other,
                 };
             }
@@ -1952,15 +2327,15 @@ async fn pass(
             }
         }
         let ms = &newsletter.absender(&chosen);
-        let basis = kunden
-            .get(&campaign.mandant_id)
-            .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let kunde = kunden.get(&campaign.mandant_id);
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
         let mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
+            &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
@@ -2080,6 +2455,8 @@ pub fn spawn(
     tokio::spawn(async move {
         // The same background run tidies the media once an hour.
         let mut aufgeraeumt = DateTime::<Utc>::MIN_UTC;
+        // Das Protokoll behält zwei Jahre; einmal am Tag werden ältere Einträge gelöscht.
+        let mut protokoll_bereinigt = DateTime::<Utc>::MIN_UTC;
         loop {
             let jetzt = Utc::now();
             if let Err(e) = run_once(&store, mailer.as_ref(), &s, jetzt).await {
@@ -2092,6 +2469,16 @@ pub fn spawn(
                 }
                 if let Err(e) = store.purge_previous_media(jetzt).await {
                     tracing::error!("dropping previous media versions: {e}");
+                }
+            }
+            if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {
+                protokoll_bereinigt = jetzt;
+                match crate::audit::purge(store.pool(), jetzt).await {
+                    Ok(n) if n > 0 => {
+                        tracing::info!("Protokoll: {n} Einträge älter als zwei Jahre gelöscht")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Protokoll aufräumen: {e}"),
                 }
             }
             tokio::time::sleep(poll).await;

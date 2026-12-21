@@ -199,7 +199,7 @@ fn token_from(body: &str) -> String {
 }
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-                   connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                   connect-src 'self'; worker-src blob:; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 #[tokio::test]
 async fn healthz() {
@@ -277,15 +277,8 @@ async fn seiten_der_oberflaeche_und_sicherheits_kopfzeilen() {
         );
         assert!(r.body.contains("id=\"app\""), "{p}: {}", r.body);
     }
-    // Reader pages may load the Turnstile widget, nothing else.
-    let csp = e.get("/anmelden").await.headers["content-security-policy"].clone();
-    assert_eq!(
-        csp.to_str()
-            .unwrap()
-            .replace(" https://challenges.cloudflare.com", ""),
-        CSP
-    );
     for p in [
+        "/anmelden",
         "/healthz",
         "/api/einstellungen",
         "/thema.css",
