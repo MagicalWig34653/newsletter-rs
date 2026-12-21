@@ -2137,6 +2137,18 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.
+
 ## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
 
 - **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster

@@ -6,6 +6,7 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
+  import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
   import Kopf from '../Kopf.svelte';
   import Feld from '../Feld.svelte';
@@ -303,8 +304,9 @@
         <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
         <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
       {/if}
+      <NoHits {values} search={suche.trim()} remove={(keys) => { const next = { ...values }; for (const key of keys) delete next[key]; values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} />
       {#if parameter}
-        <Button variant="outline" class="mt-3" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
+        <Button variant="outline" class="mt-4" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
       {/if}
     </div>
   {:else}
