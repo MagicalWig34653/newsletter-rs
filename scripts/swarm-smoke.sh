@@ -389,7 +389,7 @@ sql -e "DROP DATABASE newsletter; CREATE DATABASE newsletter; ALTER USER 'newsle
 printf '%s\n' "$PW_ALT" >"$TMP/db-pw-alt"
 B2=$TMP/srv/bestand
 mkdir -p "$B2"
-git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch --tags)"
+git archive "$ALT_REF" .env.example CHANGELOG.md deploy/swarm scripts/swarm-deploy.sh | tar -x -C "$B2" || fehler "Stand $ALT_REF fehlt (git fetch --tags)"
 ALT=("$B2/deploy/swarm/setup.sh" --yes --tag "sha-$ALT_SHA" --public-url "$PUB"
   --db-host "$KNOTEN" --db-password-file "$TMP/db-pw-alt" --backup-command true)
 "${ALT[@]}" >"$TMP/alt.out" 2>&1 || { tail -20 "$TMP/alt.out"; fehler "alter Stand $ALT_REF lässt sich nicht einrichten"; }

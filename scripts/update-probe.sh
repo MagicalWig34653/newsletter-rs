@@ -56,7 +56,10 @@ auschecken() { # REF|arbeit: .env.example und deploy/ wie ein Checkout dieses St
     cp -R "$REPO_DIR/deploy" "$REPO_DIR/.env.example" "$P/"
     # deploy/swarm/update.sh lädt Hilfen aus scripts/ (wie im Checkout auf dem Server).
     mkdir -p "$P/scripts" && cp "$REPO_DIR/scripts/swarm-deploy.sh" "$P/scripts/"
-  else git -C "$REPO_DIR" archive "$1" .env.example deploy | tar -x -C "$P"; fi
+  else
+    # v0.12.0 and newer: deploy/swarm/update.sh loads its helpers from scripts/swarm-deploy.sh.
+    git -C "$REPO_DIR" archive "$1" .env.example deploy scripts/swarm-deploy.sh | tar -x -C "$P"
+  fi
 }
 container() { # app|db -> ID des laufenden Containers
   if [[ $WEG == compose ]]; then dc ps -q "$1"
@@ -243,7 +246,7 @@ pruefe_neu() {
 # Seiten), nicht aber die Befehle campaign/benutzer/import: sie migrieren selbst und lehnen die neuere Datenbank ab.
 # Der Versand geht darum hier über die Verwaltung. Die Anmeldung per Passkey ersetzt eine Sitzung in der Datenbank.
 verwaltung() { # Pfad JSON -> Antwort
-  curl -fsS -X POST -H 'content-type: application/json' -H 'origin: http://newsletter.example.test' \
+  curl -fsS -X POST -H 'content-type: application/json' -H 'origin: http://newsletter.example.test' -H 'x-mail-bestaetigt: ja' \
     -H "cookie: nl_verwaltung=probe-sitzung" -H "x-csrf-token: $CSRF" -d "$2" "$APP/verwaltung/api/$1"
 }
 sitzung_anlegen() {
@@ -251,9 +254,11 @@ sitzung_anlegen() {
   local hash
   hash=$(printf probe-sitzung | openssl dgst -sha256 | grep -Eo '[0-9a-f]{64}')
   sql "INSERT INTO users (email, name) VALUES ('pruefer@example.test', 'Prüfer');
-    INSERT INTO user_group_members (user_id, group_id) SELECT LAST_INSERT_ID(), id FROM user_groups WHERE name='Verwaltung';
-    INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at)
-    SELECT id, '$hash', '$CSRF', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL 1 HOUR
+    INSERT INTO mandant_mitglieder (mandant_id, user_id) SELECT 1, LAST_INSERT_ID();
+    INSERT INTO user_group_members (user_id, group_id) SELECT u.id, g.id FROM users u, user_groups g
+    WHERE u.email='pruefer@example.test' AND g.name='Verwaltung';
+    INSERT INTO sessions (user_id, token_hash, csrf, created_at, last_seen, expires_at, confirmed_at)
+    SELECT id, '$hash', '$CSRF', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), UTC_TIMESTAMP(3) + INTERVAL 1 HOUR, UTC_TIMESTAMP(3)
     FROM users WHERE email='pruefer@example.test'"
 }
 entwurf_verwaltung() { # Betreff -> ID
@@ -392,6 +397,9 @@ swarm_probe() {
     NEWSLETTER_SEND_PER_HOUR=1000 NEWSLETTER_SEND_PER_DAY=4 NEWSLETTER_SEND_POLL_MS=300; do
     env_setzen "${kv%%=*}" "${kv#*=}"
   done
+  # setup.sh already started the old image once (without SMTP_*), which counted as the one-time takeover: allow it again.
+  suchen
+  sql "UPDATE mandanten SET env_uebernommen = NULL"
   "$P/deploy/swarm/update.sh" --redeploy --yes >/dev/null 2>&1 || fehler "redeploy des alten Stands"
   bereit "alter Stand"
   postausgang_fuer_altdaten
