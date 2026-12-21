@@ -66,50 +66,6 @@ pub fn abmelde_text(liste: Option<&str>) -> String {
     }
 }
 
-/// Neuer Abmelde-Link auf Anfrage, mit List-Unsubscribe-Kopfzeilen. `abos` (Name, Token) ist nur bei mehreren
-/// Newslettern gefüllt: dann je angemeldetem Newsletter ein Link und keine Ein-Klick-Kopfzeilen (welchen auch?).
-pub fn unsubscribe_link_mail(
-    sender_name: &str,
-    contact: &Contact,
-    public_url: &str,
-    abos: &[(String, String)],
-) -> Mail {
-    let (link, mut headers) = crate::links::unsubscribe(
-        public_url,
-        contact.unsubscribe_token.as_deref().unwrap_or_default(),
-    );
-    let text = if abos.is_empty() {
-        format!(
-            "Sie haben einen neuen Abmelde-Link für unseren Newsletter angefordert.\n\n\
-             Hier können Sie sich abmelden:\n\
-             {link}\n\n\
-             Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun."
-        )
-    } else {
-        headers.clear();
-        let links: Vec<String> = abos
-            .iter()
-            .map(|(name, token)| {
-                let link = crate::links::unsubscribe(public_url, token).0;
-                format!("{}:\n{link}", abmelde_text(Some(name)))
-            })
-            .collect();
-        format!(
-            "Sie haben neue Abmelde-Links angefordert.\n\n{}\n\n\
-             Wenn Sie die Newsletter weiter erhalten möchten, müssen Sie nichts tun.",
-            links.join("\n\n")
-        )
-    };
-    Mail {
-        to: contact.email.clone(),
-        subject: "Vom Newsletter abmelden".into(),
-        body: format!("Guten Tag,\n\n{text}\n\nFreundliche Grüße\nIhr Team von {sender_name}\n"),
-        headers,
-        html: None,
-        inline: vec![],
-    }
-}
-
 /// Imprint and privacy policy of the customer: in the fixed footer of every reader mail (Lino 20.12.2026, answer 3
 /// of the signup mail concept).
 #[derive(Debug, Clone, Default)]
@@ -507,7 +463,6 @@ mod tests {
     /// Der Weg heißt überall gleich („abmelden“): Mail-Fuß, Betreff, Abmeldeseite, Knopf und Ergebnis.
     #[test]
     fn der_abmeldeweg_nutzt_nur_ein_wort() {
-        let abos = [("Rezepte".to_string(), "def".to_string())];
         let mut texte = vec![
             (
                 "App.svelte",
@@ -516,7 +471,7 @@ mod tests {
             ("web.rs", include_str!("web.rs").to_string()),
             ("Abmelde-Link im Fuß", abmelde_text(None)),
         ];
-        for (liste, abos) in [(None, &[][..]), (Some("Rezepte"), &abos[..])] {
+        for liste in [None, Some("Rezepte")] {
             let url = "https://n.example.test";
             let w = crate::signup_mails::render(
                 &crate::signup_mails::default_template(
@@ -531,7 +486,17 @@ mod tests {
                 },
                 "t@example.test",
             );
-            let l = unsubscribe_link_mail("Beispielpraxis", &kontakt(), url, abos);
+            let l = crate::signup_mails::default_template(
+                crate::signup_mails::Kind::UnsubscribeLink,
+                liste.is_some(),
+                false,
+            );
+            let l = crate::signup_mails::render(
+                &l,
+                &crate::signup_mails::Values::default(),
+                &crate::signup_mails::Footer::default(),
+                "t@example.test",
+            );
             texte.push(("Willkommen", w.body));
             texte.push(("Abmeldelink-Mail", format!("{}\n{}", l.subject, l.body)));
         }

@@ -391,6 +391,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/verwaltung/icon/{datei}"),
     ("GET", "/verwaltung/{*rest}"),
     ("GET", "/verwaltung/vorschau/{token}"),
+    ("GET", "/verwaltung/page-preview/{token}"),
     ("POST", "/verwaltung/api/passkey/optionen"),
     ("POST", "/verwaltung/api/anmelden"),
     ("POST", "/verwaltung/api/anmelden/passwort"),
@@ -956,6 +957,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/signup-mails/{key}/preview",
+    "/verwaltung/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
