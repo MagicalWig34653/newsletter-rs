@@ -240,6 +240,8 @@ await vorschau.waitFor();
 await vorschau.scrollIntoViewIfNeeded();
 assert.ok((await vorschau.boundingBox()).y < HANDY.height - 100, 'Vorschau bei „Neuer Entwurf“ nicht mit einem Tipp erreichbar');
 await p.setViewportSize(RECHNER);
+// From 1280 px on the text version stands in „Versand“ again, below it follows the mail.
+await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox', { name: 'Textfassung', exact: true }).waitFor();
 
 // Ein zweiter Entwurf bleibt Entwurf (für die Umleitungen unten).
 await p.getByLabel('Betreff').fill(`Zweiter Entwurf ${tag}`);
@@ -429,7 +431,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
         else await box.scrollIntoViewIfNeeded();
         // The mail beside the box must be there, not half loaded.
         if (device === 'rechner') {
-          await leinwand.waitFor();
+          // A draft with pasted HTML opens on its HTML, with the preview beside it.
+          await leinwand.or(vorschau).first().waitFor();
           await p.waitForTimeout(700);
         }
         await p.mouse.move(0, 0);

@@ -3,6 +3,7 @@
   // and correcting a paused send stay deliberate clicks. `resume`: the same editor for a paused campaign, with test
   // and resume instead of test and release.
   import { onMount, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ArrowLeft, ChevronDown, Maximize2, Minimize2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
@@ -37,6 +38,8 @@
   type State = { revision: string; saved: Saved; getestet: boolean };
   type Content = { betreff: string; text: string; html: string | null; blocks: string | null; textManual: boolean; tags: number[]; match: TagMatch };
 
+  // The column „Versand“ stands beside the mail from 1280 px on (Tailwind xl).
+  const wide = new MediaQuery('min-width: 1280px');
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let nichtDa = $state(false);
@@ -460,6 +463,8 @@
         <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
           <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} htmlError={feldFehler.html ?? null} footerNote={picked.length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
+          <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
+          {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
           {#if neu || resume}
             <form class="draft-save flex flex-wrap gap-2" onsubmit={submit} novalidate>
               <Button type="submit" variant={neu ? 'default' : 'outline'} disabled={busy || (!neu && !dirty()) || (neu && mayChoose === null)}>{neu ? 'Entwurf anlegen' : 'Speichern'}</Button>
@@ -502,7 +507,7 @@
                 </div>
               {/if}
             </div>
-            <TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />
+            {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
             {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
           {#if d}
