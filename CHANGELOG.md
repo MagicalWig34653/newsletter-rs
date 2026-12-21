@@ -43,6 +43,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nicht bestätigt). „Liste ansehen“ öffnet genau diese Personen.
 
 ### Geändert
+- Mailserver: Es gibt genau einen Standard für alle Newsletter. Einem Newsletter lässt sich unter „Mailserver“ mit
+  „Dieser Newsletter versendet über“ ein anderer zuweisen; ohne Zuweisung gilt der Standard. Anlegen, Ändern, Löschen
+  und den Standard wählen darf nur, wer alle Newsletter verwaltet. Die Auswahl „Versenden über“ im Entwurf und
+  „Mailserver einem anderen Kunden zuweisen“ entfallen; „Für mehrere Kunden“ samt Freigabe und eigenem Absender je
+  Kunde ebenso. Beim Update verschickt jeder Newsletter weiter über denselben Server mit demselben Absender (ein
+  eigener Absender auf einem gemeinsamen Server wird ein eigener Eintrag). Assistent: neu `mail_server_assign`,
+  `mail_server_share` entfällt.
 - Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
   wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
   Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der

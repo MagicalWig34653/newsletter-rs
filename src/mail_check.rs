@@ -673,9 +673,9 @@ async fn spf(dns: &Lookup, domain: &str, outgoing: &[IpAddr]) -> Record {
             } else {
                 (
                     Status::Unknown,
-                    "Ein Eintrag ist da. Ob er den Mailserver erlaubt, lässt sich von hier nicht feststellen: Er \
-                     nennt dessen Adresse nicht, und viele Anbieter verschicken über andere Adressen. Gewissheit gibt \
-                     eine Test-Mail: In ihren Kopfzeilen steht dann „spf=pass“.",
+                    "Ein Eintrag ist da, aber er erlaubt die Adresse des Mailservers nicht ausdrücklich. Das kann \
+                     trotzdem stimmen, denn viele Anbieter verschicken über andere Adressen. Gewissheit gibt eine \
+                     Test-Mail: In ihren Kopfzeilen steht dann „spf=pass“.",
                     Some(entry(EXTEND)),
                 )
             }

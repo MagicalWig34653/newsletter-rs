@@ -35,7 +35,7 @@ else
 fi
 
 # E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
-# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the shared mail servers.
+# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the mail servers.
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts.
@@ -123,17 +123,6 @@ selection_browser() {
     { tail -40 "$TMP/selection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SELECTION:-}" ]]; then selection_browser; echo "E2E (draft selection only) green."; exit 0; fi
-mail_editor_browser() {
-  echo "Browser E2E: mail editor …"
-  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
-  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
-  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
-    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
-    { tail -40 "$TMP/mail-editor.log"; exit 1; }
-}
-if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 contact_delete_browser() {
   echo "Browser E2E: deleting recipients …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -147,6 +136,17 @@ contact_delete_browser() {
     { tail -40 "$TMP/contact-delete.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_CONTACT_DELETE:-}" ]]; then contact_delete_browser; echo "E2E (deleting recipients only) green."; exit 0; fi
+mail_editor_browser() {
+  echo "Browser E2E: mail editor …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/mail-editor.log"
+  MAIL_EDITOR_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$MAIL_EDITOR_LINK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_MAIL_EDITOR:-browser_mail_editor} node "$ROOT/e2e/mail-editor.mjs" ||
+    { tail -40 "$TMP/mail-editor.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -261,7 +261,7 @@ fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
-echo "Browser E2E: shared mail servers …"
+echo "Browser E2E: mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mailservers.log"

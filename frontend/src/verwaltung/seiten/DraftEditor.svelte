@@ -58,7 +58,6 @@
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   let busy = $state(false);
   let code = $state('');
-  let auswahl = $state<MailServer[]>([]);
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   // What the server holds, as far as this page knows; `revision` is the version the fields were loaded from.
@@ -289,26 +288,6 @@
     } else message = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  async function chooseServer(e: Event) {
-    const mailserver = Number((e.currentTarget as HTMLSelectElement).value);
-    busy = true;
-    message = null;
-    if (!(await autosave.flush())) return void (busy = false);
-    const r = await anfrage<State>('POST', `versaende/${id}/mailserver`, { mailserver });
-    busy = false;
-    if (r.status === 200) {
-      revision = r.daten.revision;
-      saved = r.daten.saved;
-      message = { art: 'ok', text: 'Mailserver gewählt. Für die Freigabe bitte eine neue Test-Mail schicken.' };
-      await laden();
-    } else message = { art: 'fehler', text: r.fehler ?? '' };
-  }
-
-  async function loadServers() {
-    const r = await anfrage<{ mailserver: MailServer[] }>('GET', 'mailserver/auswahl');
-    if (r.status === 200) auswahl = r.daten.mailserver;
-  }
-
   function setFullscreen(on: boolean) {
     fullscreen = on;
     // Navigation and top bar are behind the fullscreen view and must not get the keyboard.
@@ -323,7 +302,6 @@
     if (app.darf('versand.bearbeiten')) void loadTags();
     if (!neu) {
       void laden(true);
-      if (app.darf('versand.bearbeiten') && !resume) void loadServers();
     }
     const clock = setInterval(() => (now = Date.now()), 30000);
     const escape = (e: KeyboardEvent) => {
@@ -360,7 +338,6 @@
   const releaseLabel = $derived(
     resume ? `Fortsetzen an ${zahl(d?.bericht.pending ?? 0)} offene Empfänger` : audienceChanged ? 'Freigeben und versenden' : `An ${zahl(d?.empfaenger_bei_freigabe ?? 0)} Empfänger freigeben und versenden`,
   );
-  const msText = (m: MailServer) => `${m.bezeichnung}${m.standard ? ' (Standard)' : ''}`;
 </script>
 
 {#snippet back()}
@@ -491,14 +468,9 @@
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
               <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
-                {#if auswahl.length > 1}
-                  <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
-                    <select id="mailserver" class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm" value={d.versand.mailserver?.id ?? ''} onchange={chooseServer} disabled={busy} aria-describedby="mailserver-hinweis">
-                      {#each auswahl as m (m.id)}<option value={m.id}>{msText(m)}</option>{/each}
-                    </select>
-                  </Feld>
-                {:else if d.versand.mailserver}
-                  <p class="m-0 text-sm break-words text-muted-foreground">Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
+                {#if d.versand.mailserver}
+                  <!-- The server is chosen once per newsletter on the page „Mailserver“ (card 9BF35111). -->
+                  <p class="m-0 text-sm break-words text-muted-foreground">Versendet über „{d.versand.mailserver.bezeichnung}“, Absender: {d.versand.mailserver.absender_name} &lt;{d.versand.mailserver.absender_adresse}&gt;</p>
                 {:else}
                   <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
                 {/if}

@@ -1593,7 +1593,7 @@ if (ZIELE_GESPERRT) {
 const msAlt = msListe[0].bezeichnung;
 await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.').waitFor();
 await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
-await p.getByText('„Verein“ ist jetzt der Standard. Neue Newsletter und alle Bestätigungs-Mails gehen darüber.').waitFor();
+await p.getByText('„Verein“ ist jetzt der Standard. Alle Newsletter ohne eigene Zuweisung versenden darüber.').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
 // Der alte hat die Standard-Sperre verloren (aus anderem Grund, z. B. einem eingeplanten Newsletter, kann er trotzdem gesperrt sein).
 assert.equal(await p.getByText(/Löschen nicht möglich: Er ist der Standard\./).count(), 1, 'Standard-Sperre nur am neuen Standard');
@@ -1698,7 +1698,10 @@ await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 
-// Newsletter wählt den Mailserver; die Test-Mail kommt vom gewählten Absender.
+// Der Newsletter bekommt unter „Mailserver“ einen anderen zugewiesen; der Entwurf verschickt darüber, die Test-Mail
+// kommt von dessen Absender. Im Entwurf selbst gibt es keine zweite Wahl (Karte 9BF35111).
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Verein' });
+await p.getByText('Dieser Newsletter versendet jetzt über „Verein“.', { exact: false }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
@@ -1706,12 +1709,9 @@ const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
 await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.getByLabel('Versenden über').waitFor();
-const vereinId = (await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver))
-  .find((m) => m.bezeichnung === 'Verein').id;
-await p.getByLabel('Versenden über').selectOption(String(vereinId));
-await p.getByText('Mailserver gewählt.').waitFor();
-// Die Vorschau zeigt sofort den Absender des gewählten Mailservers (Von und Fußzeile), nicht den vorherigen.
+await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
+assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
+// Die Vorschau zeigt den Absender des zugewiesenen Mailservers (Von und Fußzeile).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
 await art('HTML').click();
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
@@ -1722,6 +1722,11 @@ await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
 assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
+// Zurück auf den Standard für die nächsten Schritte.
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: `Standard („${msAlt}“)` });
+await p.getByText(`Dieser Newsletter versendet jetzt über „${msAlt}“.`, { exact: false }).waitFor();
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
@@ -1744,7 +1749,7 @@ await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
-await p.getByText('Beispielverein ist angelegt.').waitFor();
+await p.getByText('Beispielverein ist angelegt und versendet über den Standard-Mailserver.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
@@ -1774,16 +1779,12 @@ await p.setViewportSize({ width: 390, height: 844 });
 assert.ok(await p.locator('header').getByText('Beispielverein Nord').isVisible(), 'Kunde fehlt in der Handy-Kopfleiste');
 await p.setViewportSize(breit);
 
-// Eigener Mailserver (wie unter „Mailserver“, hier über dieselbe Schnittstelle).
+// Ein weiterer Mailserver für diesen Newsletter: einmal angelegt (hier über dieselbe Schnittstelle wie unter
+// „Mailserver“), dann diesem Newsletter zugewiesen.
 const verein = ZIELE_GESPERRT
-  ? await (async () => {
-      const mandant = Number(await p.evaluate(() => sessionStorage.getItem('nl-kunde')));
-      assert.ok(mandant > 1, `Kunde „Beispielverein Nord“ nicht gewählt: ${mandant}`);
-      sqlAusfuehren(
-        `INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag, standard) VALUES (${mandant}, 'Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000, 1)`,
-      );
-      return { status: 200 };
-    })()
+  ? (sqlAusfuehren(
+      `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag) VALUES ('Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000)`,
+    ), { status: 200 })
   : await p.evaluate(
   async ([host, port, tls]) => {
     const kunde = sessionStorage.getItem('nl-kunde');
@@ -1794,7 +1795,7 @@ const verein = ZIELE_GESPERRT
       body: JSON.stringify({
         bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', absender_name: 'Beispielverein',
         absender_adresse: 'verein@example.test', antwort_an: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,
-        standard: true,
+        standard: false,
       }),
     });
     return { status: r.status, antwort: await r.text() };
@@ -1802,6 +1803,10 @@ const verein = ZIELE_GESPERRT
   [msHost, msPort, msListe[0].tls],
 );
 assert.equal(verein.status, 200, verein.antwort);
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Postausgang Verein' });
+await p.getByText('Dieser Newsletter versendet jetzt über „Postausgang Verein“.', { exact: false }).waitFor();
 
 // Farbe, Texte und Website-Anbindung unter „Einstellungen“.
 await nav(p, 'Einstellungen');

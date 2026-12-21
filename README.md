@@ -153,17 +153,17 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 ### Mailserver und Absender
 
 Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt (Recht `mailserver.verwalten`): mehrere Mailserver, genau
-einer ist Standard, jeder Newsletter wählt seinen (Vorgabe: der Standard). Bestätigungs-, Willkommens- und
-Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in der Datenbank
+und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
+Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
+Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
+Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
+ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
+Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
-
-**Gemeinsame Mailserver:** Wer alle Kunden verwaltet, kann beim Anlegen „Für mehrere Kunden“ wählen und den Server
-für alle oder einzelne Kunden freigeben, je Kunde auf Wunsch mit eigenem Absender. Freigegebene Kunden sehen Name,
-Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Kunden
-zusammen. Im Assistenten: `mail_servers`, `mail_server_default`, `mail_server_test`, `mail_server_save`,
-`mail_server_share`, `mail_server_delete` (Passwörter nur in der Verwaltung).
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
+Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
+`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
 
 **Einmalige Übernahme:** Beim ersten Start mit dieser Fassung legt das Programm aus den bisherigen Variablen den
 ersten Mailserver an (Standard) und merkt sich das; danach gelten sie nicht mehr (ein Hinweis im Protokoll erinnert
