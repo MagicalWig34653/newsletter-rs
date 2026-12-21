@@ -104,6 +104,14 @@
   const unsaved = $derived(resume ? dirty() : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict');
   const pending = $derived(dirty() || autosave.state !== 'saved');
   const tested = $derived(!!d?.versand.getestet && !pending);
+  // A change after a test mail voids it: the bar goes back to "Test-Mail", and the person is told why.
+  let wasTested = false;
+  let voidedByChange = $state(false);
+  $effect(() => {
+    if (tested) voidedByChange = false;
+    else if (wasTested) voidedByChange = true;
+    wasTested = tested;
+  });
 
   const ago = (at: string) => {
     const minutes = Math.floor((now - new Date(at).getTime()) / 60000);
@@ -393,7 +401,7 @@
         {#if !neu && d}
           <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline underline-offset-4 hover:text-foreground" onclick={() => (versionsOpen = true)}>Frühere Fassungen</button>
         {/if}
-        {#if d && !neu}<ObjectHistory type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
+        {#if d && !neu}<ObjectHistory linkOnly={editable} type="campaign" id={d.versand.id} back={`/drafts/${d.versand.id}`} backLabel={resume ? 'zum Versand' : 'zum Entwurf'} />{/if}
       </div>
       <h1 class="sr-only">{neu ? 'Neuer Entwurf' : betreff}</h1>
       <div class="flex flex-wrap items-end gap-3">
@@ -453,7 +461,7 @@
     <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
       {#snippet preview()}
         {#if neu || d}
-          <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} />
+          <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} fussnote={editable ? undefined : 'Mailprogramme stellen manches anders dar. Der Link am Ende ist in der Vorschau nur ein Platzhalter.'} />
         {/if}
       {/snippet}
       {#if editable}
@@ -511,7 +519,7 @@
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease {resume} {tested} blocked={unsaved} {busy} {message} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
+              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved} {busy} {message} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>

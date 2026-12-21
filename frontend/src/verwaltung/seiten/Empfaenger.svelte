@@ -333,17 +333,10 @@
     {/if}
   </div>
   {#if d.empfaenger.length === 0}
-    <div class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+    <div data-testid="no-hits" class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
       <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
-      {#if values.tags_all?.includes(',')}
-        <p>Kein Empfänger hat alle gewählten Tags zusammen mit den übrigen Filtern.</p>
-        <Button variant="link" onclick={()=>{values.tags_any=[values.tags_any,values.tags_all].filter(Boolean).join(',');delete values.tags_all;seite=1;}}>Ein passender Tag reicht</Button>
-      {/if}
-      <NoHits {values} search={suche.trim()} remove={(keys) => { const next = { ...values }; for (const key of keys) delete next[key]; values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} />
-      {#if parameter}
-        <Button variant="outline" class="mt-4" onclick={zuruecksetzen}>Suche und Filter zurücksetzen</Button>
-      {/if}
+      <NoHits {values} search={suche.trim()} apply={(next) => { values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} reset={zuruecksetzen} />
     </div>
   {:else}
     <!-- Breit: Tabelle -->

@@ -64,5 +64,5 @@ export function kindSentence(kind: string, values: Values, tags: Named[], groups
     return 'Eingetragen ' + [from, to].filter(Boolean).join(' ');
   }
   if (kind === 'Entwurf') return `Entwurf ${values.campaign}: ${values.campaign_part === 'excluded' ? 'nicht dabei' : 'bekommt ihn'}`;
-  return label('deliverable', values.deliverable);
+  return 'Zustellbarkeit: ' + label('deliverable', values.deliverable);
 }

@@ -121,7 +121,7 @@ const MAX_HTML: usize = 500_000;
 /// the subject. The message says what to do.
 pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> {
     let known = placeholders(kind);
-    let allowed = known.iter().map(|p| p.code).collect::<Vec<_>>().join(", ");
+    let allowed = known.iter().map(|p| p.label).collect::<Vec<_>>().join(", ");
     if t.subject.trim().is_empty() {
         return Err(("subject", "Der Betreff fehlt.".into()));
     }
@@ -163,7 +163,10 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             if !known.iter().any(|p| p.code == code) {
                 return Err((
                     field,
-                    format!("Unbekannter Platzhalter {code}. In dieser Mail gibt es: {allowed}."),
+                    format!(
+                        "Den Platzhalter „{code}“ kennt diese Mail nicht. Möglich sind: {allowed}. Die Knöpfe unter \
+                         „Platzhalter“ setzen sie richtig ein."
+                    ),
                 ));
             }
         }
@@ -173,9 +176,9 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             return Err((
                 "text",
                 format!(
-                    "Der {} fehlt im Text. Ohne ihn kann niemand bestätigen. Schreiben Sie {} an die Stelle, an der \
-                     der Link stehen soll.",
-                    p.label, p.code
+                    "Der {} fehlt im Text. Ohne ihn kann niemand bestätigen. Setzen Sie ihn mit dem Knopf „{}“ unter \
+                     dem Text an die Stelle, an der der Link stehen soll.",
+                    p.label, p.label
                 ),
             ));
         }
@@ -406,6 +409,21 @@ pub fn newsletter_name(n: &Newsletter) -> String {
     }
 }
 
+/// An earlier version of a mail. `published_at` is empty for a change that was never published; `published_by` is
+/// then who saved it.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct Version {
+    pub id: u64,
+    pub subject: String,
+    #[serde(rename = "text")]
+    pub body_text: String,
+    #[serde(rename = "html")]
+    pub body_html: Option<String>,
+    pub published_at: Option<NaiveDateTime>,
+    pub published_by: Option<String>,
+    pub replaced_at: NaiveDateTime,
+}
+
 /// One stored row.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Row {
@@ -441,6 +459,19 @@ impl Row {
             text: self.draft_text.clone()?,
             html: self.draft_html.clone(),
         })
+    }
+
+    /// Changes whenever someone saves, publishes, resets or restores; the editor sends back the one it loaded so a
+    /// save over somebody else's newer change is noticed.
+    pub fn revision(&self) -> String {
+        let stamp = |t: Option<NaiveDateTime>| {
+            t.map_or("-".into(), |t| t.and_utc().timestamp_millis().to_string())
+        };
+        format!(
+            "{}.{}",
+            stamp(self.draft_saved_at),
+            stamp(self.published_at)
+        )
     }
 
     /// Has the current draft had its test mail?
@@ -583,6 +614,7 @@ impl Store {
             return Ok(());
         };
         let mut tx = self.pool().begin().await?;
+        keep_draft(&mut tx, &row, now).await?;
         keep_version(&mut tx, &row, now).await?;
         sqlx::query(
             "UPDATE signup_mails SET subject = NULL, body_text = NULL, body_html = NULL, published_at = NULL, \
@@ -594,6 +626,75 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Earlier versions of a mail, newest first (at most 30).
+    pub async fn signup_mail_versions(
+        &self,
+        newsletter: u64,
+        kind: Kind,
+    ) -> Result<Vec<Version>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT v.id, v.subject, v.body_text, v.body_html, v.published_at, v.published_by, v.replaced_at \
+             FROM signup_mail_versions v JOIN signup_mails m ON m.id = v.signup_mail_id \
+             WHERE m.newsletter_id = ? AND m.kind = ? AND m.mandant_id = ? ORDER BY v.replaced_at DESC, v.id DESC",
+        )
+        .bind(newsletter)
+        .bind(kind.key())
+        .bind(self.mandant())
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// Puts an earlier version back into the editor as an unpublished change; readers keep what they get until test
+    /// mail and "publish". An open change goes to the versions first, so nothing is lost.
+    pub async fn signup_mail_restore(
+        &self,
+        newsletter: u64,
+        kind: Kind,
+        version: u64,
+        by: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let v = self
+            .signup_mail_versions(newsletter, kind)
+            .await?
+            .into_iter()
+            .find(|v| v.id == version)
+            .ok_or(StoreError::NotFound)?;
+        let row = self
+            .signup_mail(newsletter, kind)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        let mut tx = self.pool().begin().await?;
+        keep_draft(&mut tx, &row, now).await?;
+        sqlx::query(
+            "UPDATE signup_mails SET draft_subject = ?, draft_text = ?, draft_html = ?, draft_saved_at = ?, \
+             draft_saved_by = ?, draft_tested_at = NULL WHERE id = ?",
+        )
+        .bind(&v.subject)
+        .bind(&v.body_text)
+        .bind(&v.body_html)
+        .bind(ms(now))
+        .bind(by)
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Whether the newsletter sends confirmation mails at all (switch "Bestätigungs-Mail" in the settings). Without
+    /// it signups count at once and neither the confirmation nor the welcome mail goes out.
+    pub async fn signup_mails_sent(&self, newsletter: u64) -> Result<bool, StoreError> {
+        let v: Option<bool> = sqlx::query_scalar(
+            "SELECT bestaetigungsmail FROM newsletters WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(newsletter)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(v.unwrap_or(true))
     }
 
     /// Switches the welcome mail of a newsletter on or off; applies at once.
@@ -638,16 +739,50 @@ async fn keep_version(
     let Some(live) = row.live() else {
         return Ok(());
     };
+    insert_version(
+        tx,
+        row.id,
+        &live,
+        row.published_at,
+        row.published_by.as_deref(),
+        now,
+    )
+    .await
+}
+
+/// Keeps an unpublished change before it is dropped ("back to default", "restore"), unless it equals the published
+/// text. It has no publication date: the page shows it as "nicht übernommene Änderung".
+async fn keep_draft(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    row: &Row,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    match row.draft() {
+        Some(d) if Some(&d) != row.live().as_ref() => {
+            insert_version(tx, row.id, &d, None, row.draft_saved_by.as_deref(), now).await
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn insert_version(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mail: u64,
+    t: &Template,
+    published_at: Option<NaiveDateTime>,
+    by: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO signup_mail_versions (signup_mail_id, subject, body_text, body_html, published_at, \
          published_by, replaced_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(row.id)
-    .bind(&live.subject)
-    .bind(&live.text)
-    .bind(&live.html)
-    .bind(row.published_at)
-    .bind(&row.published_by)
+    .bind(mail)
+    .bind(&t.subject)
+    .bind(&t.text)
+    .bind(&t.html)
+    .bind(published_at)
+    .bind(by)
     .bind(ms(now))
     .execute(&mut **tx)
     .await?;
@@ -655,8 +790,8 @@ async fn keep_version(
         "DELETE FROM signup_mail_versions WHERE signup_mail_id = ? AND id NOT IN (SELECT id FROM (SELECT id FROM \
          signup_mail_versions WHERE signup_mail_id = ? ORDER BY replaced_at DESC, id DESC LIMIT 30) AS keep)",
     )
-    .bind(row.id)
-    .bind(row.id)
+    .bind(mail)
+    .bind(mail)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -894,7 +1029,9 @@ mod tests {
         };
         let (field, msg) = validate(Kind::Confirm, &t("Hallo", None)).unwrap_err();
         assert_eq!(field, "text");
-        assert!(msg.contains("{{confirm_link}}"), "{msg}");
+        // In words for people: the button "Bestätigungslink" puts it in.
+        assert!(msg.contains("Bestätigungslink"), "{msg}");
+        assert!(!msg.contains("{{"), "{msg}");
         let (field, msg) = validate(
             Kind::Confirm,
             &t("Link: {{confirm_link}}", Some("<p>ohne</p>")),
@@ -903,7 +1040,13 @@ mod tests {
         assert_eq!(field, "html");
         assert!(msg.contains("<a href=\"{{confirm_link}}\">"), "{msg}");
         let (_, msg) = validate(Kind::Confirm, &t("{{name}} {{confirm_link}}", None)).unwrap_err();
-        assert!(msg.contains("Unbekannter Platzhalter {{name}}"), "{msg}");
+        // Quotes what was typed, lists the others by name.
+        assert!(msg.contains("„{{name}}“"), "{msg}");
+        assert!(
+            msg.contains("Absender, Newsletter, Gültigkeit, Bestätigungslink"),
+            "{msg}"
+        );
+        assert_eq!(msg.matches("{{").count(), 1, "{msg}");
         // The welcome mail has no confirmation link, and the topic only exists there.
         assert!(validate(Kind::Welcome, &t("Hallo {{topic}}", None)).is_ok());
         assert!(validate(Kind::Welcome, &t("{{confirm_link}}", None)).is_err());
