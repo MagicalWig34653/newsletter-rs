@@ -2004,6 +2004,37 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
   Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
   wie auf dem Konzeptbild: Der Kartentext gilt.
 
+## 2026-12-20 – Mail-Baukasten und Bild-Baustein (Karten 7B5355B7, 9BBD31B3)
+
+- **Das Programm baut die Mail, nie die Oberfläche:** Bausteine gehen als JSON an den Server; HTML und Textfassung
+  entstehen in `mail_blocks` (Speichern über HTTP und MCP, Vorschau im Editor über `/mail-blocks/render`). So geben
+  dieselben Bausteine aus Verwaltung und Assistent dieselbe Mail, Byte für Byte. Die Oberfläche schickt mit Bausteinen
+  kein HTML mit.
+- **Textfassung folgt der Mail,** bis jemand „Selbst schreiben“ ankreuzt; ein neuer Entwurf und die ersten Bausteine
+  einer Mail ohne Text starten so. Ein reiner Text-Entwurf, der Bausteine bekommt, behält seinen Text als eigenen.
+- **Eingefügtes HTML ersetzt die Bausteine nur nach Rückfrage** („In HTML umwandeln?“); „Rückgängig“ holt sie zurück.
+  Mit Bausteinen ist das HTML nur lesbar.
+- **Bild-Baustein nur aus „Medien“:** über Link (empfohlen) oder eingebettet (`cid:media-<token>@newsletter`, Teil der
+  Mail). Der Token im cid lässt „Verwendet in“ der Medien weiter greifen. Die Beschreibung gehört zum Bild in „Medien“,
+  nicht zum Baustein: einmal geschrieben, gilt sie überall.
+- **Ohne Beschreibung keine Test-Mail** (also keine Freigabe), die Meldung nennt den Baustein; die Spam-Einschätzung
+  nennt es auch. **Ab 300 KB eingebetteter Bilder** warnt die Spam-Einschätzung, sperrt aber nichts.
+- **Vor der Test-Mail baut der Server die Mail aus den Bausteinen neu:** Eine unter „Medien“ geänderte Beschreibung oder
+  ein ersetztes Bild steht so in der Test-Mail, und der Freigabe-Code gehört zu genau dieser Mail. Die Entwurfsseite
+  übernimmt die neu gebaute Fassung, ohne „inzwischen geändert“ zu melden, wenn sonst nichts abweicht.
+- **Im Editor und in der Vorschau erscheinen eingebettete Bilder über ihren Link:** Eine Seite hat keine Mail-Teile.
+- **Stile der Mail gelten auch im Editor:** Die Sicherheitsrichtlinie der Verwaltung verbietet `style`-Attribute; der
+  Editor setzt die Stile der Bausteine deshalb über das Stil-Objekt des Browsers, statt die Richtlinie zu lockern.
+- **Ein Editor überall:** Orte geben nur an, welche Arten sie zulassen (`allowHtml`); Seiten für Leser bekommen kein
+  HTML (Nachtrag `docs/konzept/mail-editor-everywhere.md`).
+- **Der Fingerabdruck eines Entwurfs bleibt ohne Bausteine:** Die Bausteine bestimmen HTML und Text, die schon darin
+  stehen. Ein weiteres Feld hätte nur alte Freigabe-Codes ungültig gemacht.
+- **Frühere Fassungen:** Vor dem Speichern bleibt der bisherige Stand erhalten, wenn er älter als zwei Minuten ist,
+  jemand anders (oder der Assistent) zuletzt gespeichert hat oder die Bausteine wegfallen; vor dem Zurückholen immer.
+  Je Entwurf die letzten 30, gleicher Inhalt nicht doppelt. **Grund:** Selbstspeichern ohne Rückweg verliert sonst bei
+  einem Fehlgriff den ganzen Text; „Rückgängig“ im Editor hilft nur bis zum Neuladen. Zurückholen sperrt wie jede
+  Änderung die Freigabe bis zur nächsten Test-Mail.
+
 ## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
 
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
@@ -2325,7 +2356,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
-  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,

@@ -12,9 +12,11 @@ Entwürfe etc).“
 - **Ein Werkzeug, überall dasselbe:** Entwurf, Anmelde-Mails, Systemmails und Bestätigungsseiten öffnen denselben Editor
   mit der Leiste *Gestalten · Text ändern · HTML · Vorschau*, Rückgängig und Handy/Rechner (Bild N.1). Es gibt keinen
   zweiten Editor und keine zweite Eingabe für Texte.
-- **Systemmails an Leser** (heute fester Text im Programm): „Neuer Abmelde-Link“ (die einzige weitere Mail an Leser neben Anmelde- und Willkommens-Mail). Sie steht
-  auf derselben Seite wie die Anmelde-Mails, die damit **„Mails an Leser“** heißt, mit denselben Schritten
-  Test-Mail → Übernehmen und „Zurück auf Standard“.
+- **Systemmails an Leser** (heute fester Text im Programm): „Neuer Abmelde-Link“ und **„Sie sind schon angemeldet“**
+  (wer sich mit einer schon bestätigten Adresse erneut einträgt; mit Tag zusätzlich „Ab jetzt erhalten Sie auch
+  Informationen zu …“; höchstens eine je Adresse und 24 Stunden, das Formular meldet neutral wie bei jeder Anmeldung,
+  Hinweis Lino 20.12. 21:47). Sie stehen auf derselben Seite wie die Anmelde-Mails, die damit **„Mails an Leser“**
+  heißt, mit denselben Schritten Test-Mail → Übernehmen und „Zurück auf Standard“.
 - **Bestätigungsseiten** (was Leser im Browser sehen): „Bitte bestätigen“, „Anmeldung bestätigt“, „Abgemeldet“, „Link
   abgelaufen“. Sie stehen auf derselben Seite unter **„Seiten“**, mit *Gestalten* und *Text ändern*, **ohne HTML**
   (Bild N.2). Statt Test-Mail heißt der Schritt **Vorschau → Übernehmen**.
@@ -37,18 +39,32 @@ Entwürfe etc).“
 | Entwurf | Gestalten, Text ändern, HTML | Fußzeile mit Abmeldelink | Test-Mail → Code → Freigabe | je Entwurf |
 | Bestätigungs-, Willkommens-Mail | Gestalten, Text ändern, HTML | Bestätigen-Knopf, Fuß mit Impressum | Test-Mail → Übernehmen | je Newsletter |
 | Neuer Abmelde-Link | Gestalten, Text ändern, HTML | der jeweilige Link, Fuß | Test-Mail → Übernehmen | je Newsletter |
+| Sie sind schon angemeldet | Gestalten, Text ändern, HTML | Abmeldelink, Fuß; Satz zum Tag nur, wenn einer dazukam | Test-Mail → Übernehmen | je Newsletter |
 | Bestätigungsseiten | Gestalten, Text ändern | Rahmen mit Name und Akzentfarbe, Links zu Impressum und Datenschutz | Vorschau → Übernehmen | je Newsletter |
 
-Platzhalter wie in den Anmelde-Mails (`{{newsletter}}`, `{{customer}}`; dazu `{{unsubscribe_link}}` als Pflicht in der Mail „Neuer Abmelde-Link“). Ein fehlender Pflicht-Link sperrt Test-Mail und Übernehmen
+Platzhalter wie in den Anmelde-Mails (`{{newsletter}}`, `{{customer}}`; dazu `{{unsubscribe_link}}` als Pflicht in den
+Mails „Neuer Abmelde-Link“ und „Sie sind schon angemeldet“, `{{tag}}` nur in der zweiten).
+
+**Wer was baut („Sie sind schon angemeldet“):** Die Anmelde-Logik (Umbau, Karte 3BAF0BDA) entscheidet, wann die Mail
+geht (bestätigte Adresse, Drossel, neutrale Meldung), und ruft dafür genau eine Funktion auf. Vorlage, Standardtext und
+die Bearbeitung im Editor liegen beim Mail-Baukasten. Kein zweiter Text an anderer Stelle. Ein fehlender Pflicht-Link sperrt Test-Mail und Übernehmen
 wie in Bild A.4 der Anmelde-Mails.
 
 ## Bilder
 
-*Bild N.1 · Derselbe Editor im Entwurf, Art „Gestalten“, Rechner hell. Hier prüfen: Ist das der Editor, den du für
+| Hell | Dunkel |
+|---|---|
+| ![Editor im Entwurf](../bilder/mail-editor-everywhere-concept/n1-hell.webp) | ![Editor im Entwurf](../bilder/mail-editor-everywhere-concept/n1-dunkel.webp) |
+
+*Bild N.1 · Derselbe Editor im Entwurf, Art „Gestalten“, Rechner. Hier prüfen: Ist das der Editor, den du für
 Systemmails und Seiten erwartest?*
 
-*Bild N.2 · Eine Bestätigungsseite im selben Editor: ohne „HTML“, Fuß der Seite fest. Hier prüfen: Reicht das für die
-Seiten nach Anmeldung und Abmeldung?*
+| Hell | Dunkel |
+|---|---|
+| ![Bestätigungsseite im Editor](../bilder/mail-editor-everywhere-concept/n2-hell.webp) | ![Bestätigungsseite im Editor](../bilder/mail-editor-everywhere-concept/n2-dunkel.webp) |
+
+*Bild N.2 · Die Seite „Bitte bestätigen“ im selben Editor: nur „Gestalten“, kein „HTML“, Rahmen der Seite fest. Hier
+prüfen: Reicht das für die Seiten nach Anmeldung und Abmeldung?*
 
 ## Technik in einem Satz je Punkt
 

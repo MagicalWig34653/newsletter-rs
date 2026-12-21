@@ -1,5 +1,6 @@
 //! Spam assessment of a draft from own rules. Nothing is looked up and nothing leaves the server.
 
+use crate::mail_blocks;
 use crate::store::{Store, StoreError};
 use crate::versand::Campaign;
 
@@ -33,12 +34,43 @@ pub async fn assess(store: &Store, c: &Campaign) -> Result<Report, StoreError> {
         .mailserver_fuer(c.mailserver_id)
         .await?
         .map(|m| m.absender_adresse);
-    Ok(check(
+    let mut r = check(
         &c.subject,
         &c.body_text,
         c.body_html.as_deref(),
         sender.as_deref(),
-    ))
+    );
+    if let Some((blocks, ctx, _)) = store.campaign_block_context(c.id, "").await? {
+        r.hints.extend(image_hints(&blocks, &ctx));
+        r = report(r.hints);
+    }
+    Ok(r)
+}
+
+/// Hints on the images of a mail built from blocks: a missing description, and embedded images that make the
+/// mail heavy.
+fn image_hints(blocks: &[mail_blocks::Block], ctx: &mail_blocks::Context) -> Vec<Hint> {
+    let mut out = vec![];
+    if let Some(m) = mail_blocks::missing_description_message(blocks, ctx) {
+        out.push(Hint {
+            level: Level::Hint,
+            title: "Bild ohne Beschreibung",
+            detail: m,
+        });
+    }
+    let bytes = mail_blocks::embedded_bytes(blocks, ctx);
+    if bytes >= mail_blocks::EMBED_WARN_BYTES {
+        out.push(Hint {
+            level: Level::Hint,
+            title: "Große eingebettete Bilder",
+            detail: format!(
+                "Die eingebetteten Bilder sind zusammen {} KB groß. Große Mails landen öfter im Spam und laden \
+                 langsam; besser die Bilder über einen Link laden.",
+                bytes.div_ceil(1000)
+            ),
+        });
+    }
+    out
 }
 
 impl Report {
@@ -283,6 +315,11 @@ pub fn check(subject: &str, text: &str, html: Option<&str>, sender: Option<&str>
         );
     }
 
+    report(hints)
+}
+
+/// The verdict for a list of hints, serious ones first.
+fn report(hints: Vec<Hint>) -> Report {
     let count = match hints.len() {
         1 => "1 Hinweis".to_string(),
         n => format!("{n} Hinweise"),

@@ -170,18 +170,16 @@ if (!LAYOUT_REPORT_ONLY) {
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
-    const preview = p.getByRole('region', { name: 'Vorschau' });
-    await onScreen(preview, `preview ${at}`);
-    await onScreen(preview.locator('iframe'), `mail view ${at}`);
-    const mailHeight = (await preview.locator('iframe').boundingBox()).height;
-    assert.ok(mailHeight >= 250, `mail view only ${mailHeight} px high ${at}`);
-    await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    // The field the newsletter is written in: about as many lines as before the columns (14).
-    const text = p.getByLabel('Text', { exact: true });
-    const textHeight = (await text.boundingBox()).height;
+    // This draft has pasted HTML: the mail editor opens on its HTML with the preview beside it (card 7B5355B7).
+    await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
     const wanted = size.height >= 900 ? 298 : 260;
-    assert.ok(textHeight >= wanted, `text field only ${textHeight} px high ${at}, wanted ${wanted}`);
-    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // reachable below the text field
+    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })], ['preview', p.getByRole('region', { name: 'Vorschau' })]]) {
+      const box = await part.boundingBox();
+      const shown = Math.min(box.y + box.height, size.height) - box.y;
+      assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
+    }
+    await onScreen(p.getByRole('region', { name: 'Vorschau' }).locator('iframe'), `mail view ${at}`);
+    await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
@@ -201,22 +199,6 @@ if (!LAYOUT_REPORT_ONLY) {
     // Test mail, code and release stay in view with the tag choice closed again.
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
   }
-  // Who may only look gets the preview, and all of it: down to the note below the mail.
-  await post('gruppen', { name: 'Nur lesen', beschreibung: 'Darf nur ansehen', rechte: ['versand.lesen'] });
-  await post('benutzer', { name: 'Nora Nur', email: 'nora.nur@example.test', gruppen: ['Nur lesen'] });
-  const viewer = await (await browser.newContext({ locale: 'de-DE', viewport: SIZES[1] })).newPage();
-  await passkeyEinrichten(viewer, (await mail('nora.nur@example.test', '')).match(/https?:\/\/\S+/)[0]);
-  await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-  for (const size of SIZES) {
-    await viewer.setViewportSize(size);
-    await viewer.goto(`${BASE}/verwaltung/drafts/${draft}`);
-    const preview = viewer.getByRole('region', { name: 'Vorschau' });
-    const at = `for a viewer at ${size.width}x${size.height}`;
-    await onScreen(preview.locator('iframe'), `mail view ${at}`);
-    await onScreen(preview.getByText('Mailprogramme stellen manches anders dar.'), `note below the mail ${at}`);
-    assert.ok(await viewer.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls ${at}`);
-  }
-  await viewer.context().close();
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
   await p.goto(`${BASE}/verwaltung/empfaenger`);

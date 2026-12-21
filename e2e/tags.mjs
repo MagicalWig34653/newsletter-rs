@@ -785,6 +785,16 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** The mail's text version: the preview sits beside „HTML“ on the computer and behind „Vorschau“ below 1280 px. */
+async function showText() {
+  const text = p.getByRole('button', { name: 'Text', exact: true });
+  if (!(await text.isVisible())) {
+    const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+    await art('Vorschau').or(art('HTML')).first().waitFor();
+    await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+  }
+  await text.click();
+}
 /** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
   const change = p.getByRole('button', { name: 'Ändern', exact: true });
@@ -797,7 +807,7 @@ await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Perso
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
@@ -811,7 +821,7 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
@@ -923,7 +933,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
   if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
-  await p.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
   await bilder(p, `send-several-${word}`);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -1047,7 +1057,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(twoTagDraft);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText('für „Stammkunden“ eingetragen haben', { exact: false }).waitFor();
 await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');
