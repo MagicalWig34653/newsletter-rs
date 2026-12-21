@@ -1998,7 +1998,7 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Speicherschicht: Schnittstelle und eine Umsetzung „Datenbank“ (21.12.).** Die Bytes eines Bildes (aktuelle und
   frühere Fassung) laufen nur noch durch `media::storage::MediaStorage` (`read`, `write`, `remove`, je Platz
   `Current`/`Previous`). Gebaut ist die Umsetzung `DatabaseStorage` (Spalten `data`/`previous_data`, jetzt NULL-bar);
-  die Größen stehen in den Spalten `bytes`/`previous_bytes` (Migration 0051), damit Listen und Summen ohne Lesen der
+  die Größen stehen in den Spalten `bytes`/`previous_bytes` (Migration 0056), damit Listen und Summen ohne Lesen der
   Bytes auskommen. Ausliefern, Hochladen, Ersetzen, Zurückholen, Löschen und das tägliche Aufräumen der früheren
   Fassungen gehen über die Schnittstelle. Zwei Stellen kopieren oder löschen noch direkt in der Datenbank
   (Übergabe an einen anderen Kunden, Kundenlöschung); sie sind im Code markiert. Eine zweite Umsetzung (Datei-Ablage
