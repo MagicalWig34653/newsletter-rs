@@ -119,7 +119,7 @@
       </div>
       <dl class="m-0 grid grid-cols-3 gap-4 text-center sm:min-w-80">
         <div><dt class="text-xs text-muted-foreground">Übergeben</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
-        <div><dt class="text-xs text-muted-foreground">Anteil übergeben</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.handed_over_rate)}</span></dd></div>
+        <div><dt class="text-xs text-muted-foreground">Übergabequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.handed_over_rate)}</span></dd></div>
         <div><dt class="text-xs text-muted-foreground">Abmeldequote</dt><dd class="m-0 text-xl font-semibold"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
       </dl>
     </div>
