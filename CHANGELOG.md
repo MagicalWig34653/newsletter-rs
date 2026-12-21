@@ -133,6 +133,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Formular-Code ohne Sicherheitsprüfung enthält nichts mehr zu Cloudflare Turnstile (vorher blieben ein leeres Feld,
   ein Feldname im PHP-Beispiel und die Klasse `nl-turnstile` im Hinweis stehen). Mit dem Schutz vor automatischen
   Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.
+- Formular-Code mit dem Schutz vor automatischen Anmeldungen nennt nichts mehr nach Turnstile (Objekt
+  `window.nlProtection`, Antwort als `check`). Bereits eingefügter Code mit Schutz funktioniert weiter.
 
 ## [0.17.0] – 2026-12-20
 

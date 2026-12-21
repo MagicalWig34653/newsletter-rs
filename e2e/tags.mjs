@@ -101,6 +101,7 @@ const FORM_HINTS = {
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
+  'forms-code-turnstile-switched-off': 'Hier prüfen: Turnstile war mit Site Key gespeichert und ist jetzt aus. Nach „website: …“ endet die Eintragung (früher stand dort die Turnstile-Antwort), der Hinweis oben nennt keine Klasse dafür.',
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
   'forms-delivered-mail': 'Hier prüfen: Die eine Bestätigungs-Mail eines Formulars mit Tag ist die zum Newsletter; der Tag hat keine eigene. Der Link führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
@@ -141,6 +142,25 @@ async function zeileTag(p) {
   await p.getByRole('row', { name: /@example\.test/ }).first().waitFor();
 }
 
+/** Scrolls the code box so the lines just above `marker` are in view. */
+async function showCodeAt(p, marker) {
+  await dialog(p).getByLabel('Code für die Website').evaluate((el, m) => {
+    // Measures the text before the marker in a hidden copy of the box, then scrolls so the lines above it are in view.
+    const at = el.value.indexOf(m);
+    const cs = getComputedStyle(el);
+    const copy = document.createElement('div');
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight',
+      'paddingTop', 'tabSize', 'wordBreak', 'overflowWrap']) copy.style[k] = cs[k];
+    Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', boxSizing: 'border-box',
+      width: `${el.clientWidth}px` });
+    copy.textContent = el.value.slice(0, at);
+    document.body.append(copy);
+    const height = copy.scrollHeight;
+    copy.remove();
+    el.scrollTop = Math.max(0, height - el.clientHeight + 2 * parseFloat(cs.lineHeight));
+  }, marker);
+}
+
 async function bilder(p, name) {
   // The preview arrives after the page; its local address has to be there before it gets replaced.
   if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
@@ -158,6 +178,8 @@ async function bilder(p, name) {
           .filter({ visible: true }).first().waitFor();
       }
       await hint(p, name);
+      // Code pictures show the lines where the check used to be.
+      if (name === 'forms-code-turnstile-switched-off') await showCodeAt(p, 'body: JSON.stringify(entry)');
       const offen = await dialog(p).isVisible();
       await p.waitForTimeout(400); // Farbübergänge (Dialog) zu Ende
       await foto(p, `${BILDER}/${name}-${geraet}-${modus}.png`, { voll: !offen, handy: geraet === 'handy', caption: FORM_HINTS[name] });
@@ -924,6 +946,20 @@ await editor.waitFor({ state: 'hidden' });
   console.log(`MEASUREMENT before: api.js requests ${before.atLoad.apiRequests}, widgets started at load ${before.atLoad.renders}; after: api.js requests ${after.atLoad.apiRequests}, widgets started at load ${after.atLoad.renders} (3 forms)`);
   await after.guest.context().close();
 }
+// Card 58A2A8A5: saved with Site Key and Secret Key, later switched off: the code says nothing about Turnstile any more.
+await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
+await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await editor.getByText('Cloudflare Turnstile ist für dieses Formular ausgeschaltet.').waitFor();
+await editor.getByRole('button', { name: 'Speichern' }).click();
+await editor.waitFor({ state: 'hidden' });
+await formRow(secured).getByRole('button', { name: `Code für „${secured}“ anzeigen` }).click();
+await editor.getByText(`Code für „${secured}“`).waitFor();
+const switchedOffCode = await editor.getByLabel('Code für die Website').inputValue();
+await noTurnstile('saved with keys, then switched off', switchedOffCode);
+assert.ok(!switchedOffCode.includes('0x4AAAA-e2e'), 'the saved Site Key is not in the code');
+await bilder(p, 'forms-code-turnstile-switched-off');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
 await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
 await editor.getByRole('button', { name: 'Löschen' }).click();
 await editor.getByRole('button', { name: 'Löschen' }).click();
