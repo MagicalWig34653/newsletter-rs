@@ -134,7 +134,7 @@ bilder-mailserver: frontend
 konzept-pdf:
 	scripts/konzept-pdf.sh
 
-# Update und Rückweg einer Installation vom Stand vor der Mailserver-Verwaltung (Compose und Wegwerf-Swarm).
+# Update und Rückweg einer Installation vom ältesten unterstützten Stand v0.12.0 (Compose und Wegwerf-Swarm).
 update-probe:
 	docker build -t newsletter-rs-update:neu .
 	scripts/update-probe.sh compose
