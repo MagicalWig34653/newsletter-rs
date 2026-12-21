@@ -146,6 +146,7 @@ await dialog.getByTestId('ai-apply').click();
 await dialog.waitFor({ state: 'detached' });
 await shows('Wir laden Sie zum Sommerfest ein');
 assert.equal(await blocks.count(), 3, 'the proposal is in the mail');
+await image('uebernommen');
 await editor.getByRole('button', { name: 'Rückgängig' }).click();
 await shows('Alte Überschrift');
 assert.equal(await blocks.count(), 2, 'undo brings the old mail back');
