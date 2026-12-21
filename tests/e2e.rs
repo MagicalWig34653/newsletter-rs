@@ -6597,6 +6597,54 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
     );
 }
 
+/// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
+#[tokio::test]
+async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn history(app: &App, w: &Verwalter, email: &str) -> Vec<String> {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("empfaenger/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+    let sent = "Bestätigungs-Mail verschickt";
+
+    // Already confirmed: adding again sends nothing.
+    let confirmed = unique("confirmed");
+    app.subscribe(&confirmed).await;
+    let (status, j) = app
+        .v_post(&w, "empfaenger", json!({"email": confirmed}))
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    let h = history(&app, &w, &confirmed).await;
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(!h[0].contains(sent), "{h:?}");
+    assert!(h[0].contains("die Adresse ist schon bestätigt"), "{h:?}");
+
+    // Lock time: the second add right after the first one sends nothing either.
+    let recent = unique("recent");
+    for gesendet in [true, false] {
+        let (status, j) = app.v_post(&w, "empfaenger", json!({"email": recent})).await;
+        assert_eq!(status, 200, "{j}");
+        assert_eq!(j["bestaetigung_gesendet"], gesendet, "{j}");
+        app.wait_for_outbox().await;
+    }
+    let h = history(&app, &w, &recent).await;
+    assert_eq!(h.len(), 2, "{h:?}");
+    assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
+    assert!(!h[1].contains(sent), "{h:?}");
+    assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
+}
+
 #[tokio::test]
 async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
