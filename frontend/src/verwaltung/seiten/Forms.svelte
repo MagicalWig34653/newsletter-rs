@@ -195,9 +195,11 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    const configureTurnstile = confirmationMail || integration === 'php';
     const payload = {
       name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null, turnstile_secret_key: secretKey.trim() || null,
+      turnstile: configureTurnstile && turnstile, turnstile_site_key: siteKey.trim() || null,
+      turnstile_secret_key: configureTurnstile ? secretKey.trim() || null : null,
       ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
