@@ -145,6 +145,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.
 - Formular-Code mit dem Schutz vor automatischen Anmeldungen nennt nichts mehr nach Turnstile (Objekt
   `window.nlProtection`, Antwort als `check`). Bereits eingefügter Code mit Schutz funktioniert weiter.
+- Medien: Bricht „Ersetzen“ oder „Frühere Fassung zurückholen“ ab oder laufen zwei Aufrufe gleichzeitig, bleibt der
+  alte oder der neue Stand ganz erhalten; keine Fassung geht mehr verloren. Nach einem Rückweg auf ein älteres Abbild
+  stimmen die Dateigrößen beim nächsten Start wieder.
 
 ## [0.17.0] – 2026-12-20
 
