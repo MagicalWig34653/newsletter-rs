@@ -62,8 +62,6 @@ load_tables() {
     [ "${SETTINGS_MODE:-swarm}" != compose ] || g="${g/Abbild und Stack/Abbild}" # Stack ist ein Swarm-Begriff
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
     T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"
-    # Nur beim ersten Start gelesen: bekannt (setup.sh, --check, --unset), aber weder im Menü noch in --list.
-    [ "$ap" != start ] || continue
     KEYS+=("$k")
     [ -n "${T_GROUP_SEEN[$g]+x}" ] || { GRUPPEN+=("$g"); T_GROUP_SEEN[$g]=1; }
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$TSV_EXTRA" "$TSV_REGISTRY")
@@ -87,12 +85,6 @@ is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY 
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
 }
 is_readonly() { is_known "$1" && [ "${T_TYPE[$1]}" = readonly ]; }
-nur_start() { is_known "$1" && [ "${T_APPLY[$1]}" = start ]; }
-start_hint() { # The registry names the page. SMTP and sending limits belong to Mailserver.
-  local page=Mailserver
-  [[ ${T_SUM[$1]-} =~ Verwaltung\ \>\ ([[:alpha:]]+) ]] && page="${BASH_REMATCH[1]}"
-  printf '%s wirkt nur beim ersten Start; ändern in der Verwaltung unter „%s“ (alten Eintrag entfernen: --unset %s).' "$1" "$page" "$1"
-}
 secret_hint() {
   if [ "${SETTINGS_MODE:-swarm}" = compose ]; then
     printf '%s ist ein Geheimnis: Es steht in der .env (Modus 0600) und wird hier nie angezeigt oder geändert. Von Hand ändern, danach update.sh --redeploy.' "$1"
@@ -262,7 +254,6 @@ effect_text() {
     skript) echo "liest update.sh beim nächsten Aufruf" ;;
     update) echo "setzt update.sh selbst" ;;
     compose) echo "nur Docker Compose; im Swarm ohne Wirkung" ;;
-    start) echo "nur beim ersten Start gelesen; danach gilt die Verwaltung" ;;
     *) echo "${T_APPLY[$1]}" ;;
   esac
 }
@@ -313,12 +304,6 @@ check_all() {
     validate "$k" "$v" || CHK_ERR+=("$k=$v: $V_ERR")
   done
   # Abhängigkeiten, wie das Programm sie beim Start prüft
-  if [ "$(eff_value SMTP_TLS)" = none ] && [ -n "$(eff_value SMTP_USER)" ]; then
-    CHK_ERR+=("SMTP_TLS=none ist mit SMTP_USER nicht erlaubt (Zugangsdaten gingen im Klartext); SMTP_TLS=required oder wrapper setzen.")
-  fi
-  if [ "$(eff_value NEWSLETTER_MCP_HTTP)" = an ] && [[ $(eff_value NEWSLETTER_PUBLIC_URL) != https://* ]]; then
-    CHK_ERR+=("NEWSLETTER_MCP_HTTP=an braucht eine https-Adresse in NEWSLETTER_PUBLIC_URL.")
-  fi
   if [ "${SETTINGS_MODE:-swarm}" != compose ]; then check_node; fi
   v="$(eff_value NEWSLETTER_PUBLIC_URL)"
   if [[ $v == http://* ]]; then CHK_WARN+=("NEWSLETTER_PUBLIC_URL=$v ohne https: Passkeys für die Verwaltung gehen dann nicht (nur für Probeläufe).") ; fi
@@ -614,7 +599,6 @@ cli_get() {
 cli_set() { # KEY=WERT
   local k="${1%%=*}" v="${1#*=}"
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
-  if nur_start "$k"; then start_hint "$k" >&2; echo >&2; return 2; fi
   if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
   if ist_fest "$k"; then echo "$k ist fest vorgegeben und lässt sich nicht einstellen." >&2; return 2; fi
   if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
@@ -688,7 +672,7 @@ main() {
   fi
   local k requires_redeploy=""
   for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
-    nur_start "$k" || ist_fest "$k" || requires_redeploy=1
+    ist_fest "$k" || requires_redeploy=1
   done
   write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
