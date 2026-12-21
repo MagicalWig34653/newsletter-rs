@@ -184,6 +184,7 @@ await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attac
 assert.equal((await checkLine.textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
 assert.equal(await checkLine.getAttribute('aria-live'), 'polite');
 assert.ok((await checkLine.boundingBox()).width <= 1, 'the success line is not visible');
+await images(reader, 'signup-page-solved', null, true);
 // A message of the page (consent missing) goes into the same element, the form keeps its height.
 await reader.click('button[type=submit]');
 await errorBox.getByText('Häkchen', { exact: false }).waitFor();
@@ -192,9 +193,9 @@ assert.deepEqual([await formHeight(), await pageHeight()], height0, 'the form ke
 await images(reader, 'signup-page-error', null, true);
 await reader.click('#einwilligung');
 await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attached', timeout: 30000 });
-await images(reader, 'signup-page-solved', null, true);
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
+await images(reader, 'signup-page-success', null, true);
 
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {
