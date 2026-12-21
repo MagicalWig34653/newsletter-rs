@@ -224,7 +224,7 @@
     const s = schutz;
     if (!el || !s) return;
     // Errors of the check (not working, try again) go to the line under the button; its own line stays unseen.
-    const failedStates = ['retry', 'unavailable', 'blocked', 'resubmit'];
+    const failedStates = ['retry', 'unavailable'];
     const observer = new MutationObserver(() => {
       const note = el.querySelector<HTMLElement>('.torwache-status');
       if (!note) return;
@@ -389,7 +389,7 @@
 
 <!-- The one place for every message of the form (field, server, check), under the button. Its room is always there, so the form keeps its height. -->
 {#snippet errorLine()}
-  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-28 outline-none sm:min-h-20" data-testid="error-line">
+  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-40 outline-none min-[400px]:min-h-36 sm:min-h-20" data-testid="error-line">
     {#if shownError}
       <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
         {@render ungetrennt(shownError)}

@@ -2874,3 +2874,8 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   `role="status"`, bei Fehlern `role="alert"`.
 - **Nicht umgesetzt:** Der Schalter für die Darstellung auf der Torwache-Seite (Karte 93BCF6BA). Der Standard ist „nur bei Fehlern“.
 - **Cloudflare Turnstile:** unverändert; sein eigenes Widget bringt keine Statuszeile mit.
+- **Nachforderung der Abnahme (21.12.):** Die Meldungszeile im Einbau-Code ist ein `<div class="nl-status">` und das Feld
+  trägt `placeholder="Ihre E-Mail"` (Linos Nachträge 20:32 und 20:34; `aria-label` bleibt). Die Meldungen „Noch nicht
+  gesendet …“ und „bitte noch einmal absenden“ sind keine Fehler und erscheinen nicht rot; nur `retry` und `unavailable`
+  kommen in die Zeile. Das Feld der Prüfung ist von Anfang an unsichtbar (Inline-Stil im Code), damit sich beim ersten Klick nichts
+  verschiebt; die reservierte Höhe der Anmeldeseite deckt den längsten Text bei 320 px ab.

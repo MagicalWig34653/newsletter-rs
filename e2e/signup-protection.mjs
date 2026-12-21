@@ -24,11 +24,19 @@ const errors = [];
 async function newPage() {
   const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
   const page = await ctx.newPage();
-  // 4xx are produced on purpose (the program without a task).
-  page.on('console', (m) => m.type() === 'error' && !/status of 4\d\d/.test(m.text()) && errors.push(m.text()));
+  // 4xx and 5xx are produced on purpose (the program without a task, the check that is down).
+  page.on('console', (m) => m.type() === 'error' && !/status of [45]\d\d/.test(m.text()) && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   return [ctx, page];
 }
+
+/** Remembers every text that ever showed in a message line of the page (`window.seen`), for the question what a person saw. */
+const recordMessages = (page) => page.addInitScript(() => {
+  window.seen = [];
+  addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+    for (const e of document.querySelectorAll('.nl-status, #error')) if (e.textContent.trim()) window.seen.push(e.textContent.trim());
+  }).observe(document.body, { subtree: true, childList: true, characterData: true }));
+});
 
 /** The current state in four versions, `at` scrolled into view; nothing may scroll sideways.
  *  The public signup page follows the media query directly, only the admin area switches a class. */
@@ -91,7 +99,7 @@ await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
-assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" data-status="screen-reader"><\/div>/, 'the widget of the protection');
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" data-status="screen-reader" style="[^"]+"><\/div>/, 'the widget of the protection');
 assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
 // Lino: "mit Torwache nur Torwache-Teile" – nothing named after Turnstile or Cloudflare.
 assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
@@ -137,15 +145,22 @@ await editor.waitFor({ state: 'hidden' });
   const siteBrowser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
   const site = await (await siteBrowser.newContext({ locale: 'de-DE', viewport: DESKTOP, ignoreHTTPSErrors: true })).newPage();
   site.on('pageerror', (e) => errors.push(String(e)));
+  await recordMessages(site);
   await site.goto(`https://www.example.test:${server.address().port}/newsletter`);
   assert.ok(await site.evaluate(() => window.isSecureContext), 'the customer page is a secure context');
-  await site.getByLabel('E-Mail-Adresse').fill('fusszeile@example.test');
-  await site.getByRole('checkbox').check();
   // The embed code keeps one message line under the button: it exists (and has room) before anything is said, and an
-  // error of the server comes into it as an alert without moving the form (card 762A1AFE).
+  // error of the server comes into it as an alert without moving the form (card 762A1AFE). The height is the same
+  // before the first click into the field, while the check starts, with an error and after the success.
   const line = site.locator('.nl-status');
   const formBox = () => site.locator('form.nl-form').boundingBox();
   const embedHeight = (await formBox()).height;
+  assert.equal(await site.getByPlaceholder('Ihre E-Mail').count(), 1, 'the placeholder of the embed code');
+  assert.equal(await site.locator('div.nl-status').count(), 1, 'the message line is a div');
+  await images(site, 'embed-empty', null, true);
+  await site.getByLabel('E-Mail-Adresse').fill('fusszeile@example.test');
+  await site.getByRole('checkbox').check();
+  await site.locator('.torwache-status').waitFor({ state: 'attached' });
+  assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height when the check starts');
   assert.ok((await line.boundingBox()).y >= (await site.locator('.nl-submit').boundingBox()).y, 'the line is under the button');
   await site.route('**/api/ways/*', (route, request) => request.method() === 'POST'
     ? route.fulfill({ status: 422, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
@@ -155,9 +170,14 @@ await editor.waitFor({ state: 'hidden' });
   await site.getByRole('alert').filter({ hasText: 'gültige E-Mail-Adresse' }).waitFor();
   assert.equal(await site.locator('[role=alert]').count(), 1, 'one error element in the embed');
   assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height with an error');
+  await images(site, 'embed-error', null, true);
   assert.equal(await site.locator('.torwache-status').evaluate((e) => e.getBoundingClientRect().width <= 1), true, 'the check shows nothing');
   await site.getByRole('button', { name: 'Eintragen' }).click();
   await site.getByRole('status').filter({ hasText: 'Danke! Bitte schauen Sie in Ihr Postfach.' }).waitFor({ timeout: 30000 });
+  assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height after the success');
+  await images(site, 'embed-success', null, true);
+  // Sending before the check is done is no error: no one saw "Noch nicht gesendet".
+  assert.deepEqual((await site.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet/.test(t)), []);
   await siteBrowser.close();
   rmSync(dir, { recursive: true, force: true });
   server.close();
@@ -167,6 +187,7 @@ await card.waitFor();
 
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
 const [, reader] = await newPage();
+await recordMessages(reader);
 await reader.goto(`${BASE}/anmelden`);
 await reader.getByTestId('schutz').waitFor();
 const formHeight = () => reader.locator('form').evaluate((f) => f.getBoundingClientRect().height);
@@ -196,6 +217,29 @@ await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attac
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
 await images(reader, 'signup-page-success', null, true);
+assert.deepEqual((await reader.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet/.test(t)), [], 'sending early shows no error');
+
+// ---------------------------------------------------------------- The check does not work: its message is in the same line, the form keeps its height
+for (const width of [390, 320]) {
+  const [, down] = await newPage();
+  await down.setViewportSize({ width, height: 844 });
+  // The task cannot be fetched: first the "try again" text, in the end the "call us" text (the longest).
+  await down.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await down.goto(`${BASE}/anmelden`);
+  await down.getByTestId('schutz').waitFor();
+  const idle = await down.locator('form').evaluate((f) => f.getBoundingClientRect().height);
+  await down.fill('#email', 'ausfall@example.test');
+  for (const text of ['klappt gerade nicht', 'nicht möglich']) {
+    await down.locator('#error').getByText(text, { exact: false }).waitFor({ timeout: 40000 });
+    assert.equal(await down.locator('[role=alert]').count(), 1);
+    assert.equal(await down.locator('form').evaluate((f) => f.getBoundingClientRect().height), idle, `${width} px: the form keeps its height with "${text}"`);
+    if (width === 390) {
+      await images(down, `signup-page-check-${text === 'nicht möglich' ? 'unavailable' : 'retry'}`, null, true);
+      await down.setViewportSize({ width, height: 844 });
+    }
+  }
+  await down.context().close();
+}
 
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {
