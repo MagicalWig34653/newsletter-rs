@@ -118,6 +118,10 @@ pub struct Processed {
     pub height: u32,
     pub first_frame_only: bool,
     pub original_bytes: u32,
+    /// Size and format of the uploaded file after turning by Exif.
+    pub original_width: u32,
+    pub original_height: u32,
+    pub original_format: &'static str,
 }
 
 /// Turns by Exif, reduces to [`WIDTH`] and encodes without metadata: photos as JPEG, transparent images as PNG,
@@ -140,6 +144,13 @@ pub fn process(original: &[u8]) -> Result<Processed, String> {
         .with_guessed_format()
         .map_err(|_| NOT_AN_IMAGE.to_string())?;
     let format = reader.format();
+    let original_format = match format {
+        Some(ImageFormat::Jpeg) => "JPEG",
+        Some(ImageFormat::Png) => "PNG",
+        Some(ImageFormat::Gif) => "GIF",
+        Some(ImageFormat::WebP) => "WebP",
+        _ => "",
+    };
     if !matches!(
         format,
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::WebP)
@@ -165,9 +176,13 @@ pub fn process(original: &[u8]) -> Result<Processed, String> {
             height: image.height(),
             first_frame_only: false,
             original_bytes,
+            original_width: image.width(),
+            original_height: image.height(),
+            original_format,
         });
     }
     image.apply_orientation(orientation);
+    let (original_width, original_height) = (image.width(), image.height());
     if image.width() > WIDTH {
         image = image.resize(WIDTH, u32::MAX, image::imageops::FilterType::Lanczos3);
     }
@@ -191,6 +206,9 @@ pub fn process(original: &[u8]) -> Result<Processed, String> {
         height: image.height(),
         first_frame_only: format == Some(ImageFormat::Gif),
         original_bytes,
+        original_width,
+        original_height,
+        original_format,
     })
 }
 
@@ -399,6 +417,9 @@ pub struct Medium {
     pub width: u32,
     pub height: u32,
     pub original_bytes: u32,
+    pub original_width: Option<u32>,
+    pub original_height: Option<u32>,
+    pub original_format: Option<String>,
     pub first_frame_only: bool,
     pub alt_text: String,
     pub created_at: NaiveDateTime,
@@ -421,6 +442,20 @@ impl Medium {
                 "expires_at": (at + chrono::Duration::days(PREVIOUS_DAYS)).and_utc(),
             })
         });
+        // What the upload started from; unknown for older media and a restored version.
+        let original = match (
+            self.original_width,
+            self.original_height,
+            &self.original_format,
+        ) {
+            (Some(width), Some(height), Some(format)) => Some(json!({
+                "bytes": self.original_bytes,
+                "width": width,
+                "height": height,
+                "format": format,
+            })),
+            _ => None,
+        };
         // The thumbnail comes from the own origin; the version keeps a replaced image from the browser cache.
         let version = self.replaced_at.unwrap_or(self.created_at).and_utc();
         json!({
@@ -431,6 +466,7 @@ impl Medium {
             "width": self.width,
             "height": self.height,
             "original_bytes": self.original_bytes,
+            "original": original,
             "first_frame_only": self.first_frame_only,
             "alt_text": self.alt_text,
             "created_at": self.created_at.and_utc(),
@@ -527,7 +563,7 @@ macro_rules! select_medium {
     ($rest:literal) => {
         concat!(
             "SELECT id, token, filename, mime, CAST(LENGTH(data) AS SIGNED) AS bytes, width, height, \
-             original_bytes, first_frame_only, alt_text, created_at, \
+             original_bytes, original_width, original_height, original_format, first_frame_only, alt_text, created_at, \
              CAST(LENGTH(previous_data) AS SIGNED) AS previous_bytes, previous_width, previous_height, replaced_at \
              FROM media ",
             $rest
@@ -742,7 +778,8 @@ impl Store {
         let p = prepare(original).await.map_err(Refusal::Invalid)?;
         let id = sqlx::query(
             "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
-             first_frame_only, alt_text, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             original_width, original_height, original_format, first_frame_only, alt_text, data, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(self.mandant())
         .bind(crate::links::new_token())
@@ -751,6 +788,9 @@ impl Store {
         .bind(p.width)
         .bind(p.height)
         .bind(p.original_bytes)
+        .bind(p.original_width)
+        .bind(p.original_height)
+        .bind(p.original_format)
         .bind(p.first_frame_only)
         .bind(description)
         .bind(p.data)
@@ -794,13 +834,17 @@ impl Store {
         sqlx::query(
             "UPDATE media SET previous_mime = mime, previous_width = width, previous_height = height, \
              previous_original_bytes = original_bytes, previous_first_frame_only = first_frame_only, \
-             previous_data = data, mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, \
+             previous_data = data, mime = ?, width = ?, height = ?, original_bytes = ?, original_width = ?, \
+             original_height = ?, original_format = ?, first_frame_only = ?, \
              data = ?, replaced_at = ? WHERE id = ? AND customer_id = ?",
         )
         .bind(p.mime)
         .bind(p.width)
         .bind(p.height)
         .bind(p.original_bytes)
+        .bind(p.original_width)
+        .bind(p.original_height)
+        .bind(p.original_format)
         .bind(p.first_frame_only)
         .bind(p.data)
         .bind(now.naive_utc())
@@ -846,7 +890,8 @@ impl Store {
             ));
         };
         sqlx::query(
-            "UPDATE media SET mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, data = ?, \
+            "UPDATE media SET original_width = NULL, original_height = NULL, original_format = NULL, \
+             mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, data = ?, \
              previous_mime = ?, previous_width = ?, previous_height = ?, previous_original_bytes = ?, \
              previous_first_frame_only = ?, previous_data = ?, replaced_at = ? WHERE id = ? AND customer_id = ?",
         )

@@ -5,7 +5,7 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from './api.svelte';
-  import { encodeFile, MAX_DESCRIPTION, size, type MediumDetail } from './media';
+  import { encodeFile, MAX_DESCRIPTION, reduction, size, type MediumDetail } from './media';
 
   let { open = $bindable(false), onclose }: { open: boolean; onclose: () => void } = $props();
 
@@ -51,9 +51,22 @@
     done.state = medium ? 'done' : 'failed';
   }
 
+  // Files dropped on the area count like chosen ones.
+  let dragging = $state(false);
+
   function choose() {
     const files = [...(input?.files ?? [])];
     if (input) input.value = '';
+    add(files);
+  }
+
+  function dropped(event: DragEvent) {
+    event.preventDefault();
+    dragging = false;
+    add([...(event.dataTransfer?.files ?? [])]);
+  }
+
+  function add(files: File[]) {
     for (const file of files) {
       const key = ++next;
       items.push({ key, name: file.name, before: file.size, state: 'waiting', error: null, medium: null, description: '', saved: '' });
@@ -93,9 +106,20 @@
     </Dialog.Header>
 
     <input bind:this={input} type="file" accept="image/*" multiple class="sr-only" tabindex="-1" aria-label="Bilder auswählen" onchange={choose} />
-    <Button type="button" variant={items.length ? 'outline' : 'default'} class="h-10 self-start" onclick={() => input?.click()}>
-      <ImagePlus size={16} aria-hidden="true" />{items.length ? 'Weitere Bilder auswählen' : 'Bilder auswählen'}
-    </Button>
+    <div
+      role="group"
+      aria-label="Bilder ablegen"
+      data-testid="drop-area"
+      class="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-4 text-center transition-colors {dragging ? 'border-primary bg-primary/5' : 'border-border'}"
+      ondragover={(e) => { e.preventDefault(); dragging = true; }}
+      ondragleave={() => (dragging = false)}
+      ondrop={dropped}
+    >
+      <p class="m-0 text-sm text-muted-foreground">{dragging ? 'Zum Hochladen loslassen' : 'Bilder hierher ziehen oder auswählen'}</p>
+      <Button type="button" variant={items.length ? 'outline' : 'default'} class="h-10" onclick={() => input?.click()}>
+        <ImagePlus size={16} aria-hidden="true" />{items.length ? 'Weitere Bilder auswählen' : 'Bilder auswählen'}
+      </Button>
+    </div>
 
     {#if items.length}
       <ul class="m-0 flex min-h-0 flex-1 list-none flex-col gap-2 overflow-y-auto p-0">
@@ -115,8 +139,7 @@
                 <p class="m-0 truncate font-medium" title={item.name}>{item.name}</p>
                 <p class="m-0 text-xs text-muted-foreground" role="status">
                   {#if item.medium}
-                    <CircleCheck size={12} class="mr-1 inline text-ok" aria-hidden="true" />Hochgeladen:
-                    {#if item.medium.bytes < item.before}von {size(item.before)} auf {size(item.medium.bytes)} verkleinert{:else}{size(item.medium.bytes)}{/if}
+                    <CircleCheck size={12} class="mr-1 inline text-ok" aria-hidden="true" />Hochgeladen: {reduction(item.medium).line}
                   {:else if item.state === 'uploading'}
                     Wird hochgeladen … ({size(item.before)})
                   {:else if item.state === 'waiting'}
@@ -125,6 +148,8 @@
                     Nicht hochgeladen
                   {/if}
                 </p>
+                {#if item.medium}<p class="m-0 text-xs text-muted-foreground">{reduction(item.medium).notes.join(' ')}</p>{/if}
+                {#if item.medium && item.medium.filename !== item.name}<p class="m-0 text-xs text-muted-foreground" data-testid="link-name">Im Link heißt die Datei „{item.medium.filename}“, ohne Leer- und Sonderzeichen.</p>{/if}
                 {#if item.medium?.first_frame_only}<p class="m-0 text-xs text-warn">Die Animation war größer als 1 MB, übernommen ist nur das erste Bild.</p>{/if}
                 {#if item.error}<p class="m-0 text-sm text-destructive" role="alert">{item.error}</p>{/if}
               </div>

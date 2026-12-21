@@ -1995,7 +1995,10 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
   übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
   entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
-- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Kein Speicher-Trait, nur die Spalte `storage`: Rückfrage an Lino (21.12.).** Die Karte nennt eine Speicherschicht
+  mit zwei Umsetzungen; die Session hatte sie ohne Freigabe weggelassen. Vorschlag: erst mit S3 bauen (ohne Bucket ist
+  die zweite Umsetzung nicht benutzbar; sie berührt Ausliefern, Ersetzen, Löschen, Übergabe an einen anderen Kunden und
+  die Kundenlöschung). Die Links hängen schon jetzt nicht vom Speicherort ab. Gilt, bis Lino anders entscheidet.
 - **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
   zeigen. `action=media` kann die neue Bibliothek zusätzlich.
 - **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
