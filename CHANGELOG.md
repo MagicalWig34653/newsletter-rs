@@ -13,6 +13,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
 ### Geändert
+- Große Importe werden deutlich schneller gelesen. Ein Import nimmt höchstens 400.000 Zeilen und ein ZIP entpackt
+  zusammen höchstens 50 MB; was größer ist, wird mit einem Hinweis abgelehnt.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
