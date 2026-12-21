@@ -35,7 +35,7 @@
     {/if}
   </div>
   {#if unsaved}
-    <p class="m-0 text-sm text-muted-foreground">Gilt für den gespeicherten Stand. Bitte zuerst speichern.</p>
+    <p class="m-0 text-sm text-muted-foreground">Gilt erst wieder, wenn die letzte Änderung gespeichert ist.</p>
   {:else if failed}
     <Ladefehler message="Die Einschätzung hat nicht geklappt. Test-Mail und Freigabe gehen trotzdem." retry={load} />
   {:else if !report}

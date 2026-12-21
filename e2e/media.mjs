@@ -134,6 +134,21 @@ await p.reload();
 await p.getByRole('link', { name: 'Unser neues Wartezimmer' }).waitFor();
 await shoot('media-detail');
 
+// ---------------------------------------------------------------- fetches: none yet, then a few days of them
+const fetchesSection = p.getByRole('region', { name: 'Abrufe' });
+await fetchesSection.getByText('Keine Abrufe.', { exact: false }).waitFor();
+assert.ok((await fetchesSection.innerText()).includes('kein Öffnen'), 'says that a fetch is no open');
+await shoot('media-no-fetches', { target: fetchesSection });
+const mediumId = Number(String(sql("SELECT id FROM media WHERE filename = 'wartezimmer-neu.jpg'")).trim().split('\n').pop());
+for (const [back, count] of [[1, 3], [2, 1], [3, 5], [5, 2], [6, 8], [9, 4], [10, 2], [14, 6], [15, 1], [19, 3], [24, 2]]) {
+  sql(`INSERT INTO media_fetches (media_id, day, fetches, last_at) VALUES (${mediumId}, CURDATE() - INTERVAL ${back} DAY, ${count}, UTC_TIMESTAMP(3) - INTERVAL ${back} DAY)`);
+}
+assert.equal((await p.request.get(address)).status(), 200);
+await p.reload();
+await fetchesSection.getByText('Abrufe insgesamt', { exact: false }).waitFor();
+assert.match(await fetchesSection.innerText(), /^Abrufe\s+38 Abrufe insgesamt/);
+await shoot('media-fetches', { target: fetchesSection });
+
 // ---------------------------------------------------------------- replace asks, the previous version comes back
 const file = p.getByRole('main').locator('input[type=file]');
 await file.setInputFiles(files.newRoom);

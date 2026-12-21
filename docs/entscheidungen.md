@@ -1965,6 +1965,31 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
 
+## 2026-12-20 – Entwurfs-Ansicht: ein Entwurf speichert von selbst (Karte 75584588)
+
+- **Ein Entwurf speichert von selbst,** eine Sekunde nach der letzten Eingabe, eine Anfrage nach der anderen. Der Kopf
+  sagt „Gespeichert vor 2 Minuten von Anna“ bzw. „Nicht gespeichert“; schlägt es fehl, wird alle zehn Sekunden erneut
+  versucht, und Test-Mail und Freigabe bleiben gesperrt, bis gespeichert ist. Grund: Wer eine Änderung nicht gespeichert
+  hat, gibt sonst eine andere Fassung frei, als er sieht.
+- **„Entwurf anlegen“ bleibt ein Klick** (sonst entstehen halbe Entwürfe aus jedem Antippen). **Ein angehaltener Versand**
+  behält „Speichern“: jede gespeicherte Fassung sperrt die Freigabe bis zur nächsten Test-Mail, das soll eine
+  Entscheidung bleiben.
+- **Veraltetes Speichern wird abgelehnt (409):** Jeder Speichervorgang nennt die Fassung, auf der er beruht (`base`,
+  der Fingerabdruck des Entwurfs). Hat inzwischen jemand anders oder der Assistent geändert, steht da, wer, und die Person
+  wählt „Neu laden“ oder „Meine Fassung speichern“. Es wird nie still überschrieben.
+- **Wer zuletzt gespeichert hat,** steht am Entwurf (`edited_at`, `edited_by`). Das Protokoll fasst die Änderungen
+  einer Person am selben Entwurf innerhalb von 30 Minuten zu einem Eintrag zusammen, sonst stünde dort jeder
+  Tastendruck.
+- **Die Empfänger gehen nur mit, wenn sie geändert wurden:** Ein gelöschter Tag im Entwurf darf das Speichern des Textes
+  nicht blockieren.
+- **Test-Mail-Schutz gegen Doppelklick** gilt je Fassung (Fingerabdruck), nicht je Entwurf: Dieselbe Fassung zweimal
+  innerhalb von drei Sekunden schickt eine Mail, eine geänderte Fassung sofort wieder.
+- **Aufbau:** Inhalt | Vorschau | Versand (Empfänger, Absender, Spam-Einschätzung, darunter immer sichtbar Test-Mail,
+  Code und Freigabe) bei mindestens 1280 px. Darunter steht „Versand“ oben, dann der Umschalter Inhalt/Vorschau; ein
+  Tipp darauf bringt die gewählte Ansicht nach oben. Vollbild gibt es nur ab 1280 px; auf dem Handy ersetzt es der
+  Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
+  wie auf dem Konzeptbild: Der Kartentext gilt.
+
 ## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
 
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
@@ -2055,11 +2080,35 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Die Leiste klebt bei 68 px,** unter der 60 px hohen Kopfzeile (vorher 8 px: sie rutschte dahinter).
 - **Bilder** liegen an der Karte, nicht im Repo (`make draft-selection-images`).
 
+## 2026-12-20 – Protokoll als eigene Seite (Karte D39D6B66)
+
+- **Ein Ort:** eigener Menüpunkt „Protokoll“ unter „Verwaltung“ (Recht `benutzer.verwalten`). Der Reiter in „Personen &
+  Rechte“ ist weg, `/personen/protokoll` leitet weiter.
+- **Ein Katalog** (`src/audit.rs`): jede Aktion mit Bereich und deutschem Satz. Seite, Seite je Person und Assistent
+  nehmen die Texte von dort. Eine neue Aktion ohne Katalog-Zeile fällt im Test und im Debug-Lauf auf.
+- **Kein eigener Kunden-Filter:** Das Protokoll zeigt immer den in der Leiste gewählten Kunden, wie jede andere Seite.
+  **Verworfen:** ein zweiter Umschalter im Filter (Abweichung vom Konzept), er wäre derselbe Weg doppelt.
+- **Filterleiste** von „Empfänger“ und „Protokoll“ ist ein Baustein (`FilterBar.svelte`); die Auswahl steht in der
+  Adresse.
+- **Keine Empfänger-Adressen beim Lesen:** Gespeicherte Zeilen bleiben, wie sie sind; beim Anzeigen wird die Adresse
+  entfernt, der Verweis „Empfänger ansehen“ führt zur Person.
+- **Schnittstelle** `GET /verwaltung/api/audit-log` (ersetzt `…/protokoll`), Werkzeug `audit_log` mit denselben Filtern.
+
 ## 2026-12-20 – Tag-Liste: schmale Liste, „Noch niemand“ statt „0 Personen“ (Karte 7E084740)
 - **Entscheidung:** Die Tag-Liste ist höchstens 880 px breit, die Spalte heißt „Personen“, und ein Tag ohne Personen zeigt
   grau „Noch niemand“ ohne Link. Nur diese Liste ändert sich; die Zähler in Filtern und Dialogen bleiben.
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
+
+## 2026-12-20 – Abrufe je Medium (Karte 18296090)
+
+- **Tabelle `media_fetches`** (Medium, Tag, Anzahl, Zeit des letzten Abrufs), nichts zur Person. Gezählt wird beim
+  Ausliefern über `/media/…`, `/fotos/…` und die Website-Anbindung; die Vorschau der Verwaltung (`?v=`) und
+  unbekannte Links zählen nicht. Der Tag ist der Berliner Tag. **Grund:** Der Link ist für alle gleich, es soll keine
+  Öffnungsmessung werden (Konzept Medien, Frage 6).
+- **Zählen bremst die Auslieferung nicht aus:** ein Fehler beim Zählen wird nur protokolliert.
+- **Speicheranzeige und Speichergrenze bleiben aus Medien 2 draußen,** bis der Umbau „Aus Kunden werden Newsletter“
+  gemergt ist (Lino 20.12. 20:36); sie werden dann je Newsletter gebaut, nicht je Kunde.
 
 ## 2026-12-20 – Newsletter stilllegen und endgültig löschen (Karte 2599BBF6)
 
@@ -2073,6 +2122,32 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Personen, die nur hier waren, gehen mit.
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
+
+## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
+
+- **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
+  eine Zeile, außer die Route ändert nichts (Vorschau) oder ihre Aktion hängt an einem eigenen Test, der sie benennt
+  (`OHNE_AENDERUNG_HIER`). Eine neue ändernde Route ohne Zeile fällt damit sofort auf.
+- **Anmeldungen** sind ein eigener Bereich „Anmeldungen“ im Katalog: angemeldet (mit Gerät), abgemeldet, Gerät
+  abgemeldet, alle anderen abgemeldet, Anmeldung fehlgeschlagen (mit Weg: Passkey, Passwort, Code, Bestätigung).
+  Je Kunde der Person eine Zeile.
+- **Keine Adresse des Besuchers** im Protokoll, auch nicht in den Einzelheiten. **Unbekannte Adressen** und unbekannte
+  Passkeys schreiben nichts: sie gehören keinem Kunden, und ein Angreifer könnte sonst das Protokoll füllen.
+- **Fehlversuche** laufen unter dem Handelnden „Nicht angemeldet“ (`actor = visitor`), mit der Person als Objekt, nicht
+  als Handelnde: sie hat sich nicht angemeldet.
+- **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
+
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.
 
 ## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
 
@@ -2094,4 +2169,3 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.
-

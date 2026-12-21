@@ -129,7 +129,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_servers"
         | "media_list"
         | "media_get"
-        | "mail_server_check" => Some("assistent.lesen"),
+        | "mail_server_check"
+        | "audit_log" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -200,6 +201,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_copy"
         | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
@@ -240,6 +242,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod audit;
 mod contacts;
 mod customers;
 mod groups;
@@ -594,6 +597,7 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "audit_log",
             "draft_delete",
             "contact_delete",
         ];
@@ -612,13 +616,14 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
-            "entwurf_speichern" => s.entwurf(args, &u).await,
+            "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
@@ -761,7 +766,7 @@ impl Server {
         Ok((meldung, daten))
     }
 
-    async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
@@ -830,6 +835,10 @@ impl Server {
                 .set_campaign_tags(id, tags, *all)
                 .await
                 .map_err(|e| meldung(e, id))?;
+        }
+        // The draft view shows who changed it last; the change itself is stored either way.
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
         }
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let audience = match c.tag_id {
@@ -1438,6 +1447,7 @@ fn werkzeuge() -> Value {
         }
         l.push(contacts::tool());
         l.push(contacts::delete_tool());
+        l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());

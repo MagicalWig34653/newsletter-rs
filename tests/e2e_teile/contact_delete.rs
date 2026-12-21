@@ -60,7 +60,7 @@ async fn contact_delete_over_http_one_and_several_with_block() {
     assert!(!gone(&app, &stays).await);
 
     // The audit log names the count, never the address.
-    let (_, log) = app.v_get(&w, "protokoll").await;
+    let (_, log) = app.v_get(&w, "audit-log").await;
     let text = log.to_string();
     assert!(
         text.contains("2 Empfänger gelöscht, 2 Adressen gesperrt"),

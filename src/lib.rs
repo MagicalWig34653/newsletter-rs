@@ -4,6 +4,7 @@ pub mod abos;
 pub mod anmeldung;
 pub mod assign;
 pub mod assignments;
+pub mod audit;
 pub mod benutzer;
 pub mod config;
 pub mod confirmation_queue;

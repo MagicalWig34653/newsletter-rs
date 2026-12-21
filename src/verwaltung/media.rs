@@ -77,17 +77,22 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (media, used_bytes, uses) =
-        match tokio::try_join!(st.media(), st.media_bytes(), st.media_use_counts()) {
-            Ok(v) => v,
-            Err(e) => return failure("media", e),
-        };
+    let (media, used_bytes, uses, fetches) = match tokio::try_join!(
+        st.media(),
+        st.media_bytes(),
+        st.media_use_counts(),
+        st.media_fetch_totals()
+    ) {
+        Ok(v) => v,
+        Err(e) => return failure("media", e),
+    };
     ok(json!({
         "media": media
             .iter()
             .map(|m| {
                 let mut v = one(&a, &basis, m);
                 v["uses"] = json!(uses.get(&m.id).copied().unwrap_or(0));
+                v["fetches_total"] = json!(fetches.get(&m.id).copied().unwrap_or(0));
                 v
             })
             .collect::<Vec<_>>(),
@@ -116,6 +121,11 @@ async fn with_uses(a: &App, s: &Sitzung, id: u64) -> Result<Value, Response> {
         .await
         .map_err(|e| failure("media", e))?;
     v["locked"] = json!(beyond.hidden > 0);
+    v["fetches"] = st
+        .media_fetches(m.id)
+        .await
+        .map_err(|e| failure("media", e))?
+        .json();
     Ok(v)
 }
 

@@ -99,7 +99,7 @@ const ROUTES = [
   ['import', 'import'],
   ['people', 'personen'],
   ['groups', 'personen/gruppen'],
-  ['log', 'personen/protokoll'],
+  ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
   ['customers', 'kunden'],
@@ -176,40 +176,30 @@ if (!LAYOUT_REPORT_ONLY) {
     const mailHeight = (await preview.locator('iframe').boundingBox()).height;
     assert.ok(mailHeight >= 250, `mail view only ${mailHeight} px high ${at}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    // The field the newsletter is written in: about as many lines as before the columns (14), and it can be pulled larger.
+    // The field the newsletter is written in: about as many lines as before the columns (14).
     const text = p.getByLabel('Text', { exact: true });
     const textHeight = (await text.boundingBox()).height;
     const wanted = size.height >= 900 ? 298 : 260;
     assert.ok(textHeight >= wanted, `text field only ${textHeight} px high ${at}, wanted ${wanted}`);
-    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // not behind the save bar
-    await onScreen(p.getByRole('button', { name: 'Speichern', exact: true }), `save ${at}`);
+    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // reachable below the text field
+    await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+    await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
-    // Who gets it is said in one line; the tags to choose from open on request, without the page scrolling.
-    const audience = p.getByRole('group', { name: 'Empfänger' });
-    await onScreen(audience.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
-    const tag = audience.getByRole('checkbox', { name: /Sommerfest/ });
+    // Who gets it is said in the column; the tags to choose from open on request, without the page scrolling.
+    const send = p.getByRole('region', { name: 'Versand', exact: true });
+    await onScreen(send.getByText('Alle, die den Newsletter abonniert haben.'), `audience ${at}`);
+    const tag = send.getByRole('checkbox', { name: /Sommerfest/ });
     assert.equal(await tag.isVisible(), false, `tag choice open before it was asked for ${at}`);
-    await audience.getByRole('button', { name: 'Tags wählen' }).click();
-    // The tags open below the button: it and the sentence on who gets the mail stay where they were.
-    await onScreen(audience.getByRole('button', { name: 'Auswahl schließen' }), `close the tag choice ${at}`);
-    await onScreen(audience.getByText('Alle, die den Newsletter abonniert haben.'), `audience with the choice open ${at}`);
+    await send.getByRole('button', { name: 'Ändern', exact: true }).click();
+    await onScreen(send.getByRole('button', { name: 'Fertig', exact: true }), `close the tag choice ${at}`);
     await tag.scrollIntoViewIfNeeded();
     await onScreen(tag, `tag to choose ${at}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls with the tag choice open ${at}`);
-    await audience.getByRole('button', { name: 'Auswahl schließen' }).click();
+    await send.getByRole('button', { name: 'Fertig', exact: true }).click();
     await tag.waitFor({ state: 'hidden' });
-    // Pulling the corner of the text field makes it larger; the page still does not scroll.
-    await text.scrollIntoViewIfNeeded();
-    const box = await text.boundingBox();
-    await p.mouse.move(box.x + box.width - 3, box.y + box.height - 3);
-    await p.mouse.down();
-    await p.mouse.move(box.x + box.width - 3, box.y + box.height + 117, { steps: 6 });
-    await p.mouse.up();
-    const pulled = (await text.boundingBox()).height;
-    assert.ok(pulled >= box.height + 100, `text field cannot be pulled larger ${at}: ${box.height} -> ${pulled}`);
-    assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `page scrolls after pulling the text field ${at}`);
-    await onScreen(p.getByRole('button', { name: 'Speichern', exact: true }), `save after pulling ${at}`);
+    // Test mail, code and release stay in view with the tag choice closed again.
+    await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release after the tag choice ${at}`);
   }
   // Who may only look gets the preview, and all of it: down to the note below the mail.
   await post('gruppen', { name: 'Nur lesen', beschreibung: 'Darf nur ansehen', rechte: ['versand.lesen'] });
@@ -284,7 +274,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
-      await onScreen(p.getByRole('button', { name: 'Speichern', exact: true }), `save ${at}`);
+      await onScreen(p.getByTestId('save-state'), `save state ${at}`);
       await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
       await p.keyboard.press('ControlOrMeta+b');
     }
