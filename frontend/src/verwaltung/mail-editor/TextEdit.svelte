@@ -171,7 +171,7 @@
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        blocked = 'Ein Text bleibt eine Zeile: Zeilenumbrüche gehen hier nicht. Absätze ändern Sie unter „HTML“.';
+        blocked = 'Ein Text bleibt ein Absatz: Zeilenumbrüche gehen hier nicht, neue Absätze unter „HTML“.';
       }
     });
     // Plain text only, so line breaks and indents of the source stay invisible as in the mail itself
@@ -179,7 +179,7 @@
     doc.addEventListener('beforeinput', (e) => {
       if (e.inputType.startsWith('format')) {
         e.preventDefault();
-        blocked = 'Fett, kursiv und andere Hervorhebungen gehen hier nicht; hier ändern Sie nur den Wortlaut. Gestaltung ändern Sie unter „HTML“.';
+        blocked = 'Fett und Kursiv gehen unter „HTML“; hier ändern Sie nur den Wortlaut.';
       }
     });
     const plain = (e: Event, data: DataTransfer | null) => {

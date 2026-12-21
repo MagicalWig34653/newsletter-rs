@@ -107,13 +107,13 @@ await paragraph.click();
 await p.keyboard.press('ControlOrMeta+A');
 await p.keyboard.press('ControlOrMeta+B'); // no bold: the text stays plain text, and the page says why
 const blocked = p.getByTestId('text-edit-blocked');
-await blocked.filter({ hasText: 'Fett, kursiv' }).waitFor();
+await blocked.filter({ hasText: 'Fett und Kursiv gehen unter „HTML“' }).waitFor();
 await p.keyboard.press('ControlOrMeta+I');
-await blocked.filter({ hasText: 'Fett, kursiv' }).waitFor();
+await blocked.filter({ hasText: 'Fett und Kursiv gehen unter „HTML“' }).waitFor();
 assert.equal(await blocked.getAttribute('role'), 'status', 'the reason is read out');
 await p.keyboard.type('Liebe Patientinnen & Patienten, ab Dienstag gelten <b>neue</b> Zeiten: vormittags 8 bis 12 Uhr.');
 await p.keyboard.press('Enter'); // one text stays one text
-await blocked.filter({ hasText: 'Zeilenumbrüche gehen hier nicht' }).waitFor();
+await blocked.filter({ hasText: 'Ein Text bleibt ein Absatz' }).waitFor();
 assert.equal(await frame.locator('[data-edit-text] :is(br, div, b, strong, span)').count(), 0, 'neither Enter nor bold adds markup');
 await changes.getByText('Geändert: 1 Text').waitFor();
 await saved();
