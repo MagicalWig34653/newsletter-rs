@@ -171,7 +171,7 @@
 {#if backPath}
   <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href(backPath)}><ArrowLeft size={16} aria-hidden="true" />Zurück {values.back_label}</a>
 {/if}
-<Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Kunden. Ohne Adressen von Empfängern.">
+<Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Newsletter. Ohne Adressen von Empfängern.">
   {#snippet actions()}
     <a class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
   {/snippet}
@@ -238,7 +238,7 @@
         {/if}
       {:else}
         <p class="m-0 font-medium">Noch keine Einträge.</p>
-        <p class="m-0 text-sm text-muted-foreground">Sobald jemand bei diesem Kunden etwas anlegt, ändert oder verschickt, steht es hier.</p>
+        <p class="m-0 text-sm text-muted-foreground">Sobald jemand bei diesem Newsletter etwas anlegt, ändert oder verschickt, steht es hier.</p>
       {/if}
     </div>
   {:else}

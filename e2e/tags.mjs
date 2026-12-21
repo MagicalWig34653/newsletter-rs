@@ -7,7 +7,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
@@ -29,11 +29,15 @@ const browser = await chromium.launch();
 mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const fehler = [];
-async function neueSeite() {
+async function neueSeite(expectedUnavailableUrl) {
   const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: RECHNER });
   const p = await ctx.newPage();
-  // 4xx/500 werden in den Fehlerfällen absichtlich erzeugt.
-  p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)/.test(m.text()) && fehler.push(m.text()));
+  // Only the dedicated test page expects a 503 from its signup request.
+  p.on('console', (m) => {
+    if (m.type() !== 'error' || /status of (4\d\d|500)/.test(m.text())) return;
+    if (m.location().url === expectedUnavailableUrl && /status of 503/.test(m.text())) return;
+    fehler.push(m.text());
+  });
   p.on('pageerror', (e) => fehler.push(String(e)));
   return p;
 }
@@ -48,6 +52,11 @@ async function nav(p, name) {
 
 // "Hier prüfen" line per image of the forms flow: what the person deciding should look at.
 const FORM_HINTS = {
+  'forms-recipient-second-form': 'Hier prüfen: Dieselbe Adresse trägt sich über ein zweites Formular ein; beide Wege stehen untereinander im Verlauf.',
+  'forms-recipient-history': 'Hier prüfen: Im Verlauf steht, über welches Formular die Adresse kam, samt Tag.',
+  'recipient-note': 'Hier prüfen: Die Notiz steht in einem eigenen Feld; darunter sagt der Hinweis, dass die Person sie nie sieht.',
+  'forms-no-tag-setup': 'Hier prüfen: Ohne Tag bleibt „Kein Tag“ gewählt; der Hinweis sagt, dass die Person zum Newsletter angemeldet wird.',
+  'forms-no-tag-list': 'Hier prüfen: In der Liste steht „Meldet zum Newsletter an, ohne Tag“.',
   'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
   'send-buckets-none': 'Hier prüfen: Drei Fächer je Tag; „Darf keinen haben“ schließt Personen aus, der Satz sagt es.',
@@ -91,6 +100,10 @@ const FORM_HINTS = {
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
   'forms-delivered-mail': 'Hier prüfen: Bestätigungs-Mail eines Formulars. Der Link zum Bestätigen führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
+  'forms-turnstile-keys': 'Hier prüfen: Site Key und Secret Key stehen untereinander, benannt wie in Cloudflare, mit Hinweis wo man sie findet.',
+  'forms-publish-now-setup': 'Hier prüfen: Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt und der Hinweis dazu verständlich.',
+  'forms-publish-without-test': 'Hier prüfen: Der Hinweis „Ohne Test freischalten? Eintragungen gehen sofort an alle.“ ist klar; „Erst testen“ führt zurück.',
+  'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
   'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Herkunft und Wortlaut, ohne interne Kennung.',
@@ -270,17 +283,19 @@ const filter = p.getByRole('button', {name:'Tags entfernen'});
 await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
-assert.match(await empfZeile.innerText(), /kein newsletter/);
+// Wer sich über das Formular mit Tag einträgt und bestätigt, ist Abonnent (nicht mehr „kein Newsletter“).
+assert.match(await empfZeile.innerText(), /angemeldet/);
+assert.doesNotMatch(await empfZeile.innerText(), /kein newsletter/);
 assert.match(await empfZeile.innerText(), /Kartenverkauf/);
 await bilder(p, 'empfaenger-tag');
 // Am Handy: Tag-Marke auf der Karte.
 await p.setViewportSize(HANDY);
 await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkauf').waitFor();
 await p.setViewportSize(RECHNER);
-// Der Export folgt dem Filter; der Statusfilter kennt „kein newsletter“.
+// Der Export folgt dem Filter; der Statusfilter „Angemeldet“ findet die Person, „Kein Newsletter“ nicht.
 const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 assert.match(download.url(), /tags_all=\d+/);
-await setStatus(p, 'Kein Newsletter');
+await setStatus(p, 'Angemeldet');
 await p.getByText('1 Empfänger').waitFor();
 await p.getByRole('button', {name:'Status entfernen'}).click();
 await filter.click();
@@ -304,8 +319,9 @@ await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
 await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
-assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
-assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
+// Die Person ist Abonnent: Adresse ändern und Abmelden gibt es, wie bei jedem Abonnenten.
+assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1);
+assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 1);
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
 await setTag(p, 'Sommerfest', 'none');
 await tags.getByText('„Sommerfest“ wurde ohne Bestätigung zugeordnet.').waitFor();
@@ -487,6 +503,7 @@ await ausschnitt(p, form, 'mail-newsletter-an');
 await schalter(form).focus();
 await p.keyboard.press('Space');
 await form.getByText(/Wer sich anmeldet, ist sofort angemeldet/).waitFor();
+await form.getByText(/Ohne Bestätigungs-Mail braucht die Anmeldeseite/).waitFor();
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await p.getByText('Gespeichert.').waitFor();
 await p.reload();
@@ -494,12 +511,30 @@ await h1(p, 'Einstellungen');
 assert.equal(await schalter(form).getAttribute('aria-checked'), 'false');
 await ausschnitt(p, form, 'mail-newsletter-aus');
 
-// Die Anmeldeseite sagt, dass nichts zu bestätigen ist, und es kommt keine Mail.
+// The hosted page refuses immediate signups until its signup protection is enabled.
+const signupUrl = `${BASE}/api/anmelden`;
+const unprotected = await neueSeite(signupUrl);
+await unprotected.goto(`${BASE}/anmelden`);
+await unprotected.getByLabel(/E-Mail-Adresse/).fill(`tags-protection-required-${lauf}@example.test`);
+await unprotected.getByRole('checkbox').click();
+const refused = unprotected.waitForResponse((response) =>
+  response.url() === signupUrl && response.request().method() === 'POST');
+await unprotected.locator('form button[type=submit]').click();
+assert.equal((await refused).status(), 503);
+await h1(unprotected, 'Das hat leider nicht geklappt');
+await unprotected.close();
+
+const protection = p.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
+await protection.getByRole('switch', { name: 'Schutz einschalten' }).click();
+await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).click();
+await protection.getByRole('button', { name: 'Schutz speichern' }).click();
+await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
 const gast = await neueSeite();
 await gast.goto(`${BASE}/anmelden`);
 const direkt = `tags-direkt-${lauf}@example.test`;
 await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
 await gast.getByRole('checkbox').click();
+await gast.getByTestId('schutz').getByText('Sicherheitsprüfung abgeschlossen.').waitFor({ timeout: 30000 });
 await gast.locator('form button[type=submit]').click();
 await h1(gast, 'Vielen Dank!');
 await gast.getByText('Ihre Anmeldung ist eingegangen.', { exact: false }).waitFor();
@@ -543,11 +578,15 @@ const domainName = 'Website Kartenverkauf';
 const phpName = 'Vormerken im Shop';
 const formRow = (name) => p.getByRole('listitem').filter({ hasText: name });
 const openForm = (name) => formRow(name).getByRole('button', { name: /Einbau und Test/ }).click();
-const fillForm = async (name, integration) => {
+// New forms go live at once by default; the flows below that test first switch that off.
+const fillForm = async (name, integration, { immediate = false } = {}) => {
   await p.getByRole('button', { name: 'Neues Formular' }).click();
   await editor.getByLabel('Name', { exact: true }).fill(name);
   await editor.getByLabel('Einbau auf Ihrer Website').selectOption(integration);
   await editor.getByLabel('Tag', { exact: true }).selectOption({ label: 'Kartenverkauf' });
+  const publishSwitch = editor.getByRole('switch', { name: 'Sofort für alle freischalten' });
+  assert.equal(await publishSwitch.getAttribute('aria-checked'), 'true', 'new forms go live at once by default');
+  if (!immediate) await publishSwitch.click();
 };
 
 await fillForm(phpName, 'php');
@@ -563,6 +602,12 @@ await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
 const phpCode = await editor.getByLabel('Code für die Website').inputValue();
 assert.match(phpCode, /^<\?php/);
 assert.match(phpCode, /submitForm/);
+// Card 58A2A8A5: without Turnstile the code and its instructions say nothing about it.
+const noTurnstile = async (label, codeText) => {
+  assert.doesNotMatch(codeText, /turnstile|cloudflare/i, `${label}: code`);
+  assert.doesNotMatch(await editor.innerText(), /turnstile|cloudflare/i, `${label}: dialog`);
+};
+await noTurnstile('PHP form without Turnstile', phpCode);
 await bilder(p, 'forms-php-code');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
@@ -572,7 +617,7 @@ await fillForm(domainName, 'domain');
 const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
 await turnstileSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
-await editor.getByText('Für die Sicherheitsprüfung fehlt der Websiteschlüssel von Cloudflare Turnstile.').waitFor();
+await editor.getByText('Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.').waitFor();
 await bilder(p, 'forms-turnstile-error');
 await turnstileSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
@@ -580,6 +625,7 @@ await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
 const code = await editor.getByLabel('Code für die Website').inputValue();
 assert.ok(code.includes(`${BASE}/api/ways/`));
+await noTurnstile('Turnstile switched off again', code);
 await editor.getByRole('button', { name: 'Code kopieren' }).click();
 await editor.getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), code);
@@ -626,7 +672,7 @@ try {
   await enter('blocked-before-release@example.test');
   await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
   await enter(testEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft: Bitte bestätigen Sie Ihre Adresse/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await bilder(guest, 'forms-website-confirmation');
 
   const testMail = await mail(testEmail, subject);
@@ -655,7 +701,7 @@ try {
   await guest.goto(websiteUrl);
   const publicEmail = 'kartenverkauf-leser@example.test';
   await enter(publicEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
   await guest.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(guest, 'Ihr Eintrag ist bestätigt.');
@@ -668,10 +714,212 @@ try {
   await p.getByText('Kartenverkauf', { exact: true }).first().waitFor();
   assert.equal(await p.getByText(/Fassung der Einwilligung: weg-/).count(), 0);
   await bilder(p, 'forms-recipient-tag');
+  // The way of every entry stays in the history (card 2C527233).
+  await p.getByText(`Eingetragen über das Formular „${domainName}“ · Tag „Kartenverkauf“`).waitFor();
+  await p.getByText('Verlauf', { exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await bilder(p, 'forms-recipient-history');
+  // A note for staff on the address, saved and still there after reloading.
+  const note = p.getByLabel('Notiz zu dieser Adresse');
+  await note.fill('Ruft am liebsten montags zurück.');
+  await p.getByRole('button', { name: 'Notiz speichern' }).click();
+  await p.getByRole('status').filter({ hasText: 'Notiz gespeichert.' }).waitFor();
+  await bilder(p, 'recipient-note');
+  await p.reload();
+  assert.equal(await p.getByLabel('Notiz zu dieser Adresse').inputValue(), 'Ruft am liebsten montags zurück.');
 } finally {
   website.closeAllConnections();
   await new Promise((resolve) => website.close(resolve));
 }
+
+// A form without tag (card 2C527233): signs up for the newsletter itself, confirmation and release work as with a tag.
+{
+  await nav(p, 'Formulare');
+  await h1(p, 'Formulare');
+  const plainName = 'Newsletter in der Fußzeile';
+  await p.getByRole('button', { name: 'Neues Formular' }).click();
+  await editor.getByLabel('Name', { exact: true }).fill(plainName);
+  assert.equal(await editor.getByLabel('Tag', { exact: true }).inputValue(), '0', 'a new form starts without tag');
+  await editor.getByText('Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.').waitFor();
+  await bilder(p, 'forms-no-tag-setup');
+  // This flow runs the test first.
+  await editor.getByRole('switch', { name: 'Sofort für alle freischalten' }).click();
+  await editor.getByRole('button', { name: 'Anlegen' }).click();
+  await editor.getByText(`Code für „${plainName}“`).waitFor();
+  const plainCode = await editor.getByLabel('Code für die Website').inputValue();
+  assert.match(plainCode, /Newsletter erhalten/);
+  await p.keyboard.press('Escape');
+  await editor.waitFor({ state: 'hidden' });
+  await formRow(plainName).getByText(/Meldet zum Newsletter an, ohne Tag/).waitFor();
+  await bilder(p, 'forms-no-tag-list');
+
+  const plainTest = 'fusszeile-test@example.test';
+  await openForm(plainName);
+  await editor.getByRole('button', { name: 'Test vorbereiten' }).click();
+  await editor.getByLabel('Testadresse').fill(plainTest);
+  await editor.getByRole('button', { name: 'Testadresse festlegen' }).click();
+  await editor.getByText(plainTest, { exact: true }).waitFor();
+  const plainSite = createServer((_, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Beispielpraxis</title></head><body><h1>Startseite</h1>${plainCode}</body></html>`);
+  });
+  await new Promise((resolve) => plainSite.listen(0, '127.0.0.1', resolve));
+  try {
+    const guest = await neueSeite();
+    await guest.goto(`http://127.0.0.1:${plainSite.address().port}/`);
+    await guest.getByLabel('E-Mail-Adresse').fill(plainTest);
+    await guest.getByRole('checkbox').check();
+    // The previous form and hosted signup tests used the same source address.
+    // Start both entries of this form in a fresh minute window.
+    await guest.waitForTimeout(61_000);
+    const submitted = guest.waitForResponse((response) =>
+      response.url().startsWith(`${BASE}/api/ways/`) && response.request().method() === 'POST');
+    await guest.getByRole('button', { name: 'Eintragen' }).click();
+    const signup = await submitted;
+    assert.equal(signup.status(), 200, await signup.text());
+    await guest.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
+    const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
+    await guest.goto(confirmLink);
+    await guest.locator('button[type=submit]').click();
+    await h1(guest, 'Sie sind angemeldet');
+    await guest.context().close();
+    await editor.getByRole('button', { name: 'Test prüfen' }).click();
+    await editor.getByText(/Der Testeintrag war erfolgreich/).waitFor();
+    await editor.getByRole('button', { name: 'Für alle freischalten' }).click();
+    await formRow(plainName).getByText('Für alle frei', { exact: true }).waitFor();
+    // The same address comes in again through a second form: its way is a second line of the history, not a replacement.
+    const knownEmail = 'kartenverkauf-leser@example.test';
+    const second = await neueSeite();
+    await second.goto(`http://127.0.0.1:${plainSite.address().port}/`);
+    await second.getByLabel('E-Mail-Adresse').fill(knownEmail);
+    await second.getByRole('checkbox').check();
+    await second.getByRole('button', { name: 'Eintragen' }).click();
+    await second.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach|Danke/ }).first().waitFor();
+    await second.context().close();
+    await p.keyboard.press('Escape');
+    await editor.waitFor({ state: 'hidden' });
+    await nav(p, 'Empfänger');
+    await p.getByRole('link', { name: knownEmail }).first().click();
+    await h1(p, knownEmail);
+    await p.getByText(`Eingetragen über das Formular „${plainName}“`).waitFor();
+    await p.getByText(`Eingetragen über das Formular „${domainName}“ · Tag „Kartenverkauf“`).waitFor();
+    await p.getByText('Verlauf', { exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await bilder(p, 'forms-recipient-second-form');
+    await nav(p, 'Formulare');
+    await h1(p, 'Formulare');
+  } finally {
+    plainSite.closeAllConnections();
+    await new Promise((resolve) => plainSite.close(resolve));
+  }
+}
+
+// The test is voluntary (card 2C527233): free a form at once, or from the list without any test.
+await nav(p, 'Formulare');
+await h1(p, 'Formulare');
+const livePlain = 'Sofort frei';
+await fillForm(livePlain, 'domain', { immediate: true });
+await bilder(p, 'forms-publish-now-setup');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${livePlain}“`).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'Test vorbereiten' }).count(), 0, 'a free form needs no test');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await formRow(livePlain).getByText('Für alle frei', { exact: true }).waitFor();
+const skipTest = 'Ohne Test';
+await fillForm(skipTest, 'domain');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${skipTest}“`).waitFor();
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await formRow(skipTest).getByText('Test', { exact: true }).waitFor();
+await formRow(skipTest).getByRole('button', { name: `„${skipTest}“ freischalten` }).click();
+await editor.getByText('Ohne Test freischalten? Eintragungen gehen sofort an alle.').waitFor();
+await bilder(p, 'forms-publish-without-test');
+await editor.getByRole('button', { name: 'Freischalten', exact: true }).click();
+await formRow(skipTest).getByText('Für alle frei', { exact: true }).waitFor();
+await p.getByRole('status').filter({ hasText: /ist für alle frei/ }).waitFor();
+await bilder(p, 'forms-published-without-test');
+for (const name of [livePlain, skipTest]) {
+  await formRow(name).getByRole('button', { name: `„${name}“ bearbeiten` }).click();
+  await editor.getByRole('button', { name: 'Löschen' }).click();
+  await editor.getByRole('button', { name: 'Löschen' }).click();
+  await editor.waitFor({ state: 'hidden' });
+}
+
+// Several forms with Turnstile on one page (card 2C527233): api.js comes once, and nothing runs before someone uses a form.
+const secured = 'Mit Sicherheitsprüfung';
+await fillForm(secured, 'domain', { immediate: true });
+await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await editor.getByLabel('Site Key', { exact: true }).fill('0x4AAAA-e2e');
+await editor.getByLabel('Secret Key', { exact: true }).fill('e2e-secret-key');
+await bilder(p, 'forms-turnstile-keys');
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText(`Code für „${secured}“`).waitFor();
+const securedCode = await editor.getByLabel('Code für die Website').inputValue();
+if (process.env.SNIPPET_OUT) writeFileSync(process.env.SNIPPET_OUT, securedCode);
+assert.doesNotMatch(securedCode, /<script[^>]*\ssrc=/, 'the snippet has no script tag that loads api.js on its own');
+assert.doesNotMatch(securedCode, /class="cf-turnstile"/, 'no implicit widget');
+assert.match(securedCode, /<div class="nl-turnstile" data-sitekey="0x4AAAA-e2e"><\/div>/, 'Turnstile on: its widget');
+assert.match(securedCode, /challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, 'Turnstile on: its script');
+assert.match(await editor.innerText(), /nl-turnstile \(Sicherheitsprüfung\)/, 'Turnstile on: the instructions name its class');
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+{
+  // Three forms of the page; ids made unique so one page can hold them.
+  const publicId = securedCode.match(/id="nl-([^"]+)"/)[1];
+  const copy = (n) => securedCode.replaceAll(`nl-${publicId}`, `nl-${publicId}-${n}`);
+  const stub = (counts) => `window.__ts = ${counts}; window.turnstile = { render(el, o) { window.__ts.renders++; setTimeout(() => o.callback('gut'), 5); return 'w' + window.__ts.renders; }, reset() { window.__ts.resets++; } };`;
+  const run = async (name, html, implicitStub) => {
+    const guest = await neueSeite();
+    let apiRequests = 0;
+    await guest.route(/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js/, (route) => {
+      apiRequests++;
+      route.fulfill({
+        contentType: 'text/javascript',
+        // The real script renders every `.cf-turnstile` it finds as soon as it is there; the stub does the same.
+        body: `if (!window.turnstile) { ${stub('{ renders: 0, resets: 0 }')} document.querySelectorAll('.cf-turnstile').forEach((el) => window.turnstile.render(el, { callback() {} })); }`,
+      });
+    });
+    const posted = [];
+    await guest.route(/\/api\/ways\//, (route) => {
+      posted.push(route.request().postDataJSON());
+      route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"ok":true,"immediate":false}' });
+    });
+    await guest.setContent(`<!doctype html><title>${name}</title><body>${html}</body>`);
+    await guest.waitForTimeout(800);
+    const atLoad = { apiRequests, renders: await guest.evaluate(() => window.__ts?.renders ?? 0) };
+    return { guest, atLoad, count: () => apiRequests, posted };
+  };
+  // Before: the old snippet, one script tag and one implicit widget per form.
+  const oldForm = (n) => `<form id="old-${n}"><input type="email" name="email"><div class="cf-turnstile" data-sitekey="0x4AAAA-e2e"></div></form><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>`;
+  const before = await run('before', [1, 2, 3].map(oldForm).join('\n'));
+  await before.guest.context().close();
+  // After: the new snippet three times.
+  const after = await run('after', [1, 2, 3].map(copy).join('\n'));
+  assert.deepEqual(after.atLoad, { apiRequests: 0, renders: 0 }, 'nothing is loaded or started while the page loads');
+  const forms = [1, 2, 3].map((n) => after.guest.locator(`#nl-${publicId}-${n}`));
+  await forms[0].getByLabel('E-Mail-Adresse').focus();
+  await after.guest.waitForFunction(() => window.__ts?.renders === 1);
+  assert.equal(after.count(), 1, 'api.js comes once');
+  await forms[1].getByLabel('E-Mail-Adresse').focus();
+  await forms[2].getByLabel('E-Mail-Adresse').focus();
+  await after.guest.waitForFunction(() => window.__ts?.renders === 3);
+  assert.equal(after.count(), 1, 'api.js still comes once with three forms');
+  assert.equal(await after.guest.evaluate(() => window.__ts.renders), 3, 'one widget per form');
+  // Used without waiting for focus events: the answer is awaited, then sent.
+  await forms[1].getByLabel('E-Mail-Adresse').fill('mehrere-formulare@example.test');
+  await forms[1].getByRole('checkbox').check();
+  await forms[1].getByRole('button', { name: 'Eintragen' }).click();
+  await forms[1].getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
+  assert.equal(after.posted.length, 1);
+  assert.equal(after.posted[0].turnstile, 'gut', 'the answer of the form travels with the entry');
+  await after.guest.waitForFunction(() => window.__ts.resets === 1);
+  console.log(`MEASUREMENT before: api.js requests ${before.atLoad.apiRequests}, widgets started at load ${before.atLoad.renders}; after: api.js requests ${after.atLoad.apiRequests}, widgets started at load ${after.atLoad.renders} (3 forms)`);
+  await after.guest.context().close();
+}
+await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
+await editor.getByRole('button', { name: 'Löschen' }).click();
+await editor.getByRole('button', { name: 'Löschen' }).click();
+await editor.waitFor({ state: 'hidden' });
 
 // Address per form (card 77339CAF): right after the name, both ways named the same everywhere, problems at their input.
 await nav(p, 'Formulare');
@@ -749,11 +997,11 @@ await anlegen('Shop-Eröffnung');
 await dialog(p).waitFor({ state: 'hidden' });
 await anlegen('Herbstfest');
 await dialog(p).waitFor({ state: 'hidden' });
+// Both confirmed the tag „Kartenverkauf“ before: one confirmation per address, so the second tag comes without a mail.
 for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
+  // Both subscribed above: no confirmation, a short info mail instead, and the tag counts at once.
   await vormerken('shop-eroeffnung', email, '198.51.100.20');
-  await leser.goto(link(await mail(email, 'Bitte bestätigen: Shop-Eröffnung'), '/vormerkung/bestaetigen'));
-  await leser.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+  assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Shop-Eröffnung/);
 }
 // A third address gets the tag from the list, without confirmation: the next send reaches it too.
 await nav(p, 'Empfänger');
@@ -785,6 +1033,16 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** The mail's text version: the preview sits beside „HTML“ on the computer and behind „Vorschau“ below 1280 px. */
+async function showText() {
+  const text = p.getByRole('button', { name: 'Text', exact: true });
+  if (!(await text.isVisible())) {
+    const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+    await art('Vorschau').or(art('HTML')).first().waitFor();
+    await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+  }
+  await text.click();
+}
 /** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
   const change = p.getByRole('button', { name: 'Ändern', exact: true });
@@ -797,7 +1055,7 @@ await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Perso
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
@@ -811,7 +1069,7 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
@@ -902,6 +1160,11 @@ for (const [email, tag, name] of [
   [EMIL, 'stammkunden', 'Stammkunden'], [FRIDA, 'workshops', 'Workshops'],
 ]) {
   await vormerken(tag, email, '198.51.100.30');
+  if (email === DORA && tag === 'workshops') {
+    // Dora is a subscriber since her first entry: no confirmation, the info mail names the new tag.
+    assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Workshops/);
+    continue;
+  }
   await leser.goto(link(await mail(email, `Bitte bestätigen: ${name}`), '/vormerkung/bestaetigen'));
   await leser.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(leser, 'Ihr Eintrag ist bestätigt.');
@@ -923,7 +1186,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
   if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
-  await p.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
   await bilder(p, `send-several-${word}`);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -1016,7 +1279,14 @@ await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).w
 await bilder(leser, 'send-several-unsubscribe');
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+// The new draft above has a ticked tag: leaving it asks first (card 3200D68D).
+let question = '';
+p.once('dialog', (d) => {
+  question = d.message();
+  void d.accept();
+});
 await nav(p, 'Entwürfe');
+assert.match(question, /noch nicht angelegt/);
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
@@ -1047,7 +1317,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(twoTagDraft);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText('für „Stammkunden“ eingetragen haben', { exact: false }).waitFor();
 await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');

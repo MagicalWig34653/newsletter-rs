@@ -29,7 +29,7 @@ export function nachBereich(liste: RechtName[]): [string, RechtName[]][] {
   return [...m.entries()];
 }
 
-export type KundeKurz = { id: number; name: string };
+export type NewsletterShort = { id: number; name: string; /** Name of the group the operator put it in. */ group?: string | null };
 
 export type Sitzung = {
   all_contacts: boolean;
@@ -39,8 +39,8 @@ export type Sitzung = {
   csrf: string;
   superadmin: boolean;
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
-  mandant: KundeKurz;
-  mandanten: KundeKurz[];
+  mandant: NewsletterShort;
+  mandanten: NewsletterShort[];
 };
 
 export type Antwort<T = Record<string, unknown>> = {
@@ -134,7 +134,7 @@ export const mailfrage = new MailRueckfrage();
 // Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
 const KUNDE = 'nl-kunde';
 
-export function gewaehlterKunde(): string | null {
+export function chosenNewsletter(): string | null {
   try {
     return sessionStorage.getItem(KUNDE);
   } catch {
@@ -167,6 +167,8 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
   if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
   if (f === 'sitzung') return 'Bitte neu anmelden.';
+  // The server refuses an oversized upload before reading it, so no message of its own comes with it.
+  if (status === 413 && !f) return 'Die Datei ist zu groß. Bitte in kleinere Dateien aufteilen.';
   // Bei 5xx nur dann der allgemeine Text, wenn der Server keinen verständlichen mitschickt (z. B. Mailserver nicht erreichbar).
   if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
   return f || 'Das hat nicht geklappt.';
@@ -179,10 +181,10 @@ export async function anfrage<T = Record<string, unknown>>(
   bestaetigt = false,
   mailOk = false,
   /** Ask for another customer than the chosen one (account actions on the page per person). */
-  fuerKunde?: number,
+  forNewsletter?: number,
 ): Promise<Antwort<T>> {
   const kopf: Record<string, string> = {};
-  const kunde = fuerKunde ? String(fuerKunde) : gewaehlterKunde();
+  const kunde = forNewsletter ? String(forNewsletter) : chosenNewsletter();
   if (kunde) kopf['X-Mandant'] = kunde;
   if (methode === 'POST') {
     kopf['Content-Type'] = 'application/json';
@@ -210,7 +212,7 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   const code = daten.error ?? daten.fehler;
   // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
-  if (status === 403 && code === 'kunde' && kunde && !fuerKunde) {
+  if (status === 403 && code === 'kunde' && kunde && !forNewsletter) {
     kundeMerken(null);
     location.reload();
   }
@@ -220,12 +222,12 @@ export async function anfrage<T = Record<string, unknown>>(
   }
   // Sensible Änderung: erst mit dem Passkey bestätigen, dann dieselbe Anfrage noch einmal.
   if (status === 403 && code === 'bestaetigung' && !bestaetigt) {
-    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, fuerKunde);
+    if (await nachfrage.fragen(String(daten.text))) return anfrage<T>(methode, pfad, inhalt, true, mailOk, forNewsletter);
     return { status, daten: daten as T, fehler: 'Nicht gespeichert, weil Sie nicht bestätigt haben.' };
   }
   // Vor jeder Mail aus der Verwaltung: erst zeigen, was rausgeht, und nur nach „Ja“ dieselbe Anfrage noch einmal.
   if (status === 428 && code === 'mail_bestaetigung' && !mailOk) {
-    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, fuerKunde);
+    if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, forNewsletter);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };
@@ -249,7 +251,7 @@ export async function sitzungLaden() {
  */
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
-  const gemerkt = gewaehlterKunde();
+  const gemerkt = chosenNewsletter();
   if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
   kundeMerken(s.mandant.id);
   app.sitzung = s;

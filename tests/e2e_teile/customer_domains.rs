@@ -405,20 +405,22 @@ async fn cd_two_customers_with_own_addresses() {
         ("NEWSLETTER_LINK_CHECK_LOCAL", "on"),
         ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
     ]);
-    let (f, t, _) = m.werkzeug("kunden", json!({}));
+    let (f, t, _) = m.werkzeug("newsletters", json!({}));
     assert!(!f && t.contains(PRAXIS_HOST), "{t}");
     let (failed, message, result) =
-        m.werkzeug("customer_link_check", json!({"customer": "Standard"}));
+        m.werkzeug("newsletter_link_check", json!({"customer": "Standard"}));
     assert!(!failed, "{message}");
     assert_eq!(result["mode"], "subdomain", "{message}");
     assert_eq!(result["ok"], true, "{message}");
-    let (failed, message, result) =
-        m.werkzeug("customer_link_check", json!({"customer": "Beispielverein"}));
+    let (failed, message, result) = m.werkzeug(
+        "newsletter_link_check",
+        json!({"customer": "Beispielverein"}),
+    );
     assert!(!failed, "{message}");
     assert_eq!(result["mode"], "system", "{message}");
 
     let (failed, message, legacy) =
-        m.werkzeug("customer_link_check", json!({"kunde": "Beispielverein"}));
+        m.werkzeug("newsletter_link_check", json!({"kunde": "Beispielverein"}));
     assert!(!failed, "{message}");
     assert_eq!(legacy, result, "{message}");
 }
@@ -466,15 +468,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
     app.store_website_key(verein, KEY_VEREIN).await;
-    let (s, a) = app
-        .k_post(
-            &chef,
-            verein,
-            "einstellungen",
-            json!({"turnstile_secret": "turnstile-geheim"}),
-        )
-        .await;
-    assert_eq!(s, 200, "{a}");
+    app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     let reader = unique("seite");
     let l = app.signup_link(&reader).await;
@@ -587,12 +581,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
     // Removing the connection stays possible.
     let (s, a) = app
-        .k_post(
-            &chef,
-            1,
-            "einstellungen",
-            json!({"website_schluessel": "", "turnstile_secret": ""}),
-        )
+        .k_post(&chef, 1, "einstellungen", json!({"website_schluessel": ""}))
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, _) = app
@@ -836,7 +825,7 @@ async fn cd_assistant_checks_the_website_page() {
         ("NEWSLETTER_LISTEN", app.base.trim_start_matches("http://")),
     ]);
     let check = json!({});
-    let (failed, message, result) = m.werkzeug("customer_link_check", check.clone());
+    let (failed, message, result) = m.werkzeug("newsletter_link_check", check.clone());
     assert!(!failed && message.contains("funktioniert."), "{message}");
     assert_eq!(result["mode"], "website", "{message}");
     assert_eq!(result["ok"], true, "{message}");
@@ -848,7 +837,7 @@ async fn cd_assistant_checks_the_website_page() {
     assert_eq!(s, 200, "{a}");
     let (s, admin) = app.k_post(&chef, 1, "link-address", body).await;
     assert_eq!(s, 422, "{admin}");
-    let (failed, message, result) = m.werkzeug("customer_link_check", check);
+    let (failed, message, result) = m.werkzeug("newsletter_link_check", check);
     assert!(!failed, "{message}");
     assert_eq!(result["ok"], false, "{message}");
     assert!(message.contains("Schlüssel passt nicht"), "{message}");
@@ -1077,7 +1066,7 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     assert_eq!(r.status(), 401);
 }
 
-const TAKEN: &str = "Diese Adresse gehört schon zu einem anderen Kunden.";
+const TAKEN: &str = "Diese Adresse gehört schon zu einem anderen Newsletter.";
 
 /// Program with a second customer who owns `VEREIN_HOST`.
 async fn start_with_taken_host() -> (App, Verwalter) {

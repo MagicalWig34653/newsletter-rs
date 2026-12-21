@@ -360,7 +360,7 @@ impl Server {
         let seite = u32::try_from(a["seite"].as_u64().unwrap_or(1))
             .unwrap_or(1)
             .max(1);
-        // `wo` enthält den Kunden und den Umfang.
+        // `wo` holds the newsletter and the scope.
         let q = format!(
             "SELECT c.email, c.status FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
         );
@@ -410,11 +410,15 @@ impl Server {
                 let address = match (&w.link_host, &w.link_page) {
                     (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
                     (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
-                    (None, None) => "Standard des Kunden".into(),
+                    (None, None) => "Standard des Newsletters".into(),
+                };
+                let effect = match &w.tag_name {
+                    Some(tag) => format!("setzt Tag „{tag}“"),
+                    None => "Newsletter-Anmeldung ohne Tag".into(),
                 };
                 format!(
-                    "{}: {status}, setzt Tag „{}“{ts}, Adresse für Bestätigungen: {address}",
-                    w.name, w.tag_name
+                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}",
+                    w.name
                 )
             })
             .collect();
@@ -445,10 +449,15 @@ impl Server {
             Some(w) => Some(self.store.way_find(w).await.map_err(not_found)?),
             None => None,
         };
-        let tag = self.tag_wahl(a, &Umfang::Alle).await?;
+        // Without `tag` a change keeps the form's tag; an empty one removes it.
+        let tag_id = match a.get("tag") {
+            None => old.as_ref().and_then(|w| w.tag_id),
+            Some(t) if t.as_str().is_none_or(|t| t.trim().is_empty()) => None,
+            Some(_) => Some(self.tag_wahl(a, &Umfang::Alle).await?.id),
+        };
         let e = crate::ways::WayInput {
             name: text(a, "name")?.to_string(),
-            tag_id: tag.id,
+            tag_id,
             integration: serde_json::from_value(a["integration"].clone())
                 .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
             confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
@@ -458,6 +467,10 @@ impl Server {
                 .as_str()
                 .map(String::from)
                 .or_else(|| old.as_ref().and_then(|w| w.turnstile_site_key.clone())),
+            turnstile_secret: crate::ways::seal_secret(
+                &self.key,
+                a["turnstile_secret_key"].as_str(),
+            ),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -471,6 +484,13 @@ impl Server {
             ),
         };
         self.protokoll(user, action, ("form", id), &e.name).await;
+        if super::wahrheit(a, "publish")? == Some(true) {
+            self.store
+                .way_publish(id)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.protokoll(user, "form.publish", ("form", id), "").await;
+        }
         let w = self
             .store
             .ways()
@@ -492,10 +512,13 @@ impl Server {
         );
         Ok((
             format!(
-                "Formular „{}“ gespeichert. Es setzt den Tag „{}“. {}\n\n{}",
+                "Formular „{}“ gespeichert. {} {}\n\n{}",
                 w.name,
-                w.tag_name,
-                crate::ways::install_instructions(w.integration),
+                match &w.tag_name {
+                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    None => "Es meldet zum Newsletter an, ohne Tag.".into(),
+                },
+                crate::ways::install_instructions(&w, protection.is_some()),
                 data["snippet"].as_str().unwrap_or_default()
             ),
             data,
@@ -583,13 +606,13 @@ impl Server {
             user,
             "form.link_address",
             ("form", way.id),
-            address.unwrap_or("customer default"),
+            address.unwrap_or("newsletter default"),
         )
         .await;
         Ok((
             match address {
                 Some(a) => format!("„{}“ bestätigt jetzt über {a}.", way.name),
-                None => format!("„{}“ nutzt wieder die Adresse des Kunden.", way.name),
+                None => format!("„{}“ nutzt wieder die Adresse des Newsletters.", way.name),
             },
             json!({"link_host": host, "link_page": page}),
         ))
@@ -630,17 +653,20 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
-            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Wer sich darüber einträgt und \
-                            bestätigt, bekommt den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. Neue Formulare starten im Test.",
+            "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
+                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
+                            Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
                 "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
                 "tag": tag.clone(),
                 "integration": {"type": "string", "enum": ["domain", "php"], "description": "HTML-Code zum Einfügen (domain) oder PHP-Bibliothek (php). Beim Anlegen wählbar."},
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
+                "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
-                "turnstile_site_key": {"type": "string", "description": "Websiteschlüssel von Turnstile; nötig, wenn turnstile an ist"}
-            }, "required": ["name", "tag"]},
+                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
+            }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
             "description": "Vor der Freischaltung nimmt das Formular nur diese Adresse an. Der Test läuft auf der Website und setzt den Tag wie im späteren Betrieb.",
@@ -649,7 +675,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "email": {"type": "string", "description": "Eigene, frische Testadresse"}
             }, "required": ["way", "email"]}, "annotations": aendernd(false)}),
         json!({"name": "optin_way_publish", "title": "Formular für alle freischalten",
-            "description": "Schaltet ein Formular nach einem erfolgreichen Eintrag der Testadresse frei. Der eingebundene Code bleibt gleich.",
+            "description": "Schaltet ein Formular für alle frei, mit oder ohne vorherigen Test (optin_way_test). Danach nimmt es Eintragungen von allen an. Der eingebundene Code bleibt gleich.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"}
             }, "required": ["way"]}, "annotations": aendernd(false)}),
@@ -659,7 +685,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
                 "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
-                    "description": "default: Adresse des Kunden; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
                 "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
                 "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
             }, "required": ["way", "mode"]},

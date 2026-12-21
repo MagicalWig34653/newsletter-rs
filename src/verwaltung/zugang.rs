@@ -443,7 +443,7 @@ pub(super) async fn einrichten_passwort(
         Ok(Some(z)) if z.superadmin && !z.zweistufig => {
             return fehler(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                "Mit Rechten über alle Kunden geht ein Passwort nur zusammen mit der zweiten Stufe. \
+                "Mit Rechten über alle Newsletter geht ein Passwort nur zusammen mit der zweiten Stufe. \
                  Bitte richten Sie hier einen Passkey ein.",
             );
         }
@@ -514,7 +514,7 @@ pub(super) async fn konto_passwort(State(a): St, h: HeaderMap, body: Bytes) -> R
     if z.superadmin && !z.zweistufig {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Mit Rechten über alle Kunden geht ein Passwort nur zusammen mit der zweiten Stufe. \
+            "Mit Rechten über alle Newsletter geht ein Passwort nur zusammen mit der zweiten Stufe. \
              Schalten Sie diese zuerst ein.",
         );
     }
@@ -647,7 +647,7 @@ pub(super) async fn zweistufig_aus(State(a): St, h: HeaderMap) -> Response {
     if z.superadmin && z.passwort_hash.is_some() {
         return fehler(
             StatusCode::CONFLICT,
-            "Mit Rechten über alle Kunden geht ein Passwort nur mit der zweiten Stufe. Entfernen Sie erst das Passwort.",
+            "Mit Rechten über alle Newsletter geht ein Passwort nur mit der zweiten Stufe. Entfernen Sie erst das Passwort.",
         );
     }
     if let Err(e) = anmeldung::zweite_stufe_aus(&a.o.store, s.benutzer.id).await {

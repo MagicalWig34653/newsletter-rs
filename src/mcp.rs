@@ -10,7 +10,7 @@
 //!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
 //!   mehr; erst eine neue Test-Mail bringt einen neuen.
 //! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe
+//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (Einstellung „Erlaubte Quellen“, siehe
 //!   `crate::media`).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
@@ -31,7 +31,8 @@ use std::sync::Arc;
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
-1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
+1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf); einzelne \
+Textstellen in einem vorhandenen Entwurf ändert draft_text_replace, ohne das übrige HTML anzufassen. Fotos stehen im HTML als <img src=\"https://…\">. \
 Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
 Satz, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. Schon \
 hochgeladene Bilder zeigt media_list (html je Bild über media_get); media_replace, media_delete und die übrigen \
@@ -53,11 +54,11 @@ einen neuen Code. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
-Gibt es mehrere Kunden, gib bei jedem Werkzeug kunde an (die Namen zeigt kunden); frag die Person, \
-für welchen Kunden es gehen soll, und rate nie. Führt ein Kunde mehrere Newsletter, gilt das ebenso für newsletter \
-(kunden nennt sie); die Person sieht und ändert nur die Newsletter, für die ihre Gruppe Rechte hat. \
+Gibt es mehrere Newsletter, gib bei jedem Werkzeug newsletter an (die Namen zeigt newsletters); frag die Person, \
+für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die ihre \
+Gruppe Rechte hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
-Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft newsletter_liste. \
+Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
 Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
 kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
 import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
@@ -76,9 +77,9 @@ pub struct Server {
     pub store: Store,
     pub mailer: Arc<dyn Mailer>,
     pub settings: versand::Settings,
-    /// Erlaubte Empfänger von Test-Mails des Kunden (klein geschrieben); der Server je Kunde (`fuer`) setzt sie.
+    /// Allowed recipients of test mails of the newsletter (lower case); the server per newsletter (`fuer`) sets them.
     pub pruefadressen: Vec<String>,
-    /// Empfänger der Rückmeldung nach einem Versand (der Kunde); `fuer` setzt sie.
+    /// Recipients of the feedback after a send (the newsletter's); `fuer` sets them.
     pub rueckmeldung: Vec<String>,
     /// Ordner, aus dem importiert werden darf.
     pub import_dir: Option<PathBuf>,
@@ -110,24 +111,80 @@ impl Server {
     }
 }
 
+/// Tool names of the previous version, accepted for one more version.
+fn current_tool(name: &str) -> &str {
+    match name {
+        "kunden" => "newsletters",
+        "newsletter_liste" => "campaign_list",
+        "customer_rename" => "newsletter_rename",
+        "customer_settings" => "newsletter_settings",
+        "customer_settings_save" => "newsletter_settings_save",
+        "customer_link_check" => "newsletter_link_check",
+        "person_customers" => "person_newsletters",
+        "customer_assign" => "assign_to_newsletter",
+        "customer_create" => "newsletter_create",
+        "customer_archive" => "newsletter_archive",
+        "customer_restore" => "newsletter_restore",
+        "customer_consent_proofs" => "newsletter_consent_proofs",
+        "customer_delete" => "newsletter_delete",
+        n => n,
+    }
+}
+
+/// Parameter names of the previous version, accepted for one more version: `customer` of the tools that name a
+/// second newsletter.
+fn current_args(tool: &str, args: &Value) -> Value {
+    fn rename(v: &mut Value, old: &str, new: &str) {
+        if v.get(new).is_none_or(Value::is_null)
+            && let Some(x) = v.get(old).cloned()
+        {
+            v[new] = x;
+        }
+    }
+    let mut args = args.clone();
+    match tool {
+        "person_newsletters"
+        | "newsletter_rename"
+        | "person_create"
+        | "newsletter_archive"
+        | "newsletter_restore"
+        | "newsletter_consent_proofs"
+        | "newsletter_delete" => rename(&mut args, "customer", "newsletter"),
+        "assign_to_newsletter" => {
+            // `target_newsletter` used to name the list inside the target.
+            if args.get("target_customer").is_some() {
+                rename(&mut args, "target_newsletter", "target_list");
+            }
+            rename(&mut args, "source_customer", "source_newsletter");
+            rename(&mut args, "target_customer", "target_newsletter");
+        }
+        _ => {}
+    }
+    args
+}
+
 /// OAuth-Scope, den ein Werkzeug am HTTP-Endpunkt braucht (`None` = unbekanntes Werkzeug).
 pub fn scope(werkzeug: &str) -> Option<&'static str> {
-    match werkzeug {
+    match current_tool(werkzeug) {
         "bericht"
         | "check_draft"
-        | "newsletter_liste"
-        | "kunden"
+        | "draft_versions"
+        | "campaign_list"
+        | "newsletters"
+        | "newsletter_groups"
         | "tags"
         | "groups"
         | "contacts"
+        | "overview"
+        | "contact"
         | "people"
         | "person"
-        | "customer_settings"
+        | "newsletter_settings"
         | "signup_protection"
         | "rights_groups"
         | "interessenten"
         | "optin_ways"
-        | "customer_link_check"
+        | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
         | "media_list"
@@ -138,6 +195,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
         | "anhalten"
@@ -151,6 +209,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_delete"
         | "newsletter_aendern"
         | "tag_setzen"
+        | "contact_note_save"
         | "tag_speichern"
         | "tag_loeschen"
         | "group_save"
@@ -161,21 +220,26 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_way_test"
         | "optin_way_publish"
         | "optin_way_link_address"
-        | "person_customers"
+        | "person_newsletters"
         | "person_edit"
         | "person_access"
         | "person_create"
-        | "customer_assign"
-        | "customer_rename"
-        | "customer_create"
-        | "customer_archive"
-        | "customer_restore"
-        | "customer_consent_proofs"
-        | "customer_delete"
-        | "customer_settings_save"
+        | "assign_to_newsletter"
+        | "newsletter_rename"
+        | "newsletter_create"
+        | "newsletter_archive"
+        | "newsletter_restore"
+        | "newsletter_consent_proofs"
+        | "newsletter_delete"
+        | "newsletter_group_save"
+        | "newsletter_group_assign"
+        | "newsletter_group_delete"
+        | "newsletter_settings_save"
         | "signup_protection_save"
         | "rights_group_edit"
         | "draft_copy"
+        | "draft_version_restore"
+        | "draft_convert_blocks"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -199,16 +263,18 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 
 /// The right the same action needs in the administration. The chat right alone is never enough: every tool needs
 /// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices; `people`,
-/// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
+/// `person_newsletters` and `assign_to_newsletter` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get"
-        | "draft_read" | "template_list" => Some("versand.lesen"),
-        "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
-        "customer_link_check" | "customer_settings" | "signup_protection" => {
+        "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
+        | "draft_versions" | "template_list" => Some("versand.lesen"),
+        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
+        | "optin_ways" => Some("kontakte.lesen"),
+        "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
         "entwurf_speichern"
+        | "draft_text_replace"
         | "test_mail_senden"
         | "foto_uebernehmen"
         | "media_upload"
@@ -217,6 +283,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_restore_previous"
         | "media_delete"
         | "draft_copy"
+        | "draft_version_restore"
+        | "draft_convert_blocks"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -224,10 +292,12 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_create_from_template" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
+        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
-        "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "tag_setzen" | "contact_note_save" | "group_save" | "group_members" | "group_delete" => {
+            Some("kontakte.aendern")
+        }
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -267,10 +337,13 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 mod assign;
 mod audit;
 mod contacts;
+mod convert;
 mod customers;
 mod groups;
 mod mail_servers;
 mod media;
+mod newsletter_groups;
+mod overview;
 mod people;
 mod signup_mails;
 mod signup_protection;
@@ -287,6 +360,11 @@ fn link_mode(m: &Mandant) -> &str {
 }
 
 type Ergebnis = Result<(String, Value), String>;
+
+/// Shown before the assistant switches the confirmation mail off.
+const MAIL_OFF_WARNING: &str = "Bestätigungs-Mail abschalten: Anmeldungen gelten sofort. \
+     Schalten Sie für die Anmeldeseite unter „Schutz vor automatischen Anmeldungen“ die Sicherheitsprüfung ein. \
+     Ohne bestandene Prüfung werden Anmeldungen abgewiesen.";
 
 impl Server {
     /// Liest JSON-RPC-Zeilen von `ein` und schreibt die Antworten nach `aus`, bis `ein` endet.
@@ -315,7 +393,7 @@ impl Server {
         self.handle_fuer(zeile, None).await
     }
 
-    /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
+    /// The newsletters `user` may use this tool for; without a person (stdio) all.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
         let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
@@ -337,7 +415,7 @@ impl Server {
         Ok(erlaubt)
     }
 
-    /// Derselbe Server, beschränkt auf den gewählten Kunden: dessen Daten, Prüfadressen und Rückmeldung.
+    /// The same server, limited to the chosen newsletter: its data, test addresses and feedback.
     async fn fuer_kunden(
         &self,
         user: Option<u64>,
@@ -358,28 +436,28 @@ impl Server {
                 .find(|m| m.name.to_lowercase() == *w || m.kennung.as_deref() == Some(w.as_str()))
                 .ok_or_else(|| {
                     format!(
-                        "Diesen Kunden gibt es für dich nicht. Zur Wahl: {}.",
+                        "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
                         namen()
                     )
                 })?,
-            // Ohne Angabe: beim lokalen Test der erste Kunde, sonst nur, wenn es nichts zu wählen gibt.
+            // Without a name: in the local test the first newsletter, otherwise only when there is nothing to choose.
             None => match (user, erlaubt.as_slice()) {
                 (None, _) => erlaubt
                     .iter()
                     .find(|m| m.id == MANDANT)
-                    .ok_or("kein Kunde")?,
+                    .ok_or("kein Newsletter")?,
                 (Some(_), [einer]) => einer,
                 (Some(_), []) => return Err("Dafür fehlt dir das Recht.".into()),
                 _ => {
                     return Err(format!(
-                        "Für welchen Kunden? Frag die Person und gib kunde an. Zur Wahl: {}.",
+                        "Für welchen Newsletter? Frag die Person und gib newsletter an. Zur Wahl: {}.",
                         namen()
                     ));
                 }
             },
         };
         let store = self.store.fuer(m.id);
-        // Ohne Person (stdio, lokale Tests) gilt alles; sonst die Rechte der Person bei diesem Kunden.
+        // Without a person (stdio, local tests) everything counts; otherwise the person's rights at this newsletter.
         let zugriff = match user {
             None => Zugriff::alles(),
             Some(u) => crate::rechte::zugriff(&store, u)
@@ -485,11 +563,14 @@ impl Server {
     }
 
     async fn kunden(&self, user: Option<u64>) -> Ergebnis {
-        let erlaubt = self.erlaubte(user, "kunden").await?;
+        let erlaubt = self.erlaubte(user, "newsletters").await?;
         let namen: Vec<String> = erlaubt.iter().map(|m| m.name.clone()).collect();
-        // Je Kunde die Newsletter, die die Person ansehen darf (assistent.lesen).
+        // Per newsletter the lists inside that the person may see (assistent.lesen).
         let mut je_kunde = serde_json::Map::new();
-        let mut text = format!("Kunden, für die du arbeiten kannst: {}.", namen.join(", "));
+        let mut text = format!(
+            "Newsletter, für die du arbeiten kannst: {}.",
+            namen.join(", ")
+        );
         let mut mehrere = false;
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
@@ -506,7 +587,7 @@ impl Server {
             if n.len() > 1 {
                 mehrere = true;
                 let l: Vec<String> = n.iter().map(|(_, k, nm)| format!("{nm} ({k})")).collect();
-                text.push_str(&format!(" {}: Newsletter {}.", m.name, l.join(", ")));
+                text.push_str(&format!(" {}: mehrere Listen {}.", m.name, l.join(", ")));
             }
             je_kunde.insert(
                 m.name.clone(),
@@ -518,7 +599,7 @@ impl Server {
             );
         }
         if mehrere {
-            text.push_str(" Bei mehreren Newslettern gib newsletter an.");
+            text.push_str(" Bei mehreren Listen nenne eine davon als newsletter.");
         }
         // Who manages all customers also learns which ones are deactivated (restore, delete).
         let mut archived = Vec::new();
@@ -543,13 +624,13 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
+            json!({"newsletters": namen, "lists": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
     /// Checks whether the address in mails of the customer works (changing it is only possible in the admin UI,
     /// it needs a passkey confirmation).
-    async fn customer_link_check(&self) -> Ergebnis {
+    async fn newsletter_link_check(&self) -> Ergebnis {
         let m = self.store.kunde().await.map_err(|e| e.to_string())?;
         let url = m.basis(&self.settings.public_url);
         let mode = link_mode(&m);
@@ -590,23 +671,29 @@ impl Server {
     }
 
     async fn werkzeug(&self, user: Option<u64>, name: &str, args: &Value) -> Ergebnis {
+        let name = current_tool(name);
+        let args = &current_args(name, args);
         match name {
-            "kunden" => return self.kunden(user).await,
+            "newsletters" => return self.kunden(user).await,
             // People and assignments reach across all customers: no customer selection, superadmins only.
             "people" => return self.people(user).await,
-            "person_customers" => return self.person_customers(args, user).await,
+            "person_newsletters" => return self.person_newsletters(args, user).await,
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
             "person_create" => return self.person_create(args, user).await,
-            "customer_assign" => return self.customer_assign(args, user).await,
-            "customer_rename" => return self.customer_rename(args, user).await,
-            "customer_create" => return self.customer_create(args, user).await,
-            "customer_archive" => return self.customer_archive(args, user).await,
-            "customer_restore" => return self.customer_restore(args, user).await,
-            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
-            "customer_delete" => return self.customer_delete(args, user).await,
-            // Mail servers belong to the installation: no customer selection, superadmins only.
+            "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
+            "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_create" => return self.newsletter_create(args, user).await,
+            "newsletter_archive" => return self.newsletter_archive(args, user).await,
+            "newsletter_restore" => return self.newsletter_restore(args, user).await,
+            "newsletter_consent_proofs" => return self.newsletter_consent_proofs(args, user).await,
+            "newsletter_delete" => return self.newsletter_delete(args, user).await,
+            "newsletter_groups" => return self.newsletter_groups(user).await,
+            "newsletter_group_save" => return self.newsletter_group_save(args, user).await,
+            "newsletter_group_assign" => return self.newsletter_group_assign(args, user).await,
+            "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
+            // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
@@ -615,34 +702,45 @@ impl Server {
         if scope(name).is_none() {
             return Err(format!("unbekanntes Werkzeug {name:?}"));
         }
-        let english = [
-            "contacts",
-            "customer_link_check",
-            "customer_settings",
-            "customer_settings_save",
-            "signup_protection",
-            "signup_protection_save",
-            "rights_groups",
-            "rights_group_edit",
-            "draft_copy",
-            "audit_log",
-            "draft_delete",
-            "template_save",
-            "template_list",
-            "template_rename",
-            "template_delete",
-            "draft_create_from_template",
-            "contact_delete",
-        ];
-        let customer = if english.contains(&name)
-            || name.starts_with("mail_server")
-            || name.starts_with("media_")
-        {
-            args["customer"].as_str().or(args["kunde"].as_str())
-        } else {
-            args["kunde"].as_str()
-        };
+        // Which newsletter the tool works for: `newsletter` names it (the earlier `kunde` and `customer` still do).
+        let mut args = args.clone();
+        let mut named = args["kunde"]
+            .as_str()
+            .or(args["customer"].as_str())
+            .map(str::to_string);
+        if let (None, Some(wanted)) = (&named, args["newsletter"].as_str()) {
+            let wanted = wanted.trim().to_lowercase();
+            named = self
+                .erlaubte(user, name)
+                .await?
+                .into_iter()
+                .find(|m| {
+                    m.name.to_lowercase() == wanted || m.kennung.as_deref() == Some(wanted.as_str())
+                })
+                .map(|m| m.name);
+        }
+        let customer = named.as_deref();
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
+        // `newsletter` that only named the whole newsletter is not a list inside it.
+        if customer.is_some() && args["newsletter"].is_string() {
+            let lists = s
+                .store
+                .newsletter_liste()
+                .await
+                .map_err(|e| e.to_string())?;
+            let wanted = args["newsletter"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            if !lists
+                .iter()
+                .any(|l| l.name.to_lowercase() == wanted || l.kennung.to_lowercase() == wanted)
+            {
+                args.as_object_mut().map(|o| o.remove("newsletter"));
+            }
+        }
+        let args = &args;
         if !may_use(&z, name) {
             return Err("Dafür fehlt dir das Recht.".into());
         }
@@ -650,13 +748,14 @@ impl Server {
         let u = tool_scope(&z, name);
         match name {
             "audit_log" => s.audit_log(args, &z).await,
-            "customer_settings" => s.customer_settings().await,
-            "customer_settings_save" => s.customer_settings_save(args, user).await,
+            "newsletter_settings" => s.newsletter_settings().await,
+            "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
             "template_save" => s.template_save(args, &u, user).await,
@@ -665,13 +764,16 @@ impl Server {
             "template_delete" => s.template_delete(args, &u, user).await,
             "draft_create_from_template" => s.draft_create_from_template(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
+            "draft_text_replace" => s.draft_text_replace(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
-            "newsletter_liste" => s.liste(args, &u).await,
+            "draft_versions" => s.draft_versions(args, &u).await,
+            "draft_version_restore" => s.draft_version_restore(args, &u, user).await,
+            "campaign_list" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
             "foto_uebernehmen" => s.foto(args, user).await,
             "media_list" => s.media_list().await,
@@ -685,6 +787,9 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "overview" => s.overview(args, &u, &z).await,
+            "contact" => s.contact(args, &u).await,
+            "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
@@ -694,7 +799,7 @@ impl Server {
             "tag_loeschen" => s.tag_loeschen(args, &z, user).await,
             "interessenten" => s.interessenten(args, &z, user).await,
             "optin_ways" => s.optin_ways(&z).await,
-            "customer_link_check" => s.customer_link_check().await,
+            "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
             "mail_server_assign" => s.mail_server_assign(args, user).await,
@@ -790,6 +895,15 @@ impl Server {
             }
         }
         let id = self.newsletter_waehlen(&umfang, a).await?;
+        if mail == Some(false)
+            && let Some(answer) = customers::ask(
+                MAIL_OFF_WARNING.into(),
+                &format!("newsletter {id}\n{MAIL_OFF_WARNING}"),
+                a,
+            )
+        {
+            return answer;
+        }
         crate::newsletter::aendern(
             &self.store,
             id,
@@ -818,27 +932,37 @@ impl Server {
     async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let blocks = a.get("blocks").filter(|v| !v.is_null());
-        let given_html = a["html"].as_str();
-        if blocks.is_none() {
-            if let Some(h) = given_html {
-                fotos_pruefen(h, &self.settings.public_url)?;
+        let text_manual = a["text_manual"].as_bool().unwrap_or(false);
+        let given = match blocks {
+            // With blocks the text version follows them unless the assistant writes its own.
+            Some(_) if !text_manual => a["text"].as_str().unwrap_or_default(),
+            _ => text(a, "text")?,
+        };
+        if let Some(h) = a["html"].as_str() {
+            if blocks.is_some() {
+                return Err("Bitte entweder blocks oder html angeben, nicht beides.".into());
             }
-            text(a, "text")?;
+            fotos_pruefen(h, &self.settings.public_url)?;
         }
-        let accent = self
-            .store
-            .kunde()
-            .await
-            .map_err(|e| e.to_string())?
-            .farbe()
-            .to_string();
-        let content = crate::mail_blocks::content(
-            blocks,
-            a["text"].as_str().unwrap_or_default(),
-            given_html,
-            a["text_manual"].as_bool().unwrap_or(false),
-            &crate::mail_blocks::Context::new(&accent),
-        )?;
+        let content = match blocks {
+            Some(value) => {
+                let list: Vec<crate::mail_blocks::Block> = serde_json::from_value(value.clone())
+                    .map_err(|e| format!("Die Bausteine sind nicht lesbar: {e}"))?;
+                let ctx = self
+                    .store
+                    .mail_context(&list, &self.settings.public_url)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                crate::mail_blocks::content(Some(value), given, None, text_manual, &ctx)?
+            }
+            None => crate::mail_blocks::content(
+                None,
+                given,
+                a["html"].as_str(),
+                true,
+                &Default::default(),
+            )?,
+        };
         let inhalt = content.text.as_str();
         let html = content.html.as_deref();
         // Audience: missing = unchanged, [] = all subscribers, otherwise names or identifiers of tags.
@@ -896,6 +1020,17 @@ impl Server {
                     return Err("Beim angehaltenen Versand bleiben die Empfänger; nur betreff, text und html ändern.".into());
                 }
                 self.store
+                    .keep_version(
+                        id,
+                        crate::draft_versions::Reason::Save {
+                            by: user,
+                            has_blocks: content.blocks.is_some(),
+                        },
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(|e| meldung(e, id))?;
+                self.store
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
@@ -919,6 +1054,10 @@ impl Server {
                 id
             }
         };
+        self.store
+            .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+            .await
+            .map_err(|e| meldung(e, id))?;
         if let Some(set) = &choice {
             self.store
                 .set_campaign_tags(id, set)
@@ -946,6 +1085,75 @@ impl Server {
             message,
             json!({"id": id, "tags_all": bucket_names(&c, "all"), "tags_any": bucket_names(&c, "any"),
                    "tags_none": bucket_names(&c, "none")}),
+        ))
+    }
+
+    /// "Text ändern" for the assistant: one passage, named by its words, in any HTML; the rest stays as it is.
+    async fn draft_text_replace(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let place = a["place"].as_str().map(str::trim).filter(|p| !p.is_empty());
+        let old = match place {
+            Some(_) => "",
+            None => text(a, "old").map_err(
+                |_| "old oder place fehlt (die Stelle nach Wortlaut oder nach Name aus draft_read)",
+            )?,
+        };
+        let new = a["new"]
+            .as_str()
+            .ok_or("new fehlt (der neue Wortlaut, leer zum Löschen)")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        // A mail from blocks is built again from them before it goes out: its texts change in the blocks.
+        let (blocks, _) = self
+            .store
+            .campaign_blocks(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if blocks.is_some() {
+            return Err(format!(
+                "Entwurf {id} ist aus Bausteinen gebaut; Texte darin ändert entwurf_speichern mit blocks \
+                 (die Bausteine zeigt draft_read)."
+            ));
+        }
+        let html = c
+            .body_html
+            .as_deref()
+            .filter(|h| !h.trim().is_empty())
+            .ok_or_else(|| {
+                format!("Entwurf {id} hat keine HTML-Fassung; den Text ändert entwurf_speichern.")
+            })?;
+        let (html, old) = match place {
+            Some(name) => {
+                let (html, former) = crate::text_edit::replace_named(html, name, new)?;
+                (html, former.value)
+            }
+            None => (crate::text_edit::replace(html, old, new)?, old.to_string()),
+        };
+        let old = old.as_str();
+        let plain = crate::text_edit::replace_in_text(&c.body_text, old, new);
+        let text_changed = plain.is_some();
+        let plain = plain.unwrap_or(c.body_text.clone());
+        self.store
+            .update_campaign(id, &c.subject, &plain, Some(&html))
+            .await
+            .map_err(|e| meldung(e, id))?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        let version = if text_changed {
+            "Die Textfassung ist mitgeändert."
+        } else {
+            "In der Textfassung steht die Stelle nicht wörtlich; sie ist unverändert (bei Bedarf mit entwurf_speichern anpassen)."
+        };
+        Ok((
+            format!(
+                "Entwurf {id}: „{}“ ersetzt durch „{}“. Sonst ist die Mail unverändert. {version} Als Nächstes eine \
+                 Test-Mail senden.",
+                old.trim(),
+                new.trim()
+            ),
+            json!({"id": id, "text_changed": text_changed}),
         ))
     }
 
@@ -1030,6 +1238,70 @@ impl Server {
                 c.subject
             ),
             json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+        ))
+    }
+
+    async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let v = self
+            .store
+            .draft_versions(id)
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let lines: Vec<String> = v
+            .iter()
+            .map(|v| {
+                let when = v
+                    .edited_at
+                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .unwrap_or_else(|| "ohne Zeit".into());
+                let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
+                format!(
+                    "- Fassung {}: {when}, {by}, „{}“: {}",
+                    v.id, v.subject, v.excerpt
+                )
+            })
+            .collect();
+        let text = if lines.is_empty() {
+            format!("Entwurf {id} hat noch keine früheren Fassungen.")
+        } else {
+            format!(
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                lines.join("\n")
+            )
+        };
+        Ok((text, json!({"id": id, "versions": v})))
+    }
+
+    async fn draft_version_restore(
+        &self,
+        a: &Value,
+        umfang: &Umfang,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        let version = nummer(a, "version")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        self.store
+            .restore_version(id, version, chrono::Utc::now())
+            .await
+            .map_err(|e| match e {
+                crate::store::StoreError::NotFound => format!(
+                    "Fassung {version} gehört nicht zu Entwurf {id} oder ist nicht mehr da (draft_versions nennt die vorhandenen)."
+                ),
+                e => meldung(e, id),
+            })?;
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
+        }
+        Ok((
+            format!(
+                "Fassung {version} ist wieder der Inhalt von Entwurf {id}. Der Stand davor liegt als frühere Fassung \
+                 bereit. Vor der Freigabe braucht es eine neue Test-Mail."
+            ),
+            json!({"id": id, "version": version}),
         ))
     }
 
@@ -1213,11 +1485,11 @@ impl Server {
     async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
-        // Der Ordner liegt auf dem Server und gehört dem ersten Kunden.
+        // The folder is on the server and belongs to the first newsletter.
         if self.store.mandant() != MANDANT {
             return Err(
-                "Aus dem Server-Ordner wird nur für den ersten Kunden importiert. Für diesen \
-                        Kunden bitte in der Verwaltung unter Empfänger importieren."
+                "Aus dem Server-Ordner wird nur für den ersten Newsletter importiert. Für diesen \
+                        Newsletter bitte in der Verwaltung unter Empfänger importieren."
                     .into(),
             );
         }
@@ -1257,6 +1529,7 @@ impl Server {
                 crate::hilfe::sha256_hex(&daten)
             ));
             gelesen.push(import::lesen(art, name, &daten, tz)?);
+            import::check_row_total(name, &gelesen)?;
         }
         if gelesen.is_empty() {
             return Err(
@@ -1341,7 +1614,7 @@ fn zahlen(r: &versand::Report) -> String {
 }
 
 fn nicht_da(id: u64) -> String {
-    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug newsletter_liste.")
+    format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
 
 /// Fehlertext der Datenbankschicht mit verständlichem „nicht gefunden“.
@@ -1410,7 +1683,7 @@ fn bucket_names(c: &versand::Campaign, bucket: &str) -> Vec<String> {
         .collect()
 }
 
-/// Tags belong to the whole customer: sending to one needs the right for all newsletters.
+/// Tags belong to the whole newsletter: sending to one needs the right for all newsletters.
 fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
     if *umfang == Umfang::Alle {
         Ok(())
@@ -1421,24 +1694,22 @@ fn tag_send_allowed(umfang: &Umfang) -> Result<(), String> {
 
 /// Tool descriptions for `tools/list`.
 fn werkzeuge() -> Value {
-    let id =
-        json!({"type": "integer", "description": "Nummer des Newsletters (aus newsletter_liste)"});
-    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (Liste, in der der Kunde mehrere führt); nur nötig, wenn es mehrere gibt (siehe kunden)"});
-    let kunde = json!({"type": "string", "description": "Name des Kunden; nur nötig, wenn es mehrere gibt (siehe kunden)"});
+    let id = json!({"type": "integer", "description": "Nummer des Versands (aus campaign_list)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let mut liste = json!([
         {
             "name": "entwurf_speichern",
-            "title": "Newsletter-Entwurf speichern",
-            "description": "Legt einen Newsletter-Entwurf an (ohne id) oder ändert ihn (mit id), auch Betreff und Text \
+            "title": "Entwurf speichern",
+            "description": "Legt einen Entwurf an (ohne id) oder ändert ihn (mit id), auch Betreff und Text \
                             eines angehaltenen Versands. Verschickt nichts. \
                             Nach jeder Änderung ist eine neue Test-Mail nötig.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
-                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
-                "blocks": {"type": "array", "items": {"type": "object"}, "description": "Optional: der Inhalt als Bausteine statt text/html (Überschrift, Text, Knopf, Hinweis, Trennlinie, Abstand, Bild). Das Programm baut daraus HTML und, wenn text_manual nicht gesetzt ist, die Textfassung. draft_read liefert sie zurück"},
-                "text_manual": {"type": "boolean", "description": "Mit blocks: true = text ist die eigene Textfassung der Person, sonst schreibt das Programm sie aus den Bausteinen"},
+                "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen. Nicht zusammen mit blocks"},
+                "blocks": {"type": "array", "description": "Optional statt html: Bausteine wie im Baukasten der Verwaltung; das Programm baut daraus dasselbe HTML und die Textfassung. Je Baustein ein Objekt mit type: heading {text, align?}, text {text, align?} (Text mit **fett**, *kursiv*, [Link](https://…), Zeilen mit \"- \" als Liste, Leerzeile = Absatz), button {label, url, align?}, note {text}, divider, spacer {size?: small|medium|large}, image {media (Nummer aus „Medien“), embed? (true = in die Mail einbetten), link?, align?}, columns {media, embed?, text, image_right? (true = Bild rechts)} = zwei Spalten mit Bild und Text. align: left|center", "items": {"type": "object"}},
+                "text_manual": {"type": "boolean", "description": "Nur mit blocks: true = text ist die eigene Textfassung; sonst entsteht sie aus den Bausteinen und text wird nicht gebraucht"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
                 "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
@@ -1448,9 +1719,49 @@ fn werkzeuge() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
         {
+            "name": "draft_versions",
+            "title": "Frühere Fassungen",
+            "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
+                            Betreff und Textanfang. Ändert nichts. Zurückholen mit draft_version_restore.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "draft_version_restore",
+            "title": "Frühere Fassung zurückholen",
+            "description": "Macht eine frühere Fassung (Nummer aus draft_versions) wieder zum Inhalt des Entwurfs: Betreff, \
+                            Text, HTML oder Bausteine. Der Stand davor bleibt als frühere Fassung erhalten. Danach ist \
+                            eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "version": {"type": "integer", "description": "Nummer der Fassung aus draft_versions"}
+            }, "required": ["id", "version"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_text_replace",
+            "title": "Textstelle im Entwurf ändern",
+            "description": "Ändert eine Stelle im HTML des Entwurfs wie „Text ändern“ in der Verwaltung, auch in HTML aus \
+                            einem anderen Programm: nur Text oder ein Link-Ziel, Aufbau und Gestaltung bleiben Zeichen für \
+                            Zeichen. Leerzeichen und Zeilenumbrüche zählen als ein Leerzeichen. Die Stelle muss genau \
+                            einmal vorkommen und darf nicht über Hervorhebungen oder Links hinweggehen; sonst wird \
+                            abgelehnt. Steht derselbe Wortlaut mehrmals da, die Stelle stattdessen mit place nennen \
+                            (Name aus draft_read, z. B. t3 für einen Text oder l1 für ein Link-Ziel). Die Textfassung ändert sich mit, wenn die Stelle dort wörtlich steht. \
+                            Danach ist eine neue Test-Mail nötig.",
+            "inputSchema": {"type": "object", "properties": {
+                "id": id,
+                "old": {"type": "string", "description": "Bisheriger Wortlaut, so lang wie nötig, damit er nur einmal vorkommt"},
+                "place": {"type": "string", "description": "Statt old: Name der Stelle aus draft_read (places), z. B. t3 oder l1"},
+                "new": {"type": "string", "description": "Neuer Wortlaut als reiner Text (HTML-Zeichen erscheinen als Text); leer löscht die Stelle"}
+            }, "required": ["id", "new"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
             "name": "draft_read",
             "title": "Entwurf lesen",
-            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands.",
+            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands. \
+                            Bei HTML ohne Bausteine stehen in places alle änderbaren Stellen mit Namen (t0, t1, … für \
+                            Texte, l0, … für Link-Ziele); draft_text_replace ändert eine davon mit place.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
@@ -1500,7 +1811,7 @@ fn werkzeuge() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
         },
         {
-            "name": "newsletter_liste",
+            "name": "campaign_list",
             "title": "Newsletter auflisten",
             "description": "Die letzten 20 Newsletter mit Nummer, Betreff, Zustand und Versandzahlen, neueste zuerst. \
                             Hilft, wenn die Nummer nicht bekannt ist.",
@@ -1566,51 +1877,48 @@ fn werkzeuge() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "name": {"type": "string", "description": "Neuer Name (höchstens 200 Zeichen)"},
                 "kennung": {"type": "string", "description": "Neue Kennung: Kleinbuchstaben, Ziffern, Bindestriche (höchstens 40)"},
-                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"}
+                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Neue Anmeldungen bestätigen per Klick in einer Mail. false: sie gelten sofort, ohne Mail; Abgemeldete bekommen weiterhin die Bestätigungs-Mail"},
+                "confirmation_code": {"type": "string", "description": "Code aus der Rückfrage, erst nach dem Ja der Person (nur beim Abschalten der Bestätigungs-Mail)"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }
     ]);
     for w in liste.as_array_mut().into_iter().flatten() {
-        w["inputSchema"]["properties"]["kunde"] = kunde.clone();
-        let name = w["name"].as_str().unwrap_or_default();
-        if name != "foto_uebernehmen"
-            && !name.starts_with("tag")
-            && name != "interessenten"
-            && !name.starts_with("optin")
-        {
-            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
-        }
+        w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
     }
     if let Some(l) = liste.as_array_mut() {
         for mut w in tags::werkzeuge().into_iter().chain(groups::tools()) {
-            w["inputSchema"]["properties"]["kunde"] = kunde.clone();
+            w["inputSchema"]["properties"]["newsletter"] = newsletter.clone();
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(overview::tool());
+        l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(convert::tools());
+        l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
-            "name": "customer_link_check",
+            "name": "newsletter_link_check",
             "title": "Adresse in E-Mails prüfen",
-            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Kunden laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Kunden customer_settings_save.",
+            "description": "Prüft, ob die Adresse, über die die Links in den Mails eines Newsletters laufen, gerade funktioniert. Die Adresse eines Formulars ändert optin_way_link_address, die des Newsletters newsletter_settings_save.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": {"type": "string", "description": "Name des Kunden (siehe kunden)"}
+                "newsletter": newsletter
             }},
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));
         l.push(json!({
-            "name": "kunden",
-            "title": "Kunden auflisten",
-            "description": "Für welche Kunden (Absender mit eigenen Empfängern und Newslettern) du arbeiten kannst.",
+            "name": "newsletters",
+            "title": "Newsletter auflisten",
+            "description": "Für welche Newsletter (Absender mit eigenen Empfängern, Mailserver und Anmeldeseite) du arbeiten kannst.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }));

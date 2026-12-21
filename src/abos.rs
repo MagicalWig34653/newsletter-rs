@@ -408,6 +408,8 @@ impl Store {
         person_spiegeln(&mut tx, id).await?;
         let mut c = contact_by_id(&mut *tx, id).await?;
         c.unsubscribe_token = abo_token(&mut tx, abo).await?;
+        // One click for the mailbox: tag requests that waited for this mail are confirmed with it.
+        crate::tags::confirm_open_requests(&mut tx, c.mandant_id, &c.email, now, ip).await?;
         tx.commit().await?;
         Ok((c, Some(newsletter)))
     }

@@ -26,6 +26,19 @@ impl Server {
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(message)?;
         let (blocks, text_manual) = self.store.campaign_blocks(id).await.map_err(message)?;
+        // A mail without blocks lists its places by name for draft_text_replace (also two equal passages).
+        let places = match (&blocks, c.body_html.as_deref()) {
+            (None, Some(html)) if !html.trim().is_empty() => Value::from(
+                crate::text_edit::named_places(html)
+                    .into_iter()
+                    .map(|p| {
+                        let kind = if p.link { "link" } else { "text" };
+                        json!({"place": p.name, kind: p.value})
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            _ => Value::Null,
+        };
         Ok((
             format!("Newsletter {id} „{}“.", c.subject),
             json!({
@@ -34,6 +47,7 @@ impl Server {
                 "text": c.body_text,
                 "html": c.body_html,
                 "blocks": blocks.and_then(|b| serde_json::from_str::<Value>(&b).ok()),
+                "places": places,
                 "text_manual": text_manual,
                 "status": c.status,
             }),
@@ -198,7 +212,7 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["id", "name"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),
         json!({"name": "template_list", "title": "Vorlagen auflisten",
-            "description": "Die Vorlagen des Kunden mit Namen, Betreff und Bausteinen.",
+            "description": "Die Vorlagen des Newsletters mit Namen, Betreff und Bausteinen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
         json!({"name": "template_rename", "title": "Vorlage umbenennen",

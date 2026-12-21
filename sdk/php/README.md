@@ -14,8 +14,12 @@ PHP ab 8.2 mit `curl`, `json` und `mbstring`; keine weiteren Abhängigkeiten.
 ## Einrichten
 
 1. In der Verwaltung unter „Einstellungen“ → „Adresse in E-Mails“ → Weg „Über Ihre Website (SDK)“ die
-   Schlüsseldatei erzeugen. Für `subscribe` und `preregister` zusätzlich unter „Einstellungen“ das
-   Turnstile-Geheimnis (geheimer Schlüssel des Turnstile-Widgets) eintragen.
+   Schlüsseldatei erzeugen. Turnstile gehört zum Formular: Site Key und Secret Key des Widgets tragen Sie unter
+   „Formulare“ am jeweiligen Formular ein (in Cloudflare unter Turnstile beim Widget). `submitForm` prüft mit dem
+   Secret Key des Formulars; `subscribe` und `preregister` tun das, wenn Sie als letzten Parameter `form` die
+   Kennung des Formulars übergeben, sonst mit dem früheren, für den ganzen Kunden gespeicherten Schlüssel.
+   Eine unbekannte oder fremde Kennung wird abgelehnt (kein stiller Rückfall). Wer das Geheimnis für diese beiden
+   Aufrufe ändern will, muss die Kennung des Formulars mitgeben und dessen Secret Key ändern.
 2. Denselben Schlüssel auf dem Server der Website in eine Datei **außerhalb** des Web-Verzeichnisses legen,
    nur für den Besitzer lesbar:
 
@@ -53,7 +57,7 @@ try {
     if ($e->ok && $e->immediate) {
         // „Vielen Dank, Ihre Anmeldung ist eingegangen.“ Es ist keine Bestätigung nötig (siehe unten).
     } elseif ($e->ok) {
-        // „Fast geschafft: Bitte bestätigen Sie die Anmeldung über den Link in der E-Mail.“
+        // „Danke! Bitte schauen Sie in Ihr Postfach.“
     } else {
         // $e->message dem Leser zeigen; $e->field nennt das Feld (email, consent, turnstile)
     }
@@ -63,7 +67,7 @@ try {
 }
 ```
 
-Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
+Hat der Newsletter mehrere Listen, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
 Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
 Newsletter-System ab (`RejectedException`, 404).
 
@@ -152,12 +156,12 @@ Alle Ausnahmen erben von `NewsletterException`.
 ## Protokoll
 
 `POST <Adresse>/api/website/subscribe` mit JSON
-`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"newsletter"`) und den Kopfzeilen
+`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"newsletter"` und `"form"`) und den Kopfzeilen
 `X-Newsletter-Time: <Unix-Sekunden>` und `X-Newsletter-Signature: v1=<hex>`, wobei `<hex>` HMAC-SHA256 mit dem
 Schlüssel über `"v1\n<Zeit>\n<Inhalt>"` ist.
 
 Vormerken: `POST <Adresse>/api/website/preregister` mit JSON `{"tag", "email", "consent",
-"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` und denselben
+"consent_version", "consent_text", "website", "source", "reader_ip", "turnstile"}` (dazu optional `"form"`) und denselben
 Kopfzeilen.
 
 Antworten: `{"result": "accepted", "immediate": …}`, bei Ablehnung `{"error": …, "field": …}`.

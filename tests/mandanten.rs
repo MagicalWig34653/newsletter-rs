@@ -780,7 +780,7 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     // Wer nicht alle Kunden verwaltet, darf das Konto nicht verbinden: keine Rückfrage, die eine Mail
     // ankündigt, sondern gleich die Meldung des Servers (sie nannte das Konto auch vorher erst nach dem „Ja“).
     assert_eq!(r.status.as_u16(), 409, "{}", r.body);
-    assert!(r.body.contains("anderen Kunden"), "{}", r.body);
+    assert!(r.body.contains("anderen Newsletter"), "{}", r.body);
     assert_eq!(e.mail.sent.lock().unwrap().len(), vorher, "keine Mail");
 }
 
@@ -999,8 +999,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         Some(&zwei),
         "/verwaltung/api/einstellungen",
         json!({"akzentfarbe": "#aa3300", "ueberschrift": "Vereinspost", "einleitung": "Einmal im Monat.",
-               "knopf": "Mitlesen", "thema": "Neues aus dem Verein",
-               "turnstile_secret": "geheim-verein"}),
+               "knopf": "Mitlesen", "thema": "Neues aus dem Verein"}),
     )
     .await
     .ok();
@@ -1008,10 +1007,7 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
     let v = r.ok();
     assert_eq!(v["kunde"]["akzentfarbe"], "#aa3300", "{v}");
     assert_eq!(v["kunde"]["website"], true);
-    assert!(
-        !r.body.contains(&schluessel) && !r.body.contains("geheim-verein"),
-        "Geheimnis in der Antwort"
-    );
+    assert!(!r.body.contains(&schluessel), "Geheimnis in der Antwort");
     let gespeichert: String =
         sqlx::query_scalar("SELECT website_schluessel FROM mandanten WHERE id = ?")
             .bind(m2)
@@ -1109,6 +1105,13 @@ async fn anmeldeseite_texte_farbe_und_website_schluessel_je_kunde() {
         .unwrap();
     assert_eq!(m_id, m2);
 
+    // The customer-wide Turnstile secret of the earlier setup (not editable any more; forms have their own).
+    sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = ?")
+        .bind(test_schluessel().verschluesseln("geheim-verein"))
+        .bind(m2)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     // Website-Server: der Schlüssel bestimmt den Kunden.
     let body =
         json!({"email": "web@example.test", "einwilligung": true, "leser_ip": "198.51.100.4",
@@ -1257,6 +1260,153 @@ async fn werkzeug(
 }
 
 #[tokio::test]
+async fn the_newsletter_has_one_name_whichever_way_it_is_changed() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let id = e.kunde(&chef, "Beispielverein").await;
+    let names = || async {
+        let unit: String = sqlx::query_scalar("SELECT name FROM mandanten WHERE id = ?")
+            .bind(id)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+        let (list_id, list): (u64, String) =
+            sqlx::query_as("SELECT id, name FROM newsletters WHERE mandant_id = ?")
+                .bind(id)
+                .fetch_one(e.st.pool())
+                .await
+                .unwrap();
+        (unit, list_id, list)
+    };
+    // Renamed by the operator: the one list inside follows.
+    e.post(
+        Some(&chef),
+        &format!("/verwaltung/api/mandanten/{id}"),
+        json!({"name": "Verein Nord"}),
+    )
+    .await
+    .ok();
+    let (unit, list_id, list) = names().await;
+    assert_eq!(
+        (unit.as_str(), list.as_str()),
+        ("Verein Nord", "Verein Nord")
+    );
+    // Renamed in the settings of the newsletter: the newsletter follows.
+    e.post(
+        Some(&chef.bei(id)),
+        &format!("/verwaltung/api/newsletter/{list_id}/name"),
+        json!({"name": "Verein Ost"}),
+    )
+    .await
+    .ok();
+    let (unit, _, list) = names().await;
+    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+    // A name another newsletter has changes nothing.
+    let r = e
+        .post(
+            Some(&chef.bei(id)),
+            &format!("/verwaltung/api/newsletter/{list_id}/name"),
+            json!({"name": "Standard"}),
+        )
+        .await;
+    assert!(!r.status.is_success(), "{}", r.body);
+    let (unit, _, list) = names().await;
+    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+}
+
+#[tokio::test]
+async fn assistant_says_newsletter_and_takes_the_old_names_for_one_version() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    let user = Some(chef.id);
+
+    // Nothing the assistant is offered speaks of customers: no tool, parameter or description.
+    let r = s
+        .handle_fuer(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, user)
+        .await
+        .unwrap();
+    for tool in r["result"]["tools"].as_array().unwrap() {
+        let text = tool.to_string().to_lowercase();
+        assert!(
+            !text.contains("kunde") && !text.contains("customer"),
+            "{text}"
+        );
+    }
+
+    let (f, t) = werkzeug(&s, user, "newsletters", json!({})).await;
+    assert!(
+        !f && t.contains("Standard") && t.contains("Beispielverein"),
+        "{t}"
+    );
+
+    // `newsletter` names the whole newsletter.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "entwurf_speichern",
+        json!({"newsletter": "Beispielverein", "betreff": "Vom Verein", "text": "Hallo"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let owner: u64 =
+        sqlx::query_scalar("SELECT mandant_id FROM campaigns WHERE subject = 'Vom Verein'")
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(owner, second);
+    for (tool, args, listed) in [
+        (
+            "campaign_list",
+            json!({"newsletter": "Beispielverein"}),
+            true,
+        ),
+        ("campaign_list", json!({"newsletter": "Standard"}), false),
+        // The previous names.
+        ("newsletter_liste", json!({"kunde": "Beispielverein"}), true),
+    ] {
+        let (f, t) = werkzeug(&s, user, tool, args.clone()).await;
+        assert!(
+            !f && t.contains("Vom Verein") == listed,
+            "{tool} {args}: {t}"
+        );
+    }
+    for (tool, args) in [
+        (
+            "newsletter_settings",
+            json!({"newsletter": "Beispielverein"}),
+        ),
+        ("customer_settings", json!({"customer": "Beispielverein"})),
+        ("kunden", json!({})),
+        (
+            "person_customers",
+            json!({"email": "chef@example.test", "action": "nichts"}),
+        ),
+    ] {
+        let (_, t) = werkzeug(&s, user, tool, args.clone()).await;
+        assert!(!t.contains("unbekanntes Werkzeug"), "{tool} {args}: {t}");
+    }
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "campaign_list",
+        json!({"newsletter": "Gibtsnicht"}),
+    )
+    .await;
+    assert!(f && t.contains("Beispielverein"), "{t}");
+}
+
+#[tokio::test]
 async fn assistent_arbeitet_je_kunde() {
     let e = env().await;
     let chef = e.chef().await;
@@ -1280,9 +1430,9 @@ async fn assistent_arbeitet_je_kunde() {
         .unwrap();
     let chef_id = Some(chef.id);
     // Mehrere Kunden: ohne Angabe fragt der Assistent nach.
-    let (f, t) = werkzeug(&s, chef_id, "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(&s, chef_id, "campaign_list", json!({})).await;
     assert!(f && t.contains("Beispielverein"), "{t}");
-    let (f, t) = werkzeug(&s, chef_id, "kunden", json!({})).await;
+    let (f, t) = werkzeug(&s, chef_id, "newsletters", json!({})).await;
     assert!(
         !f && t.contains("Standard") && t.contains("Beispielverein"),
         "{t}"
@@ -1295,18 +1445,12 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await;
     assert!(!f, "{t}");
-    let (_, t) = werkzeug(
-        &s,
-        chef_id,
-        "newsletter_liste",
-        json!({"kunde": "Standard"}),
-    )
-    .await;
+    let (_, t) = werkzeug(&s, chef_id, "campaign_list", json!({"kunde": "Standard"})).await;
     assert!(!t.contains("Vom Verein"), "{t}");
     let (_, t) = werkzeug(
         &s,
         chef_id,
-        "newsletter_liste",
+        "campaign_list",
         json!({"kunde": "beispielverein"}),
     )
     .await;
@@ -1359,12 +1503,12 @@ async fn assistent_arbeitet_je_kunde() {
     )
     .await
     .unwrap();
-    let (f, t) = werkzeug(&s, Some(uid), "newsletter_liste", json!({})).await;
+    let (f, t) = werkzeug(&s, Some(uid), "campaign_list", json!({})).await;
     assert!(!f && !t.contains("Vom Verein"), "{t}");
     let (f, t) = werkzeug(
         &s,
         Some(uid),
-        "newsletter_liste",
+        "campaign_list",
         json!({"kunde": "Beispielverein"}),
     )
     .await;
@@ -1452,10 +1596,25 @@ async fn schluesselwechsel_verschluesselt_alles_neu() {
         .execute(st.pool())
         .await
         .unwrap();
+    // The secret key of a form.
+    sqlx::query(
+        "INSERT INTO optin_ways (mandant_id, public_id, name, turnstile, turnstile_site_key, turnstile_secret)
+         VALUES (1, 'AAAAAAAAAAAAAAAAAAAAAA', 'Shop', 1, '0x4AAAA-beispiel', ?)",
+    )
+    .bind(alt.verschluesseln("form-turn-key"))
+    .execute(st.pool())
+    .await
+    .unwrap();
     let n = newsletter::mandanten::schluessel_wechseln(&st, &alt, &neu)
         .await
         .unwrap();
-    assert_eq!(n, 6);
+    assert_eq!(n, 7);
+    let form_secret: String =
+        sqlx::query_scalar("SELECT turnstile_secret FROM optin_ways WHERE name = 'Shop'")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(neu.entschluesseln(&form_secret).unwrap(), "form-turn-key");
     let (nw, nt): (String, String) = sqlx::query_as(
         "SELECT website_schluessel, turnstile_secret FROM newsletters WHERE mandant_id = 1",
     )
@@ -2320,7 +2479,7 @@ async fn a_changed_outgoing_server_pauses_approved_sends_until_they_are_resumed(
     };
     for (tool, args) in [
         ("bericht", json!({"id": v, "kunde": "Beispielverein"})),
-        ("newsletter_liste", json!({"kunde": "Beispielverein"})),
+        ("campaign_list", json!({"kunde": "Beispielverein"})),
     ] {
         let (failed, text) = werkzeug(&s, Some(chef.id), tool, args).await;
         assert!(!failed, "{tool}: {text}");
@@ -2696,4 +2855,266 @@ async fn newsletter_admins_check_servers_without_seeing_access_data() {
         assert!(text.contains(part), "{part} missing: {text}");
     }
     assert!(!text.contains("127.0.0.1"), "access data shown: {text}");
+}
+
+#[tokio::test]
+async fn the_operator_groups_newsletters_and_the_switcher_shows_the_groups() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let south = e.kunde(&chef, "Beispielverein Süd").await;
+    let north = e.kunde(&chef, "Beispielverein Nord").await;
+    let api = "/verwaltung/api";
+
+    // No group yet: every newsletter stands alone.
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert!(l["mandanten"][0]["group"].is_null(), "{l}");
+    assert_eq!(
+        e.get(Some(&chef), &format!("{api}/newsletter-groups"))
+            .await
+            .ok()["groups"],
+        json!([])
+    );
+
+    // Create a group; names are unique and never empty.
+    let g = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "Vereine"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    for name in ["vereine", "  "] {
+        let r = e
+            .post(
+                Some(&chef),
+                &format!("{api}/newsletter-groups"),
+                json!({"name": name}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    }
+    let r = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "vereine"}),
+        )
+        .await;
+    assert!(
+        r.json()["fehler"].as_str().unwrap().contains("Gruppe"),
+        "{}",
+        r.body
+    );
+
+    // Put two newsletters into it; the lists and the switcher name the group.
+    for id in [south, north] {
+        e.post(
+            Some(&chef),
+            &format!("{api}/mandanten/{id}/group"),
+            json!({"group": g}),
+        )
+        .await
+        .ok();
+    }
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(l["mandanten"][0]["group"], Value::Null, "{l}");
+    assert_eq!(l["mandanten"][1]["group"]["name"], "Vereine", "{l}");
+    let gl = e
+        .get(Some(&chef), &format!("{api}/newsletter-groups"))
+        .await
+        .ok();
+    assert_eq!(gl["groups"][0]["name"], "Vereine");
+    assert_eq!(gl["groups"][0]["newsletters"], 2, "{gl}");
+    let s = e.get(Some(&chef), &format!("{api}/sitzung")).await.ok();
+    assert_eq!(s["mandanten"][1]["group"], "Vereine", "{s}");
+    assert_eq!(s["mandanten"][0]["group"], Value::Null, "{s}");
+
+    // Rename: the newsletters keep their group.
+    e.post(
+        Some(&chef),
+        &format!("{api}/newsletter-groups/{g}"),
+        json!({"name": "Mitgliedsvereine"}),
+    )
+    .await
+    .ok();
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(l["mandanten"][2]["group"]["name"], "Mitgliedsvereine");
+
+    // Taking one out of the group leaves the other in.
+    e.post(
+        Some(&chef),
+        &format!("{api}/mandanten/{north}/group"),
+        json!({"group": null}),
+    )
+    .await
+    .ok();
+    let gl = e
+        .get(Some(&chef), &format!("{api}/newsletter-groups"))
+        .await
+        .ok();
+    assert_eq!(gl["groups"][0]["newsletters"], 1, "{gl}");
+
+    // Deleting a group never deletes a newsletter; the answer names who was in it.
+    let r = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups/{g}/delete"),
+            json!({}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["newsletters"], json!(["Beispielverein Süd"]), "{r}");
+    let l = e.get(Some(&chef), &format!("{api}/mandanten")).await.ok();
+    assert_eq!(
+        namen(&l, "mandanten", "name"),
+        ["Standard", "Beispielverein Süd", "Beispielverein Nord"]
+    );
+    assert!(l["mandanten"][1]["group"].is_null(), "{l}");
+    let log = e.get(Some(&chef), &format!("{api}/audit-log")).await.ok();
+    assert!(log.to_string().contains("newsletter_group.create"), "{log}");
+}
+
+#[tokio::test]
+async fn only_the_operator_manages_newsletter_groups() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let (id, _) = testgeraet::person(
+        &e.st,
+        &rp(PUBLIC),
+        "mia@example.test",
+        "Mia",
+        &["Verwaltung"],
+        Utc::now(),
+    )
+    .await;
+    let mia = e.sitzung(id).await;
+    let api = "/verwaltung/api";
+    let g = e
+        .post(
+            Some(&chef),
+            &format!("{api}/newsletter-groups"),
+            json!({"name": "Vereine"}),
+        )
+        .await
+        .ok()["id"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        e.get(Some(&mia), &format!("{api}/newsletter-groups"))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    for (uri, body) in [
+        (format!("{api}/newsletter-groups"), json!({"name": "Neu"})),
+        (
+            format!("{api}/newsletter-groups/{g}"),
+            json!({"name": "Neu"}),
+        ),
+        (format!("{api}/newsletter-groups/{g}/delete"), json!({})),
+        (format!("{api}/mandanten/1/group"), json!({"group": g})),
+    ] {
+        let r = e.post(Some(&mia), &uri, body).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{uri} {}", r.body);
+    }
+}
+
+#[tokio::test]
+async fn the_assistant_manages_newsletter_groups_and_asks_before_deleting() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    let user = Some(chef.id);
+
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_save",
+        json!({"name": "Vereine"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_assign",
+        json!({"newsletter": "Beispielverein", "group": "Vereine"}),
+    )
+    .await;
+    assert!(!f && t.contains("Vereine"), "{t}");
+    let (f, t) = werkzeug(&s, user, "newsletter_groups", json!({})).await;
+    assert!(
+        !f && t.contains("Vereine") && t.contains("Beispielverein"),
+        "{t}"
+    );
+    let in_group: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM mandanten WHERE id = ? AND newsletter_group_id IS NOT NULL",
+    )
+    .bind(second)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(in_group, 1);
+
+    // Rename through the same tool.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_save",
+        json!({"name": "Vereine", "new_name": "Mitgliedsvereine"}),
+    )
+    .await;
+    assert!(!f, "{t}");
+
+    // Deleting asks first and names the affected newsletters; the answer to the code deletes.
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_delete",
+        json!({"group": "Mitgliedsvereine"}),
+    )
+    .await;
+    assert!(
+        !f && t.contains("Beispielverein") && t.contains("Noch nichts geändert"),
+        "{t}"
+    );
+    let code = t
+        .split("confirmation_code ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    let still: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM newsletter_groups")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(still, 1, "nothing deleted before the yes");
+    let (f, t) = werkzeug(
+        &s,
+        user,
+        "newsletter_group_delete",
+        json!({"group": "Mitgliedsvereine", "confirmation_code": code}),
+    )
+    .await;
+    assert!(!f, "{t}");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 2, "the newsletters stay");
 }

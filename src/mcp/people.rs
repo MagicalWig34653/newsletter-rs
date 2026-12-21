@@ -1,5 +1,5 @@
 //! One person for the assistant: what the page per person shows and changes in the administration. Like the other
-//! person tools only for who manages all customers. Locally over stdio (no person) everything is allowed.
+//! person tools only for who manages all newsletters. Locally over stdio (no person) everything is allowed.
 
 use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
@@ -13,9 +13,9 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person",
             "title": "Show a person",
-            "description": "Everything about one person with access to the administration: state, customers and \
+            "description": "Everything about one person with access to the administration: state, newsletters and \
                             groups, sign-in, devices and the latest changes. Only for people who manage all \
-                            customers.",
+                            newsletters.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"}
             }, "required": ["email"]},
@@ -24,16 +24,16 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_edit",
             "title": "Edit a person",
-            "description": "Changes a person's name, sign-in address or the right to manage all customers, in every \
+            "description": "Changes a person's name, sign-in address or the right to manage all newsletters, in every \
                             state. A new address or that right needs confirmation_code: without it nothing changes, \
                             you get the code; show the user what will change and call again only after they agreed. \
-                            Who already signs in hears about a new address at the old one. Customers and groups: \
-                            person_customers. Only on explicit request.",
+                            Who already signs in hears about a new address at the old one. Newsletters and groups: \
+                            person_newsletters. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person now"},
                 "name": {"type": "string"},
                 "new_email": {"type": "string"},
-                "manages_all": {"type": "boolean", "description": "May manage all customers"},
+                "manages_all": {"type": "boolean", "description": "May manage all newsletters"},
                 "confirmation_code": {"type": "string"}
             }, "required": ["email"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -41,17 +41,17 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_create",
             "title": "Create a person",
-            "description": "Creates a person with access to a customer and, unless send_invitation is false, mails \
+            "description": "Creates a person with access to a newsletter and, unless send_invitation is false, mails \
                             them the invitation. Without the mail the link to pass on is only shown in the \
                             administration, on the person's page, never here. An address that already has an access \
-                            is added to the customer. Only on explicit request.",
+                            is added to the newsletter. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the new person"},
                 "name": {"type": "string"},
-                "customer": {"type": "string", "description": "Name of the customer"},
-                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the customer"},
+                "newsletter": {"type": "string", "description": "Name of the newsletter"},
+                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the newsletter"},
                 "send_invitation": {"type": "boolean", "description": "Mail the invitation (default true)"}
-            }, "required": ["email", "name", "customer", "groups"]},
+            }, "required": ["email", "name", "newsletter", "groups"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         }),
         json!({
@@ -60,7 +60,7 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Locks the access, signs the person out on all devices (sessions, remembered devices, \
                             assistants), mails the invitation again (send_setup_link, only while the access was never \
                             set up) or resets the access (reset_access: a link by mail; once used, the old password \
-                            and passkeys are gone). Unlock with person_customers. Only on explicit request.",
+                            and passkeys are gone). Unlock with person_newsletters. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person"},
                 "action": {"type": "string", "enum": ["lock", "sign_out_everywhere", "send_setup_link", "reset_access"]}
@@ -85,11 +85,11 @@ fn summary(p: &Page) -> String {
         .map(|k| format!("{} [{}]", k.name, k.selected.join(", ")))
         .collect();
     let mut out = format!(
-        "{} ({}), {state}{}\nKunden: {}",
+        "{} ({}), {state}{}\nNewsletter: {}",
         person.name,
         person.email,
         if person.manages_all {
-            ", verwaltet alle Kunden"
+            ", verwaltet alle Newsletter"
         } else {
             ""
         },
@@ -140,7 +140,7 @@ impl Server {
         }
         if let Some(on) = manages_all {
             changes.push(format!(
-                "Alle Kunden verwalten: {}",
+                "Alle Newsletter verwalten: {}",
                 if on { "ja" } else { "nein" }
             ));
         }
@@ -213,7 +213,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
         let name = text(a, "name")?.trim();
-        let wanted = text(a, "customer")?;
+        let wanted = text(a, "newsletter")?;
         let customers = crate::mandanten::liste(&self.store)
             .await
             .map_err(message)?;
@@ -231,7 +231,7 @@ impl Server {
                     .mailserver_standard(customer)
                     .await
                     .map_err(|e| e.to_string())?
-                    .ok_or("Für diesen Kunden ist kein Mailserver eingerichtet. Mit send_invitation: false geht es ohne E-Mail.")?,
+                    .ok_or("Für diesen Newsletter ist kein Mailserver eingerichtet. Mit send_invitation: false geht es ohne E-Mail.")?,
             )
         } else {
             None
@@ -285,7 +285,7 @@ impl Server {
         };
         Ok((
             answer,
-            json!({"email": email, "customer": customer_name, "known": known, "mail_sent": mail_sent}),
+            json!({"email": email, "newsletter": customer_name, "known": known, "mail_sent": mail_sent}),
         ))
     }
 

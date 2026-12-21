@@ -75,16 +75,25 @@ async fn env_opts(
     let turnstile_url = website
         .as_ref()
         .map_or_else(String::new, |z| z.turnstile_url.clone());
-    newsletter::mandanten::website_uebernehmen(
-        &st,
-        website
-            .as_ref()
-            .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str())),
-        &newsletter::schluessel::test_schluessel(),
-        Utc::now(),
-    )
-    .await
-    .unwrap();
+    if let Some(z) = &website {
+        newsletter::mandanten::angaben_setzen(
+            &st,
+            &newsletter::mandanten::Angaben {
+                website_schluessel: Some(z.schluessel.clone()),
+                ..Default::default()
+            },
+            &newsletter::schluessel::test_schluessel(),
+            None,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
+            .bind(newsletter::schluessel::test_schluessel().verschluesseln(&z.turnstile_secret))
+            .execute(st.pool())
+            .await
+            .unwrap();
+    }
     // Die Texte stehen seit der .env-Bereinigung in den Angaben des Kunden (Verwaltung), nicht in der Umgebung.
     let installation = Installation::neu(false, vec![], TrustedProxies::parse(proxies).unwrap());
     newsletter::mandanten::angaben_setzen(
@@ -1205,7 +1214,7 @@ fn mails_an(sent: &[newsletter::mailer::Mail], to: &str) -> usize {
 async fn f3_mailgrenze_je_empfaenger() {
     let e = env().await;
     let ziel = "f3-ziel@example.test";
-    for _ in 0..40 {
+    for _ in 0..20 {
         let r = e.post_json("/api/anmelden", form(ziel)).await;
         assert_eq!(r.status, StatusCode::OK);
         assert_eq!(r.json()["ergebnis"], "danke");
@@ -1269,9 +1278,9 @@ async fn f3_drossel_ipv6_je_64() {
     assert_eq!(r.status, StatusCode::OK, "anderes /64");
 }
 
-/// F3: Gesamtgrenze für Bestätigungs- und Link-Mails je Stunde (bei unveränderter Antwort).
+/// F3: the hourly budget of a customer for confirmation and link mails; beyond it the reader sees an error.
 #[tokio::test]
-async fn f3_gesamtgrenze_je_stunde() {
+async fn f3_hourly_limit_per_customer() {
     let e = env_full("", 1000, Texts::default(), 3).await;
     for i in 0..5 {
         let r = e
@@ -1280,7 +1289,7 @@ async fn f3_gesamtgrenze_je_stunde() {
                 form(&format!("f3-gesamt-{i}@example.test")),
             )
             .await;
-        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(r.status.as_u16(), if i < 3 { 200 } else { 429 });
     }
     assert_eq!(e.sent().await.len(), 3);
     e.advance(Duration::minutes(61));
@@ -1532,4 +1541,73 @@ async fn website_anmeldung_ist_ohne_schluessel_aus() {
         )
         .await;
     assert_eq!(r.status, 404, "{}", r.body);
+}
+
+// ---- Mail limits per source and per customer ----
+
+/// Signup through the trusted proxy, so that every reader has an own source address.
+async fn signup_from(e: &Env, ip: &str, email: &str, customer: &str) -> Resp {
+    let mut body = form(email);
+    body["kunde"] = json!(customer);
+    e.req(
+        "POST",
+        "/api/anmelden",
+        Some("application/json"),
+        &body.to_string(),
+        Some(ip),
+    )
+    .await
+}
+
+async fn second_customer(e: &Env) {
+    newsletter::mandanten::anlegen(&e.st, "Zweitkunde", None, e.now())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn one_address_cannot_fill_the_mail_limit_of_other_customers() {
+    let e = env_full("192.0.2.1", 1000, Texts::default(), 200).await;
+    second_customer(&e).await;
+    let mut refused = None;
+    for i in 0..200 {
+        let r = signup_from(&e, "203.0.113.9", &format!("bot{i}@example.test"), "").await;
+        if r.status != 200 {
+            refused = Some((i, r));
+            break;
+        }
+    }
+    let (accepted, r) = refused.expect("one source is limited");
+    assert!(accepted < 200, "one source must not use the whole limit");
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(r.json()["fehler"], "zuviele");
+
+    let r = signup_from(&e, "198.51.100.7", "reader@example.test", "zweitkunde").await;
+    assert_eq!(r.json()["ergebnis"], "danke", "{}", r.body);
+    let stored: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE email = ?")
+        .bind("reader@example.test")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 1);
+}
+
+#[tokio::test]
+async fn a_full_customer_limit_is_a_visible_error_and_spares_other_customers() {
+    let e = env_full("192.0.2.1", 1000, Texts::default(), 3).await;
+    second_customer(&e).await;
+    for i in 0..3 {
+        let ip = format!("203.0.113.{i}");
+        let r = signup_from(&e, &ip, &format!("a{i}@example.test"), "").await;
+        assert_eq!(r.status, 200, "{}", r.body);
+    }
+    let r = signup_from(&e, "198.51.100.7", "late@example.test", "").await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert_eq!(r.json()["fehler"], "zuviele");
+    assert_eq!(r.json()["retry"], "hour");
+    let r = signup_from(&e, "198.51.100.7", "other@example.test", "zweitkunde").await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    e.advance(Duration::hours(1));
+    let r = signup_from(&e, "198.51.100.7", "late@example.test", "").await;
+    assert_eq!(r.status, 200, "{}", r.body);
 }

@@ -151,7 +151,7 @@
         : 'Noch keines. Mit einem Passwort melden Sie sich auch ohne Passkey an.'}
     </p>
     {#if sperrtPasswort}
-      <div class="mb-3"><Meldung art="info">Sie haben Rechte über alle Kunden. Deshalb geht ein Passwort nur zusammen mit der zweiten Stufe: Schalten Sie diese zuerst ein.</Meldung></div>
+      <div class="mb-3"><Meldung art="info">Sie haben Rechte über alle Newsletter. Deshalb geht ein Passwort nur zusammen mit der zweiten Stufe: Schalten Sie diese zuerst ein.</Meldung></div>
     {/if}
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" disabled={sperrtPasswort} onclick={() => { passwortOffen = true; passwort = ''; passwortFehler = null; passwortMeldung = null; }}>

@@ -37,98 +37,20 @@ fn versand_settings(cfg: &Config) -> versand::Settings {
     }
 }
 
-/// Übernimmt `SMTP_*` aus der Umgebung einmalig als Standard-Mailserver (Konzept Mandanten, Abschnitt 4).
-async fn env_uebernehmen(
+/// What the program does once the schema is current: finish a key rotation (the old key is only set while one is
+/// running), then read the installation switches from the database.
+async fn finish_start(
     cfg: &Config,
     store: &Store,
     installation: &newsletter::installation::Installation,
 ) -> Result<(), Fehler> {
-    use newsletter::mailserver::Uebernahme;
-    // Zuerst der Schlüsselwechsel: alles Weitere liest und schreibt mit dem neuen Schlüssel.
-    if let Some(alt) = &cfg.schluessel_alt {
-        let n = newsletter::mandanten::schluessel_wechseln(store, alt, &cfg.schluessel).await?;
+    if let Some(old) = &cfg.schluessel_alt {
+        let n = newsletter::mandanten::schluessel_wechseln(store, old, &cfg.schluessel).await?;
         tracing::info!(
             "Schlüsselwechsel: {n} Geheimnisse neu verschlüsselt; NEWSLETTER_ENCRYPTION_KEY_OLD kann jetzt weg"
         );
     }
-    let website = cfg
-        .website
-        .as_ref()
-        .map(|z| (z.schluessel.as_str(), z.turnstile_secret.as_str()));
-    if newsletter::mandanten::website_uebernehmen(
-        store,
-        website,
-        &cfg.schluessel,
-        chrono::Utc::now(),
-    )
-    .await?
-    {
-        tracing::info!(
-            "Website-Anbindung aus der Umgebung übernommen; ab jetzt gilt die Verwaltung unter „Einstellungen“"
-        );
-    } else if cfg.website.is_some() {
-        tracing::info!(
-            "Website-Schlüssel aus der Umgebung gelten nicht mehr: geändert wird unter „Einstellungen“"
-        );
-    }
-    // Nach der Website-Übernahme: Newsletter 1 bekommt die Werte der Umgebung einmal (Konzept Mehrfach-Newsletter 8.3).
-    let env = newsletter::newsletter::EnvWerte {
-        ueberschrift: cfg.texts.heading.clone(),
-        einleitung: cfg.texts.intro.clone(),
-        knopf: cfg.texts.button.clone(),
-        thema: cfg.texts.topic.clone(),
-        akzentfarbe: cfg.accent_color.clone(),
-        einwilligung_version: cfg.consent_version.clone(),
-        rueckmeldung_an: cfg.report_to.clone(),
-        pruefadressen: cfg.test_addresses.clone(),
-    };
-    if newsletter::newsletter::env_uebernehmen(store, &env, chrono::Utc::now()).await? {
-        tracing::info!(
-            "Werte der Umgebung (Texte, Farbe, Adressen) übernommen; ab jetzt gelten die Einstellungen in der Verwaltung"
-        );
-    } else {
-        for k in &cfg.outdated_variables {
-            tracing::warn!(
-                "{k} is still set in the environment but no longer applies: it is now set in the admin UI"
-            );
-        }
-    }
-    let env_installation = newsletter::installation::EnvInstallation {
-        mcp_http: cfg.mcp_http,
-        foto_quellen: cfg.photo_sources.clone(),
-        proxys: cfg
-            .trusted_proxies
-            .0
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(", "),
-    };
-    if newsletter::installation::uebernehmen(store, &env_installation, chrono::Utc::now()).await? {
-        tracing::info!(
-            "Schalter der Installation (Assistenten-Zugang, Foto-Quellen, Proxys) übernommen; ab jetzt gelten sie in der Verwaltung"
-        );
-    }
     installation.neu_lesen(store).await?;
-    match newsletter::mailserver::env_uebernehmen(
-        store,
-        cfg.env_mailserver.as_ref(),
-        &cfg.schluessel,
-        chrono::Utc::now(),
-    )
-    .await?
-    {
-        Uebernahme::Angelegt(id) => tracing::info!(
-            "Mailserver aus der Umgebung übernommen (Nr. {id}); ab jetzt gilt die Verwaltung unter „Mailserver“"
-        ),
-        Uebernahme::Nichts => tracing::info!(
-            "Kein Mailserver in der Umgebung; bitte in der Verwaltung unter „Mailserver“ einen anlegen"
-        ),
-        Uebernahme::SchonErledigt(true) => tracing::warn!(
-            "SMTP_* steht noch in der Umgebung, gilt aber nicht mehr: Mailserver werden in der Verwaltung gepflegt"
-        ),
-        Uebernahme::SchonErledigt(false) => {}
-    }
     Ok(())
 }
 
@@ -162,6 +84,12 @@ async fn run() -> Result<(), Fehler> {
             .map_err(Into::into);
     }
     let cfg = Config::from_env()?;
+    #[cfg(feature = "e2e")]
+    if args.first().map(String::as_str) == Some("e2e-seed") {
+        return newsletter::e2e_seed::run(&cfg, &args[1..])
+            .await
+            .map_err(Into::into);
+    }
     if args.first().map(String::as_str) == Some("campaign") {
         return campaign(&cfg, &args[1..]).await;
     }
@@ -192,10 +120,10 @@ async fn run() -> Result<(), Fehler> {
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
     if store.schema_aktuell().await? {
-        env_uebernehmen(&cfg, &store, &installation).await?;
+        finish_start(&cfg, &store, &installation).await?;
     } else {
-        // Swarm: die Replik startet neben dem Migrationsjob. Die einmalige Übernahme aus der Umgebung
-        // (Mailserver, Website-Schlüssel) wird nachgeholt, sobald das Schema steht.
+        // Swarm: die Replik startet neben dem Migrationsjob. Der Schlüsselwechsel und das erste Lesen der
+        // Einstellungen werden nachgeholt, sobald das Schema steht.
         let (cfg, store, installation) = (cfg.clone(), store.clone(), installation.clone());
         tokio::spawn(async move {
             loop {
@@ -206,8 +134,8 @@ async fn run() -> Result<(), Fehler> {
                     Err(e) => tracing::warn!("Schema prüfen: {e}"),
                 }
             }
-            if let Err(e) = env_uebernehmen(&cfg, &store, &installation).await {
-                tracing::error!("Übernahme aus der Umgebung nach der Migration: {e}");
+            if let Err(e) = finish_start(&cfg, &store, &installation).await {
+                tracing::error!("Start nach der Migration: {e}");
             }
         });
     }
@@ -306,7 +234,7 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         newsletter::proxy::TrustedProxies::default(),
     );
     installation.interne_ziele_erlauben(cfg.mailserver_intern);
-    env_uebernehmen(cfg, &store, &installation).await?;
+    finish_start(cfg, &store, &installation).await?;
     let now = chrono::Utc::now();
     match args.first().map(String::as_str) {
         Some("create") => {
@@ -479,7 +407,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
-    env_uebernehmen(cfg, &store, &installation).await?;
+    finish_start(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
         store,
@@ -591,6 +519,7 @@ async fn import(args: &[String]) -> Result<(), Fehler> {
     for (art, pfad) in &dateien {
         let (daten, name) = datei(pfad)?;
         gelesen.push(import::lesen(*art, &name, &daten, tz)?);
+        import::check_row_total(&name, &gelesen)?;
     }
     let store = Store::connect(&database_url()?).await?;
     let mut bericht = import::importieren(&store, gelesen, &opt, chrono::Utc::now()).await?;

@@ -26,15 +26,16 @@
     system_url: string;
     website_key: boolean;
   };
-  type Step = 'create' | 'edit' | 'delete' | 'code' | 'test';
+  type Step = 'create' | 'edit' | 'delete' | 'code' | 'test' | 'publish';
   type Way = {
     id: number;
     name: string;
-    tag_id: number;
-    tag_name: string;
+    tag_id: number | null;
+    tag_name: string | null;
     integration: Integration;
     turnstile: boolean;
     turnstile_site_key: string | null;
+    turnstile_secret_set: boolean;
     confirmation_mail: boolean;
     snippet: string;
     install_instructions: string;
@@ -92,7 +93,11 @@
   let integration = $state<Integration>('domain');
   let confirmationMail = $state(true);
   let turnstile = $state(false);
+  // New forms go live for everyone at once; the test stays a voluntary step.
+  let publishNow = $state(true);
   let siteKey = $state('');
+  // Never filled from the server: empty means "keep the saved one".
+  let secretKey = $state('');
   let email = $state('');
   let addressMode = $state<AddressMode>('default');
   let linkHost = $state('');
@@ -106,11 +111,13 @@
     selected = way;
     step = next;
     name = way?.name ?? '';
-    tagId = way?.tag_id ?? tags[0]?.id ?? 0;
+    tagId = way ? (way.tag_id ?? 0) : 0;
     integration = way?.integration ?? 'domain';
     confirmationMail = way?.confirmation_mail ?? true;
     turnstile = way?.turnstile ?? false;
+    publishNow = true;
     siteKey = way?.turnstile_site_key ?? '';
+    secretKey = '';
     email = way?.test_email ?? '';
     addressMode = modeOf(way);
     linkHost = way?.link_host ?? '';
@@ -165,7 +172,7 @@
     else if (operation === 'test' && updated?.status === 'test') show(updated, 'test');
     else {
       open = false;
-      if (updated?.status === 'published' && operation === 'test') notice = `„${updated.name}“ ist für alle frei.`;
+      if (updated?.status === 'published' && (operation === 'test' || operation === 'publish')) notice = `„${updated.name}“ ist für alle frei.`;
     }
   }
 
@@ -188,9 +195,12 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    const configureTurnstile = confirmationMail || integration === 'php';
     const payload = {
-      name: name.trim(), tag_id: tagId, integration, confirmation_mail: confirmationMail,
-      turnstile, turnstile_site_key: siteKey.trim() || null,
+      name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
+      turnstile: configureTurnstile && turnstile, turnstile_site_key: siteKey.trim() || null,
+      turnstile_secret_key: configureTurnstile ? secretKey.trim() || null : null,
+      ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
     if (step === 'create') {
@@ -248,12 +258,12 @@
 
   const addressHints: Record<AddressMode, string> = {
     default: 'Der Link in der Bestätigungs-Mail führt zur Adresse, die Sie in den Einstellungen gewählt haben. Abmeldelinks laufen immer über diese Adresse.',
-    subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Kunden.',
-    website: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine Seite Ihrer Website. Abmeldelinks laufen weiter über den Standard des Kunden.',
+    subdomain: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine eigene Adresse. Abmeldelinks laufen weiter über den Standard des Newsletters.',
+    website: 'Nur der Link in der Bestätigungs-Mail dieses Formulars führt auf eine Seite Ihrer Website. Abmeldelinks laufen weiter über den Standard des Newsletters.',
   };
 </script>
 
-<PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein und testen Sie den Eintrag, bevor Sie sie freischalten.">
+<PageHeader title="Formulare" description="Richten Sie Formulare für Ihre Website ein. Sie können den Eintrag vor dem Freischalten testen, nötig ist das nicht.">
   {#snippet actions()}
     {#if canEdit && ways?.length}
       <Button onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
@@ -271,11 +281,9 @@
   {:else if ways.length === 0}
     <div class="content-enter rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <p class="m-0 font-medium text-foreground">Noch keine Formulare.</p>
-      {#if canEdit && tags.length}
+      {#if canEdit}
         <p class="mt-1 mb-0">Legen Sie eines an, zum Beispiel „Shop-Eröffnung“. Danach bekommen Sie den Code für Ihre Website.</p>
         <Button class="mt-3" onclick={() => show(null, 'create')}><Plus size={16} aria-hidden="true" />Neues Formular</Button>
-      {:else if canEdit}
-        <p class="mt-1 mb-0">Jedes Formular setzt einen Tag. Legen Sie zuerst unter <a class="underline underline-offset-2" href={href('/tags')}>Tags</a> einen an.</p>
       {/if}
     </div>
   {:else}
@@ -288,20 +296,21 @@
               <span class="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">{way.status === 'test' ? 'Test' : 'Für alle frei'}</span>
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
-              {integrationLabel(way.integration)} · Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>
+              {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/empfaenger?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
               · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
             {#if way.status === 'test' && canEdit}
               <Button class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Einbau und Test für „${way.name}“`} onclick={() => show(way, way.test_email ? 'test' : 'code')}>Einbau und Test</Button>
+              <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ freischalten`} onclick={() => show(way, 'publish')}>Freischalten</Button>
             {:else}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`Code für „${way.name}“ anzeigen`} onclick={() => show(way, 'code')}>Code anzeigen</Button>
             {/if}
             {#if canEdit}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
             {/if}
-            <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Kunden zuweisen`} ondone={load} />
+            <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} ondone={load} />
           </div>
         </li>
       {/each}
@@ -328,7 +337,7 @@
     {:else if step === 'test' && selected}
       <Dialog.Header>
         <Dialog.Title>Test für „{selected.name}“</Dialog.Title>
-        <Dialog.Description>Bis zur Freischaltung nimmt das Formular nur die Testadresse an. Beim Test wird der Tag wie im späteren Betrieb gesetzt.</Dialog.Description>
+        <Dialog.Description>Bis zur Freischaltung nimmt das Formular nur die Testadresse an. Der Test läuft wie im späteren Betrieb.</Dialog.Description>
       </Dialog.Header>
       {#if selected.tested}
         <p class="text-sm" role="status">Der Testeintrag war erfolgreich. Nach dem Freischalten können sich alle auf Ihrer Website eintragen.</p>
@@ -337,7 +346,7 @@
           event.preventDefault();
           void submit(`ways/${selected!.id}/test`, { email: email.trim() });
         }}>
-          <Field id="form-test-email" label="Testadresse" hint="Nutzen Sie eine eigene Adresse, mit der Sie sich für diesen Tag noch nicht eingetragen haben." error={fieldErrors.email}>
+          <Field id="form-test-email" label="Testadresse" hint="Nutzen Sie eine eigene Adresse, mit der Sie sich {selected.tag_id ? 'für diesen Tag' : 'für den Newsletter'} noch nicht eingetragen haben." error={fieldErrors.email}>
             <Input id="form-test-email" type="email" required maxlength={254} bind:value={email} aria-invalid={fieldErrors.email ? 'true' : undefined} aria-describedby={fieldErrors.email ? 'form-test-email-hinweis form-test-email-fehler' : 'form-test-email-hinweis'} />
           </Field>
           {#if !selected.test_email || email.trim().toLowerCase() !== selected.test_email}
@@ -357,10 +366,22 @@
           <Button disabled={busy} onclick={checkTest}>{busy ? 'Wird geprüft …' : 'Test prüfen'}</Button>
         {/if}
       </Dialog.Footer>
+    {:else if step === 'publish' && selected}
+      <Dialog.Header>
+        <Dialog.Title>„{selected.name}“ freischalten?</Dialog.Title>
+        <Dialog.Description>
+          {selected.tested ? 'Der Testeintrag war erfolgreich. ' : 'Ohne Test freischalten? '}Eintragungen gehen sofort an alle. Wo der Code eingebaut ist, kann sich danach jeder eintragen.
+        </Dialog.Description>
+      </Dialog.Header>
+      {#if dialogError}<Alert>{dialogError}</Alert>{/if}
+      <Dialog.Footer>
+        <Button variant="outline" disabled={busy} onclick={() => show(selected, selected!.test_email ? 'test' : 'code')}>{selected.tested ? 'Zurück' : 'Erst testen'}</Button>
+        <Button disabled={busy} onclick={() => submit(`ways/${selected!.id}/publish`)}>{busy ? 'Wird freigeschaltet …' : 'Freischalten'}</Button>
+      </Dialog.Footer>
     {:else if step === 'delete' && selected}
       <Dialog.Header>
         <Dialog.Title>Formular „{selected.name}“ löschen?</Dialog.Title>
-        <Dialog.Description>Wo der Code eingebaut ist, kann sich danach niemand mehr eintragen. Der Tag „{selected.tag_name}“ und alle Einträge bleiben.</Dialog.Description>
+        <Dialog.Description>Wo der Code eingebaut ist, kann sich danach niemand mehr eintragen. {selected.tag_id ? `Der Tag „${selected.tag_name}“ und alle Einträge bleiben.` : 'Alle Einträge bleiben.'}</Dialog.Description>
       </Dialog.Header>
       {#if dialogError}<Alert>{dialogError}</Alert>{/if}
       <Dialog.Footer>
@@ -379,7 +400,7 @@
         {#if canSetAddress && confirmationMail}
           <Field id="form-address" label="Adresse für Bestätigungen" hint={addressMode === 'default' && defaultAddress ? `Zurzeit: ${defaultAddress}. ${addressHints.default}` : addressHints[addressMode]} error={fieldErrors.link_address}>
             <select id="form-address" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={addressMode} aria-describedby={fieldErrors.link_address ? 'form-address-hinweis form-address-fehler' : 'form-address-hinweis'}>
-              <option value="default">Standard des Kunden{defaultAddress ? ` (${defaultAddress})` : ''}</option>
+              <option value="default">Standard des Newsletters{defaultAddress ? ` (${defaultAddress})` : ''}</option>
               <option value="subdomain">Eigene Domain (DNS)</option>
               <option value="website">Über Ihre Website (SDK)</option>
             </select>
@@ -402,8 +423,9 @@
             </select>
           </Field>
         {/if}
-        <Field id="form-tag" label="Tag" hint="Diesen Tag bekommt, wer sich einträgt." error={fieldErrors.tag_id}>
+        <Field id="form-tag" label="Tag" hint={tagId ? 'Diesen Tag bekommt, wer sich einträgt.' : 'Wer sich einträgt, wird zum Newsletter angemeldet und bekommt keinen Tag.'} error={fieldErrors.tag_id}>
           <select id="form-tag" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={tagId} aria-describedby={fieldErrors.tag_id ? 'form-tag-hinweis form-tag-fehler' : 'form-tag-hinweis'}>
+            <option value={0}>Kein Tag – nur zum Newsletter anmelden</option>
             {#each tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
           </select>
         </Field>
@@ -411,32 +433,67 @@
           id="form-mail"
           bind:enabled={confirmationMail}
           enabledHint="Die Person bestätigt den Eintrag über einen Link in der Mail."
-          disabledHint="Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail."
+          disabledHint={tagId ? 'Die Person wird sofort eingetragen. Wer sich früher für diesen Tag ausgetragen hat, bestätigt den neuen Eintrag weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
-        <div class="flex flex-col gap-1.5">
-          <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
-            <span class="flex items-center gap-2">
-              <Switch.Root
-                id="form-turnstile"
-                bind:checked={turnstile}
-                aria-labelledby="form-turnstile-label"
-                aria-describedby="form-turnstile-hint"
-                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
-              >
-                <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
-              </Switch.Root>
-              <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
-            </span>
+        {#if !confirmationMail}
+          <Alert art="warnung">
+            Ohne Bestätigungs-Mail braucht das Formular eine bestandene Sicherheitsprüfung.
+            Aktivieren Sie in den Einstellungen den Schutz für „Formulare auf Ihrer Website“
+            und übernehmen Sie den neuen Code in Ihre Website.
+            {#if integration === 'php'}Wenn Sie Cloudflare Turnstile für dieses Formular verwenden, kann es die Prüfung übernehmen.{/if}
+          </Alert>
+        {/if}
+        {#if confirmationMail || integration === 'php'}
+          <div class="flex flex-col gap-1.5">
+            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
+              <span class="flex items-center gap-2">
+                <Switch.Root
+                  id="form-turnstile"
+                  bind:checked={turnstile}
+                  aria-labelledby="form-turnstile-label"
+                  aria-describedby="form-turnstile-hint"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                >
+                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
+                </Switch.Root>
+                <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
+              </span>
+            </div>
+            <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
+              {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Cloudflare Turnstile ist für dieses Formular ausgeschaltet.'}
+            </p>
           </div>
-          <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
-            {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Das Geheimnis dazu steht in den Einstellungen.' : 'Ein verstecktes Feld hält einfache Programme vom Eintragen ab.'}
-          </p>
-        </div>
-        {#if turnstile}
-          <Field id="form-site-key" label="Websiteschlüssel von Turnstile" hint="Steht in Cloudflare unter Turnstile bei Ihrer Website." error={fieldErrors.turnstile_site_key}>
-            <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
-          </Field>
+          {#if turnstile}
+            <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
+              <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
+            </Field>
+            <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
+              <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
+            </Field>
+          {/if}
+        {/if}
+        {#if step === 'create'}
+          <div class="flex flex-col gap-1.5">
+            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span id="form-publish-label" class="text-sm font-medium">Sofort für alle freischalten</span>
+              <span class="flex items-center gap-2">
+                <Switch.Root
+                  id="form-publish"
+                  bind:checked={publishNow}
+                  aria-labelledby="form-publish-label"
+                  aria-describedby="form-publish-hint"
+                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                >
+                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
+                </Switch.Root>
+                <span class="w-8 text-sm" aria-hidden="true">{publishNow ? 'An' : 'Aus'}</span>
+              </span>
+            </div>
+            <p id="form-publish-hint" class="m-0 text-xs text-muted-foreground">
+              {publishNow ? 'Eintragungen gehen sofort an alle. Einen Test brauchen Sie nicht.' : 'Das Formular nimmt zuerst nur eine Testadresse an. Frei schalten können Sie es später, mit oder ohne Test.'}
+            </p>
+          </div>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}
         <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
@@ -445,7 +502,7 @@
           {/if}
           <div class="flex flex-col-reverse gap-2 sm:flex-row">
             <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
-            <Button type="submit" disabled={busy || !name.trim() || !tagId}>{busy ? 'Wird gespeichert …' : step === 'create' ? 'Anlegen' : 'Speichern'}</Button>
+            <Button type="submit" disabled={busy || !name.trim()}>{busy ? 'Wird gespeichert …' : step === 'create' ? 'Anlegen' : 'Speichern'}</Button>
           </div>
         </Dialog.Footer>
       </form>

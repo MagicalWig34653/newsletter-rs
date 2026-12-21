@@ -26,6 +26,8 @@ pub enum Kind {
     Welcome,
     /// "Neuer Abmelde-Link": the mail a reader asks for on the unsubscribe page.
     UnsubscribeLink,
+    /// "Schon angemeldet": a confirmed subscriber enters a form again, maybe with a new tag.
+    AlreadySubscribed,
     /// Page after signing up: please confirm in the mail.
     PagePending,
     /// Page after the confirmation link.
@@ -38,10 +40,11 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
+        Kind::AlreadySubscribed,
         Kind::PagePending,
         Kind::PageConfirmed,
         Kind::PageUnsubscribed,
@@ -53,6 +56,7 @@ impl Kind {
             Kind::Confirm => "confirm",
             Kind::Welcome => "welcome",
             Kind::UnsubscribeLink => "unsubscribe_link",
+            Kind::AlreadySubscribed => "already_subscribed",
             Kind::PagePending => "page_pending",
             Kind::PageConfirmed => "page_confirmed",
             Kind::PageUnsubscribed => "page_unsubscribed",
@@ -70,6 +74,7 @@ impl Kind {
             Kind::Confirm => "Bestätigungs-Mail",
             Kind::Welcome => "Willkommens-Mail",
             Kind::UnsubscribeLink => "Neuer Abmelde-Link",
+            Kind::AlreadySubscribed => "Schon angemeldet",
             Kind::PagePending => "Bitte bestätigen",
             Kind::PageConfirmed => "Anmeldung bestätigt",
             Kind::PageUnsubscribed => "Abgemeldet",
@@ -92,7 +97,7 @@ impl Kind {
     pub fn section(self) -> &'static str {
         match self {
             Kind::Confirm | Kind::Welcome => "signup",
-            Kind::UnsubscribeLink => "system",
+            Kind::UnsubscribeLink | Kind::AlreadySubscribed => "system",
             _ => "pages",
         }
     }
@@ -163,6 +168,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::Confirm => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, CONFIRM_LINK],
         Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::UnsubscribeLink => vec![CUSTOMER, NEWSLETTER, UNSUBSCRIBE_LINK],
+        Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PagePending => vec![CUSTOMER, NEWSLETTER, VALID_DAYS],
         Kind::PageConfirmed => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PageUnsubscribed => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
@@ -178,6 +184,7 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
         Kind::UnsubscribeLink => {
             "Abmeldelink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß"
         }
+        Kind::AlreadySubscribed => "Abmeldelink, Impressum und Datenschutz im Fuß",
         Kind::PageUnsubscribed => {
             "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
              abmelden“, Links zu Impressum und Datenschutz"
@@ -196,7 +203,7 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
     let known = placeholders(kind);
     let allowed = known.iter().map(|p| p.label).collect::<Vec<_>>().join(", ");
     let (title, where_) = if kind.is_page() {
-        ("Die Überschrift", "Seite")
+        ("Der Titel", "Seite")
     } else {
         ("Der Betreff", "Mail")
     };
@@ -396,6 +403,32 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
             Template {
                 subject: "Vom Newsletter abmelden".into(),
                 text: text.into(),
+                html: None,
+                blocks: None,
+            }
+        }
+        Kind::AlreadySubscribed => {
+            // `{{topic}}` is the display name of the tag the person has just been added to.
+            let extra = if has_topic {
+                " und erhalten jetzt zusätzlich Informationen zu {{topic}}"
+            } else {
+                ""
+            };
+            let what = if several {
+                "für „{{newsletter}}“"
+            } else {
+                "für unseren Newsletter"
+            };
+            Template {
+                subject: "Sie sind bereits angemeldet".into(),
+                text: format!(
+                    "Guten Tag,\n\n\
+                     Sie sind bereits angemeldet{extra}. Sie müssen nichts weiter tun.\n\n\
+                     Ihre Adresse ist {what} eingetragen. Wenn Sie sich nicht selbst eingetragen haben, können Sie \
+                     diese E-Mail ignorieren.\n\n\
+                     Freundliche Grüße\n\
+                     Ihr Team von {{{{customer}}}}"
+                ),
                 html: None,
                 blocks: None,
             }
@@ -601,8 +634,8 @@ impl Footer {
             .collect::<Vec<_>>()
             .join(" · ");
         format!(
-            "<hr style=\"border:none;border-top:1px solid #cccccc;margin:32px 0 16px\">\
-             <p style=\"font-size:13px;color:#666666\">{} {links}</p>",
+            "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
+             <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} {links}</p>",
             html_escape(&self.reason)
         )
     }
@@ -1189,6 +1222,42 @@ fn welcome_footer(
     }
 }
 
+/// The info mail to a confirmed subscriber who entered a form again; `tag` is the display name when the form
+/// brought a new one.
+pub async fn already_subscribed(
+    store: &Store,
+    customer: &Mandant,
+    n: &Newsletter,
+    sender: &str,
+    tag: Option<&str>,
+    contact: &crate::store::Contact,
+    public_url: &str,
+) -> Mail {
+    let several = n.liste().is_some();
+    let t = store
+        .signup_mail_live(n.id, Kind::AlreadySubscribed, || {
+            default_template(Kind::AlreadySubscribed, several, tag.is_some())
+        })
+        .await
+        .unwrap_or_else(|| default_template(Kind::AlreadySubscribed, several, tag.is_some()));
+    let (link, headers) = crate::links::unsubscribe(
+        public_url,
+        contact.unsubscribe_token.as_deref().unwrap_or_default(),
+    );
+    let values = Values {
+        customer: sender.into(),
+        newsletter: newsletter_name(n),
+        topic: tag.unwrap_or_default().into(),
+        ..Values::default()
+    };
+    render(
+        &t,
+        &values,
+        &welcome_footer(customer, sender, n.liste(), link, headers),
+        &contact.email,
+    )
+}
+
 /// The confirmation mail of an entry for a tag, always the standard text; `links` are (confirm, "Austragen").
 pub fn tag_confirm(
     customer: &Mandant,
@@ -1389,6 +1458,9 @@ pub fn sample(
         Kind::Confirm => confirm_footer(customer, sender, None),
         Kind::Welcome => welcome_footer(customer, sender, newsletter.liste(), test, vec![]),
         Kind::UnsubscribeLink => unsubscribe_link_footer(customer, sender),
+        Kind::AlreadySubscribed => {
+            welcome_footer(customer, sender, newsletter.liste(), test, vec![])
+        }
         // Pages bring their frame in the reader app; they have no mail footer.
         _ => Footer::default(),
     };

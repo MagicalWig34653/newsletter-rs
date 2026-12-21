@@ -61,6 +61,12 @@ const alle = async (f) => { for (const m of modi) for (const g of Object.keys(ge
 const vorschauTab = async (p) => {
   const k = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await k.isVisible()) await k.click();
+  // In a draft the mail editor shows the preview under „Vorschau“ (phone) or beside the HTML (computer).
+  const art = p.getByRole('group', { name: 'Art' });
+  for (const name of ['Vorschau', 'HTML']) {
+    const b = art.getByRole('button', { name, exact: true });
+    if (await b.isVisible()) return b.click();
+  }
 };
 const VOR = '[aria-labelledby=vorschau-titel]';
 const UMSCHALTER = '[aria-label=Ansicht]';

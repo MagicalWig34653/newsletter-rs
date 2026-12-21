@@ -53,11 +53,11 @@ if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
-# Schlüssel der Mailserver-Passwörter: fehlt beim Update vom Stand ohne Mailserver-Verwaltung; einmal erzeugen.
+# Schlüssel der Mailserver-Passwörter: fehlt die Zeile in der .env, wird er einmal erzeugt.
 # Nie ersetzen: ein neuer Schlüssel macht die gespeicherten Passwörter unlesbar.
 schluessel_sicherstellen() {
   ! grep -q '^NEWSLETTER_ENCRYPTION_KEY=.' "$ENV_FILE" || return 0
-  step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE (Update vom alten Stand): wird einmal erzeugt"
+  step "NEWSLETTER_ENCRYPTION_KEY fehlt in $ENV_FILE: wird einmal erzeugt"
   if [ "$DRY" = 1 ]; then trocken "Schlüssel erzeugen und eintragen"; return 0; fi
   local wert; wert="$(neuer_schluessel)"
   set_env NEWSLETTER_ENCRYPTION_KEY "$wert"

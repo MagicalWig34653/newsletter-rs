@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images draft-editor-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images
+.PHONY: protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -52,6 +52,16 @@ customer-domain-images: frontend
 assign-images: frontend
 	E2E_NUR_ASSIGN=1 ASSIGN_IMAGES=$(CURDIR)/docs/bilder/assign scripts/e2e.sh
 
+# The overview with its charts: all states (390 px and desktop, light and dark) to docs/bilder/overview/, also a
+# browser test.
+overview-images: frontend
+	E2E_ONLY_OVERVIEW=1 OVERVIEW_IMAGES=$(CURDIR)/docs/bilder/overview scripts/e2e.sh
+
+# Newsletter groups: all states (390 px and desktop, light and dark) to docs/bilder/newsletter-groups/, also a
+# browser test.
+newsletter-group-images: frontend
+	E2E_ONLY_GROUPS=1 GROUP_IMAGES=$(CURDIR)/docs/bilder/newsletter-groups scripts/e2e.sh
+
 # Signup protection (card C613767C): settings, signup page and statistics, light/dark, desktop/phone, to
 # docs/bilder/signup-protection/, also a browser test.
 protection-images: frontend
@@ -74,6 +84,10 @@ audit-log-images: frontend
 draft-selection-images: frontend
 	E2E_ONLY_SELECTION=1 SELECTION_IMAGES=$(CURDIR)/docs/bilder/draft-selection scripts/e2e.sh
 
+# "Text ändern": every state (390 px and desktop, light and dark) to docs/bilder/text-edit/, also a browser test.
+text-edit-images: frontend
+	E2E_ONLY_TEXT_EDIT=1 TEXT_EDIT_IMAGES=$(CURDIR)/docs/bilder/text-edit scripts/e2e.sh
+
 # Templates: save a draft, list, rename, new draft from a template, delete, all states (390 px and desktop, light and
 # dark) in docs/bilder/templates/, also a browser test (not committed: attach to the card).
 template-images: frontend
@@ -84,9 +98,22 @@ template-images: frontend
 contact-delete-images: frontend
 	E2E_ONLY_CONTACT_DELETE=1 CONTACT_DELETE_IMAGES=$(CURDIR)/target/contact-delete-images scripts/e2e.sh
 
+# Mail editor (blocks, image from „Medien“, HTML): all states, 390 px and desktop, light and dark
+# (docs/bilder/mail-editor/, WebP: several pictures are over 200 KB as PNG; needs cwebp), also a browser test.
+mail-editor-images: frontend
+	E2E_ONLY_MAIL_EDITOR=1 MAIL_EDITOR_IMAGES=$(CURDIR)/target/mail-editor-images scripts/e2e.sh
+	mkdir -p docs/bilder/mail-editor
+	for f in target/mail-editor-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/mail-editor/$$(basename "$$f" .png).webp"; done
 # Page „Medien“: all states (390 px and desktop, light and dark) to docs/bilder/media/, also a browser test.
 media-images: frontend
 	E2E_ONLY_MEDIA=1 MEDIA_IMAGES=$(CURDIR)/docs/bilder/media scripts/e2e.sh
+
+# Pasted mail into blocks: comparison and states, light and dark, computer and phone (docs/bilder/convert/, WebP),
+# also a browser test.
+convert-images: frontend
+	E2E_ONLY_CONVERT=1 CONVERT_IMAGES=$(CURDIR)/target/convert-images scripts/e2e.sh
+	mkdir -p docs/bilder/convert
+	for f in target/convert-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/convert/$$(basename "$$f" .png).webp"; done
 
 # Mail servers (one default, another one per newsletter): all states (390 px and desktop, light and dark) to
 # docs/bilder/mail-servers/, also a browser test.
@@ -134,7 +161,7 @@ bilder-mailserver: frontend
 konzept-pdf:
 	scripts/konzept-pdf.sh
 
-# Update und Rückweg einer Installation vom Stand vor der Mailserver-Verwaltung (Compose und Wegwerf-Swarm).
+# Update und Rückweg einer Installation vom ältesten unterstützten Stand v0.12.0 (Compose und Wegwerf-Swarm).
 update-probe:
 	docker build -t newsletter-rs-update:neu .
 	scripts/update-probe.sh compose

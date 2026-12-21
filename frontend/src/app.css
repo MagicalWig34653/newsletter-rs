@@ -195,6 +195,18 @@ input[aria-invalid='true']:not(:focus-visible) {
   height: auto;
   border-radius: 6px;
 }
+/* „Zwei Spalten“: image and text side by side, one below the other on a narrow screen. */
+.reader-page .page-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+@media (max-width: 30rem) {
+  .reader-page .page-columns {
+    grid-template-columns: 1fr;
+  }
+}
 .reader-page .page-nobreak {
   white-space: nowrap;
 }

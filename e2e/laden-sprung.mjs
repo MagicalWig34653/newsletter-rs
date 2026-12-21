@@ -20,8 +20,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   {
@@ -34,8 +34,8 @@ export const ansichten = ({ versandNr }) => [
     anker: () => [
       ['Kopf', KOPF, KOPF],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   },
   ...[
@@ -43,7 +43,7 @@ export const ansichten = ({ versandNr }) => [
     ['zwei Warnungen', [WARNUNG_UNZUSTELLBAR, WARNUNG_WARTET]],
   ].map(([titel, warnungen]) => ({
     // Warnungen sind im laufenden Betrieb der Normalfall (schon ein unzustellbarer Empfänger löst eine aus). Der Platzhalter
-    // weiß vorher nichts davon: Sie dürfen deshalb nichts verschieben, was schon da ist (sie stehen unter dem Inhalt).
+    // weiß vorher nichts davon: Sie stehen als eine Zeile oben, die es auch im Platzhalter schon gibt („Keine Hinweise“): nichts verschiebt sich.
     name: `Übersicht mit ${titel}`,
     pfad: '',
     api: /\/verwaltung\/api\/uebersicht(\?|$)/,
@@ -54,8 +54,8 @@ export const ansichten = ({ versandNr }) => [
       ['Überschrift „Auf einen Blick“', `${P} h2:text-is("Auf einen Blick")`, 'main h2:text-is("Auf einen Blick")'],
       ['Kacheln', `${P} .grid >> nth=0`, 'main .grid >> nth=0'],
       ['Überschrift „Letzter Versand“', `${P} h2:text-is("Letzter Versand")`, 'main h2:text-is("Letzter Versand")'],
-      ['Karte „Letzter Versand“', `${P} h2:text-is("Letzter Versand") + div`, 'main h2:text-is("Letzter Versand") + div'],
-      ['Zeile „Heute versendet“', `${P} p.mt-4`, 'main p.mt-4'],
+      ['Karte „Letzter Versand“', `${P} [data-testid="last-send"]`, 'main [data-testid="last-send"]'],
+      ['Zeile „Heute versendet“', `${P} [data-testid="today-line"]`, 'main [data-testid="today-line"]'],
     ],
   })),
   {
@@ -101,7 +101,7 @@ export const ansichten = ({ versandNr }) => [
     anker: (breit) => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} section[aria-labelledby="absender"]`, 'main section[aria-labelledby="absender"]'],
-      ...['Kunde', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
+      ...['Newsletter', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
       breit
         ? ['Karte 2', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]']
         : ['Karte 2 (darunter)', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],
@@ -158,9 +158,10 @@ export const ansichten = ({ versandNr }) => [
       pfad: `/drafts/${versandNr}`,
       api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
-      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Inhalt | Vorschau“: erst dorthin wechseln.
+      // Im Editor steht die Vorschau unter „Vorschau“ (unter 1280 px) bzw. neben dem HTML (ab 1280 px).
       oeffnen: async (p) => {
-        if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
+        const art = p.getByRole('group', { name: 'Art' });
+        await art.getByRole('button', { name: p.viewportSize().width < 1280 ? 'Vorschau' : 'HTML', exact: true }).click();
       },
       // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
       scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),

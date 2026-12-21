@@ -26,11 +26,47 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(v) => v,
         Err(e) => return api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": e})),
     };
-    let accent = match a.o.store.fuer(s.mandant).kunde().await {
-        Ok(k) => k.farbe().to_string(),
-        Err(e) => return store_fehler("Kunde lesen", e),
+    match a
+        .o
+        .store
+        .fuer(s.mandant)
+        .mail_context(&blocks, &a.o.public_url)
+        .await
+    {
+        Ok(ctx) => ok(rendered(&blocks, &ctx)),
+        Err(e) => store_fehler("read newsletter", e),
+    }
+}
+
+/// Blocks sent with a draft: HTML and text come from `mail_blocks` and replace what was sent; returns the blocks to
+/// store next to them and whether the text is the person's own. Without blocks HTML and text stay as sent.
+pub(super) async fn apply_blocks(
+    st: &crate::store::Store,
+    public_url: &str,
+    blocks: Option<&Value>,
+    text: &mut String,
+    html: &mut Option<String>,
+    text_manual: bool,
+) -> Result<(Option<String>, bool), Response> {
+    let Some(value) = blocks.filter(|v| !v.is_null()) else {
+        return Ok((None, true));
     };
-    ok(rendered(&blocks, &Context::new(&accent)))
+    let invalid = |e: String| {
+        api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": e, "feld": "blocks"}),
+        )
+    };
+    let list: Vec<Block> = serde_json::from_value(value.clone())
+        .map_err(|e| invalid(format!("Die Bausteine sind nicht lesbar: {e}")))?;
+    let ctx = st
+        .mail_context(&list, public_url)
+        .await
+        .map_err(|e| store_fehler("read newsletter", e))?;
+    let c = mail_blocks::content(Some(value), text, None, text_manual, &ctx).map_err(invalid)?;
+    *text = c.text;
+    *html = c.html;
+    Ok((c.blocks, c.text_manual))
 }
 
 /// The answer of `render`; also used by the assistant's `draft_read`.
@@ -38,11 +74,39 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     let broken = blocks
         .iter()
         .position(|b| mail_blocks::validate(std::slice::from_ref(b), ctx).is_err());
+    // The editor shows each block in the page: an embedded image loads by its link there.
     let parts: Vec<String> = blocks
         .iter()
         .map(
             |b| match mail_blocks::validate(std::slice::from_ref(b), ctx) {
-                Ok(()) => mail_blocks::render_part(b, ctx),
+                Ok(()) => match b {
+                    Block::Image {
+                        media, link, align, ..
+                    } => mail_blocks::render_part(
+                        &Block::Image {
+                            media: *media,
+                            embed: false,
+                            link: link.clone(),
+                            align: *align,
+                        },
+                        ctx,
+                    ),
+                    Block::Columns {
+                        media,
+                        text,
+                        image_right,
+                        ..
+                    } => mail_blocks::render_part(
+                        &Block::Columns {
+                            media: *media,
+                            embed: false,
+                            text: text.clone(),
+                            image_right: *image_right,
+                        },
+                        ctx,
+                    ),
+                    _ => mail_blocks::render_part(b, ctx),
+                },
                 Err(_) => String::new(),
             },
         )
@@ -57,5 +121,27 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
         // Nothing to send while a block is broken: no HTML that could carry its link.
         Err(text) => json!({"html": null, "text": null, "parts": parts,
                             "error": {"index": broken, "text": text}}),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConvertBody {
+    html: String,
+}
+
+/// Converting pasted HTML into blocks for the mail editor. Nothing is saved: the editor shows before and after,
+/// and "Übernehmen" puts the blocks into the mail, which is then saved like any other change.
+pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    let b: ConvertBody = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let ctx = match st.convert_context().await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Newsletter lesen", e),
+    };
+    match crate::mail_convert::convert(&b.html, &ctx) {
+        Ok(c) => ok(crate::mail_convert::answer(&c, &ctx)),
+        Err(text) => api(StatusCode::UNPROCESSABLE_ENTITY, json!({"fehler": text})),
     }
 }

@@ -1,4 +1,4 @@
-//! Editing later through the assistant: customer name and settings, rights groups, a sent campaign as new draft.
+//! Editing later through the assistant: newsletter name and settings, rights groups, a sent campaign as new draft.
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
@@ -12,7 +12,7 @@ use crate::{benutzer, newsletter};
 use serde_json::{Value, json};
 
 /// Answer of a change that waits for the person's yes (same pattern as `person_edit`).
-fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
+pub(super) fn ask(changes: String, wish: &str, a: &Value) -> Option<Ergebnis> {
     let code = crate::versand::code(&crate::hilfe::sha256_hex(wish.as_bytes()));
     (a["confirmation_code"].as_str() != Some(code.as_str())).then(|| {
         Ok((
@@ -33,18 +33,18 @@ fn address_problem(e: AddressError) -> String {
 }
 
 impl Server {
-    /// The customer by name or address key, also a deactivated one.
-    async fn customer_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
+    /// The newsletter by name or address key, also a deactivated one.
+    async fn newsletter_named(&self, wish: &str) -> Result<mandanten::Mandant, String> {
         let wish = wish.trim().to_lowercase();
         mandanten::liste(&self.store)
             .await
             .map_err(message)?
             .into_iter()
             .find(|m| m.name.to_lowercase() == wish || m.kennung.as_deref() == Some(wish.as_str()))
-            .ok_or_else(|| "Diesen Kunden gibt es nicht (siehe kunden).".into())
+            .ok_or_else(|| "Diesen Newsletter gibt es nicht (siehe newsletters).".into())
     }
 
-    pub(super) async fn customer_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
         let id = mandanten::anlegen(&self.store, name, user, chrono::Utc::now())
@@ -53,16 +53,16 @@ impl Server {
         newsletter::abgleichen(&self.store).await.map_err(message)?;
         Ok((
             format!(
-                "Kunde „{}“ angelegt. Als Nächstes: Mailserver und Personen.",
+                "Newsletter „{}“ angelegt. Als Nächstes: Mailserver und Personen.",
                 name.trim()
             ),
             json!({"changed": true, "id": id}),
         ))
     }
 
-    pub(super) async fn customer_archive(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_archive(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let customer = self.customer_named(text(a, "customer")?).await?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
         if let Some(answer) = ask(
             format!(
                 "„{}“ stilllegen: keine neuen Anmeldungen, keine Versände (auch geplante nicht), dort kann \
@@ -70,7 +70,7 @@ impl Server {
                  einschaltbar.",
                 customer.name
             ),
-            &format!("customer_archive:{}", customer.id),
+            &format!("newsletter_archive:{}", customer.id),
             a,
         ) {
             return answer;
@@ -87,9 +87,9 @@ impl Server {
         ))
     }
 
-    pub(super) async fn customer_restore(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_restore(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let customer = self.customer_named(text(a, "customer")?).await?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
         lifecycle::restore(&self.store, customer.id, "mcp", user, chrono::Utc::now())
             .await
             .map_err(message)?;
@@ -102,9 +102,9 @@ impl Server {
         ))
     }
 
-    pub(super) async fn customer_consent_proofs(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_consent_proofs(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let customer = self.customer_named(text(a, "customer")?).await?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
         let csv = lifecycle::consent_proofs_csv(&self.store, customer.id)
             .await
             .map_err(message)?;
@@ -119,9 +119,9 @@ impl Server {
     }
 
     /// Without `code`: preview, and a code goes to the person by email. With the code: deletes.
-    pub(super) async fn customer_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
-        let customer = self.customer_named(text(a, "customer")?).await?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
         let preview = lifecycle::deletion(&self.store, customer.id)
             .await
             .map_err(message)?;
@@ -142,7 +142,7 @@ impl Server {
                 format!(
                     "„{}“ endgültig löschen (nicht rückgängig zu machen): {} Empfänger samt \
                      Einwilligungs-Nachweisen, {} Versände, dazu Fotos, Formulare, Tags, Mailserver und \
-                     Website-Schlüssel.{persons} Vorher die Nachweise sichern (customer_consent_proofs). \
+                     Website-Schlüssel.{persons} Vorher die Nachweise sichern (newsletter_consent_proofs). \
                      Noch nichts gelöscht: Ein Code ging per E-Mail an {to}. Frag die Person danach und rufe \
                      erst dann mit code erneut auf.",
                     preview.name, preview.recipients, preview.campaigns
@@ -218,10 +218,10 @@ impl Server {
         Ok(to)
     }
 
-    pub(super) async fn customer_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_rename(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
-        let customer = self.customer_named(text(a, "customer")?).await?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
         mandanten::umbenennen(
             &self.store,
             customer.id,
@@ -238,14 +238,14 @@ impl Server {
         ))
     }
 
-    pub(super) async fn customer_settings(&self) -> Ergebnis {
+    pub(super) async fn newsletter_settings(&self) -> Ergebnis {
         let k = self.store.kunde().await.map_err(message)?;
         let texts = k.texte();
         let confirmation_mail = newsletter::bestaetigungsmail(&self.store)
             .await
             .map_err(message)?;
         let settings = json!({
-            "customer": k.name,
+            "newsletter": k.name,
             "accent_color": k.farbe(),
             "heading": texts.heading,
             "intro": texts.intro,
@@ -269,7 +269,7 @@ impl Server {
     }
 
     /// Only the named fields change; an empty text goes back to the default. Secrets are not set here.
-    pub(super) async fn customer_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+    pub(super) async fn newsletter_settings_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let field = |name: &str| a[name].as_str().map(str::to_string);
         let input = Angaben {
             akzentfarbe: field("accent_color"),
@@ -297,6 +297,10 @@ impl Server {
         .into_iter()
         .filter_map(|(name, label)| a[name].as_str().map(|v| format!("{label}: {v}")))
         .collect();
+        let mut sensitive = sensitive;
+        if input.bestaetigungsmail == Some(false) {
+            sensitive.push(super::MAIL_OFF_WARNING.into());
+        }
         let customer = self.store.kunde().await.map_err(message)?;
         if !sensitive.is_empty() {
             let changes = format!("{} – {}", customer.name, sensitive.join("; "));
@@ -446,7 +450,7 @@ impl Server {
             .filter_map(Value::as_u64)
             .collect();
         if ids.is_empty() || ids.len() > 200 {
-            return Err("ids: 1 bis 200 Nummern von Entwürfen (siehe newsletter_liste).".into());
+            return Err("ids: 1 bis 200 Nummern von Entwürfen (siehe campaign_list).".into());
         }
         let confirm = a["confirm"].as_bool() == Some(true);
         // As with every other tool: a number out of reach, or of another newsletter than the named one, stops all of it.
@@ -516,7 +520,7 @@ impl Server {
             .map_err(|e: StoreError| message(e))?;
         Ok((
             format!(
-                "Inhalt und Empfänger von Newsletter {id} als neuen Entwurf {copy} übernommen. Als Nächstes prüfen, \
+                "Inhalt und Empfänger von Versand {id} als neuen Entwurf {copy} übernommen. Als Nächstes prüfen, \
                  ändern (entwurf_speichern) und eine Test-Mail senden."
             ),
             json!({"id": copy}),
@@ -525,55 +529,55 @@ impl Server {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let writes = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "openWorldHint": false});
     let reads = json!({"readOnlyHint": true, "openWorldHint": false});
     let code = json!({"type": "string", "description": "Code aus der vorigen Antwort, erst nach dem Ja der Person"});
     let string = |description: &str| json!({"type": "string", "description": description});
     vec![
-        json!({"name": "customer_rename", "title": "Newsletter umbenennen",
-            "description": "Nur für Personen, die alle Kunden verwalten.",
+        json!({"name": "newsletter_rename", "title": "Newsletter umbenennen",
+            "description": "Nur für Personen, die alle Newsletter verwalten.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer, "name": string("Neuer Name")
-            }, "required": ["customer", "name"]},
+                "newsletter": newsletter, "name": string("Neuer Name")
+            }, "required": ["newsletter", "name"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_create", "title": "Newsletter anlegen",
-            "description": "Nur für Personen, die alle Kunden verwalten.",
+        json!({"name": "newsletter_create", "title": "Newsletter anlegen",
+            "description": "Nur für Personen, die alle Newsletter verwalten.",
             "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters")}, "required": ["name"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_archive", "title": "Newsletter stilllegen",
+        json!({"name": "newsletter_archive", "title": "Newsletter stilllegen",
             "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
-                            Person (confirmation_code). Nur für Personen, die alle Kunden verwalten.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer, "confirmation_code": code},
-                "required": ["customer"]},
+                            Person (confirmation_code). Nur für Personen, die alle Newsletter verwalten.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "confirmation_code": code},
+                "required": ["newsletter"]},
             "annotations": writes(true)}),
-        json!({"name": "customer_restore", "title": "Newsletter wieder einschalten",
-            "description": "Schaltet einen stillgelegten Newsletter wieder ein. Nur für Personen, die alle Kunden \
+        json!({"name": "newsletter_restore", "title": "Newsletter wieder einschalten",
+            "description": "Schaltet einen stillgelegten Newsletter wieder ein. Nur für Personen, die alle Newsletter \
                             verwalten.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}, "required": ["newsletter"]},
             "annotations": writes(false)}),
-        json!({"name": "customer_consent_proofs", "title": "Einwilligungs-Nachweise eines Newsletters",
+        json!({"name": "newsletter_consent_proofs", "title": "Einwilligungs-Nachweise eines Newsletters",
             "description": "Alle Nachweise als CSV (mit IP-Adressen), zum Sichern vor dem Löschen. Nur für Personen, \
-                            die alle Kunden verwalten.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}, "required": ["customer"]},
+                            die alle Newsletter verwalten.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}, "required": ["newsletter"]},
             "annotations": reads}),
-        json!({"name": "customer_delete", "title": "Newsletter endgültig löschen",
+        json!({"name": "newsletter_delete", "title": "Newsletter endgültig löschen",
             "description": "Löscht einen Newsletter mit allem, nicht rückgängig zu machen (auch ohne vorheriges Stilllegen). Erst ohne code \
                             aufrufen: zeigt, was gelöscht wird, und schickt der Person einen Code per E-Mail. Nur \
-                            für Personen, die alle Kunden verwalten.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer,
-                "code": string("Code aus der E-Mail an die Person")}, "required": ["customer"]},
+                            für Personen, die alle Newsletter verwalten.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter,
+                "code": string("Code aus der E-Mail an die Person")}, "required": ["newsletter"]},
             "annotations": writes(true)}),
-        json!({"name": "customer_settings", "title": "Einstellungen eines Newsletters ansehen",
+        json!({"name": "newsletter_settings", "title": "Einstellungen eines Newsletters ansehen",
             "description": "Farbe, Texte der Anmeldeseite, rechtliche Links, Rückmeldungen, Prüfadressen und die Adresse in E-Mails.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
-        json!({"name": "customer_settings_save", "title": "Einstellungen eines Newsletters ändern",
+        json!({"name": "newsletter_settings_save", "title": "Einstellungen eines Newsletters ändern",
             "description": "Nur genannte Felder ändern sich; ein leerer Text stellt die Vorgabe her. Rückmeldungen, \
                             Prüfadressen und die Adresse in E-Mails ändern sich erst nach dem Ja der Person \
                             (confirmation_code). Geheimnisse (Turnstile, Website-Schlüssel) nur in der Verwaltung.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
+                "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),
                 "heading": string("Überschrift der Anmeldeseite"),
                 "intro": string("Einleitung der Anmeldeseite"),
@@ -592,13 +596,13 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": writes(false)}),
         json!({"name": "rights_groups", "title": "Gruppen und Rechte ansehen",
             "description": "Die Gruppen, die Personen Rechte geben (nicht die Adressgruppen, siehe groups).",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": reads}),
         json!({"name": "rights_group_edit", "title": "Rechtegruppe ändern",
             "description": "Name, Beschreibung oder Rechte einer Gruppe. Rechte erst nach dem Ja der Person \
                             (confirmation_code); niemand vergibt mehr, als er selbst hat.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
+                "newsletter": newsletter,
                 "group": string("Name der Gruppe (siehe rights_groups)"),
                 "name": string("Neuer Name"),
                 "description": string("Neue Beschreibung"),
@@ -607,11 +611,10 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["group"]},
             "annotations": writes(true)}),
         json!({"name": "draft_copy", "title": "Versand als neuen Entwurf übernehmen",
-            "description": "Übernimmt Betreff, Text, HTML und Empfänger eines Newsletters in einen neuen Entwurf; \
+            "description": "Übernimmt Betreff, Text, HTML und Empfänger eines Versands in einen neuen Entwurf; \
                             das Original und sein Bericht bleiben. Verschickt nichts.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer, "id": {"type": "integer", "description": "Nummer des Newsletters"},
-                "newsletter": string("Kennung oder Name des Newsletters; nur nötig, wenn es mehrere gibt")
+                "newsletter": newsletter, "id": {"type": "integer", "description": "Nummer des Versands"}
             }, "required": ["id"]},
             "annotations": writes(false)}),
         json!({"name": "draft_delete", "title": "Entwürfe löschen",
@@ -619,9 +622,8 @@ pub(super) fn tools() -> Vec<Value> {
                             bleiben immer. Ohne confirm passiert nichts: die Antwort nennt die Betreffzeilen; erst \
                             nach dem Ja der Person mit confirm=true aufrufen.",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
-                "ids": {"type": "array", "items": {"type": "integer"}, "description": "Nummern der Entwürfe (newsletter_liste)"},
-                "newsletter": string("Kennung oder Name des Newsletters; nur nötig, wenn es mehrere gibt"),
+                "newsletter": newsletter,
+                "ids": {"type": "array", "items": {"type": "integer"}, "description": "Nummern der Entwürfe (campaign_list)"},
                 "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: endgültig löschen"}
             }, "required": ["ids"]},
             "annotations": writes(true)}),

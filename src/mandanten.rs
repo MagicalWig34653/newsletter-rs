@@ -1,13 +1,8 @@
 //! Kunden (Mandanten, Konzept Mandanten Stufe 2): anlegen, umbenennen, eigene Angaben (Farbe, Texte,
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
-//!
-//! Die Werte der Umgebung (Texte, Farbe, Adressen) gelten nur beim ersten Start nach dem Update: dann gehen sie
-//! einmal in den ersten Kunden (`newsletter::env_uebernehmen`). Danach gilt, was in der Verwaltung steht, sonst
-//! die Standardtexte; bei keinem Kunden ändert sich etwas durch einen Neustart.
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
-use crate::mailserver::MANDANT;
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
@@ -160,7 +155,6 @@ pub struct Angaben {
     pub rueckmeldung_an: Option<String>,
     pub pruefadressen: Option<String>,
     pub website_schluessel: Option<String>,
-    pub turnstile_secret: Option<String>,
     /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
     pub bestaetigungsmail: Option<bool>,
 }
@@ -185,7 +179,6 @@ impl Angaben {
             (&mut self.einleitung, "Einleitung", MAX_TEXT),
             (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
             (&mut self.thema, "Thema", MAX_TEXT),
-            (&mut self.turnstile_secret, "Turnstile-Geheimnis", 200),
         ] {
             let Some(v) = feld else { continue };
             *v = v.trim().to_string();
@@ -287,7 +280,7 @@ pub(crate) fn kennung_aus(name: &str, leer: &str) -> String {
     if k.is_empty() { leer.into() } else { k.into() }
 }
 
-async fn name_pruefen(
+pub(crate) async fn name_pruefen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     name: &str,
     ausser: u64,
@@ -306,7 +299,7 @@ async fn name_pruefen(
         .any(|(id, n)| *id != ausser && n.to_lowercase() == name.to_lowercase())
     {
         return Err(StoreError::State(
-            "Einen Kunden mit diesem Namen gibt es schon.".into(),
+            "Einen Newsletter mit diesem Namen gibt es schon.".into(),
         ));
     }
     Ok(name.to_string())
@@ -412,6 +405,16 @@ pub async fn umbenennen(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // The one list inside carries the same name; with several, each keeps its own.
+    sqlx::query(
+        "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
+         AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
+    )
+    .bind(&name)
+    .bind(id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     protokollieren(
         &mut *tx,
         id,
@@ -456,7 +459,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 11] = [
+    let spalten: [(&str, &str, Option<String>); 10] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -475,18 +478,13 @@ pub async fn angaben_setzen_via(
             "Website-Schlüssel",
             geheim(&a.website_schluessel),
         ),
-        (
-            "turnstile_secret",
-            "Turnstile-Geheimnis",
-            geheim(&a.turnstile_secret),
-        ),
     ];
     let mut tx = st.pool().begin().await?;
     let mut geaendert = Vec::new();
     for (spalte, name, wert) in spalten {
         let Some(wert) = wert else { continue };
         // Wer die Website-Anbindung hier pflegt, den überschreibt die Umgebung nie mehr.
-        if matches!(spalte, "website_schluessel" | "turnstile_secret") {
+        if spalte == "website_schluessel" {
             sqlx::query(
                 "UPDATE mandanten SET website_uebernommen = COALESCE(website_uebernommen, ?) WHERE id = ?",
             )
@@ -495,12 +493,21 @@ pub async fn angaben_setzen_via(
             .execute(&mut *tx)
             .await?;
         }
+        let clears = wert.is_empty();
         let q = format!("UPDATE mandanten SET {spalte} = NULLIF(?, '') WHERE id = ?");
         sqlx::query(sqlx::AssertSqlSafe(q))
             .bind(wert)
             .bind(st.mandant())
             .execute(&mut *tx)
             .await?;
+        // Removing the connection also removes the customer-wide Turnstile secret of the earlier setup; the
+        // secret keys of the forms belong to the forms.
+        if spalte == "website_schluessel" && clears {
+            sqlx::query("UPDATE mandanten SET turnstile_secret = NULL WHERE id = ?")
+                .bind(st.mandant())
+                .execute(&mut *tx)
+                .await?;
+        }
         geaendert.push(name);
     }
     if let Some(an) = a.bestaetigungsmail {
@@ -528,39 +535,6 @@ pub async fn angaben_setzen_via(
     Ok(())
 }
 
-/// Übernimmt Website-Schlüssel und Turnstile-Geheimnis der Server-Konfiguration einmal zum ersten Kunden
-/// (wie die Mailserver-Übernahme). Danach gilt nur noch, was in der Verwaltung steht. `true`: übernommen.
-pub async fn website_uebernehmen(
-    st: &Store,
-    zugang: Option<(&str, &str)>,
-    s: &Schluessel,
-    now: DateTime<Utc>,
-) -> Result<bool, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let schon: Option<chrono::NaiveDateTime> =
-        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(MANDANT)
-            .fetch_one(&mut *tx)
-            .await?;
-    let Some((schluessel, turnstile)) = zugang else {
-        return Ok(false);
-    };
-    if schon.is_some() {
-        return Ok(false);
-    }
-    sqlx::query(
-        "UPDATE mandanten SET website_schluessel = ?, turnstile_secret = ?, website_uebernommen = ? WHERE id = ?",
-    )
-    .bind(s.verschluesseln(schluessel))
-    .bind(s.verschluesseln(turnstile))
-    .bind(millis(now))
-    .bind(MANDANT)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(true)
-}
-
 /// Verschlüsselt alle Geheimnisse der Datenbank vom alten auf den neuen Schlüssel um, in einer Transaktion.
 /// Was schon mit dem neuen Schlüssel lesbar ist, bleibt; liefert die Zahl der neu verschlüsselten Werte.
 /// Passt ein Wert zu keinem der beiden, bricht der Wechsel ab und nichts ändert sich.
@@ -579,6 +553,8 @@ pub async fn schluessel_wechseln(
         // Je Newsletter eine eigene Website-Anbindung (Kopie von „Newsletter 1“, später eigene Werte).
         ("newsletters", "website_schluessel"),
         ("newsletters", "turnstile_secret"),
+        // The secret key of each form.
+        ("optin_ways", "turnstile_secret"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"

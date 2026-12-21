@@ -120,6 +120,7 @@
   let ueberschrift = $state<HTMLElement | null>(null);
   // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
+  let retryHour = $state(false);
   // Confirmation pages (card 336C5489): heading and HTML come from the server, as set under "Mails an Leser".
   type Page = { title: string; html: string };
   let page = $state<Page | null>(null);
@@ -280,6 +281,7 @@
     if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
     else if (r.status === 429) {
+      retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'anmelden';
       zeige('zuviele');
     } else zeige('stoerung');
@@ -303,6 +305,7 @@
     if (r.status === 200) zeige('abmeldelink-danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
     else if (r.status === 429) {
+      retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'abmeldelink';
       zeige('zuviele');
     }
@@ -586,12 +589,12 @@
       {/if}
     {:else if ansicht === 'zuviele' && zuvieleBei === 'abmeldelink'}
       <p class={absatz}>
-        Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen. Bitte versuchen Sie es in einer Minute erneut.
+        {retryHour ? 'Zurzeit gehen zu viele Anfragen ein.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
       <p><Button href={`${basis}/abmelden`} class={knopf}>Zurück zum Formular</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
-        Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen. Bitte versuchen Sie es in einer Minute erneut.
+        {retryHour ? 'Zurzeit gehen zu viele Anmeldungen ein. Ihre Adresse wurde noch nicht eingetragen.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
       <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}

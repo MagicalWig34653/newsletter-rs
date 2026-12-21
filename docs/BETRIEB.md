@@ -21,16 +21,17 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   legt `.env` mit Modus 0600 und die Secrets an, erzeugt den Schlüssel der Mailserver-Passwörter, rollt mit
   `update.sh` aus). Erst `--dry-run`; vorhandene `.env` oder Secrets bleiben unangetastet. Danach in der Verwaltung
   den ersten Mailserver anlegen und „Test-Mail an mich“ schicken. Unter „Einstellungen“ die Empfänger des
-  Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`; alte Einträge dort werden
-  beim ersten Start übernommen).
-- Bestehende Installation (vor den Mailservern): keine Handarbeit. Das erste Update legt den fehlenden Schlüssel als
-  Secret an und bindet `<STACK>_smtp_pass` weiter ein; der erste Start übernimmt `SMTP_*` samt Passwort, Absender und
-  Grenzen aus `.env` einmalig als Standard-Mailserver. Danach „Test-Mail an mich“. Secret und `SMTP_*` erst nach dem
-  ersten Versand entfernen ([Deploy-Anleitung](deploy-anleitung.md#swarm), auch der Rückweg).
+  Versandberichts und die Prüfadressen für Test-Mails eintragen (die stehen nicht in `.env`).
+- Bestehende Installation: **Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0** (dort läuft die Übernahme
+  alter `.env`-Werte, `SMTP_*`, Absender, Grenzen, Adressen und `<STACK>_database_url`). Ab v0.12.0 keine Handarbeit
+  beim Update. Zeilen, die die Übernahme früher gebraucht hat (`SMTP_*`, `NEWSLETTER_SENDER_NAME`,
+  `NEWSLETTER_SEND_PER_*`, Adressen, Texte, Farbe, Website-Schlüssel und Ähnliches), liest das Programm nicht mehr.
+  Sie schaden nicht, `settings.sh --check` nennt sie als unbekannt, und `settings.sh --unset NAME` nimmt sie aus der
+  `.env`. Das Secret `<STACK>_smtp_pass` ist nicht mehr eingebunden und kann mit `docker secret rm` weg.
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
   (gleicher Stand; Migration nur bei neuen Datenbank-Angaben). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.
-- `settings.sh` bietet nur an, was nach dem ersten Start wirkt. Texte, Farbe, Mailserver, Adressen, Website-Schlüssel
+- `settings.sh` bietet nur an, was das Programm aus der `.env` liest. Texte, Farbe, Mailserver, Adressen, Website-Schlüssel
   und die Schalter der Seite „Server“ ändert man in der Verwaltung; alte Einträge in `.env` entfernt `--unset KEY`.
 
 ## Secrets (nie in `.env`)
@@ -39,8 +40,6 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 |---|---|
 | `<STACK>_db_password` | Passwort des Datenbank-Benutzers. Host, Port, Name und Benutzer stehen in `.env` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`); die Verbindung ist ohne TLS |
 | `<STACK>_encryption_key` | Schlüssel der Mailserver-Passwörter in der Datenbank (`openssl rand -base64 32`, legt `setup.sh` bzw. `update.sh` an). Nie löschen, ersetzen nur mit `settings.sh --rotate`: ohne ihn müssen alle Mailserver-Passwörter neu eingegeben werden. Gehört zur Sicherung (getrennt vom Datenbank-Dump aufbewahren) |
-| `<STACK>_website_key` | Schlüssel der Website-Anbindung (PHP-Bibliothek `sdk/php`, mindestens 32 Zeichen); eine leere Zeile = aus |
-| `<STACK>_turnstile_secret` | Geheimer Turnstile-Schlüssel des Formulars der Website; eine leere Zeile = aus |
 
 ### Wer erzeugt was
 
@@ -49,8 +48,8 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
 | DB-Passwort (Swarm) | verdeckte Eingabe in `setup.sh`. Legt das Skript den Benutzer selbst an, erzeugt es das Passwort | auf dem Datenbankserver ändern, dann `settings.sh --secret DB_PASSWORD` |
 | DB-Passwörter (Compose) | `setup.sh` erzeugt sie | `deploy/compose/settings.sh --rotate MARIADB_PASSWORD` |
 | Schlüssel der Mailserver-Passwörter | `setup.sh` erzeugt ihn | `settings.sh --rotate NEWSLETTER_ENCRYPTION_KEY` |
-| Website-Schlüssel | `setup.sh` erzeugt ihn (oder `--website-key-file`) | in der Verwaltung |
-| Turnstile-Geheimnis | kommt von Cloudflare | in der Verwaltung |
+| Website-Schlüssel | die Verwaltung erzeugt die Schlüsseldatei („Einstellungen“, „Adresse in E-Mails“) | in der Verwaltung |
+| Turnstile „Secret Key“ | kommt von Cloudflare (Turnstile → Widget) | in der Verwaltung am Formular (Seite „Formulare“) |
 | SMTP-Passwort | kommt vom Mailanbieter | in der Verwaltung unter „Mailserver“ |
 
 Selbst erzeugte Schlüssel stehen einmal in `schluessel-sichern.txt` neben der `.env` (0600): in die Sicherung bzw. den
@@ -67,12 +66,6 @@ Secrets sind unveränderlich: `settings.sh` legt ein neues an (`<STACK>_db_passw
 `.env` ein (`*_SECRET`) und zeigt den Wert nie; das alte bleibt liegen (`docker secret rm`, wenn nichts mehr darauf
 zurück soll). Bei neuen Datenbank-Angaben läuft zuerst der Migrationsjob; scheitert die Verbindung, bleibt die App wie
 sie ist.
-
-**Bestand mit `<STACK>_database_url`:** `update.sh` stellt selbst um (Angaben nach `.env`, Passwort in
-`<STACK>_db_password`). Dafür läuft kurz ein Einmal-Dienst (`docker:29-cli`) mit Zugriff auf den Docker-Socket des
-Managers. Die alte Adresse (ohne Zusätze wie `ssl-mode`) bleibt für `update.sh --rollback` auf das Abbild davor
-eingebunden (`DATABASE_URL_SECRET`); dieses alte Abbild nutzt sie, spätere Änderungen an `DB_*` erreichen es nicht.
-Danach nicht mehr gebraucht: `DATABASE_URL_SECRET` leeren, `update.sh --redeploy`, die Secrets `…_database_url*` löschen.
 
 ## Abbild und Updates
 
@@ -140,7 +133,7 @@ für seinen Bestätigungslink eine eigene Unteradresse haben; Abmeldelinks laufe
 1. Der Kunde legt die Unteradresse per CNAME (oder A/AAAA) auf den Server.
 2. Der Betreiber trägt sie im Reverse-Proxy ein, mit Zertifikat und `Host` unverändert weitergereicht
    (Beispiel am Ende von `deploy/proxy/nginx.conf.example`). Hinter einem zweiten Proxy zählt `X-Forwarded-Host`
-   nur von Adressen aus `NEWSLETTER_TRUSTED_PROXIES`.
+   nur von Adressen, die unter „Server“ als Proxys gelten (private Netze und „Zusätzliche Proxys“).
 3. In der Verwaltung „Prüfen und speichern“: Der Server ruft `https://<unteradresse>/.well-known/newsletter-link-check`
    auf und erkennt seine eigene Antwort. Erst danach verwenden neue Mails die Adresse.
 
