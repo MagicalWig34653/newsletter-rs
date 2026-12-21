@@ -960,10 +960,6 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
         "access_person_without_mail_gets_a_link_to_hand_over",
     ),
     (
-        "/verwaltung/api/ways/{id}/publish",
-        "optin_way_snippet_signup_sets_tag_after_confirmation",
-    ),
-    (
         "/verwaltung/api/tag-assignments/retry",
         "failed_confirmation_mails_are_listed_and_can_be_sent_again",
     ),
