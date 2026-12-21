@@ -156,6 +156,10 @@ impl Store {
         let now = millis(input.now);
         let exp = millis(input.now + confirm_ttl());
         let mut tx = self.pool().begin().await?;
+        // A deleted and blocked address: no entry and no mail, and the answer looks like any other.
+        if crate::removal::is_blocked(&mut tx, self.mandant(), &input.email).await? {
+            return Ok((input.email.clone(), vec![]));
+        }
         // nl-frei: Öffentlicher Weg: Anmeldung, keine Sicht der Verwaltung
         let found: Option<(u64, String, String)> = sqlx::query_as(
             "SELECT id, email, status FROM contacts WHERE mandant_id = ? AND email_norm = ? FOR UPDATE",

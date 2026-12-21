@@ -50,6 +50,8 @@ async function nav(p, name) {
 const FORM_HINTS = {
   'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
+  'send-buckets-none': 'Hier prüfen: Drei Fächer je Tag; „Darf keinen haben“ schließt Personen aus, der Satz sagt es.',
+  'send-buckets-saved': 'Hier prüfen: Der gespeicherte Entwurf zeigt die Fächer nach dem Neuladen unverändert.',
   'send-draft': 'Hier prüfen: In der Spalte „Versand“ stehen Zahl und Tag der Empfänger.',
   'send-audience-changed': 'Hier prüfen: Nach dem Umstellen der Empfänger stimmen Zahl und Satz, ohne Speichern-Knopf.',
   'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
@@ -915,10 +917,11 @@ async function sendToBoth(word, subject, people, phrase) {
   await openChoice();
   await box('Stammkunden').check();
   await box('Workshops').check();
-  // "or" is the start value; the other word changes the number at once, without saving.
-  assert.ok(await audience.getByRole('radio', { name: /^oder/ }).isChecked());
+  // "at least one" is the start bucket; the other bucket changes the number at once, without saving.
+  const bucketOf = (tag) => audience.getByRole('combobox', { name: `Fach für Tag „${tag}“` });
+  assert.equal(await bucketOf('Stammkunden').inputValue(), 'any');
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
-  if (word === 'and') await audience.getByRole('radio', { name: /^und/ }).check();
+  if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
   await p.getByRole('button', { name: 'Text', exact: true }).click();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
@@ -931,7 +934,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await h1(p, subject);
   await openChoice();
   assert.ok(await box('Stammkunden').isChecked() && await box('Workshops').isChecked());
-  assert.ok(await audience.getByRole('radio', { name: word === 'and' ? /^und/ : /^oder/ }).isChecked());
+  assert.equal(await audience.getByRole('combobox', { name: 'Fach für Tag „Workshops“' }).inputValue(), word === 'and' ? 'all' : 'any');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
   await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
   const test = await mail('chef@example.test', `[Test] ${subject}`);
@@ -959,6 +962,39 @@ await nav(p, 'Versände');
 await p.getByText('Tags „Stammkunden“ und „Workshops“ · 1 Empfänger').waitFor();
 await p.getByText('Tag „Stammkunden“ oder „Workshops“ · 3 Empfänger').waitFor();
 await bilder(p, 'send-several-list');
+
+// Three buckets per tag (card 120147AB): must have all, must have at least one, must have none.
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+await p.getByLabel('Betreff').fill('Nur Stammkunden ohne Workshop');
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nein Hinweis nur für Stammkunden.\n\nViele Grüße\nBeispielpraxis');
+await openChoice();
+await box('Stammkunden').check();
+await box('Workshops').check();
+const bucketSelect = (tag) => audience.getByRole('combobox', { name: `Fach für Tag „${tag}“` });
+assert.deepEqual(
+  await bucketSelect('Workshops').locator('option').allInnerTexts(),
+  ['Muss alle haben', 'Muss mindestens einen haben', 'Darf keinen haben'],
+);
+await bucketSelect('Stammkunden').selectOption('all');
+await bucketSelect('Workshops').selectOption('none');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.', { exact: false }).waitFor();
+await bilder(p, 'send-buckets-none');
+await bucketSelect('Workshops').selectOption('any');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“ sowie dem Tag „Workshops“.', { exact: false }).waitFor();
+await bucketSelect('Workshops').selectOption('none');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.', { exact: false }).waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await h1(p, 'Nur Stammkunden ohne Workshop');
+await p.getByText('Danach geht der Newsletter an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.').waitFor();
+// The saved buckets come back after a reload.
+await p.reload();
+await h1(p, 'Nur Stammkunden ohne Workshop');
+await openChoice();
+assert.equal(await bucketSelect('Stammkunden').inputValue(), 'all');
+assert.equal(await bucketSelect('Workshops').inputValue(), 'none');
+await bilder(p, 'send-buckets-saved');
 
 // The count of an unsaved choice fails: say so and offer a retry instead of counting for ever.
 const counting = '**/verwaltung/api/versaende/tags?*';

@@ -32,9 +32,32 @@ fn list<'de, D: Deserializer<'de>, T: Deserialize<'de> + FromStr>(
     Ok(values)
 }
 
-#[derive(Deserialize, Default)]
+// The draft of the send column arrives as a number in the address and as text in a JSON body.
+fn number<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Input {
+        Number(u64),
+        Text(String),
+    }
+    match Option::<Input>::deserialize(d)? {
+        None => Ok(None),
+        Some(Input::Number(n)) => Ok(Some(n)),
+        Some(Input::Text(t)) if t.is_empty() => Ok(None),
+        Some(Input::Text(t)) => t.parse().map(Some).map_err(D::Error::custom),
+    }
+}
+
+#[derive(Deserialize, Default, Clone)]
 #[serde(default)]
 pub(crate) struct ContactFilter {
+    /// Number of a draft: only people it goes to (`campaign_part` `included`) or who are left out (`excluded`).
+    #[serde(deserialize_with = "number")]
+    campaign: Option<u64>,
+    campaign_part: String,
+    /// The condition for `campaign`, set by [`ContactFilter::with_campaign`].
+    #[serde(skip)]
+    campaign_sql: Option<String>,
     #[serde(alias = "suche")]
     search: String,
     status: String,
@@ -102,6 +125,34 @@ impl ContactFilter {
             ..Default::default()
         }
     }
+    /// Looks up the draft named by `campaign`. It must be one the person may read (`versand_scope`); a draft that does
+    /// not exist or is not theirs is "not found".
+    pub(crate) async fn with_campaign(
+        &self,
+        store: &Store,
+        versand_scope: &Umfang,
+    ) -> Result<Self, Response> {
+        let mut filter = self.clone();
+        let Some(id) = self.campaign else {
+            return Ok(filter);
+        };
+        let excluded = match self.campaign_part.as_str() {
+            "" | "included" => false,
+            "excluded" => true,
+            _ => return Err(invalid()),
+        };
+        let not_found = || fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
+        if !crate::rechte::versand_im_umfang(store, id, versand_scope)
+            .await
+            .map_err(|e| super::failure("check draft", e))?
+        {
+            return Err(not_found());
+        }
+        let campaign = store.campaign(id).await.map_err(|_| not_found())?;
+        filter.campaign_sql = Some(crate::versand::audience_filter(&campaign, excluded));
+        Ok(filter)
+    }
+
     pub(super) fn export_tag(&self) -> Option<u64> {
         match self.tags_all.as_slice() {
             [id] if self.tag.is_none() => Some(*id),
@@ -123,6 +174,13 @@ impl ContactFilter {
         let mut parts = Vec::new();
         if !self.search.trim().is_empty() {
             parts.push(format!("Adresse enthält „{}“", self.search.trim()));
+        }
+        if let Some(id) = self.campaign {
+            parts.push(if self.campaign_part == "excluded" {
+                format!("Nicht dabei bei Entwurf {id}")
+            } else {
+                format!("Bekommt Entwurf {id}")
+            });
         }
         let statuses = self
             .statuses()
@@ -247,6 +305,10 @@ pub(crate) fn filter_sql(
         ));
     }
     let mut clauses = vec![format!("c.mandant_id = {customer}"), scope.kontakte("c")];
+    if f.campaign.is_some() {
+        // Looked up and checked by `with_campaign`; without it the filter is not usable.
+        clauses.push(f.campaign_sql.clone().ok_or_else(invalid)?);
+    }
     let statuses = f
         .statuses()
         .map(|s| status_rule(s).map(|r| r.0))

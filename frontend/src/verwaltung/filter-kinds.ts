@@ -14,6 +14,7 @@ export const kindKeys: Record<string, string[]> = {
   Status: ['statuses'],
   Zeitraum: ['signed_up_from', 'signed_up_to'],
   Zustellbarkeit: ['deliverable'],
+  Entwurf: ['campaign', 'campaign_part'],
 };
 export const options: Record<string, string[][]> = {
   statuses: [
@@ -62,5 +63,6 @@ export function kindSentence(kind: string, values: Values, tags: Named[], groups
     const to = values.signed_up_to ? 'bis ' + day(values.signed_up_to) : '';
     return 'Eingetragen ' + [from, to].filter(Boolean).join(' ');
   }
+  if (kind === 'Entwurf') return `Entwurf ${values.campaign}: ${values.campaign_part === 'excluded' ? 'nicht dabei' : 'bekommt ihn'}`;
   return 'Zustellbarkeit: ' + label('deliverable', values.deliverable);
 }
