@@ -34,6 +34,8 @@ mod draft_delete;
 mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/import_limits.rs"]
+mod import_limits;
 #[path = "e2e_teile/mail_blocks.rs"]
 mod mail_blocks;
 #[path = "e2e_teile/mail_servers.rs"]
@@ -54,6 +56,8 @@ mod signup_mails;
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
+#[path = "e2e_teile/text_edit.rs"]
+mod text_edit;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);
@@ -6782,6 +6786,11 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
         let r = php_treiber("e2e_preregister.php", &args).await;
         assert_eq!(r["ok"], true, "{r}");
+        if n == 1 {
+            // `both` is a subscriber since the first entry: the second tag comes with an info mail, not a confirmation.
+            app.mail_id(email, "Sie sind bereits angemeldet").await;
+            continue;
+        }
         let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
         let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
         let l = link(&mail, "/vormerkung/bestaetigen");

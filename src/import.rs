@@ -97,8 +97,26 @@ pub struct Export {
     pub ausgelassen: Vec<String>,
 }
 
-/// Höchstgröße einer Datei im ZIP nach dem Entpacken.
-const MAX_ENTPACKT: u64 = 50 * 1024 * 1024;
+/// Maximum total size of the CSV entries read from one ZIP.
+const MAX_UNPACKED_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Most rows one import takes, over all its files.
+const MAX_ROWS: u64 = 400_000;
+
+fn too_many_rows(file: &str) -> String {
+    format!(
+        "{file}: die Datei hat zu viele Zeilen. Ein Import nimmt höchstens 400.000 Zeilen; bitte in kleinere \
+         Dateien aufteilen"
+    )
+}
+
+/// The row limit for several files together; `name` is what the person picked last.
+pub fn check_row_total(name: &str, files: &[Gelesen]) -> Result<(), String> {
+    if files.iter().map(|f| f.gelesen).sum::<u64>() > MAX_ROWS {
+        return Err(too_many_rows(name));
+    }
+    Ok(())
+}
 
 /// Liest das ZIP aus Mailchimp („Export audience“) ohne Entpacken. Der Dateiname sagt, welche
 /// Kontakte darin stehen (`subscribed_email_audience_export_….csv` usw.); ein CSV mit anderem
@@ -122,6 +140,8 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
         // Not `name()`: it reads names without the UTF-8 flag (macOS) as CP437.
         paths.push(String::from_utf8_lossy(entry.name_raw()).into_owned());
     }
+    // The size limit applies to the whole archive, not to each entry alone.
+    let mut budget = MAX_UNPACKED_BYTES;
     for (i, path) in paths.iter().enumerate() {
         let pfad = path.to_lowercase();
         let datei = pfad.rsplit('/').next().unwrap_or("");
@@ -150,8 +170,19 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
                  oder cleaned….csv). ZIP entpacken und die Dateien einzeln angeben."
             ));
         };
-        let inhalt = unpack(&mut archive, i).map_err(|f| format!("{name}: {anzeige}: {f}"))?;
-        e.dateien.push(lesen(art, &anzeige, &inhalt, tz)?);
+        let content =
+            unpack(&mut archive, i, budget).map_err(|f| format!("{name}: {anzeige}: {f}"))?;
+        budget = budget.checked_sub(content.len() as u64).ok_or_else(|| {
+            if budget == MAX_UNPACKED_BYTES {
+                return format!("{name}: {anzeige}: größer als 50 MB");
+            }
+            format!(
+                "{name}: die Dateien im ZIP sind entpackt zusammen größer als 50 MB; bitte einzeln und in \
+                 kleineren Teilen importieren"
+            )
+        })?;
+        e.dateien.push(lesen(art, &anzeige, &content, tz)?);
+        check_row_total(name, &e.dateien)?;
     }
     if e.dateien.is_empty() {
         return Err(format!(
@@ -161,7 +192,11 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
     Ok(e)
 }
 
-fn unpack(archive: &mut ZipArchive<Cursor<&[u8]>>, index: usize) -> Result<Vec<u8>, String> {
+fn unpack(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    index: usize,
+    budget: u64,
+) -> Result<Vec<u8>, String> {
     let damaged = |e: &dyn std::fmt::Display| format!("beschädigt ({e})");
     let method = archive
         .by_index_raw(index)
@@ -179,16 +214,13 @@ fn unpack(archive: &mut ZipArchive<Cursor<&[u8]>>, index: usize) -> Result<Vec<u
     archive
         .by_index(index)
         .map_err(|e| damaged(&e))?
-        .take(MAX_ENTPACKT + 1)
+        .take(budget + 1)
         .read_to_end(&mut content)
         .map_err(|e| match e.to_string().as_str() {
             // The `zip` crate checks the CRC at the end of the entry; pinned by a test.
             "Invalid checksum" => "beschädigt (Prüfsumme falsch)".to_string(),
             _ => damaged(&e),
         })?;
-    if content.len() as u64 > MAX_ENTPACKT {
-        return Err("größer als 50 MB".into());
-    }
     Ok(content)
 }
 
@@ -274,13 +306,18 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         leer_gelassen: vec![],
     };
     // Zeilennummer aus dem Byte-Versatz (dessen Zeilenzählung stimmt bei CRLF nicht).
-    let zeile_bei = |p: Option<&csv::Position>| {
+    // Positions only move forward, so line breaks are counted once, not from the start for every record.
+    let (mut counted, mut line_breaks) = (0, 0u64);
+    let mut zeile_bei = |p: Option<&csv::Position>| {
         let mut b = p.map_or(0, |p| p.byte() as usize).min(daten.len());
         // Bei CRLF zeigt der Versatz noch auf den Zeilenumbruch davor.
         while b < daten.len() && matches!(daten[b], b'\r' | b'\n') {
             b += 1;
         }
-        daten[..b].iter().filter(|&&c| c == b'\n').count() as u64 + 1
+        let b = b.max(counted);
+        line_breaks += daten[counted..b].iter().filter(|&&c| c == b'\n').count() as u64;
+        counted = b;
+        line_breaks + 1
     };
     for rec in r.records() {
         let rec = rec.map_err(|e| {
@@ -289,6 +326,9 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         })?;
         let zeile = zeile_bei(rec.position());
         g.gelesen += 1;
+        if g.gelesen > MAX_ROWS {
+            return Err(too_many_rows(datei));
+        }
         let feld = |i: Option<usize>| i.and_then(|i| rec.get(i)).map(str::trim).unwrap_or("");
         let email = feld(Some(email_i));
         let hinweis = |grund: String| Hinweis {
