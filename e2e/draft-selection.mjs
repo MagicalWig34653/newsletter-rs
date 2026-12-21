@@ -43,6 +43,8 @@ const chosen = (n) => bar().getByText(`${n} ausgewählt`, { exact: true }).waitF
 async function images(name, s = p) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await s.setViewportSize(viewport);
+    // The page lays itself out once more after a resize: shoot only when that is done (else the first card is cut off).
+    await s.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 300)));
     assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await s.getByRole('dialog').count()) > 0;
     if (!IMAGES) continue;
@@ -115,12 +117,36 @@ await tick(first).waitFor();
 assert.equal(await bar().count(), 0, 'selection bar without a tick');
 await images('drafts');
 
+// ---------------------------------------------------------------- The first tick moves no row, the bar is compact
+const top = (subject) => row(subject).evaluate((el) => el.getBoundingClientRect().top);
+// After a resize the page lays itself out once more: measure only when that is done.
+const settled = () => p.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 300)));
+const scrolledBy = () => p.evaluate(() => [...document.querySelectorAll('.page-scroll')].map((e) => e.scrollTop));
+for (const viewport of [DESKTOP, PHONE]) {
+  await p.setViewportSize(viewport);
+  await p.evaluate(() => window.scrollTo(0, 0));
+  await settled();
+  const before = await top(second);
+  await tick(first).click();
+  await chosen(1);
+  const after = await top(second);
+  assert.ok(Math.abs(after - before) < 1, `the first tick moved the list on ${viewport.width} px: ${before} -> ${after} (scrolled by ${await scrolledBy()})`);
+  assert.ok((await scrolledBy()).every((y) => y === 0), `the first tick scrolled the list on ${viewport.width} px: ${await scrolledBy()}`);
+  const height = await bar().evaluate((el) => el.getBoundingClientRect().height);
+  assert.ok(height <= (viewport === PHONE ? 110 : 70), `selection bar too tall on ${viewport.width} px: ${height}`);
+  await button('Auswahl aufheben', bar()).click();
+  await bar().waitFor({ state: 'detached' });
+}
+await p.setViewportSize(DESKTOP);
+
 // ---------------------------------------------------------------- Three ticks
 for (const s of [first, second, third]) await tick(s).click();
 await chosen(3);
 await button('Löschen', bar()).waitFor();
 await button('Anderem Kunden zuweisen', bar()).waitFor();
 assert.equal(await bar().getByRole('button', { name: /Test|Freigeben/ }).count(), 0, 'test mail and release are never bulk actions');
+// Ticking the third card may have scrolled the list; the picture starts at the top.
+await p.evaluate(() => document.querySelectorAll('.page-scroll').forEach((e) => { e.scrollTop = 0; }));
 await images('three-ticked');
 // "All" ticks every draft shown, "Auswahl aufheben" removes every tick.
 await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
@@ -132,9 +158,11 @@ for (const s of [first, second, third]) await tick(s).click();
 // ---------------------------------------------------------------- The bar stays in sight while scrolling
 for (const viewport of [DESKTOP, { width: 1024, height: 700 }, { width: 768, height: 700 }, PHONE]) {
   await p.setViewportSize(viewport);
+  await settled();
   await barStaysVisible(p, toTheEnd(p));
 }
 await useWideFont(p);
+await settled();
 await barStaysVisible(p, toTheEnd(p));
 await images('scrolled');
 if (IMAGES) {
@@ -179,10 +207,14 @@ await row(first).waitFor({ state: 'detached' });
 await row(third).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
 assert.equal((await get('versaende')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
+// The button that was used is gone: the keyboard focus must not fall back to the page.
+assert.notEqual(await p.evaluate(() => document.activeElement?.tagName), 'BODY', 'focus lost after deleting');
 await images('deleted-one-released');
 
 // ---------------------------------------------------------------- Assign several to another customer
 for (const s of [fourth, fifth]) await tick(s).click();
+// The result of the earlier action does not stay beside the next one.
+await p.getByText('2 Entwürfe gelöscht.', { exact: false }).waitFor({ state: 'detached' });
 await button('Anderem Kunden zuweisen', bar()).click();
 await dialog().getByText(/^2 Entwürfe\./).waitFor();
 await dialog().getByLabel('Neuer Kunde').selectOption({ label: NORTH });
@@ -193,6 +225,9 @@ await dialog().getByText(`2 Entwürfe gehören jetzt zu „${NORTH}“.`, { exac
 await button('Schließen', dialog()).click();
 await row(fourth).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
+// The dialog gives focus back on its way out; wait for that before looking where the focus is.
+await p.waitForTimeout(800);
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'inhalt', 'focus not on the page after assigning');
 
 // ---------------------------------------------------------------- A single draft, in the opened draft
 const remaining = [...subjects].reverse()[5];
@@ -215,6 +250,7 @@ await p.goto(`${BASE}/verwaltung/empfaenger`);
 await h1(p, 'Empfänger');
 for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
   await p.setViewportSize(viewport);
+  await settled();
   const box = p.getByRole('checkbox', { name: 'leser40@example.test auswählen' }).filter({ visible: true });
   await box.waitFor();
   if (!(await box.isChecked())) await box.click();
@@ -242,7 +278,7 @@ await images('no-right-draft', m);
 
 // ---------------------------------------------------------------- The log says who deleted what
 await p.goto(`${BASE}/verwaltung/personen/protokoll`);
-await p.getByText(`Entwurf gelöscht – „${remaining}“`, { exact: false }).waitFor();
+await p.locator('li').filter({ hasText: 'Entwurf gelöscht' }).filter({ hasText: `„${remaining}“` }).first().waitFor();
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();

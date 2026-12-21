@@ -221,9 +221,9 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             None => None,
         };
         if let Some(h) = &html
-            && !newsletter::fotos::images_allowed(h, &cfg.public_url)
+            && !newsletter::media::images_allowed(h, &cfg.public_url)
         {
-            return Err(newsletter::fotos::IMAGE_RULE_MESSAGE.into());
+            return Err(newsletter::media::IMAGE_RULE_MESSAGE.into());
         }
         Ok((subject.clone(), text, html))
     };

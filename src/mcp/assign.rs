@@ -179,7 +179,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
         let id = self.user_by_email(email).await?;
-        let customers = crate::mandanten::liste(&self.store)
+        let customers = crate::mandanten::active(&self.store)
             .await
             .map_err(message)?;
         let customer = || find(&customers, text(a, "customer")?).map(|m| m.id);
@@ -276,7 +276,7 @@ impl Server {
         self.only_superadmin(user).await?;
         let object_type: ObjectType = serde_json::from_value(a["object_type"].clone())
             .map_err(|_| "Diesen object_type gibt es nicht.".to_string())?;
-        let customers = crate::mandanten::liste(&self.store)
+        let customers = crate::mandanten::active(&self.store)
             .await
             .map_err(message)?;
         let target = find(&customers, text(a, "target_customer")?)?.id;

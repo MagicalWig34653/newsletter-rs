@@ -14,7 +14,7 @@ TEST_SCHLUESSEL=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 # mariadb_start NAME -> setzt TEST_DATABASE_URL
 mariadb_start() {
   docker rm -fv "$1" >/dev/null 2>&1 || true
-  docker run -d --name "$1" -e MARIADB_ROOT_PASSWORD="$DB_ROOT_PW" -p 127.0.0.1::3306 "$MARIADB_IMAGE" >/dev/null
+  docker run -d --name "$1" -e MARIADB_ROOT_PASSWORD="$DB_ROOT_PW" -p 127.0.0.1::3306 "$MARIADB_IMAGE" --innodb-flush-log-at-trx-commit=0 >/dev/null
   local port
   port=$(docker port "$1" 3306/tcp | head -1 | sed 's/.*://')
   for _ in $(seq 1 360); do
@@ -86,7 +86,8 @@ app_start() {
     NEWSLETTER_PUBLIC_URL="$BASE" \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
-  for _ in $(seq 1 600); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
+  # Up to five minutes: the migrations take long on a busy machine.
+  for _ in $(seq 1 3000); do curl -fs "$BASE/healthz" >/dev/null && return 0; sleep 0.1; done
   cat "$log" >&2
   return 1
 }

@@ -26,7 +26,7 @@ csv = "1.4.0"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hickory-resolver = "0.26.4"
 hmac = "0.13"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 mime_guess = "2"
 p256 = { version = "0.14.0", features = ["ecdsa"] }
@@ -43,6 +43,8 @@ tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+# Bot protection for signups: the core of torwache (public repository), pinned to a fixed state.
+verification = { git = "https://github.com/MagicalWig34653/torwache", rev = "f2b28eb9a36f53372a4bfdfb9dd8170d8bd3474b" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

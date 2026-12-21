@@ -3,12 +3,15 @@
 use super::contacts::{move_contacts, move_signup, successor, tag_at_target};
 use super::*;
 
-/// Tags a send selects (`tag_id`, or the list behind `tag_id = 0`).
-async fn selected_tags(c: &mut MySqlConnection, campaign: u64) -> Result<Vec<u64>, StoreError> {
+/// Tags a send selects (`tag_id`, or the list behind `tag_id = 0`), each with its bucket.
+async fn selected_tags(
+    c: &mut MySqlConnection,
+    campaign: u64,
+) -> Result<Vec<(u64, String)>, StoreError> {
     // nl-frei: `superadmin_gate`
-    Ok(sqlx::query_scalar(
-        "SELECT tag_id FROM campaigns WHERE id = ? AND tag_id > 0 \
-         UNION SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
+    Ok(sqlx::query_as(
+        "SELECT tag_id, 'any' FROM campaigns WHERE id = ? AND tag_id > 0 \
+         UNION SELECT s.tag_id, s.bucket FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
          WHERE k.id = ? AND k.tag_id = 0",
     )
     .bind(campaign)
@@ -314,6 +317,18 @@ async fn second_entry(
     tag: u64,
 ) -> Result<(), StoreError> {
     // nl-frei: `superadmin_gate`
+    let email: String = sqlx::query_scalar("SELECT email FROM contacts WHERE id = ?")
+        .bind(contact)
+        .fetch_one(&mut *c)
+        .await?;
+    if crate::removal::is_blocked(c, r.target, &email).await? {
+        r.preview.blocked.push(format!(
+            "{email} wurde beim Ziel gelöscht und gesperrt. Die Sperre lässt sich dort beim Hinzufügen der \
+             Adresse aufheben."
+        ));
+        return Ok(());
+    }
+    // nl-frei: `superadmin_gate`
     sqlx::query(
         "INSERT IGNORE INTO contacts (mandant_id, email, status, source, consent_text_version, signup_at, signup_ip, \
          unsubscribe_token) SELECT ?, email, 'ohne', source, consent_text_version, signup_at, signup_ip, ? \
@@ -420,26 +435,28 @@ async fn move_photos(
     .bind(campaign)
     .fetch_one(&mut *c)
     .await?;
-    let tokens: BTreeSet<String> = body
-        .split("/fotos/")
-        .skip(1)
-        .filter_map(|rest| rest.get(..43))
-        .map(String::from)
-        .collect();
+    // The token alone: the link may have any of its forms (`/media/`, `/fotos/`, the customer's address).
+    let tokens: Vec<String> = sqlx::query_scalar(
+        "SELECT token FROM media WHERE customer_id = ? AND LOCATE(token, ?) > 0 ORDER BY token",
+    )
+    .bind(r.source)
+    .bind(&body)
+    .fetch_all(&mut *c)
+    .await?;
     for token in tokens {
-        let like = format!("%/fotos/{token}%");
         // nl-frei: `superadmin_gate`
         let elsewhere: Vec<u64> = sqlx::query_scalar(
-            "SELECT id FROM campaigns WHERE mandant_id = ? AND (body_text LIKE ? OR body_html LIKE ?)",
+            "SELECT id FROM campaigns WHERE mandant_id = ? AND (LOCATE(?, body_text) > 0 \
+             OR LOCATE(?, COALESCE(body_html, '')) > 0)",
         )
         .bind(r.source)
-        .bind(&like)
-        .bind(&like)
+        .bind(&token)
+        .bind(&token)
         .fetch_all(&mut *c)
         .await?;
         r.touch("photo", &token);
         if elsewhere.iter().all(|id| moving.contains(id)) {
-            sqlx::query("UPDATE fotos SET mandant_id = ? WHERE token = ? AND mandant_id = ?")
+            sqlx::query("UPDATE media SET customer_id = ? WHERE token = ? AND customer_id = ?")
                 .bind(r.target)
                 .bind(&token)
                 .bind(r.source)
@@ -449,8 +466,10 @@ async fn move_photos(
         }
         let copy = crate::links::new_token();
         let copied = sqlx::query(
-            "INSERT INTO fotos (mandant_id, token, breite, hoehe, daten, created_at) \
-             SELECT ?, ?, breite, hoehe, daten, created_at FROM fotos WHERE token = ? AND mandant_id = ?",
+            "INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, \
+             first_frame_only, alt_text, data, created_at) SELECT ?, ?, filename, mime, width, height, \
+             original_bytes, first_frame_only, alt_text, data, created_at FROM media \
+             WHERE token = ? AND customer_id = ?",
         )
         .bind(r.target)
         .bind(&copy)
@@ -511,7 +530,7 @@ pub(super) async fn campaigns(
             // The draft keeps its choice by name; a missing tag would widen it to everyone.
             let mut mapped = Vec::new();
             let mut missing = Vec::new();
-            for tag in selected_tags(c, id).await? {
+            for (tag, bucket) in selected_tags(c, id).await? {
                 // A tag that already moved along (whole newsletter) is found by its successor.
                 let found: Option<u64> = sqlx::query_scalar(
                     "SELECT t.id FROM tags t WHERE t.mandant_id = ? AND (t.id = ? \
@@ -525,7 +544,7 @@ pub(super) async fn campaigns(
                 .fetch_optional(&mut *c)
                 .await?;
                 match found {
-                    Some(new) => mapped.push(new),
+                    Some(new) => mapped.push((new, bucket)),
                     None => {
                         let name: Option<String> =
                             sqlx::query_scalar("SELECT name FROM tags WHERE id = ?")
@@ -550,16 +569,17 @@ pub(super) async fn campaigns(
                     .bind(id)
                     .execute(&mut *c)
                     .await?;
-                for tag in &mapped {
+                for (tag, bucket) in &mapped {
                     sqlx::query(
-                        "INSERT IGNORE INTO campaign_tags (campaign_id, tag_id) VALUES (?, ?)",
+                        "INSERT IGNORE INTO campaign_tags (campaign_id, tag_id, bucket) VALUES (?, ?, ?)",
                     )
                     .bind(id)
                     .bind(tag)
+                    .bind(bucket)
                     .execute(&mut *c)
                     .await?;
                 }
-            } else if let Some(first) = mapped.first() {
+            } else if let Some((first, _)) = mapped.first() {
                 // nl-frei: `superadmin_gate`
                 sqlx::query("UPDATE campaigns SET tag_id = ? WHERE id = ?")
                     .bind(first)

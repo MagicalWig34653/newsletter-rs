@@ -79,7 +79,7 @@ impl Installation {
             .await?;
         let wert = |n: &str| rows.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
         // Was in der Datenbank steht, wurde beim Speichern geprüft; ein kaputter Wert schaltet nur ab.
-        let quellen = crate::fotos::quellen(wert(FOTO_QUELLEN).unwrap_or("")).unwrap_or_default();
+        let quellen = crate::media::sources(wert(FOTO_QUELLEN).unwrap_or("")).unwrap_or_default();
         let zusatz = TrustedProxies::parse(wert(PROXYS).unwrap_or("")).unwrap_or_default();
         self.mcp_http
             .store(wert(MCP_HTTP) == Some("an"), Ordering::Relaxed);
@@ -197,7 +197,7 @@ impl Installation {
             mcp_adresse_pruefen(public_url)?;
         }
         let quellen = match &a.foto_quellen {
-            Some(t) => Some(crate::fotos::quellen(t)?),
+            Some(t) => Some(crate::media::sources(t)?),
             None => None,
         };
         let proxys = match &a.proxys {

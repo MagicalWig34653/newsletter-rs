@@ -17,6 +17,7 @@ pub const NEWSLETTER_RECHTE: &[&str] = &[
     "kontakte.anlegen",
     "kontakte.aendern",
     "kontakte.abmelden",
+    "kontakte.loeschen",
     "kontakte.export",
     "import.ausfuehren",
     "newsletter.bearbeiten",

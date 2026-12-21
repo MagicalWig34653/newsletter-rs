@@ -10,7 +10,8 @@
 //!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
 //!   mehr; erst eine neue Test-Mail bringt einen neuen.
 //! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `foto_uebernehmen` nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe `crate::fotos`).
+//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (Einstellung „Erlaubte Quellen“, siehe
+//!   `crate::media`).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
@@ -31,13 +32,16 @@ const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
 1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
-Schickt die Person ein Foto im Chat, gib foto_uebernehmen den Download-Link dieses Anhangs und eine kurze \
-Beschreibung dessen, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. \
+Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
+Satz, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. Schon \
+hochgeladene Bilder zeigt media_list (html je Bild über media_get); media_replace, media_delete und die übrigen \
+media_-Werkzeuge pflegen sie, mit confirm nur nach Rückfrage. \
 Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort; sonst geht auch ein Link auf ein \
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
 gib bei entwurf_speichern tags an (Namen zeigt tags), bei mehreren dazu tag_match: \"any\" (oder: mindestens \
- einer) oder \"all\" (und: alle). Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
+ einer) oder \"all\" (und: alle). Für „A und (B oder C), aber nicht D“ nimm statt dessen tags_all [A], tags_any [B, C] \
+und tags_none [D]. Ein Tag ist ein Empfängerfilter: Die Mail bekommt, wer den Newsletter abonniert hat \
 und den Tag trägt (gleich ob importiert, von Hand gesetzt oder selbst eingetragen), dazu wer sich ohne Abo selbst dafür \
 eingetragen hat. Die Antwort nennt die Zahl und wie viele den Tag haben, ohne die Mail zu bekommen. \
 2. test_mail_senden; ohne Adresse geht sie an die eingetragene Prüfadresse, frag die Person nicht danach. Die Antwort nennt die Zahl der Empfänger; sag sie der \
@@ -61,6 +65,9 @@ keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den 
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
+contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
+erst ohne confirm aufrufen, der Person die Adressen nennen und fragen, ob sie gesperrt werden sollen. Wer nur keine \
+Mails mehr bekommen soll, wird besser abgemeldet (Verwaltung oder Abmelde-Link): dann bleibt der Nachweis. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
@@ -116,12 +123,18 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "person"
         | "customer_settings"
+        | "signup_protection"
         | "rights_groups"
         | "interessenten"
         | "optin_ways"
         | "customer_link_check"
         | "mail_servers"
-        | "mail_server_check" => Some("assistent.lesen"),
+        | "media_list"
+        | "media_get"
+        | "mail_server_check"
+        | "audit_log"
+        | "signup_mails"
+        | "signup_mail_read" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -129,6 +142,11 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "fortsetzen"
         | "import_mailchimp"
         | "foto_uebernehmen"
+        | "media_upload"
+        | "media_update"
+        | "media_replace"
+        | "media_restore_previous"
+        | "media_delete"
         | "newsletter_aendern"
         | "tag_setzen"
         | "tag_speichern"
@@ -147,15 +165,28 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "customer_assign"
         | "customer_rename"
+        | "customer_create"
+        | "customer_archive"
+        | "customer_restore"
+        | "customer_consent_proofs"
+        | "customer_delete"
         | "customer_settings_save"
+        | "signup_protection_save"
         | "rights_group_edit"
         | "draft_copy"
         | "draft_delete"
+        | "contact_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
         | "mail_server_share"
-        | "mail_server_delete" => Some("assistent.versenden"),
+        | "mail_server_delete"
+        | "signup_mail_save"
+        | "signup_mail_test"
+        | "signup_mail_publish"
+        | "signup_mail_reset"
+        | "signup_mail_restore"
+        | "signup_mail_welcome" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -165,18 +196,33 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
+        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get" => {
+            Some("versand.lesen")
+        }
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
-        "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
-        "entwurf_speichern" | "test_mail_senden" | "foto_uebernehmen" | "draft_copy"
+        "customer_link_check" | "customer_settings" | "signup_protection" => {
+            Some("einstellungen.lesen")
+        }
+        "entwurf_speichern"
+        | "test_mail_senden"
+        | "foto_uebernehmen"
+        | "media_upload"
+        | "media_update"
+        | "media_replace"
+        | "media_restore_previous"
+        | "media_delete"
+        | "draft_copy"
         | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
-        "customer_settings_save" => Some("kunde.verwalten"),
+        "audit_log" => Some("benutzer.verwalten"),
+        "customer_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
+        t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
         "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
             Some("mailserver.verwalten")
@@ -210,11 +256,15 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod audit;
 mod contacts;
 mod customers;
 mod groups;
 mod mail_servers;
+mod media;
 mod people;
+mod signup_mails;
+mod signup_protection;
 mod tags;
 
 /// Way of the address in mails as the assistant names it.
@@ -258,7 +308,7 @@ impl Server {
     /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -460,6 +510,21 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
+        // Who manages all customers also learns which ones are deactivated (restore, delete).
+        let mut archived = Vec::new();
+        if self.only_superadmin(user).await.is_ok() {
+            let all = crate::mandanten::liste(&self.store)
+                .await
+                .map_err(|e| e.to_string())?;
+            archived.extend(
+                all.into_iter()
+                    .filter(|m| m.archived_at.is_some())
+                    .map(|m| m.name),
+            );
+        }
+        if !archived.is_empty() {
+            text.push_str(&format!(" Stillgelegt: {}.", archived.join(", ")));
+        }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
             let url = m.basis(&self.settings.public_url);
@@ -468,7 +533,7 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
@@ -526,6 +591,11 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
+            "customer_create" => return self.customer_create(args, user).await,
+            "customer_archive" => return self.customer_archive(args, user).await,
+            "customer_restore" => return self.customer_restore(args, user).await,
+            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
+            "customer_delete" => return self.customer_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -540,12 +610,19 @@ impl Server {
             "customer_link_check",
             "customer_settings",
             "customer_settings_save",
+            "signup_protection",
+            "signup_protection_save",
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "audit_log",
             "draft_delete",
+            "contact_delete",
         ];
-        let customer = if english.contains(&name) || name.starts_with("mail_server") {
+        let customer = if english.contains(&name)
+            || name.starts_with("mail_server")
+            || name.starts_with("media_")
+        {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
@@ -557,26 +634,37 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
+            "signup_protection" => s.signup_protection().await,
+            "signup_protection_save" => s.signup_protection_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
-            "entwurf_speichern" => s.entwurf(args, &u).await,
+            "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
-            "check_draft" => s.check_draft(args, &u).await,
+            "check_draft" => s.check_draft(args, &u, &z).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
-            "foto_uebernehmen" => s.foto(args).await,
+            "foto_uebernehmen" => s.foto(args, user).await,
+            "media_list" => s.media_list().await,
+            "media_get" => s.media_get(args, &z).await,
+            "media_upload" => s.media_upload(args, user).await,
+            "media_update" => s.media_update(args, &z, user).await,
+            "media_replace" => s.media_replace(args, &z, user).await,
+            "media_restore_previous" => s.media_restore(args, &z, user).await,
+            "media_delete" => s.media_delete(args, &z, user).await,
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
-            "contacts" => s.contacts(args, &u).await,
+            "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -595,6 +683,14 @@ impl Server {
             "optin_way_test" => s.optin_way_test(args, &z, user).await,
             "optin_way_publish" => s.optin_way_publish(args, &z, user).await,
             "optin_way_link_address" => s.optin_way_link_address(args, &z, user).await,
+            "signup_mails" => s.signup_mails(args, &u).await,
+            "signup_mail_read" => s.signup_mail_read(args, &u).await,
+            "signup_mail_save" => s.signup_mail_save(args, &u, user).await,
+            "signup_mail_test" => s.signup_mail_test(args, &u, user).await,
+            "signup_mail_publish" => s.signup_mail_publish(args, &u, user).await,
+            "signup_mail_reset" => s.signup_mail_reset(args, &u, user).await,
+            "signup_mail_restore" => s.signup_mail_restore(args, &u, user).await,
+            "signup_mail_welcome" => s.signup_mail_welcome(args, &u, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
     }
@@ -698,7 +794,7 @@ impl Server {
         Ok((meldung, daten))
     }
 
-    async fn entwurf(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
         let inhalt = text(a, "text")?;
         let html = a["html"].as_str();
@@ -711,27 +807,38 @@ impl Server {
                 "Das Feld heißt tags und ist eine Liste, bei mehreren Tags mit tag_match.".into(),
             );
         }
-        let choice = match a.get("tags").filter(|v| !v.is_null()) {
-            None => None,
-            Some(list) => {
-                let list = list.as_array().ok_or("tags muss eine Liste sein")?;
-                let mut ids = vec![];
-                for t in list {
-                    let t = t.as_str().map(str::trim).unwrap_or_default();
-                    tag_send_allowed(umfang)?;
-                    let found = self.store.tag_finden(t).await;
-                    ids.push(
-                        found
-                            .map_err(|_| format!("Den Tag „{t}“ gibt es nicht."))?
-                            .id,
-                    );
-                }
-                ids.sort_unstable();
-                ids.dedup();
-                let all = versand::match_all(ids.len(), a["tag_match"].as_str())?;
-                Some((ids, all))
+        // Names or identifiers of one list; a tag that does not exist is named in the refusal.
+        let resolve = async |field: &str| -> Result<Option<Vec<u64>>, String> {
+            let Some(list) = a.get(field).filter(|v| !v.is_null()) else {
+                return Ok(None);
+            };
+            let list = list
+                .as_array()
+                .ok_or(format!("{field} muss eine Liste sein"))?;
+            let mut ids = vec![];
+            for t in list {
+                let t = t.as_str().map(str::trim).unwrap_or_default();
+                tag_send_allowed(umfang)?;
+                let found = self.store.tag_finden(t).await;
+                ids.push(
+                    found
+                        .map_err(|_| format!("Den Tag „{t}“ gibt es nicht."))?
+                        .id,
+                );
             }
+            Ok(Some(ids))
         };
+        let (tags, all, any, none) = (
+            resolve("tags").await?,
+            resolve("tags_all").await?,
+            resolve("tags_any").await?,
+            resolve("tags_none").await?,
+        );
+        let choice = versand::TagSet::from_request(
+            tags.as_deref(),
+            a["tag_match"].as_str(),
+            [all.as_deref(), any.as_deref(), none.as_deref()],
+        )?;
         let mut paused = false;
         let id = match a.get("id").filter(|v| !v.is_null()) {
             Some(v) => {
@@ -762,11 +869,15 @@ impl Server {
                     .map_err(|e| e.to_string())?
             }
         };
-        if let Some((tags, all)) = &choice {
+        if let Some(set) = &choice {
             self.store
-                .set_campaign_tags(id, tags, *all)
+                .set_campaign_tags(id, set)
                 .await
                 .map_err(|e| meldung(e, id))?;
+        }
+        // The draft view shows who changed it last; the change itself is stored either way.
+        if let Err(e) = self.store.mark_edited(id, user, chrono::Utc::now()).await {
+            tracing::error!("Record draft change: {e}");
         }
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let audience = match c.tag_id {
@@ -781,7 +892,11 @@ impl Server {
         } else {
             format!("Entwurf {id} gespeichert.{audience} Als Nächstes eine Test-Mail senden.")
         };
-        Ok((message, json!({"id": id})))
+        Ok((
+            message,
+            json!({"id": id, "tags_all": bucket_names(&c, "all"), "tags_any": bucket_names(&c, "any"),
+                   "tags_none": bucket_names(&c, "none")}),
+        ))
     }
 
     async fn tag_draft_gate(&self, id: u64, umfang: &Umfang) -> Result<(), String> {
@@ -836,9 +951,8 @@ impl Server {
             (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string(),
             (0, Some(_)) => format!(
-                "Achtung: Niemand hat sich selbst für {} {} eingetragen; freigeben geht erst, wenn das jemand tut.",
-                if c.match_all { "die Tags" } else { "den Tag" },
-                c.tag_names()
+                "Achtung: Niemand hat sich selbst für {} eingetragen; freigeben geht erst, wenn das jemand tut.",
+                c.entry_tags()
             ),
             _ => format!(
                 "Bei Freigabe geht der Newsletter an {}.",
@@ -862,19 +976,38 @@ impl Server {
         ))
     }
 
-    async fn check_draft(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+    async fn check_draft(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
         let r = crate::spam_check::assess(&self.store, &c)
             .await
             .map_err(|e| meldung(e, id))?;
+        let n = self.store.audience(&c).await.map_err(|e| e.to_string())?;
+        let mut audience = format!("Geht an {}.", versand::audience_phrase(&c, n.recipients));
+        for e in &n.excluded {
+            audience.push_str(&format!("\nNicht dabei: {} {}", e.count, e.label));
+        }
+        // A few addresses as a sample, only for who may read people.
+        let sample = if may_use(z, "contacts") {
+            let scope = tool_scope(z, "contacts").kontakte("c");
+            self.store
+                .audience_sample(&c, &scope, 5)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            vec![]
+        };
+        let mut data = json!(r);
+        data["audience"] = json!({
+            "recipients": n.recipients, "excluded": n.excluded, "sample": sample,
+        });
         Ok((
             format!(
-                "{}\nNur eine Warnung: Freigeben geht trotzdem, und sie ist keine Garantie, dass eine Mail ankommt.",
+                "{audience}\n{}\nNur eine Warnung: Freigeben geht trotzdem, und sie ist keine Garantie, dass eine Mail ankommt.",
                 r.summary()
             ),
-            json!(r),
+            data,
         ))
     }
 
@@ -1018,38 +1151,6 @@ impl Server {
             t = "Es gibt noch keinen Newsletter.".into();
         }
         Ok((t, json!({"newsletter": v})))
-    }
-
-    async fn foto(&self, a: &Value) -> Ergebnis {
-        let quellen = self.installation.foto_quellen();
-        if quellen.is_empty() {
-            return Err("Fotos aus dem Chat zu übernehmen ist nicht eingerichtet. Bitte die Person um einen \
-                        Link auf ein öffentlich erreichbares Bild oder lass das Foto weg."
-                .into());
-        }
-        let link = text(a, "link")?;
-        let beschreibung = a["beschreibung"].as_str().unwrap_or_default().trim();
-        if beschreibung.is_empty() || beschreibung.chars().count() > crate::fotos::MAX_BESCHREIBUNG
-        {
-            return Err(format!(
-                "beschreibung fehlt oder ist zu lang: In einem Satz (höchstens {} Zeichen), was auf dem \
-                 Foto zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt.",
-                crate::fotos::MAX_BESCHREIBUNG
-            ));
-        }
-        let (token, f) =
-            crate::fotos::uebernehmen(&self.store, link, &quellen, chrono::Utc::now()).await?;
-        let url = crate::fotos::link(&self.settings.public_url, &token);
-        let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);
-        Ok((
-            format!(
-                "Foto übernommen ({} × {} Pixel, ohne Aufnahmeort und Gerätedaten). Setz dieses html an die \
-                 passende Stelle im HTML-Teil und speichere mit entwurf_speichern; danach eine neue Test-Mail: \
-                 {html}",
-                f.breite, f.hoehe
-            ),
-            json!({"url": url, "html": html, "breite": f.breite, "hoehe": f.hoehe}),
-        ))
     }
 
     async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
@@ -1196,12 +1297,12 @@ fn meldung(e: crate::store::StoreError, id: u64) -> String {
 
 /// The shared image rule with the hint for the assistant.
 fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
-    if crate::fotos::images_allowed(html, public_url) {
+    if crate::media::images_allowed(html, public_url) {
         return Ok(());
     }
     Err(format!(
         "{} Ein Foto aus dem Chat übernimmt foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg.",
-        crate::fotos::IMAGE_RULE_MESSAGE
+        crate::media::IMAGE_RULE_MESSAGE
     ))
 }
 
@@ -1235,11 +1336,21 @@ fn tag_names(c: &versand::Campaign) -> Value {
 }
 
 fn tag_match(c: &versand::Campaign) -> Value {
+    let set = c.tag_set();
     match c.tag_id {
         None => Value::Null,
-        Some(_) if c.match_all => json!("all"),
+        Some(_) if set.all.len() > 1 && set.is_plain() => json!("all"),
         Some(_) => json!("any"),
     }
+}
+
+/// The names of the tags in one bucket of the draft.
+fn bucket_names(c: &versand::Campaign, bucket: &str) -> Vec<String> {
+    c.tags
+        .iter()
+        .filter(|t| t.bucket == bucket)
+        .map(|t| t.name.clone().unwrap_or_else(|| "(gelöscht)".into()))
+        .collect()
 }
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
@@ -1270,7 +1381,10 @@ fn werkzeuge() -> Value {
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
-                "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"}
+                "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"},
+                "tags_all": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die jede Person haben muss (Fach „Muss alle haben“)"},
+                "tags_any": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, von denen jede Person mindestens einen haben muss (Fach „Muss mindestens einen haben“)"},
+                "tags_none": {"type": "array", "items": {"type": "string"}, "description": "Statt tags und tag_match: Tags, die keine Person haben darf (Fach „Darf keinen haben“). Nur dieses Fach gefüllt = alle Abonnenten ohne diese Tags. Ein Tag steht in höchstens einem Fach"}
             }, "required": ["betreff", "text"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
         },
@@ -1337,8 +1451,10 @@ fn werkzeuge() -> Value {
         },
         {
             "name": "check_draft",
-            "title": "Spam-Einschätzung zum Entwurf",
-            "description": "Prüft den gespeicherten Entwurf mit eigenen Regeln im Programm auf Merkmale, die nach \
+            "title": "Entwurf prüfen: Empfänger und Spam-Einschätzung",
+            "description": "Nennt, an wie viele Adressen der gespeicherte Entwurf bei Freigabe geht (dieselbe Zahl wie beim \
+                            Versand), wer nicht dabei ist und warum, und bei Leserecht für Empfänger eine kleine \
+                            Stichprobe (audience). Prüft den Entwurf außerdem mit eigenen Regeln im Programm auf Merkmale, die nach \
                             Werbemüll aussehen (Links, Betreff, Bilder, Absender), und nennt je Hinweis die Stelle. \
                             Verschickt nichts, ruft keine Links auf und gibt nichts an fremde Dienste.",
             "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
@@ -1406,10 +1522,15 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(contacts::delete_tool());
+        l.push(audit::tool());
+        l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(signup_mails::tools());
         l.push(json!({
             "name": "customer_link_check",
             "title": "Adresse in E-Mails prüfen",

@@ -158,7 +158,7 @@ export const ansichten = ({ versandNr }) => [
       pfad: `/drafts/${versandNr}`,
       api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
-      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Schreiben | Vorschau“: erst dorthin wechseln.
+      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Inhalt | Vorschau“: erst dorthin wechseln.
       oeffnen: async (p) => {
         if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
       },

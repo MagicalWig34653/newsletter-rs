@@ -80,6 +80,7 @@ pub(crate) async fn pass(
     let due: Vec<Row> = sqlx::query_as(
         "SELECT id, mandant_id, contact_id, tag_id, token, attempts FROM confirmation_queue \
          WHERE sent_at IS NULL AND failed_at IS NULL AND locked_at IS NULL AND next_attempt_at <= ? \
+         AND mandant_id NOT IN (SELECT id FROM mandanten WHERE archived_at IS NOT NULL) \
          ORDER BY next_attempt_at, id LIMIT 200",
     )
     .bind(millis(now))
@@ -265,12 +266,15 @@ async fn build(
             .bind(row.contact_id)
             .execute(store.pool())
             .await?;
-        return Ok(Some(crate::mailer::confirm_mail(
-            sender,
-            None,
-            &email,
-            &crate::links::confirm_link(&base, &row.token),
-        )));
+        // The newsletter tag stands for the customer's only newsletter.
+        let link = crate::links::confirm_link(&base, &row.token);
+        let Some(n) = store.newsletter_liste().await?.into_iter().next() else {
+            return Ok(None);
+        };
+        return Ok(Some(
+            crate::signup_mails::newsletter_confirm(store, &customer, &n, sender, &email, &link)
+                .await,
+        ));
     }
     let open = sqlx::query(
         "UPDATE tag_anmeldungen SET expires_at = ? WHERE token = ? AND offen = 1 AND email_norm = ?",
@@ -289,7 +293,7 @@ async fn build(
         &base,
         &row.token,
     );
-    Ok(Some(crate::mailer::vormerk_mail(
-        sender, &email, &tag, links,
+    Ok(Some(crate::signup_mails::tag_confirm(
+        &customer, &tag, sender, &email, links,
     )))
 }

@@ -50,8 +50,10 @@ async function nav(p, name) {
 const FORM_HINTS = {
   'link-austragen': 'Hier prüfen: Seite hinter „Austragen“ in einer Mail an einen Tag; neu ist der Satz, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Austragen nicht mehr gilt.',
-  'send-draft': 'Hier prüfen: Oben ist der Tag als Empfänger angehakt, darunter steht, wer die Mail bekommt.',
-  'send-unsaved': 'Hier prüfen: Nach dem Umstellen steht unten keine alte Empfängerzahl mehr.',
+  'send-buckets-none': 'Hier prüfen: Drei Fächer je Tag; „Darf keinen haben“ schließt Personen aus, der Satz sagt es.',
+  'send-buckets-saved': 'Hier prüfen: Der gespeicherte Entwurf zeigt die Fächer nach dem Neuladen unverändert.',
+  'send-draft': 'Hier prüfen: In der Spalte „Versand“ stehen Zahl und Tag der Empfänger.',
+  'send-audience-changed': 'Hier prüfen: Nach dem Umstellen der Empfänger stimmen Zahl und Satz, ohne Speichern-Knopf.',
   'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
   'send-load-error-draft': 'Hier prüfen: Beim Ladefehler wird niemandem ein fehlendes Recht vorgeworfen.',
   'send-release': 'Hier prüfen: Vor dem Freigeben steht, an wie viele Personen mit welchem Tag es geht.',
@@ -86,7 +88,6 @@ const FORM_HINTS = {
   'forms-php-code': 'Hier prüfen: Der Code nennt Datei, Ordner und Umgebungsvariable zum Einbauen.',
   'forms-turnstile-error': 'Hier prüfen: Die Meldung zur Sicherheitsprüfung ist verständlich.',
   'forms-domain-code': 'Hier prüfen: Die Anleitung sagt, wo im Website-Editor der Code hinkommt.',
-  'forms-mail-edit': 'Hier prüfen: Betreff und Text der Bestätigungs-Mail lassen sich hier ändern.',
   'forms-test-address': 'Hier prüfen: Der Test läuft mit einer Testadresse, bevor das Formular für alle frei ist.',
   'forms-website-confirmation': 'Hier prüfen: Diese Seite sieht ein Besucher nach dem Eintragen auf der Website (Test-Website).',
   'forms-delivered-mail': 'Hier prüfen: Bestätigungs-Mail eines Formulars. Der Link zum Bestätigen führt auf die Adresse für Bestätigungen (hier der Standard: newsletter.example.test).',
@@ -136,7 +137,7 @@ async function bilder(p, name) {
       if (name === 'forms-delivered-mail') {
         await p.evaluate((theme) => localStorage.setItem('theme', theme), scheme);
         await p.reload();
-        await p.getByText('Ihr Eintrag zum Kartenverkauf', { exact: true })
+        await p.getByText('Bitte bestätigen: Kartenverkauf', { exact: true })
           .filter({ visible: true }).first().waitFor();
       }
       await hint(p, name);
@@ -238,7 +239,9 @@ await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
 assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
-await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').fill('Bitte bestätigen: {{tag}} bei {{kunde}}');
+// Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.
+assert.equal(await dialog(p).getByLabel(/Betreff|Text der/).count(), 0);
+assert.doesNotMatch(await dialog(p).innerText(), /vormerk/i);
 await dialog(p).getByRole('button', { name: 'Speichern' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 
@@ -264,7 +267,7 @@ await zeile('Kartenverkauf').getByRole('link', { name: '1 Person' }).click();
 await h1(p, 'Empfänger');
 await p.waitForURL(/tags_all=\d+/);
 const filter = p.getByRole('button', {name:'Tags entfernen'});
-await p.getByText('Tags: Kartenverkauf', {exact:true}).waitFor();
+await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
 assert.match(await empfZeile.innerText(), /kein newsletter/);
@@ -445,7 +448,6 @@ async function ausschnitt(seite, ziel, name) {
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
 assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').waitFor();
 await ausschnitt(p, dialog(p), 'mail-tag-an');
 await schalter(dialog(p)).focus();
 await p.keyboard.press('Space');
@@ -585,16 +587,14 @@ await bilder(p, 'forms-domain-code');
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 
+// The form's confirmation mail is the tag's fixed standard text: no editor behind the form (Lino 20.12.).
 await formRow(domainName).getByRole('button', { name: /bearbeiten/i }).click();
-await editor.getByRole('link', { name: 'Bestätigungs-Mail bearbeiten' }).click();
-await editor.getByRole('heading', { name: 'Bestätigungs-Mail bearbeiten' }).waitFor();
-const subject = 'Ihr Eintrag zum Kartenverkauf';
-const mailText = 'Danke für Ihr Interesse. Bitte bestätigen Sie Ihre Vormerkung für den Kartenverkauf.';
-await editor.getByLabel('Betreff der Bestätigungs-Mail').fill(subject);
-await editor.getByLabel('Text der Bestätigungs-Mail').fill(mailText);
-await bilder(p, 'forms-mail-edit');
-await editor.getByRole('button', { name: 'Speichern' }).click();
-await h1(p, 'Formulare');
+await editor.getByLabel('Name', { exact: true }).waitFor();
+assert.equal(await editor.getByRole('link', { name: /Bestätigungs-Mail bearbeiten/ }).count(), 0);
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+const subject = 'Bitte bestätigen: Kartenverkauf';
+const mailText = 'Bitte bestätigen Sie Ihren Eintrag „Kartenverkauf“.';
 
 const testEmail = 'kartenverkauf-test@example.test';
 await openForm(domainName);
@@ -784,11 +784,12 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
-/** Side by side the tag choice stays closed until asked for. */
+/** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
-  const open = audience.getByRole('button', { name: 'Tags wählen' });
-  await open.or(audience.getByRole('button', { name: 'Auswahl schließen' })).waitFor();
-  if (await open.isVisible()) await open.click();
+  const change = p.getByRole('button', { name: 'Ändern', exact: true });
+  const close = p.getByRole('button', { name: 'Fertig', exact: true });
+  await change.or(close).or(audience.getByRole('checkbox').first()).waitFor();
+  if (await change.isVisible()) await change.click();
 }
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
@@ -798,13 +799,14 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
-// A changed, unsaved audience: no number of the saved one next to it.
+// Changing the audience saves by itself; the number of the old choice does not stay.
 await openChoice();
 await box('Shop-Eröffnung').uncheck();
-await p.getByText('Die Zahl steht hier nach dem Speichern.', { exact: false }).waitFor({ timeout: 10000 });
-assert.equal(await p.getByText(/Danach geht der Newsletter an [\d.]+ /).count(), 0);
-assert.equal(await p.getByRole('button', { name: /An [\d.]+ Empfänger/ }).count(), 0);
-await bilder(p, 'send-unsaved');
+await p.getByText(/Danach geht der Newsletter an [\d.]+ angemeldete/).waitFor({ timeout: 10000 });
+assert.equal(await p.getByText('mit dem Tag „Shop-Eröffnung“.', { exact: false }).count(), 0);
+await bilder(p, 'send-audience-changed');
+await box('Shop-Eröffnung').check();
+await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor({ timeout: 10000 });
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
@@ -861,6 +863,7 @@ assert.equal(await p.getByText(rightsSentence).count(), 0);
 await bilder(p, 'send-load-error-draft');
 await p.unroute(audienceTags);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+await openChoice();
 await audience.waitFor();
 // Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
 await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
@@ -878,7 +881,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(draftUrl);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByText('Freigeben geht erst, wenn oben neue Empfänger gewählt und gespeichert sind.').waitFor();
+await p.getByText('Freigeben geht erst, wenn neue Empfänger gewählt sind.').waitFor();
 await bilder(p, 'send-tag-deleted');
 await nav(p, 'Tags');
 await h1(p, 'Tags');
@@ -913,10 +916,11 @@ async function sendToBoth(word, subject, people, phrase) {
   await openChoice();
   await box('Stammkunden').check();
   await box('Workshops').check();
-  // "or" is the start value; the other word changes the number at once, without saving.
-  assert.ok(await audience.getByRole('radio', { name: /^oder/ }).isChecked());
+  // "at least one" is the start bucket; the other bucket changes the number at once, without saving.
+  const bucketOf = (tag) => audience.getByRole('combobox', { name: `Fach für Tag „${tag}“` });
+  assert.equal(await bucketOf('Stammkunden').inputValue(), 'any');
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
-  if (word === 'and') await audience.getByRole('radio', { name: /^und/ }).check();
+  if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
   await p.getByRole('button', { name: 'Text', exact: true }).click();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
@@ -929,7 +933,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await h1(p, subject);
   await openChoice();
   assert.ok(await box('Stammkunden').isChecked() && await box('Workshops').isChecked());
-  assert.ok(await audience.getByRole('radio', { name: word === 'and' ? /^und/ : /^oder/ }).isChecked());
+  assert.equal(await audience.getByRole('combobox', { name: 'Fach für Tag „Workshops“' }).inputValue(), word === 'and' ? 'all' : 'any');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
   await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
   const test = await mail('chef@example.test', `[Test] ${subject}`);
@@ -957,6 +961,39 @@ await nav(p, 'Versände');
 await p.getByText('Tags „Stammkunden“ und „Workshops“ · 1 Empfänger').waitFor();
 await p.getByText('Tag „Stammkunden“ oder „Workshops“ · 3 Empfänger').waitFor();
 await bilder(p, 'send-several-list');
+
+// Three buckets per tag (card 120147AB): must have all, must have at least one, must have none.
+await nav(p, 'Entwürfe');
+await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
+await h1(p, 'Neuer Entwurf');
+await p.getByLabel('Betreff').fill('Nur Stammkunden ohne Workshop');
+await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nein Hinweis nur für Stammkunden.\n\nViele Grüße\nBeispielpraxis');
+await openChoice();
+await box('Stammkunden').check();
+await box('Workshops').check();
+const bucketSelect = (tag) => audience.getByRole('combobox', { name: `Fach für Tag „${tag}“` });
+assert.deepEqual(
+  await bucketSelect('Workshops').locator('option').allInnerTexts(),
+  ['Muss alle haben', 'Muss mindestens einen haben', 'Darf keinen haben'],
+);
+await bucketSelect('Stammkunden').selectOption('all');
+await bucketSelect('Workshops').selectOption('none');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.', { exact: false }).waitFor();
+await bilder(p, 'send-buckets-none');
+await bucketSelect('Workshops').selectOption('any');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“ sowie dem Tag „Workshops“.', { exact: false }).waitFor();
+await bucketSelect('Workshops').selectOption('none');
+await p.getByText('Geht an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.', { exact: false }).waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await h1(p, 'Nur Stammkunden ohne Workshop');
+await p.getByText('Danach geht der Newsletter an 1 Person mit dem Tag „Stammkunden“, ohne den Tag „Workshops“.').waitFor();
+// The saved buckets come back after a reload.
+await p.reload();
+await h1(p, 'Nur Stammkunden ohne Workshop');
+await openChoice();
+assert.equal(await bucketSelect('Stammkunden').inputValue(), 'all');
+assert.equal(await bucketSelect('Workshops').inputValue(), 'none');
+await bilder(p, 'send-buckets-saved');
 
 // The count of an unsaved choice fails: say so and offer a retry instead of counting for ever.
 const counting = '**/verwaltung/api/versaende/tags?*';

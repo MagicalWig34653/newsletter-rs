@@ -38,16 +38,26 @@ if (process.argv.includes('--filters')) {
   await button('Filter').click();
   assert.equal(await button('Gruppe').count(), 0);
   await button('Herkunft').waitFor();
+  // "Unzustellbar" lives in one place only: under Status.
+  assert.equal(await button('Zustellbarkeit').count(), 0);
   await capture('kinds');
   await button('Tags').click();
-  const pick = async (label, name) => {
+  const dialogTop = () => page.getByRole('dialog').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await page.getByLabel('Muss alle haben', { exact: true }).waitFor();
+  await page.waitForTimeout(400);
+  const topBefore = await dialogTop();
+  const pick = async (label, name, id) => {
     await page.getByLabel(label, { exact: true }).fill(name.slice(0, 3));
+    // Opening the suggestion list must not move the window.
+    assert.ok(Math.abs((await dialogTop()) - topBefore) <= 1, 'dialog moved while the list was open');
     await button(name + ' hinzufügen').click();
+    // The person keeps working in the bucket they picked from.
+    assert.equal(await page.evaluate(() => document.activeElement?.id), id);
   };
-  await pick('Muss alle haben', 'Patienteninfo');
-  await pick('Muss mindestens einen haben', 'Konzerte');
-  await pick('Muss mindestens einen haben', 'Vorstand');
-  await pick('Darf keinen haben', 'Ehemalige');
+  await pick('Muss alle haben', 'Patienteninfo', 'tags_all');
+  await pick('Muss mindestens einen haben', 'Konzerte', 'tags_any');
+  await pick('Muss mindestens einen haben', 'Vorstand', 'tags_any');
+  await pick('Darf keinen haben', 'Ehemalige', 'tags_none');
   const sentence = 'Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige';
   await page.getByRole('dialog').getByText(sentence, { exact: false }).waitFor();
   await button('2 Treffer anzeigen').waitFor();
@@ -59,10 +69,19 @@ if (process.argv.includes('--filters')) {
   const rows = page.locator('tbody tr');
   await rows.first().waitFor();
   assert.deepEqual(await rows.locator('a').allTextContents(), ['ben@example.test', 'anna@example.test']);
+  // The chip reads like the rule itself.
+  await button('Tags: ' + sentence).waitFor();
   await capture('results');
   await page.getByLabel('Suche', { exact: true }).fill('clara');
   await page.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+  // The empty state names which restriction removes everyone and offers the next smaller step.
+  await page.getByText('Ohne die Suche „clara“ wären es 2 Empfänger.').waitFor();
+  await page.getByText('Ohne den Filter „Tags“ wäre es 1 Empfänger.').waitFor();
   await capture('empty');
+  await button('Filter „Tags“ entfernen').click();
+  await page.getByText('1 Empfänger', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('tbody tr a').allTextContents(), ['clara@example.test']);
+  await page.goBack();
   await page.goBack();
   await rows.nth(1).waitFor();
   let release;
