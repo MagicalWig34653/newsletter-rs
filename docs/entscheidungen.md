@@ -2381,6 +2381,32 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.
 
+## 2026-12-21 – Übergangspfade der .env-Übernahme entfernt, Update nur ab v0.12.0 (Karte 6126F783)
+
+- **Entschieden (Lino, 20.12. 22:41, Frage 2225BCA8):** „Ja, alle sind aktuell – aufräumen.“ Die einmalige Übernahme der
+  alten `.env`-Werte in die Datenbank ist weg: Texte, Farbe, Einwilligungsstand, Rückmeldung, Prüfadressen, Mailserver,
+  Website-Schlüssel und Schalter der Installation. Das Programm liest diese Variablen nicht mehr (keine Warnung, kein
+  Abbruch bei ungültigem Wert). Es gelten nur noch Verwaltung und Datenbank.
+- **Mindestversion belegt:** Der Übernahme-Code steht seit v0.3.0 im Programm (`git log -S`, `git tag --contains`), die Warnung
+  „steht noch in der Umgebung“ seit v0.12.0. Veröffentlicht sind v0.1.0 bis v0.16.0; die Deploy-Stände auf dem Zweig `deploy`
+  (deploy-0.13.0, deploy-0.14.0) liegen darüber. **Unterstützter Ausgangsstand ist v0.12.0**; ältere Installationen gehen
+  zuerst auf v0.16.0. Den Stand der Server selbst konnte der Agent nicht prüfen (kein Zugang), Lino hat ihn bestätigt.
+- **Keine Sperre in `update.sh`:** Die Mindestversion steht in README, Betriebshandbuch, Deploy-Anleitung und
+  CHANGELOG. **Verworfen:** eine Prüfung im Skript, sie würde eine zweite Stelle mit der Versionsnummer pflegen.
+- **Die Marker-Spalten bleiben** (`mandanten.env_uebernommen`, `angaben_uebernommen`, `website_uebernommen`,
+  `newsletters.env_uebernommen`, Zeile `env_uebernommen` in `einstellungen`). **Grund:** Der Rückweg auf die vorige Fassung
+  liest sie noch; eine spätere Fassung entfernt sie mit eigener Migration.
+- **Der Schlüsselwechsel bleibt** (`NEWSLETTER_ENCRYPTION_KEY_OLD`, `stack.schluessel-alt.yaml`): Er ist eine Funktion, kein
+  Übergangspfad. `DATABASE_URL(_FILE)` bleibt für Entwicklung und Tests; nur der Swarm-Rest `DATABASE_URL_SECRET` ist weg.
+- **Frische Installation** braucht die Übernahme nicht: Der Abgleich nach der Migration legt Newsletter 1 an, den
+  Mailserver legt man in der Verwaltung an.
+- **Test-Aufbau:** Tests und Bildskripte, die vorher Umgebungsvariablen setzten, richten die Datenbank jetzt über
+  `newsletter e2e-seed` ein (Modul `e2e_seed`, nur im Bau mit Feature `e2e`, nie im ausgelieferten Programm). Es ruft
+  dieselben Funktionen wie die Verwaltung auf. Der Rust-E2E-Aufbau (`start_with`) übersetzt die alten Namen in der Liste
+  der Zusatzwerte weiter, damit bestehende Tests und offene Zweige unverändert laufen. Smoke und Swarm-Smoke tragen den
+  Mailserver per SQL ein, weil das ausgelieferte Abbild den Unterbefehl nicht hat.
+- **`make update-probe`** startet jetzt beim veröffentlichten Abbild v0.12.0 (vorher dem ältesten Stand mit Übernahme).
+
 ## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
 
 - **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen

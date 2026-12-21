@@ -30,19 +30,6 @@ keinen Platz. Mit nur einem Node den Eintrag leeren (deploy/swarm/settings.sh); 
   DIENSTE=(app app-bevorzugt)
 }
 
-# Rest der ersten Fassung (Vorliebe mit Wächter-Dienst und Kennzeichen am Node): einmal aufräumen. Der Wächter braucht
-# den Docker-Socket und hat keinen Platz mehr im Stack; mit dem eigenen Dienst ist er überflüssig.
-waechter_aufraeumen() {
-  local kennzeichen="$STACK.bevorzugt" id
-  dienst_da "${STACK}_node-waechter" || return 0
-  step "Alter Wächter-Dienst ${STACK}_node-waechter und Kennzeichen $kennzeichen werden entfernt (jetzt: eigener Dienst)"
-  if [[ $DRY == 1 ]]; then trocken "docker service rm ${STACK}_node-waechter; Kennzeichen $kennzeichen von den Nodes nehmen"; return 0; fi
-  docker service rm "${STACK}_node-waechter" >/dev/null || fail "Wächter ${STACK}_node-waechter nicht entfernt"
-  for id in $(docker node ls -q --filter "node.label=$kennzeichen"); do
-    docker node update --label-rm "$kennzeichen" "$id" >/dev/null || warn "Kennzeichen $kennzeichen am Node $id nicht entfernt"
-  done
-}
-
 # Nach dem Ausrollen ohne bevorzugten Node: den bevorzugten Dienst entfernen, sobald der allgemeine bereit ist.
 bevorzugt_abbauen() {
   [[ $BEVORZUGT_WEG == 1 ]] || return 0

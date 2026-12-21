@@ -61,14 +61,24 @@ async fn env() -> Env {
     )
     .await;
     let (url, _) = turnstile_attrappe().await;
-    newsletter::mandanten::website_uebernehmen(
+    newsletter::mandanten::angaben_setzen(
         &st,
-        Some((WEBSITE_KEY, "turnstile-geheim")),
+        &newsletter::mandanten::Angaben {
+            website_schluessel: Some(WEBSITE_KEY.into()),
+            ..Default::default()
+        },
         &newsletter::schluessel::test_schluessel(),
+        None,
         Utc::now(),
     )
     .await
     .unwrap();
+    // The customer-wide Turnstile secret of the earlier setup is not editable any more; set it straight in the table.
+    sqlx::query("UPDATE mandanten SET turnstile_secret = ? WHERE id = 1")
+        .bind(newsletter::schluessel::test_schluessel().verschluesseln("turnstile-geheim"))
+        .execute(st.pool())
+        .await
+        .unwrap();
     let mail = Arc::new(MemMailer::default());
     let now = Arc::new(Mutex::new(
         Utc.with_ymd_and_hms(2026, 12, 16, 10, 0, 0).unwrap(),

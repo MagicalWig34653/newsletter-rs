@@ -10,7 +10,7 @@
 //!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
 //!   mehr; erst eine neue Test-Mail bringt einen neuen.
 //! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe
+//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (Einstellung „Erlaubte Quellen“, siehe
 //!   `crate::media`).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
