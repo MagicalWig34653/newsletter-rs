@@ -29,7 +29,7 @@ async function picture(body, width, height, transparent = false) {
     if (!canvas) return;
     const c = canvas.getContext('2d');
     const d = c.createImageData(canvas.width, canvas.height);
-    for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 12; }
+    for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 6; }
     c.putImageData(d, 0, 0);
   });
   const png = await page.screenshot({ omitBackground: transparent });
