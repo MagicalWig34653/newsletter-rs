@@ -1995,7 +1995,10 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
   übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
   entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
-- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Kein Speicher-Trait, nur die Spalte `storage`: Rückfrage an Lino (21.12.).** Die Karte nennt eine Speicherschicht
+  mit zwei Umsetzungen; die Session hatte sie ohne Freigabe weggelassen. Vorschlag: erst mit S3 bauen (ohne Bucket ist
+  die zweite Umsetzung nicht benutzbar; sie berührt Ausliefern, Ersetzen, Löschen, Übergabe an einen anderen Kunden und
+  die Kundenlöschung). Die Links hängen schon jetzt nicht vom Speicherort ab. Gilt, bis Lino anders entscheidet.
 - **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
   zeigen. `action=media` kann die neue Bibliothek zusätzlich.
 - **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
@@ -2048,6 +2051,24 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
+
+- **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
+  eigener Dienst. Je Kunde unter „Einstellungen“ einschaltbar, dann je Eingangsweg: Anmeldeseite unter der
+  Systemadresse, Anmeldeseite unter der eigenen Domain, Formulare auf der Website. Jeder Weg eines Kunden ist eine
+  Einbindung des Kerns (`c<id>-<weg>`); dieselben Schalter und Zahlen per MCP (`signup_protection`,
+  `signup_protection_save`). **Grund:** Lino 20.12. 21:33/21:39 („Torwache als Modul im Newsletter System“); der Kern
+  entscheidet, zählt und summiert, das Programm hält nur Zeilen (keine zweite Rechnung).
+- **Entscheidung:** Schlüssel der Aufgaben zufällig je Installation (Tabelle `einstellungen`), die Prüf-Geheimnisse je
+  Weg daraus abgeleitet; benutzte Aufgaben, Zahlen und Schalter in eigenen Tabellen (Migration 0042). **Grund:** Mehrere
+  Repliken teilen die Datenbank; nichts davon verlässt das Programm.
+- **Entscheidung:** Ist der Schutz für Formulare an, ersetzt er im Formular-Code Cloudflare Turnstile; der Code muss dann
+  neu eingefügt werden (Hinweis in der Karte). Die PHP-Bibliothek (Server der Website) bleibt bei Turnstile: dort
+  rechnet kein Browser des Lesers für uns. **Grund:** Zwei Prüfungen im selben Formular wären zwei Lösungen für ein
+  Problem. Ob Turnstile ganz entfällt, entscheidet Lino (Review an der Karte).
+- **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
+  Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
+  „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
 - **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
@@ -2123,6 +2144,41 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
+
+- **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
+  Vorschau („Geht an N“, „Nicht dabei“), Empfängerliste (`campaign=<Nr>`), Assistent (`check_draft`, `contacts`) und
+  Freigabe (`recipient_condition`) bauen darauf auf. Die Zahl im Entwurf ist die Zahl der Sendungen, kein zweiter Weg.
+- **Gründe für „Nicht dabei“** (je Person genau einer, in dieser Reihenfolge): dauerhaft unzustellbar, abgemeldet
+  (Person oder dieser Newsletter), Anmeldung unbestätigt, sonst „Newsletter nicht abonniert“ (mit Tags: „Tag nur von
+  Hand gesetzt“). Bei Tags zählen nur Personen mit den Tags; ohne Tag alle Personen des Kunden. **Grund:** ein
+  Grund je Person, damit die Zahlen zusammen die Menge der Nicht-Dabei ergeben.
+- **Liste:** Filter `campaign` und `campaign_part=included|excluded` gelten in Liste, CSV, Sammelaktionen und
+  Assistent. Ein schon freigegebener Versand zeigt, wer eine Mail bekam (Sendungen), nicht die heutige Auswahl.
+  Wer Entwürfe, aber keine Empfänger lesen darf, sieht Zahl und Gründe, aber keinen Link und keine Liste.
+- **„Liste ansehen“ speichert zuerst** (`autosave.flush`), damit die Liste zur Auswahl auf dem Bildschirm passt.
+- **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
+  Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
+
+## 2026-12-21 – Drei Fächer für die Tags im Entwurf (Karte 120147AB)
+
+- **Fächer wie auf „Empfänger“:** „Muss alle haben“ (`all`), „Muss mindestens einen haben“ (`any`), „Darf keinen
+  haben“ (`none`). `campaign_tags.bucket` (Migration 0054) hält das Fach; oder wird „mindestens einer“, und wird
+  „alle“, ohne Bedeutungsänderung. **Grund:** Konzept 8, Frage 2; die Regel steht einmal in `versand::audience_condition`.
+- **Alte Speicherung bleibt gültig:** Ein Tag im Fach „mindestens einer“ steht weiter nur in `campaigns.tag_id`, mehrere
+  oder andere Fächer in `campaign_tags` mit `tag_id = 0`. Der Fingerabdruck der Entwurfs (`fingerprint`) schreibt Wahlen,
+  die die alten Spalten ausdrücken konnten, wie bisher; schon getestete Entwürfe bleiben getestet. **Rückweg:** Ein
+  älteres Abbild liest „keiner davon“ als „oder“; Entwürfe mit diesem Fach vor einem Rückschritt prüfen.
+- **Nur „keiner davon“:** alle Abonnenten, außer wer einen dieser Tags trägt. Wer ihn trägt, gehört nicht zur Auswahl
+  und taucht deshalb auch nicht unter „Nicht dabei“ auf.
+- **Schnittstellen:** `tags_all`, `tags_any`, `tags_none` (Verwaltung und Assistent); `tags` mit `tag_match` gilt weiter
+  und wird „mindestens einer“ oder „alle“. Beides zusammen wird abgewiesen. Die Sätze („mit dem Tag …, ohne den Tag …“)
+  kommen vom Server (`audience_sentence`, `tags_label`), die Oberfläche baut keine eigenen.
+- **„Austragen“** nimmt nur Tags aus den ersten beiden Fächern (`campaign_tags.bucket <> 'none'`); wer einen
+  ausgeschlossenen Tag trägt, bekommt die Mail nicht und hat dort nichts zum Austragen.
+- **Auswahl im Entwurf:** Haken je Tag wie bisher; ein ausgewählter Tag hat darunter ein Auswahlfeld mit dem Fach
+  (Start: „Muss mindestens einen haben“). Ein Tag steht in genau einem Fach.
+
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
 - **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
@@ -2137,6 +2193,88 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
 
+## 2026-12-21 – Nachtrag aus der Abnahme: Newsletter stilllegen/löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Auf der Seite, in ihren Meldungen und in den Titeln der Werkzeuge zum Anlegen, Umbenennen,
+  Stilllegen und Löschen steht nur noch „Newsletter“. Die Namen `customer_*`, `/customers/…` und die Tabelle
+  `mandanten` bleiben (Umbenennung der Namen im Code gehört zur Karte der Umbenennung). Beim schon stillgelegten
+  Newsletter entfällt „Stilllegen“ im Löschfenster. „Endgültig löschen“ bleibt gesperrt, solange Mails unterwegs sind
+  (Browser-Test mit einer Auslieferung im Zustand „sending“). Das Konzept `docs/konzept/customers-users.md` liegt
+  jetzt auf `main`, die PDF nur an der Karte (8,5 MB). „Von allen Geräten abmelden“ bleibt bei Personen „noch nicht
+  eingerichtet“ sichtbar (Nit der Abnahme, nicht umgesetzt): Die Meldung danach ist harmlos, ein Ausblenden hätte
+  den Ablauf in `e2e/assign.mjs` und die Regeln je Zustand der Person berührt.
+- **Grund:** Abnahme f-d6236b55 (Befunde 1–4, 7).
+
+## 2026-12-21 – Verlauf am Objekt, Tabelle, Aufbewahrung (Karte 2B753129)
+
+- **Verlauf ansehen:** ein Baustein (`ObjectHistory.svelte`) zeigt „Zuletzt geändert von … · Verlauf ansehen“ an
+  Entwurf, Empfänger, Person, Tag, Formular und Mailserver, nur mit dem Recht für das Protokoll. Der Link ist das
+  Protokoll mit Objektfilter und „Zurück“ zur Herkunft (nur Adressen im eigenen Pfad).
+- **Tabelle:** nur über die Oberfläche (`GET …/audit-log/export`, CSV mit Semikolon), mit denselben Filtern und
+  demselben Recht, höchstens 50 000 Zeilen, keine Empfänger-Adressen, Zellen mit `=`, `+`, `-`, `@` am Anfang
+  bekommen ein Hochkomma.
+- **Aufbewahrung:** zwei Jahre. Statt eines eigenen nächtlichen Jobs läuft das Aufräumen einmal je 24 Stunden in
+  der vorhandenen Hintergrundschleife des Versands (`audit::purge`, 5000er-Pakete).
+- **Prüfung der Aufbewahrung** als Datenbanktest (731 Tage alt wird gelöscht, 729 bleibt): die Schleife lässt sich im
+  E2E-Prozess nicht auslösen.
+
+
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.
+
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).
+
+## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
+
+- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
+  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
+  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
+- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
+  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
+- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
+  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
+- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
+  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
+- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
+  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+
+## 2026-12-21 – Empfänger löschen, Sperre als Prüfwert (Karte 0DF14C52)
+
+- **Ein Löschpfad:** `removal::delete_contacts` für Liste, Seite des Empfängers und Assistent (`contact_delete`). Ohne
+  Bestätigung passiert nichts (Oberfläche: Dialog mit Anzahl; Assistent: Probelauf, dann `confirm`). Weg sind
+  Kontakt, Abos, Tags, Gruppen, Verlauf, Nachweise, offene Bestätigungen und Vormerkungen derselben Adresse. Berichte
+  behalten Sendungen ohne Person und ohne Fehlertext (er nennt oft die Adresse); nie verschickte Sendungen gehen mit.
+  Protokolleinträge zur Person verlieren ihren Bezug, der neue Eintrag nennt nur die Anzahl. **Grund:** Löschanfragen
+  nach DSGVO; die Zahlen alter Versände bleiben stimmig.
+- **Recht `kontakte.loeschen`** je Newsletter, bei bestehenden Kunden für Gruppen mit `gruppen.verwalten`, nicht für
+  „Adresspflege“. Wer auch bei einem Newsletter ohne dieses Recht angemeldet ist, bleibt und wird genannt; ebenso, wer
+  gerade eine Mail bekommt. **Grund:** Löschen wirkt über alle Newsletter des Kunden und ist nicht umkehrbar.
+- **Sperre nur als SHA-256 von „Kunde:Adresse“** (Standard aus), je Kunde eigene Liste. Sie greift bei Anmeldung
+  (Antwort wie immer, keine Mail), Vormerken, Import („übersprungen“) und Zuweisen (Vorschau nennt sie). Aufheben
+  nur bewusst beim „Empfänger hinzufügen“ durch wer löschen darf, erst nach der Rückfrage zur Mail. **Grund:** Karte
+  („nie still wieder freigegeben“); ein eigener Bildschirm für Sperren wäre eine zweite Stelle für dasselbe.
+- **Kein Passkey-Schritt** wie bei Kunden oder Installation: Der Dialog mit Anzahl reicht wie beim Löschen von
+  Entwürfen. **Grund:** Karte verlangt Sicherheitsabfrage mit Anzahl; Abmelden geht heute ebenso ohne.
+- **Notizen** (Karte f-52a053f2) hängen am Kontakt und gehen beim Löschen mit, sobald es sie gibt (Fremdschlüssel mit
+  `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
+  Adresse oder `contact_id`.
 
 ## 2026-12-21 – Obergrenzen für den Import, Abhängigkeiten in der CI geprüft (Karten 2C111D10, 01999C36)
 
@@ -2147,3 +2285,5 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** `cargo audit` läuft im CI-Lauf `test`; RUSTSEC-2026-0459 ist ausgenommen, weil der
   SQLite-Treiber nur in `Cargo.lock` steht und nicht gebaut wird. **Grund:** Bekannte Lücken fallen so beim
   nächsten Pull Request auf.
+- **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
+  Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.

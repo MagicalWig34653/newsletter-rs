@@ -175,11 +175,40 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
+        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route(
+            "/verwaltung/api/signup-mails/{key}",
+            get(signup_mails::read).post(signup_mails::save),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/preview",
+            post(signup_mails::preview),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/test",
+            post(signup_mails::test),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/publish",
+            post(signup_mails::publish),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/reset",
+            post(signup_mails::reset),
+        )
+        .route(
+            "/verwaltung/api/signup-mails/{key}/enabled",
+            post(signup_mails::enabled),
+        )
         .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
         .route("/verwaltung/api/ways/{id}", post(ways::update))
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route(
+            "/verwaltung/api/contacts/delete",
+            post(contact_delete::delete),
+        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -243,6 +272,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(benutzer_gruppen),
         )
         .route("/verwaltung/api/audit-log", get(audit_log))
+        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
+        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
         .route("/verwaltung/api/people/{id}", get(people::person))
         .route(
             "/verwaltung/api/people/{id}/customers",
@@ -278,6 +309,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route(
             "/verwaltung/api/einstellungen",
             get(einstellungen).post(einstellungen_speichern),
+        )
+        .route(
+            "/verwaltung/api/signup-protection",
+            get(signup_protection).post(signup_protection_save),
         )
         .route(
             "/verwaltung/api/ways/{id}/link-address",
@@ -625,11 +660,13 @@ macro_rules! koerper {
 
 mod assign;
 mod assignments;
+mod contact_delete;
 mod contact_groups;
 mod customers;
 mod link_address;
 mod media;
 mod people;
+mod signup_mails;
 mod tags;
 mod ways;
 pub(crate) use ways::way_with_snippet;
@@ -1099,6 +1136,9 @@ struct NurEmail {
     email: String,
     /// Für welchen Newsletter (ID); ohne Angabe der Standard.
     newsletter: Option<u64>,
+    /// Adding a recipient: lift the block of a deleted address first.
+    #[serde(default)]
+    unblock: bool,
 }
 
 /// „Passwort vergessen“ bzw. kein Passkey zur Hand: Wiederherstellungslink per Mail; antwortet immer gleich.
@@ -1896,6 +1936,7 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFil
     match contact_page(
         &a.o.store.fuer(s.mandant),
         &s.zugriff.umfang("kontakte.lesen"),
+        &s.zugriff.umfang("versand.lesen"),
         &f,
         (a.o.clock)(),
     )
@@ -1919,9 +1960,11 @@ pub(crate) struct ContactPage {
 pub(crate) async fn contact_page(
     store: &Store,
     scope: &Umfang,
+    draft_scope: &Umfang,
     f: &ContactFilter,
     now: DateTime<Utc>,
 ) -> Result<ContactPage, Response> {
+    let f = &f.with_campaign(store, draft_scope).await?;
     let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
     let page = f.page.max(1);
     // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
@@ -2067,6 +2110,16 @@ async fn empfaenger_csv(
     if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
         return r;
     }
+    let f = match f
+        .with_campaign(
+            &a.o.store.fuer(s.mandant),
+            &s.zugriff.umfang("versand.lesen"),
+        )
+        .await
+    {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
     let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
         Ok(v) => v,
         Err(r) => return r,
@@ -2343,6 +2396,34 @@ async fn empfaenger_anlegen(
     };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
+    // A deleted and blocked address comes back only when the person lifts the block on purpose.
+    let blocked = match st.pool().acquire().await {
+        Ok(mut c) => crate::removal::is_blocked(&mut c, s.mandant, &email).await,
+        Err(e) => Err(e.into()),
+    };
+    let lift = matches!(blocked, Ok(true));
+    match blocked {
+        Ok(false) => {}
+        Ok(true) if !b.unblock => {
+            let may = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
+            return api(
+                StatusCode::CONFLICT,
+                json!({
+                    "fehler": "Diese Adresse wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird.",
+                    "gesperrt": true,
+                    "darf_aufheben": may,
+                }),
+            );
+        }
+        Ok(true) if !s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel) => {
+            return fehler(
+                StatusCode::FORBIDDEN,
+                "Die Sperre aufheben darf nur, wer Empfänger löschen darf.",
+            );
+        }
+        Ok(true) => {}
+        Err(e) => return store_fehler("Sperre lesen", e),
+    }
     let kunde = match st.kunde().await {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
@@ -2399,6 +2480,16 @@ async fn empfaenger_anlegen(
             }
         }
     }
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &newsletter,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = if grund.is_some() {
         None
     } else {
@@ -2410,7 +2501,7 @@ async fn empfaenger_anlegen(
             email,
             bestaetigung_frage(
                 &ms,
-                newsletter.liste(),
+                betreff.clone(),
                 &email,
                 &BestFall::Anmeldung {
                     vorhanden: vorhanden.map(|v| v.1)
@@ -2418,6 +2509,13 @@ async fn empfaenger_anlegen(
             )
         ))
     };
+    // Only now, after the question about the mail: a cancelled dialog leaves the block in place.
+    if lift
+        && let Err(e) =
+            crate::removal::unblock(&st, &email, (Some(s.benutzer.id), "web"), now).await
+    {
+        return store_fehler("Sperre aufheben", e);
+    }
     let (stored, mut tokens) = match st
         .signup_abos(&input, &[(ziel, input.consent_version.clone())], false)
         .await
@@ -2428,12 +2526,15 @@ async fn empfaenger_anlegen(
     let token = tokens.pop();
     let gesendet = token.is_some();
     if let Some((_, tok)) = token {
-        let mail = crate::mailer::confirm_mail(
+        let mail = crate::signup_mails::newsletter_confirm(
+            &st,
+            &kunde,
+            &newsletter,
             &ms.absender_name,
-            newsletter.liste(),
             &stored,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
-        );
+        )
+        .await;
         if let Some(k) = klick {
             k.fertig();
         }
@@ -2473,7 +2574,7 @@ enum BestFall {
 /// Rückfrage vor der Bestätigungs-Mail an einen Empfänger (neue Adresse oder neue Anmeldung).
 fn bestaetigung_frage(
     ms: &crate::mailserver::Mailserver,
-    liste: Option<&str>,
+    betreff: String,
     an: &str,
     fall: &BestFall,
 ) -> MailFrage {
@@ -2510,7 +2611,7 @@ fn bestaetigung_frage(
         was: "Bestätigungs-Mail",
         inhalt: "Ein Link, mit dem die Adresse die Anmeldung zum Newsletter bestätigt.".into(),
         an: an.to_string(),
-        betreff: crate::mailer::confirm_mail(&ms.absender_name, liste, an, "").subject,
+        betreff,
         absender: MailFrage::absender_von(ms),
         gueltig: Some(format!("{} Tage", crate::store::confirm_ttl().num_days())),
         hinweis: Some(hinweis),
@@ -2563,6 +2664,18 @@ async fn empfaenger_adresse(
         return keine_adresse();
     };
     let ms = standard_ms!(a, s.mandant);
+    // Read before the change: if that fails, no change is left without a mail. A changed address belongs to no
+    // newsletter; the standard newsletter's confirmation mail applies.
+    let st = a.o.store.fuer(s.mandant);
+    let kunde = match st.kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let standard = match st.newsletter_liste().await.map(|l| l.into_iter().next()) {
+        Ok(Some(n)) => n,
+        Ok(None) => return failure("Newsletter lesen", "kein Newsletter"),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     // Verwerfen und abgelehnte Adressen schicken keine Mail: keine Rückfrage, der Server antwortet gleich.
     let fall = match a.o.store.fuer(s.mandant).adresse_fall(id, &email).await {
         Ok(f) => f,
@@ -2573,6 +2686,16 @@ async fn empfaenger_adresse(
         crate::store::AdressFall::Ersetzen { alt } => Some(BestFall::Ersetzen { alt }),
         crate::store::AdressFall::Wechsel { alt } => Some(BestFall::Wechsel { alt }),
     };
+    let betreff = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
+        &ms.absender_name,
+        &email,
+        "",
+    )
+    .await
+    .subject;
     let klick = match best {
         Some(b) => Some(mail_frage!(
             a,
@@ -2580,7 +2703,7 @@ async fn empfaenger_adresse(
             h,
             "empfaenger-adresse",
             format!("{id}:{email}"),
-            bestaetigung_frage(&ms, None, &email, &b)
+            bestaetigung_frage(&ms, betreff.clone(), &email, &b)
         )),
         None => {
             // Zweiter Klick, nachdem der erste die nie bestätigte Adresse schon ersetzt hat: kein Fehler.
@@ -2595,11 +2718,6 @@ async fn empfaenger_adresse(
             }
             None
         }
-    };
-    // Vor der Änderung gelesen: Scheitert das, bleibt kein Wechsel ohne Mail zurück.
-    let kunde = match a.o.store.fuer(s.mandant).kunde().await {
-        Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
     };
     let token = match a
         .o
@@ -2625,12 +2743,15 @@ async fn empfaenger_adresse(
         .await;
         return ok(json!({"ergebnis": "verworfen"}));
     };
-    let mail = crate::mailer::confirm_mail(
+    let mail = crate::signup_mails::newsletter_confirm(
+        &st,
+        &kunde,
+        &standard,
         &ms.absender_name,
-        None,
         &email,
         &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
-    );
+    )
+    .await;
     if let Some(k) = klick {
         k.fertig();
     }
@@ -2714,6 +2835,21 @@ async fn log_draft_change(a: &App, s: &Sitzung, id: u64) {
     log(a, s, "versand.aendern", ("campaign", Some(id)), "").await;
 }
 
+/// The tags of a draft by bucket: `{"all": [{id, name}], "any": …, "none": …}`.
+fn buckets_json(c: &versand::Campaign) -> Value {
+    let mut map = serde_json::Map::new();
+    for bucket in ["all", "any", "none"] {
+        let tags: Vec<Value> = c
+            .tags
+            .iter()
+            .filter(|t| t.bucket == bucket)
+            .map(|t| json!({"id": t.id, "name": t.name}))
+            .collect();
+        map.insert(bucket.into(), json!(tags));
+    }
+    Value::Object(map)
+}
+
 fn versand_json(c: &versand::Campaign) -> Value {
     json!({
         "id": c.id,
@@ -2724,7 +2860,13 @@ fn versand_json(c: &versand::Campaign) -> Value {
         "freigegeben": c.approved_at,
         "fertig": c.finished_at,
         "tags": c.tags.iter().map(|t| json!({"id": t.id, "name": t.name})).collect::<Vec<_>>(),
-        "tag_match": c.tag_id.map(|_| if c.match_all { "all" } else { "any" }),
+        "tag_match": c.tag_id.map(|_| {
+            let set = c.tag_set();
+            if set.all.len() > 1 && set.is_plain() { "all" } else { "any" }
+        }),
+        "buckets": buckets_json(c),
+        "audience_sentence": c.tag_id.map(|_| c.with_tags()),
+        "tags_label": c.tag_id.map(|_| c.tags_label()),
     })
 }
 
@@ -2802,10 +2944,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             .fetch_one(st.pool())
             .await
             .unwrap_or(None);
-    let audience = st.audience(&c).await.unwrap_or(versand::Audience {
-        recipients: 0,
-        without_proof: 0,
-    });
+    let audience = st.audience(&c).await.unwrap_or_default();
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
@@ -2853,6 +2992,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
+        "excluded": audience.excluded,
     }))
 }
 
@@ -2944,6 +3084,9 @@ struct VorschauEingabe {
     /// Not yet saved audience: tag ids, empty = subscribers; missing = as saved.
     tags: Option<Vec<u64>>,
     tag_match: Option<String>,
+    tags_all: Option<Vec<u64>>,
+    tags_any: Option<Vec<u64>>,
+    tags_none: Option<Vec<u64>>,
 }
 
 async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -2988,22 +3131,41 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         if let Some(html) = &b.html {
             c.body_html = Some(html.clone()).filter(|h| !h.trim().is_empty());
         }
-        if let Some(ids) = &b.tags {
+        let set = match versand::TagSet::from_request(
+            b.tags.as_deref(),
+            b.tag_match.as_deref(),
+            [
+                b.tags_all.as_deref(),
+                b.tags_any.as_deref(),
+                b.tags_none.as_deref(),
+            ],
+        ) {
+            Ok(set) => set,
+            Err(m) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, m),
+        };
+        if let Some(set) = set {
             let mut tags = vec![];
-            for &id in ids {
-                let name = st.tag(id).await.ok().map(|t| t.name);
-                tags.push(versand::CampaignTag { id, name });
+            for (bucket, ids) in [("all", &set.all), ("any", &set.any), ("none", &set.none)] {
+                for &id in ids {
+                    let name = st.tag(id).await.ok().map(|t| t.name);
+                    tags.push(versand::CampaignTag {
+                        id,
+                        name,
+                        bucket: bucket.into(),
+                    });
+                }
             }
-            tags.sort_by_key(|t| (t.name.is_none(), t.name.clone(), t.id));
-            tags.dedup_by_key(|t| t.id);
-            c.set_tags(tags, b.tag_match.as_deref() == Some("all"));
+            c.set_tags(tags);
         }
     }
     if c.subject.trim().is_empty() {
         c.subject = "(ohne Betreff)".into();
     }
-    let basis = match st.kunde().await {
-        Ok(k) => k.basis(&a.o.versand.public_url),
+    let (basis, legal) = match st.kunde().await {
+        Ok(k) => (
+            k.basis(&a.o.versand.public_url),
+            crate::mailer::Legal::of(&k),
+        ),
         Err(e) => return store_fehler("Kunde lesen", e),
     };
     let ms = match st.mailserver_fuer(c.mailserver_id).await {
@@ -3040,7 +3202,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(v) => v,
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis);
+    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
     let url = match mail.html.as_deref() {
         Some(html) => {
             let html = versand::vorschau_html(html);
@@ -3106,36 +3268,47 @@ struct Entwurf {
     tags: Option<Vec<u64>>,
     /// Several tags: "all" (and) or "any" (or).
     tag_match: Option<String>,
+    /// The three buckets instead of `tags`: all of them, at least one of them, none of them.
+    tags_all: Option<Vec<u64>>,
+    tags_any: Option<Vec<u64>>,
+    tags_none: Option<Vec<u64>>,
     /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
     base: Option<String>,
 }
 
-/// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
+/// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
 async fn audience_choice(
     st: &crate::store::Store,
     s: &Sitzung,
     b: &Entwurf,
-) -> Result<Option<(Vec<u64>, bool)>, Response> {
-    let Some(mut tags) = b.tags.clone() else {
-        return Ok(None);
-    };
-    tags.sort_unstable();
-    tags.dedup();
-    if !tags.is_empty() {
-        tag_send_allowed(s, "versand.bearbeiten")?;
-    }
-    for &t in &tags {
-        if let Err(e) = st.tag(t).await {
-            return Err(store_fehler("Tag lesen", e));
-        }
-    }
-    let all = versand::match_all(tags.len(), b.tag_match.as_deref()).map_err(|m| {
+) -> Result<Option<versand::TagSet>, Response> {
+    let set = versand::TagSet::from_request(
+        b.tags.as_deref(),
+        b.tag_match.as_deref(),
+        [
+            b.tags_all.as_deref(),
+            b.tags_any.as_deref(),
+            b.tags_none.as_deref(),
+        ],
+    )
+    .map_err(|m| {
         api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": m, "feld": "tags"}),
         )
     })?;
-    Ok(Some((tags, all)))
+    let Some(set) = set else {
+        return Ok(None);
+    };
+    if !set.is_empty() {
+        tag_send_allowed(s, "versand.bearbeiten")?;
+    }
+    for t in set.ids() {
+        if let Err(e) = st.tag(t).await {
+            return Err(store_fehler("Tag lesen", e));
+        }
+    }
+    Ok(Some(set))
 }
 
 /// Tags belong to the whole customer: sending to one needs the right for all newsletters.
@@ -3168,8 +3341,13 @@ async fn tag_draft_gate(
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct TagSelection {
+    /// The older choice: ids with the word in `match`.
     ids: String,
     r#match: Option<String>,
+    /// The three buckets, ids separated by commas.
+    all: String,
+    any: String,
+    none: String,
     versand: Option<u64>,
 }
 
@@ -3186,7 +3364,8 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
     };
     let mut rows = vec![];
     for t in &tags {
-        match st.tag_counts(&[t.id], false, q.versand).await {
+        let one = versand::TagSet::legacy(&[t.id], false);
+        match st.tag_counts(&one, q.versand).await {
             Ok(n) => rows.push(
                 json!({"id": t.id, "name": t.name, "recipients": n.recipients,
                                       "without_proof": n.without_proof}),
@@ -3195,17 +3374,41 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         }
     }
     // Only tags of this customer are counted.
-    let chosen: Vec<u64> = q
-        .ids
-        .split(',')
-        .filter_map(|id| id.parse().ok())
-        .filter(|id| tags.iter().any(|t| t.id == *id))
-        .collect();
-    let selection = match st
-        .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
-        .await
-    {
-        Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),
+    let own = |list: &str| -> Vec<u64> {
+        list.split(',')
+            .filter_map(|id| id.parse().ok())
+            .filter(|id| tags.iter().any(|t| t.id == *id))
+            .collect()
+    };
+    let set = if q.all.is_empty() && q.any.is_empty() && q.none.is_empty() {
+        versand::TagSet::legacy(&own(&q.ids), q.r#match.as_deref() == Some("all"))
+    } else {
+        versand::TagSet {
+            all: own(&q.all),
+            any: own(&q.any),
+            none: own(&q.none),
+        }
+    };
+    let set = match set.checked() {
+        Ok(set) => set,
+        Err(m) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, m),
+    };
+    let sentence = versand::Campaign::sentence(
+        [("all", &set.all), ("any", &set.any), ("none", &set.none)]
+            .into_iter()
+            .flat_map(|(bucket, ids)| ids.iter().map(move |id| (bucket, *id)))
+            .map(|(bucket, id)| versand::CampaignTag {
+                id,
+                name: tags.iter().find(|t| t.id == id).map(|t| t.name.clone()),
+                bucket: bucket.into(),
+            })
+            .collect(),
+    );
+    let selection = match st.tag_counts(&set, q.versand).await {
+        Ok(n) => {
+            json!({"recipients": n.recipients, "without_proof": n.without_proof, "excluded": n.excluded,
+                   "sentence": sentence})
+        }
         Err(e) => return failure("Empfänger zählen", e),
     };
     ok(json!({"allowed": true, "tags": rows, "selection": selection}))
@@ -3256,7 +3459,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         .await
     {
         Ok(id) => match &choice {
-            Some((tags, all)) => st.set_campaign_tags(id, tags, *all).await.map(|()| id),
+            Some(set) => st.set_campaign_tags(id, set).await.map(|()| id),
             None => Ok(id),
         },
         Err(e) => Err(e),
@@ -3312,9 +3515,9 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
         .await;
     if matches!(saved, Ok(true))
-        && let Some((tags, all)) = &choice
+        && let Some(set) = &choice
     {
-        saved = st.set_campaign_tags(id, tags, *all).await.map(|()| true);
+        saved = st.set_campaign_tags(id, set).await.map(|()| true);
     }
     match saved {
         Ok(true) => {}
@@ -4099,6 +4302,111 @@ async fn audit_log(State(a): St, h: HeaderMap, Query(q): Query<crate::audit::Que
     }
 }
 
+/// The filter of the page for the export and the last change: the same checks as the log itself.
+fn audit_filter(q: crate::audit::Query) -> Result<crate::audit::Filter, Response> {
+    let person = match q.person.as_deref().filter(|p| !p.is_empty()) {
+        Some(p) => match p.parse::<u64>() {
+            Ok(id) => Some(id),
+            Err(_) => {
+                return Err(fehler(
+                    StatusCode::BAD_REQUEST,
+                    "Diese Person gibt es nicht.",
+                ));
+            }
+        },
+        None => None,
+    };
+    let mut filter = q
+        .filter()
+        .map_err(|e| fehler(StatusCode::BAD_REQUEST, &e))?;
+    filter.person = person;
+    Ok(filter)
+}
+
+/// The log as a CSV file: the same filters and the same right as looking at it, the words of the page, no addresses.
+async fn audit_log_export(
+    State(a): St,
+    mut h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    if let Some(m) = q.kunde {
+        h.insert("x-mandant", HeaderValue::from(m));
+    }
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let st = a.o.store.fuer(s.mandant);
+    let entries = match crate::audit::all(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(e) => e,
+        Err(e) => return store_fehler("Protokoll exportieren", e),
+    };
+    let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
+    for e in &entries {
+        let at =
+            e.at.with_timezone(&chrono_tz::Europe::Berlin)
+                .format("%Y-%m-%d %H:%M");
+        let object = match &e.object {
+            None => String::new(),
+            Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),
+            Some(o) if o.kind == "contact" => "Empfänger".into(),
+            Some(o) => format!(
+                "{} {}",
+                e.object_kind,
+                o.label.as_deref().unwrap_or_default()
+            ),
+        };
+        let fields = [
+            at.to_string(),
+            e.who.clone(),
+            e.area.to_string(),
+            e.text.clone(),
+            object,
+            e.details.clone(),
+        ];
+        out.push_str(&fields.map(|f| csv_feld(&f)).join(";"));
+        out.push('\n');
+    }
+    let mut r = out.into_response();
+    let hd = r.headers_mut();
+    hd.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/csv; charset=utf-8"),
+    );
+    hd.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"protokoll.csv\""),
+    );
+    hd.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// Who changed an object last and when, for "Zuletzt geändert von …" on its page; an empty object if the log knows nothing.
+async fn audit_log_last(
+    State(a): St,
+    h: HeaderMap,
+    Query(q): Query<crate::audit::Query>,
+) -> Response {
+    let s = tor!(a, h, false, Some("benutzer.verwalten"));
+    let mut filter = match audit_filter(q) {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    if filter.object.is_none() {
+        return fehler(StatusCode::BAD_REQUEST, "Bitte ein Objekt angeben.");
+    }
+    filter.limit = Some(1);
+    let st = a.o.store.fuer(s.mandant);
+    match crate::audit::list(&st, &filter, |right| s.zugriff.hat(right)).await {
+        Ok(p) => ok(p.entries.first().map_or(
+            json!({}),
+            |e| json!({"who": e.who, "at": e.at, "text": e.text}),
+        )),
+        Err(e) => store_fehler("Protokoll lesen", e),
+    }
+}
+
 fn rechte_liste() -> Vec<Value> {
     benutzer::rechte_namen(None)
 }
@@ -4399,6 +4707,43 @@ async fn einstellungen_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Res
     }
 }
 
+// ---------------------------------------------------------------- Signup protection
+
+async fn signup_protection(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some("einstellungen.lesen"));
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+    };
+    match module.overview(s.mandant, (a.o.clock)()).await {
+        Ok(v) => ok(v),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
+    }
+}
+
+async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: crate::signup_guard::Switches = koerper!(body);
+    let module = match crate::signup_guard::Module::of(&a.o.store, &a.o.public_url).await {
+        Ok(m) => m,
+        Err(e) => return store_fehler("Anmeldeschutz lesen", e),
+    };
+    let now = (a.o.clock)();
+    match module
+        .save(s.mandant, b, (Some(s.benutzer.id), "web"), now)
+        .await
+    {
+        Ok(_) => match module.overview(s.mandant, now).await {
+            Ok(v) => ok(v),
+            Err(e) => store_fehler("Anmeldeschutz lesen", e),
+        },
+        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+            fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
+        }
+        Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
+    }
+}
+
 // ---------------------------------------------------------------- Kunden (nur Superadmin)
 
 /// Sitzung eines Superadmins oder `403`.
@@ -4430,11 +4775,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("Newsletter anlegen", e),
     }
 }
 
@@ -4448,12 +4793,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("Newsletter umbenennen", e),
     }
 }
 

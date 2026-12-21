@@ -97,8 +97,8 @@ pub struct Export {
     pub ausgelassen: Vec<String>,
 }
 
-/// Höchstgröße einer Datei im ZIP nach dem Entpacken.
-const MAX_ENTPACKT: u64 = 50 * 1024 * 1024;
+/// Maximum total size of the CSV entries read from one ZIP.
+const MAX_UNPACKED_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Most rows one import takes, over all its files.
 const MAX_ROWS: u64 = 400_000;
@@ -141,7 +141,7 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
         paths.push(String::from_utf8_lossy(entry.name_raw()).into_owned());
     }
     // The size limit applies to the whole archive, not to each entry alone.
-    let mut budget = MAX_ENTPACKT;
+    let mut budget = MAX_UNPACKED_BYTES;
     for (i, path) in paths.iter().enumerate() {
         let pfad = path.to_lowercase();
         let datei = pfad.rsplit('/').next().unwrap_or("");
@@ -170,14 +170,18 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
                  oder cleaned….csv). ZIP entpacken und die Dateien einzeln angeben."
             ));
         };
-        let inhalt = unpack(&mut archive, i).map_err(|f| format!("{name}: {anzeige}: {f}"))?;
-        budget = budget.checked_sub(inhalt.len() as u64).ok_or_else(|| {
+        let content =
+            unpack(&mut archive, i, budget).map_err(|f| format!("{name}: {anzeige}: {f}"))?;
+        budget = budget.checked_sub(content.len() as u64).ok_or_else(|| {
+            if budget == MAX_UNPACKED_BYTES {
+                return format!("{name}: {anzeige}: größer als 50 MB");
+            }
             format!(
                 "{name}: die Dateien im ZIP sind entpackt zusammen größer als 50 MB; bitte einzeln und in \
                  kleineren Teilen importieren"
             )
         })?;
-        e.dateien.push(lesen(art, &anzeige, &inhalt, tz)?);
+        e.dateien.push(lesen(art, &anzeige, &content, tz)?);
         check_row_total(name, &e.dateien)?;
     }
     if e.dateien.is_empty() {
@@ -188,7 +192,11 @@ pub fn zip_lesen(name: &str, daten: &[u8], tz: Tz) -> Result<Export, String> {
     Ok(e)
 }
 
-fn unpack(archive: &mut ZipArchive<Cursor<&[u8]>>, index: usize) -> Result<Vec<u8>, String> {
+fn unpack(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    index: usize,
+    budget: u64,
+) -> Result<Vec<u8>, String> {
     let damaged = |e: &dyn std::fmt::Display| format!("beschädigt ({e})");
     let method = archive
         .by_index_raw(index)
@@ -206,16 +214,13 @@ fn unpack(archive: &mut ZipArchive<Cursor<&[u8]>>, index: usize) -> Result<Vec<u
     archive
         .by_index(index)
         .map_err(|e| damaged(&e))?
-        .take(MAX_ENTPACKT + 1)
+        .take(budget + 1)
         .read_to_end(&mut content)
         .map_err(|e| match e.to_string().as_str() {
             // The `zip` crate checks the CRC at the end of the entry; pinned by a test.
             "Invalid checksum" => "beschädigt (Prüfsumme falsch)".to_string(),
             _ => damaged(&e),
         })?;
-    if content.len() as u64 > MAX_ENTPACKT {
-        return Err("größer als 50 MB".into());
-    }
     Ok(content)
 }
 
@@ -369,7 +374,7 @@ pub fn lesen(art: Art, datei: &str, daten: &[u8], tz: Tz) -> Result<Gelesen, Str
         }
         let (tags, bad): (Vec<String>, Vec<String>) = split_tags(feld(tags_i))
             .into_iter()
-            .partition(|t| crate::tags::eingabe(t, "", "").is_ok());
+            .partition(|t| crate::tags::eingabe(t).is_ok());
         if !bad.is_empty() {
             g.leer_gelassen.push(hinweis(
                 "Tag nicht übernommen (über 100 Zeichen oder mit Steuerzeichen)".into(),
@@ -761,6 +766,17 @@ pub async fn importieren(
         .bind(crate::store::norm_key(&z.email))
         .fetch_optional(&mut *tx)
         .await?;
+        if bestand.is_none()
+            && crate::removal::is_blocked(&mut tx, store.mandant(), &z.email).await?
+        {
+            b.uebersprungen.push(Hinweis {
+                datei: z.datei.clone(),
+                zeile: z.zeile,
+                adresse: maskieren(&z.email),
+                grund: "gesperrt, weil die Adresse gelöscht wurde".into(),
+            });
+            continue;
+        }
         let ziel = z.art.status();
         if let Some(c) = &bestand
             && umfang != crate::rechte::Umfang::Alle
