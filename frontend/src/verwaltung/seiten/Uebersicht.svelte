@@ -208,7 +208,6 @@
       load={fetchSeries}
       loading={loadingCharts}
       sentBefore={d.letzter_versand != null}
-      {mailServerMissing}
     />
   </div>
 

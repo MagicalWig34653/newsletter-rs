@@ -29,7 +29,6 @@
     load,
     loading = false,
     sentBefore = false,
-    mailServerMissing = false,
   }: {
     series: Series | null;
     error?: string | null;
@@ -40,7 +39,6 @@
     loading?: boolean;
     /** The customer has sent at least one newsletter at some time. */
     sentBefore?: boolean;
-    mailServerMissing?: boolean;
   } = $props();
 
   const TILE_CHART = 112;
@@ -131,9 +129,6 @@
         <p class="m-0">In {rangeText[series?.range ?? '30d']} wurde kein Newsletter verschickt.</p>
       {:else}
         <p class="m-0">Noch kein Newsletter verschickt. Nach dem ersten Versand sehen Sie hier, wie viele Mails ankamen.</p>
-        {#if !mailServerMissing && app.darf('versand.bearbeiten')}
-          <a class="font-medium text-brand underline underline-offset-4" href={href('/drafts/neu')}>Ersten Entwurf schreiben</a>
-        {/if}
       {/if}
     {:else}
       <p class="m-0">Noch niemand angemeldet. Sobald sich jemand anmeldet, erscheint hier der Verlauf.</p>
