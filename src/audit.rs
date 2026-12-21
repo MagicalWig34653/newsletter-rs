@@ -86,6 +86,12 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Neue Adresse verworfen",
     ),
     ("kontakt.export", Area::Recipients, "Empfänger exportiert"),
+    ("contact.delete", Area::Recipients, "Empfänger gelöscht"),
+    (
+        "contact.unblock",
+        Area::Recipients,
+        "Sperre einer gelöschten Adresse aufgehoben",
+    ),
     (
         "kontakt.tag_setzen",
         Area::Recipients,

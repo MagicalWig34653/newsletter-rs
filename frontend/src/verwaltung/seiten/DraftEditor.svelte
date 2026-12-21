@@ -7,7 +7,7 @@
   import { ArrowLeft, ChevronDown, Maximize2, Minimize2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { anfrage, app, geheZu, href, leave, zahl, zeit } from '../api.svelte';
-  import { withTags, type AudienceTag, type Excluded, type TagChoice, type TagMatch } from '../audience';
+  import { allIds, fromServer, noTags, pickedKey, type AudienceTag, type Bucket, type Excluded, type Picked, type TagChoice } from '../audience';
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
@@ -33,10 +33,10 @@
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
-  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; tag_match: TagMatch | null; revision: string; saved: Saved; blocks: Block[] | null; text_manual: boolean };
+  type V = { id: number; betreff: string; status: string; angelegt: string; text: string; html: string | null; getestet: boolean; mailserver: MailServer | null; tags: AudienceTag[]; buckets: Record<Bucket, AudienceTag[]>; audience_sentence: string | null; revision: string; saved: Saved; blocks: Block[] | null; text_manual: boolean };
   type Daten = { versand: V; empfaenger_bei_freigabe: number; excluded: Excluded[]; bericht: { sent: number; pending: number; release_pending: boolean } };
   type State = { revision: string; saved: Saved; getestet: boolean };
-  type Content = { betreff: string; text: string; html: string | null; blocks: string | null; textManual: boolean; tags: number[]; match: TagMatch };
+  type Content = { betreff: string; text: string; html: string | null; blocks: string | null; textManual: boolean; tags: Picked };
 
   // The column „Versand“ stands beside the mail from 1280 px on (Tailwind xl).
   const wide = new MediaQuery('min-width: 1280px');
@@ -50,8 +50,7 @@
   let blocks = $state<Block[] | null>(null);
   let textManual = $state(false);
   let versionsOpen = $state(false);
-  let picked = $state<number[]>([]);
-  let match = $state<TagMatch>('any');
+  let picked = $state<Picked>(noTags());
   let mayChoose = $state<boolean | null>(null);
   let tagsFailed = $state(false);
   let choices = $state<TagChoice[]>([]);
@@ -63,7 +62,7 @@
   // Said by the page before ("copied as a new draft").
   let note = $state<string | null>(null);
   // What the server holds, as far as this page knows; `revision` is the version the fields were loaded from.
-  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: null, textManual: false, tags: [], match: 'any' });
+  let base = $state<Content>({ betreff: '', text: '', html: null, blocks: null, textManual: false, tags: noTags() });
   let revision = '';
   let saved = $state<Saved>(null);
   let failure = $state('');
@@ -75,7 +74,7 @@
 
   const bearbeitbar = $derived(app.darf('versand.bearbeiten'));
   const savedTags = $derived(d?.versand.tags ?? []);
-  const savedLabel = $derived(savedTags.length ? withTags(savedTags, d!.versand.tag_match) : null);
+  const savedLabel = $derived(d?.versand.audience_sentence ?? null);
   const savedGone = $derived(savedTags.some((t) => t.name === null));
   // The server refuses every change to a tag draft without rights for all newsletters, so none is offered.
   const locked = $derived(savedTags.length > 0 && mayChoose === false);
@@ -87,8 +86,7 @@
     app.meldung = deletionMessage(result);
     geheZu('/drafts');
   }
-  const key = (ids: number[], word: TagMatch) => `${[...ids].sort((x, y) => x - y)}:${ids.length > 1 ? word : ''}`;
-  const audienceChanged = $derived(!resume && !!mayChoose && key(picked, match) !== key(base.tags, base.match));
+  const audienceChanged = $derived(!resume && !!mayChoose && pickedKey(picked) !== pickedKey(base.tags));
   const nobody = $derived(savedTags.length > 0 && d?.empfaenger_bei_freigabe === 0);
   const htmlContent = () => (html.trim() ? html : null);
   const blocksJson = () => (blocks ? JSON.stringify(blocks) : null);
@@ -99,7 +97,7 @@
   // A draft saves by itself; a paused send only on the button, each of its versions stops it until a new test mail.
   const automatic = $derived(!neu && !resume && editable);
   $effect(() => {
-    void [betreff, text, html, blocksJson(), textManual, key(picked, match), mayChoose];
+    void [betreff, text, html, blocksJson(), textManual, pickedKey(picked), mayChoose];
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
@@ -120,7 +118,7 @@
     return `Gespeichert ${ago(saved.at)}${saved.by ? ` von ${saved.by}` : ''}`;
   });
 
-  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: v.blocks ? JSON.stringify(v.blocks) : null, textManual: v.text_manual, tags: v.tags.map((t) => t.id), match: v.tag_match ?? 'any' });
+  const content = (v: V): Content => ({ betreff: v.betreff, text: v.text, html: v.html?.trim() ? v.html : null, blocks: v.blocks ? JSON.stringify(v.blocks) : null, textManual: v.text_manual, tags: fromServer(v.buckets) });
 
   /** Loads the draft. `fresh` puts the server's content into the fields; otherwise only what surrounds it changes. */
   /** `afterTest`: the test mail builds a mail from blocks again with what „Medien“ holds now (a description added a
@@ -147,8 +145,7 @@
       html = base.html ?? '';
       blocks = v.blocks;
       textManual = v.text_manual;
-      picked = [...base.tags];
-      match = base.match;
+      picked = structuredClone($state.snapshot(base.tags));
       revision = v.revision;
       saved = v.saved;
       autosave.reset();
@@ -178,15 +175,15 @@
 
   // With blocks the server builds the HTML; what the canvas showed is only its copy.
   const payload = () => ({ betreff, text, html: blocks ? null : htmlContent(), blocks, text_manual: textManual });
-  const audience = () => ({ tags: picked, tag_match: picked.length > 1 ? match : undefined });
+  const audience = () => ({ tags_all: picked.all, tags_any: picked.any, tags_none: picked.none });
 
   async function save(): Promise<SaveResult> {
-    const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: [...picked], match };
+    const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
     const tags = audienceChanged ? audience() : {};
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision });
     if (r.status === 200) {
-      base = audienceChanged ? sent : { ...sent, tags: base.tags, match: base.match };
+      base = audienceChanged ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
       saved = r.daten.saved;
       now = Date.now();
@@ -456,12 +453,12 @@
     <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
       {#snippet preview()}
         {#if neu || d}
-          <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
+          <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} mailserverId={d?.versand.mailserver?.id ?? null} />
         {/if}
       {/snippet}
       {#if editable}
         <div class="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
-          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} htmlError={feldFehler.html ?? null} footerNote={picked.length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual {preview} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
           {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} error={feldFehler.text ?? null} />{/if}
@@ -484,7 +481,7 @@
               </button>
             {/if}
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
-              <DraftRecipients bind:picked bind:match {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
+              <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
                 {#if auswahl.length > 1}
                   <Feld id="mailserver" titel="Versenden über" hinweis={d.versand.mailserver ? `Absender: ${d.versand.mailserver.absender_name} <${d.versand.mailserver.absender_adresse}>` : 'Bestimmt Absender und Postfach dieses Newsletters.'}>
