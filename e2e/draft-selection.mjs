@@ -43,6 +43,8 @@ const chosen = (n) => bar().getByText(`${n} ausgewählt`, { exact: true }).waitF
 async function images(name, s = p) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await s.setViewportSize(viewport);
+    // The page lays itself out once more after a resize: shoot only when that is done (else the first card is cut off).
+    await s.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 300)));
     assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await s.getByRole('dialog').count()) > 0;
     if (!IMAGES) continue;
@@ -143,6 +145,8 @@ await chosen(3);
 await button('Löschen', bar()).waitFor();
 await button('Anderem Kunden zuweisen', bar()).waitFor();
 assert.equal(await bar().getByRole('button', { name: /Test|Freigeben/ }).count(), 0, 'test mail and release are never bulk actions');
+// Ticking the third card may have scrolled the list; the picture starts at the top.
+await p.evaluate(() => document.querySelectorAll('.page-scroll').forEach((e) => { e.scrollTop = 0; }));
 await images('three-ticked');
 // "All" ticks every draft shown, "Auswahl aufheben" removes every tick.
 await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
