@@ -1033,7 +1033,14 @@ await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).w
 await bilder(leser, 'send-several-unsubscribe');
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
+// The new draft above has a ticked tag: leaving it asks first (card 3200D68D).
+let question = '';
+p.once('dialog', (d) => {
+  question = d.message();
+  void d.accept();
+});
 await nav(p, 'Entwürfe');
+assert.match(question, /noch nicht angelegt/);
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Stammkunden“ (1 Person)' }).waitFor();
