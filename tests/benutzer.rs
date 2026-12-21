@@ -281,7 +281,10 @@ async fn neuer_benutzer_richtet_passkey_ueber_einladung_ein() {
     .unwrap_err();
     assert!(matches!(e, StoreError::State(_)));
     // Protokoll ohne Adressen.
-    let log = benutzer::protokoll(&st, 50).await.unwrap();
+    let log = newsletter::audit::list(&st, &Default::default(), |_| true)
+        .await
+        .unwrap()
+        .entries;
     assert!(
         log.iter()
             .any(|z| z.action == "benutzer.anlegen" && z.user_id == Some(chef))
@@ -443,11 +446,14 @@ async fn protokoll_nennt_namen_statt_nummern() {
     benutzer::gruppe_anlegen(&st, "Empfang", "", &[], Some(a), t0())
         .await
         .unwrap();
-    let z = benutzer::protokoll(&st, 10).await.unwrap();
+    let z = newsletter::audit::list(&st, &Default::default(), |_| true)
+        .await
+        .unwrap()
+        .entries;
     let objekt = |action: &str| {
         z.iter()
             .find(|z| z.action == action)
-            .and_then(|z| z.objekt.clone())
+            .and_then(|z| z.object.as_ref()?.label.clone())
     };
     assert_eq!(objekt("benutzer.anlegen").as_deref(), Some("Paula Pflege"));
     assert_eq!(objekt("gruppe.anlegen").as_deref(), Some("Empfang"));

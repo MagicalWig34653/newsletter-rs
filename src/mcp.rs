@@ -10,7 +10,8 @@
 //!   Freigabe ist ein Fehler, ein leerer Verteiler auch. Nach fünf falschen Codes gilt der Code nicht
 //!   mehr; erst eine neue Test-Mail bringt einen neuen.
 //! - Fotos nur als https-Link im HTML (keine eingebetteten Bilder). Fotos aus dem Chat übernimmt
-//!   `foto_uebernehmen` nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe `crate::fotos`).
+//!   `media_upload` (Alias `foto_uebernehmen`) nur von eingetragenen Quellen (`NEWSLETTER_FOTO_QUELLEN`, siehe
+//!   `crate::media`).
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
@@ -31,8 +32,10 @@ const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const ANLEITUNG: &str = "Newsletter verschicken: \
 1. entwurf_speichern (Betreff, Text, optional HTML). Fotos stehen im HTML als <img src=\"https://…\">. \
-Schickt die Person ein Foto im Chat, gib foto_uebernehmen den Download-Link dieses Anhangs und eine kurze \
-Beschreibung dessen, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. \
+Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
+Satz, was zu sehen ist; das zurückgegebene html setzt du an die passende Stelle des HTML-Teils. Schon \
+hochgeladene Bilder zeigt media_list (html je Bild über media_get); media_replace, media_delete und die übrigen \
+media_-Werkzeuge pflegen sie, mit confirm nur nach Rückfrage. \
 Lässt sich das Foto nicht übernehmen, sag der Person den Grund aus der Antwort; sonst geht auch ein Link auf ein \
 öffentlich erreichbares Bild (z. B. aus der Mediathek der Website), oder du lässt das Foto weg und sagst es ihr. \
 Soll er nur an die Personen eines Tags gehen (z. B. alle, die sich für die Shop-Eröffnung eingetragen haben), \
@@ -121,7 +124,10 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "optin_ways"
         | "customer_link_check"
         | "mail_servers"
-        | "mail_server_check" => Some("assistent.lesen"),
+        | "media_list"
+        | "media_get"
+        | "mail_server_check"
+        | "audit_log" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -129,6 +135,11 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "fortsetzen"
         | "import_mailchimp"
         | "foto_uebernehmen"
+        | "media_upload"
+        | "media_update"
+        | "media_replace"
+        | "media_restore_previous"
+        | "media_delete"
         | "newsletter_aendern"
         | "tag_setzen"
         | "tag_speichern"
@@ -144,12 +155,19 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_customers"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "customer_assign"
         | "customer_rename"
+        | "customer_create"
+        | "customer_archive"
+        | "customer_restore"
+        | "customer_consent_proofs"
+        | "customer_delete"
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
         | "draft_convert_blocks"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -164,15 +182,24 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" => Some("versand.lesen"),
+        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get" => {
+            Some("versand.lesen")
+        }
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "foto_uebernehmen"
+        | "media_upload"
+        | "media_update"
+        | "media_replace"
+        | "media_restore_previous"
+        | "media_delete"
         | "draft_copy"
+        | "draft_delete"
         | "draft_convert_blocks" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
@@ -212,11 +239,13 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod audit;
 mod contacts;
 mod convert;
 mod customers;
 mod groups;
 mod mail_servers;
+mod media;
 mod people;
 mod tags;
 
@@ -261,7 +290,7 @@ impl Server {
     /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -463,6 +492,21 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
+        // Who manages all customers also learns which ones are deactivated (restore, delete).
+        let mut archived = Vec::new();
+        if self.only_superadmin(user).await.is_ok() {
+            let all = crate::mandanten::liste(&self.store)
+                .await
+                .map_err(|e| e.to_string())?;
+            archived.extend(
+                all.into_iter()
+                    .filter(|m| m.archived_at.is_some())
+                    .map(|m| m.name),
+            );
+        }
+        if !archived.is_empty() {
+            text.push_str(&format!(" Stillgelegt: {}.", archived.join(", ")));
+        }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
             let url = m.basis(&self.settings.public_url);
@@ -471,7 +515,7 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
@@ -526,8 +570,14 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
+            "customer_create" => return self.customer_create(args, user).await,
+            "customer_archive" => return self.customer_archive(args, user).await,
+            "customer_restore" => return self.customer_restore(args, user).await,
+            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
+            "customer_delete" => return self.customer_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -545,8 +595,13 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "audit_log",
+            "draft_delete",
         ];
-        let customer = if english.contains(&name) || name.starts_with("mail_server") {
+        let customer = if english.contains(&name)
+            || name.starts_with("mail_server")
+            || name.starts_with("media_")
+        {
             args["customer"].as_str().or(args["kunde"].as_str())
         } else {
             args["kunde"].as_str()
@@ -558,12 +613,14 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -573,7 +630,14 @@ impl Server {
             "check_draft" => s.check_draft(args, &u).await,
             "newsletter_liste" => s.liste(args, &u).await,
             "import_mailchimp" => s.import(args, &u, &z).await,
-            "foto_uebernehmen" => s.foto(args).await,
+            "foto_uebernehmen" => s.foto(args, user).await,
+            "media_list" => s.media_list().await,
+            "media_get" => s.media_get(args, &z).await,
+            "media_upload" => s.media_upload(args, user).await,
+            "media_update" => s.media_update(args, &z, user).await,
+            "media_replace" => s.media_replace(args, &z, user).await,
+            "media_restore_previous" => s.media_restore(args, &z, user).await,
+            "media_delete" => s.media_delete(args, &z, user).await,
             "newsletter_aendern" => s.aendern(args, &z, user).await,
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
@@ -1021,38 +1085,6 @@ impl Server {
         Ok((t, json!({"newsletter": v})))
     }
 
-    async fn foto(&self, a: &Value) -> Ergebnis {
-        let quellen = self.installation.foto_quellen();
-        if quellen.is_empty() {
-            return Err("Fotos aus dem Chat zu übernehmen ist nicht eingerichtet. Bitte die Person um einen \
-                        Link auf ein öffentlich erreichbares Bild oder lass das Foto weg."
-                .into());
-        }
-        let link = text(a, "link")?;
-        let beschreibung = a["beschreibung"].as_str().unwrap_or_default().trim();
-        if beschreibung.is_empty() || beschreibung.chars().count() > crate::fotos::MAX_BESCHREIBUNG
-        {
-            return Err(format!(
-                "beschreibung fehlt oder ist zu lang: In einem Satz (höchstens {} Zeichen), was auf dem \
-                 Foto zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt.",
-                crate::fotos::MAX_BESCHREIBUNG
-            ));
-        }
-        let (token, f) =
-            crate::fotos::uebernehmen(&self.store, link, &quellen, chrono::Utc::now()).await?;
-        let url = crate::fotos::link(&self.settings.public_url, &token);
-        let html = crate::fotos::html(&url, beschreibung, f.breite, f.hoehe);
-        Ok((
-            format!(
-                "Foto übernommen ({} × {} Pixel, ohne Aufnahmeort und Gerätedaten). Setz dieses html an die \
-                 passende Stelle im HTML-Teil und speichere mit entwurf_speichern; danach eine neue Test-Mail: \
-                 {html}",
-                f.breite, f.hoehe
-            ),
-            json!({"url": url, "html": html, "breite": f.breite, "hoehe": f.hoehe}),
-        ))
-    }
-
     async fn import(&self, a: &Value, umfang: &Umfang, z: &Zugriff) -> Ergebnis {
         // Wohin importiert wird, muss die Person dürfen; Adressen anderer Newsletter bleiben unberührt.
         let ziel = self.newsletter_waehlen(umfang, a).await?;
@@ -1197,12 +1229,12 @@ fn meldung(e: crate::store::StoreError, id: u64) -> String {
 
 /// The shared image rule with the hint for the assistant.
 fn fotos_pruefen(html: &str, public_url: &str) -> Result<(), String> {
-    if crate::fotos::images_allowed(html, public_url) {
+    if crate::media::images_allowed(html, public_url) {
         return Ok(());
     }
     Err(format!(
         "{} Ein Foto aus dem Chat übernimmt foto_uebernehmen; sonst bitte um einen Link oder lass das Foto weg.",
-        crate::fotos::IMAGE_RULE_MESSAGE
+        crate::media::IMAGE_RULE_MESSAGE
     ))
 }
 
@@ -1407,6 +1439,8 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(audit::tool());
+        l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
