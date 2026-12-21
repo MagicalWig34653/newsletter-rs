@@ -255,6 +255,10 @@
   $effect(() => {
     if (!modes.some((m) => m.id === mode)) mode = modes[0].id;
   });
+  // A refused HTML shows its field with the message, wherever the person was.
+  $effect(() => {
+    if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
+  });
   const tab = 'inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');

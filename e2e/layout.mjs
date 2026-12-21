@@ -170,18 +170,14 @@ if (!LAYOUT_REPORT_ONLY) {
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
-    const preview = p.getByRole('region', { name: 'Vorschau' });
-    await onScreen(preview, `preview ${at}`);
-    await onScreen(preview.locator('iframe'), `mail view ${at}`);
-    const mailHeight = (await preview.locator('iframe').boundingBox()).height;
-    assert.ok(mailHeight >= 250, `mail view only ${mailHeight} px high ${at}`);
-    await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    // The field the newsletter is written in: about as many lines as before the columns (14).
-    const text = p.getByLabel('Text', { exact: true });
-    const textHeight = (await text.boundingBox()).height;
+    // The mail is edited where it is seen (card 7B5355B7): the canvas takes the room the preview and text field had.
+    await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
+    await onScreen(p.getByRole('heading', { name: 'Bausteine', exact: true }), `block palette ${at}`);
+    const canvas = await p.getByTestId('mail-canvas').boundingBox();
+    const shown = Math.min(canvas.y + canvas.height, size.height) - canvas.y;
     const wanted = size.height >= 900 ? 298 : 260;
-    assert.ok(textHeight >= wanted, `text field only ${textHeight} px high ${at}, wanted ${wanted}`);
-    await onScreen(p.getByText('HTML-Fassung (freiwillig)'), `HTML version toggle ${at}`); // reachable below the text field
+    assert.ok(shown >= wanted, `mail canvas only ${shown} px in view ${at}, wanted ${wanted}`);
+    await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);

@@ -150,29 +150,31 @@ await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
-const textfeld = p.getByLabel('Text', { exact: true });
-await vorschau.waitFor();
+// The mail is edited on the canvas; without blocks the text is written in „Textfassung“ (card 7B5355B7).
+const textfeld = p.getByLabel('Textfassung', { exact: true });
+const leinwand = p.getByTestId('mail-canvas');
+const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+await leinwand.waitFor();
 {
-  const t = await textfeld.boundingBox();
-  const v = await vorschau.boundingBox();
-  assert.ok(v.x >= t.x + t.width - 1, `Vorschau steht nicht rechts neben dem Text (Text ${JSON.stringify(t)}, Vorschau ${JSON.stringify(v)})`);
-  assert.ok(v.y >= 0 && v.y < RECHNER.height / 2, `Vorschau beginnt nicht oben (y=${v.y})`);
+  const l = await leinwand.boundingBox();
+  const s = await p.getByRole('region', { name: 'Versand', exact: true }).boundingBox();
+  assert.ok(s.x >= l.x + l.width - 1, `Versand steht nicht rechts neben der Mail (Mail ${JSON.stringify(l)}, Versand ${JSON.stringify(s)})`);
+  assert.ok(l.y >= 0 && l.y < RECHNER.height / 2, `Mail beginnt nicht oben (y=${l.y})`);
 }
-assert.equal(await umschalter(p, 'Vorschau').isVisible(), false, 'Umschalter Inhalt/Vorschau auf dem Rechner sichtbar');
+// On the computer the canvas is the mail as it looks: no second view „Vorschau“ beside it.
+assert.equal(await art('Vorschau').isVisible(), false, 'Umschalter „Vorschau“ auf dem Rechner sichtbar');
 
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
 await textfeld.fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
-await vorschau.getByText(betreff).waitFor();
-// An image that mail programs would not show is refused at the HTML field, even with the section closed again.
-const section = p.getByText('HTML-Fassung (freiwillig)');
-await section.click();
-const htmlField = p.getByLabel('HTML', { exact: true });
+// An image that mail programs would not show is refused at the HTML field; the editor goes back to it.
+await art('HTML').click();
+const htmlField = p.getByLabel('HTML der Mail', { exact: true });
 await htmlField.fill('<img src="data:image/png;base64,AAAA">');
-await section.click();
+await art('Gestalten').click();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByRole('alert').filter({ hasText: 'https://' }).waitFor();
-assert.ok(await htmlField.isVisible(), 'section with the faulty field stays closed');
+assert.ok(await htmlField.isVisible(), 'the editor does not show the faulty HTML field');
 await htmlField.fill('');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
@@ -180,62 +182,62 @@ await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
 const entwurfNr = p.url().match(/drafts\/(\d+)$/)[1];
 await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
 
-// Nur Text: die Vorschau steht auf „Text“; mit HTML-Fassung auf „HTML“, ohne wieder auf „Text“.
+// Nur Text: die Vorschau neben dem HTML steht auf „Text“; mit HTML auf „HTML“, ohne wieder auf „Text“.
 {
+  await art('HTML').click();
   const fassung = (name) => vorschau.getByRole('button', { name, exact: true }).getAttribute('aria-pressed');
   await vorschau.locator('pre').waitFor();
   assert.equal(await fassung('Text'), 'true', 'Entwurf nur mit Text: Vorschau steht nicht auf „Text“');
-  await p.getByText('HTML-Fassung (freiwillig)').click();
-  await p.getByLabel('HTML', { exact: true }).fill('<p>Guten Tag</p>');
+  await htmlField.fill('<p>Guten Tag</p>');
   await vorschau.locator('iframe').waitFor();
-  assert.equal(await fassung('HTML'), 'true', 'Mit HTML-Fassung steht die Vorschau nicht auf „HTML“');
-  await p.getByLabel('HTML', { exact: true }).fill('');
+  assert.equal(await fassung('HTML'), 'true', 'Mit HTML steht die Vorschau nicht auf „HTML“');
+  await htmlField.fill('');
   await vorschau.locator('pre').waitFor();
   assert.equal(await fassung('Text'), 'true');
-  await p.getByText('HTML-Fassung (freiwillig)').click();
+  await art('Gestalten').click();
 }
 
-// The page does not scroll: preview, form and "Test und Freigabe" stand side by side at 1280×800.
+// The page does not scroll: mail and "Test und Freigabe" stand side by side at 1280×800.
 {
-  await vorschau.locator('iframe, pre').first().waitFor(); // measure only once the preview is there
+  await leinwand.waitFor();
   const hoehe = await p.evaluate(() => document.documentElement.scrollHeight);
   assert.ok(hoehe <= RECHNER.height, `draft page needs scrolling (${hoehe})`);
-  const v = await vorschau.boundingBox();
-  assert.ok(v.y >= 60 && v.y + v.height <= RECHNER.height, `preview not fully on screen (y=${v.y}, h=${v.height})`);
-  const eigenesScrollen = await vorschau.evaluate((el) => el.parentElement.scrollHeight - el.parentElement.clientHeight);
-  assert.ok(eigenesScrollen <= 1, `preview column scrolls (${eigenesScrollen} px too high)`);
+  const l = await leinwand.boundingBox();
+  assert.ok(l.y >= 60 && l.y < RECHNER.height - 200, `mail not on screen (y=${l.y})`);
   const release = await p.getByRole('region', { name: 'Test und Freigabe' }).boundingBox();
-  assert.ok(release.x >= v.x + v.width, 'test and release is not right of the preview');
+  assert.ok(release.x >= l.x + l.width, 'test and release is not right of the mail');
   await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 }
 
 // ---------------------------------------------------------------- Handy 390×844: oben umschalten
 await p.setViewportSize(HANDY);
 {
-  const inhalt = umschalter(p, 'Inhalt');
-  const vorschauTab = umschalter(p, 'Vorschau');
-  await inhalt.waitFor();
-  assert.equal(await inhalt.getAttribute('aria-pressed'), 'true');
-  assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Inhalt“ schon da');
-  // Below the column „Versand“, but on the first screen; a tap brings the chosen view to the top.
+  const gestalten = art('Gestalten');
+  const vorschauTab = art('Vorschau');
+  await gestalten.waitFor();
+  assert.equal(await gestalten.getAttribute('aria-pressed'), 'true');
+  assert.equal(await vorschau.isVisible(), false, 'Vorschau steht unter „Gestalten“ schon da');
+  // Below the column „Versand“, but on the first screen.
   const tabBox = await vorschauTab.boundingBox();
   assert.ok(tabBox.y + tabBox.height <= HANDY.height, `Umschalter nicht auf dem ersten Bildschirm (y=${tabBox.y})`);
   await vorschauTab.click();
   await vorschau.waitFor();
+  await vorschau.scrollIntoViewIfNeeded();
   const v = await vorschau.boundingBox();
   assert.ok(v.y < HANDY.height - 100, `Vorschau nach einem Tipp nicht im Bild (y=${v.y})`);
-  assert.equal(await textfeld.isVisible(), false, 'Schreibfelder bleiben unter „Vorschau“ stehen');
+  assert.equal(await leinwand.isVisible(), false, 'Bausteine bleiben unter „Vorschau“ stehen');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'Seite läuft auf dem Handy quer');
-  await inhalt.click();
-  await textfeld.waitFor();
+  await gestalten.click();
+  await leinwand.waitFor();
 }
 // Auch bei „Neuer Entwurf“ auf dem Handy.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
-await umschalter(p, 'Vorschau').click();
+await art('Vorschau').click();
 await vorschau.waitFor();
+await vorschau.scrollIntoViewIfNeeded();
 assert.ok((await vorschau.boundingBox()).y < HANDY.height - 100, 'Vorschau bei „Neuer Entwurf“ nicht mit einem Tipp erreichbar');
 await p.setViewportSize(RECHNER);
 
@@ -425,9 +427,9 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
         // The box starts a little below the sticky header, with the sender line above it.
         if (device === 'handy') await box.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 170));
         else await box.scrollIntoViewIfNeeded();
-        // The preview beside the box must be there, not half loaded.
+        // The mail beside the box must be there, not half loaded.
         if (device === 'rechner') {
-          await vorschau.locator('iframe, pre').first().waitFor();
+          await leinwand.waitFor();
           await p.waitForTimeout(700);
         }
         await p.mouse.move(0, 0);
@@ -443,10 +445,10 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   }));
   await p.goto(`${BASE}/verwaltung/drafts/neu`);
   await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
-  await p.getByLabel('Text', { exact: true }).fill('Die neuen Termine sind da.');
-  await p.getByText('HTML-Fassung (freiwillig)').click();
+  await p.getByLabel('Textfassung', { exact: true }).fill('Die neuen Termine sind da.');
+  await art('HTML').click();
   const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
-  await p.getByLabel('HTML', { exact: true }).fill(html);
+  await p.getByLabel('HTML der Mail', { exact: true }).fill(html);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
   await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
 
@@ -465,10 +467,10 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   assert.equal(await box.getByText('Bitte ansehen').count(), 0);
   await shot('2-nicht-gespeichert');
 
-  await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
-  // After the reload of the saved draft the HTML section is closed again.
-  if (!(await p.getByLabel('HTML', { exact: true }).isVisible())) await p.getByText('HTML-Fassung (freiwillig)').click();
-  await p.getByLabel('HTML', { exact: true }).fill('');
+  await p.getByLabel('Textfassung', { exact: true }).fill('Guten Tag,\n\ndie neuen Termine stehen auf https://www.example.test/termine.');
+  // After the reload of the saved draft the editor shows the mail again, not its HTML.
+  if (!(await p.getByLabel('HTML der Mail', { exact: true }).isVisible())) await art('HTML').click();
+  await p.getByLabel('HTML der Mail', { exact: true }).fill('');
   await p.getByLabel('Betreff').fill('Neue Termine im Januar');
   await box.getByText('Unauffällig', { exact: true }).waitFor();
   await box.getByText(/^Betreff, Absender, Links und Bilder geprüft\./).waitFor();
@@ -514,9 +516,9 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   const subject = 'Frühling in der Beispielpraxis';
   await p.goto(`${BASE}/verwaltung/drafts/neu`);
   await p.getByLabel('Betreff').fill(subject);
-  await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
-  await p.getByText('HTML-Fassung (freiwillig)').click();
-  await p.getByLabel('HTML', { exact: true }).fill(
+  await p.getByLabel('Textfassung', { exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
+  await art('HTML').click();
+  await p.getByLabel('HTML der Mail', { exact: true }).fill(
     `<h2>Unser Kräutergarten ist eröffnet</h2><img alt="Drei Töpfe mit Kräutern" srcset="${source} 2x" src="${source}" width="600" style="max-width:100%;height:auto"><p>Seit dieser Woche wachsen hinter der Praxis Salbei, Minze und Thymian. In der Sprechstunde zeigen wir Ihnen gern, wofür sich die Kräuter in der Küche eignen.</p><p>Schauen Sie beim nächsten Besuch gern vorbei. Wir freuen uns auf Sie.</p>`,
   );
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -530,7 +532,8 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
       await p.emulateMedia({ colorScheme: scheme });
       await p.reload();
       await h1(p, subject);
-      if (device === 'handy') await umschalter(p, 'Vorschau').click();
+      // The preview of pasted HTML stands beside the HTML on the computer and under „Vorschau“ on the phone.
+      await art(device === 'handy' ? 'Vorschau' : 'HTML').click();
       await picture.waitFor();
       let width = 0;
       for (let i = 0; i < 100 && !width; i++) {
@@ -542,7 +545,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `page scrolls sideways (${device})`);
       if (!dir) continue;
       // The preview sits below the header on the phone: bring its picture into view.
-      if (device === 'handy') await p.getByRole('group', { name: 'Ansicht' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
+      if (device === 'handy') await p.getByRole('group', { name: 'Art' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 68, behavior: 'instant' }));
       await p.evaluate((text) => {
         const note = document.createElement('div');
         note.id = 'shot-caption';

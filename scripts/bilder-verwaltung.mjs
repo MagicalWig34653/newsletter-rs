@@ -209,6 +209,12 @@ const geh = async (p, pfad, titel) => {
 const vorschauZeigen = async (p) => {
   const knopf = p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true });
   if (await knopf.isVisible()) await knopf.click();
+  // In a draft the mail editor shows the preview under „Vorschau“ (phone) or beside the HTML (computer).
+  const art = p.getByRole('group', { name: 'Art' });
+  for (const name of ['Vorschau', 'HTML']) {
+    const b = art.getByRole('button', { name, exact: true });
+    if (await b.isVisible()) return b.click();
+  }
 };
 
 for (const modus of modi) {
