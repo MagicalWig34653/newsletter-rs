@@ -147,6 +147,9 @@ await p.waitForURL(/\/drafts\/\d+$/);
 const newId = Number(p.url().split('/').pop());
 assert.notEqual(newId, draft.id, 'a new draft, not the old one');
 await p.getByTestId('mail-editor').waitFor();
+// The canvas shows the button as the mail does: white label on the accent colour.
+const label = await p.getByTestId('mail-canvas').getByText('Termin buchen').first().evaluate((el) => { const c = getComputedStyle(el); return { color: c.color, background: getComputedStyle(el.closest('a') ?? el).backgroundColor, html: el.outerHTML.slice(0, 200) }; });
+assert.equal(label.color, 'rgb(255, 255, 255)', `button label colour in the canvas: ${JSON.stringify(label)}`);
 await images('new-draft');
 const fromTemplate = await sendTest(p);
 assert.equal(fromTemplate.html, original.html, 'the test mail of the new draft equals the one of the original');

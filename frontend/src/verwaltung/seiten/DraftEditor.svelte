@@ -451,13 +451,14 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]' : editable ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : ''}">
+    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable && !fullscreen ? (blocks ? 'xl:grid-cols-[minmax(0,1fr)_16.5rem]' : 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_16.5rem]') : editable && !blocks ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]' : ''}">
       {#if editable}
-        <div class="order-2 flex scroll-mt-16 gap-1 rounded-lg bg-muted p-1 xl:hidden" role="group" aria-label="Ansicht">
+        <!-- With blocks the editor has its own tab "Vorschau": no second column, no second way. -->
+        <div class="order-2 flex scroll-mt-16 gap-1 rounded-lg bg-muted p-1 xl:hidden {blocks ? 'hidden' : ''}" role="group" aria-label="Ansicht">
           <button type="button" class={tab} aria-pressed={view === 'content'} onclick={(e) => show('content', e)}>Inhalt</button>
           <button type="button" class={tab} aria-pressed={view === 'preview'} onclick={(e) => show('preview', e)}>Vorschau</button>
         </div>
-        <div class="order-3 flex min-w-0 flex-col xl:order-1 {view === 'preview' ? 'max-xl:hidden' : ''}">
+        <div class="order-3 flex min-w-0 flex-col xl:order-1 {view === 'preview' && !blocks ? 'max-xl:hidden' : ''}">
           <form class="draft-form flex flex-col gap-4 rounded-xl border p-5" onsubmit={submit} novalidate>
             <h2 class="m-0 text-base">Inhalt</h2>
             {#if blocks}
@@ -488,7 +489,7 @@
           </form>
         </div>
       {/if}
-      <div class="min-w-0 {editable ? `order-4 xl:order-2 ${view === 'content' ? 'max-xl:hidden' : ''}` : ''}">
+      <div class="min-w-0 {editable ? `order-4 xl:order-2 ${view === 'content' ? 'max-xl:hidden' : ''}` : ''} {blocks ? 'hidden' : ''}">
         {#if neu || d}
           <Vorschau id={neu ? null : Number(id)} {betreff} {text} {html} tags={editable && mayChoose ? picked : undefined} {match} mailserverId={d?.versand.mailserver?.id ?? null} />
         {/if}

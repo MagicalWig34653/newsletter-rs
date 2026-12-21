@@ -36,6 +36,21 @@
     htmlError?: string | null;
   } = $props();
 
+  /**
+   * The page's content policy (`style-src 'self'`) ignores the `style` attributes of the mail HTML that `{@html}` puts
+   * in. Setting them again through the CSSOM is allowed and shows the blocks as the mail looks.
+   */
+  function inlineStyles(node: HTMLElement, _html?: string) {
+    const apply = () => {
+      for (const el of node.querySelectorAll<HTMLElement>('[style]')) {
+        const css = el.getAttribute('style');
+        if (css) el.style.cssText = css;
+      }
+    };
+    apply();
+    return { update: apply };
+  }
+
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
@@ -241,7 +256,7 @@
   <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
-        <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+        <button type="button" class={tab} aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
       {/each}
     </div>
     {#if editable}
@@ -314,7 +329,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); selected = i; }} onkeydown={(e) => e.key === 'Enter' && (selected = i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    {@html parts[i]}
+                    <div class="contents" use:inlineStyles={parts[i]}>{@html parts[i]}</div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
