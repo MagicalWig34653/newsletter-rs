@@ -221,7 +221,8 @@ await chooseCustomer(p, NORTH);
 await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
 await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
-// The preview shows the sender of the assigned server.
+// The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
+await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
 await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielpraxis <nord@example.test>').waitFor();
 await images(p, '11-draft-sends-over-assigned');
 await inNorth(`versaende/${campaign}/test`, {});
