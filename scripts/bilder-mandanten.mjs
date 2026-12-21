@@ -73,7 +73,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     };
     await seite('/verwaltung/kunden', 'Musterwerkstatt');
     await bild('kunden');
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
@@ -81,7 +81,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByRole('dialog').getByRole('alert').waitFor();
@@ -160,7 +160,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await bild('nach-wechsel');
     await s.goto(`${BASE}/verwaltung/kunden`);
     const neu = NEUE.shift();
-    await s.getByRole('button', { name: 'Neuer Kunde' }).click();
+    await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();

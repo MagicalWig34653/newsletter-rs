@@ -1995,7 +1995,10 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
   übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
   entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
-- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Kein Speicher-Trait, nur die Spalte `storage`: Rückfrage an Lino (21.12.).** Die Karte nennt eine Speicherschicht
+  mit zwei Umsetzungen; die Session hatte sie ohne Freigabe weggelassen. Vorschlag: erst mit S3 bauen (ohne Bucket ist
+  die zweite Umsetzung nicht benutzbar; sie berührt Ausliefern, Ersetzen, Löschen, Übergabe an einen anderen Kunden und
+  die Kundenlöschung). Die Links hängen schon jetzt nicht vom Speicherort ab. Gilt, bis Lino anders entscheidet.
 - **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
   zeigen. `action=media` kann die neue Bibliothek zusätzlich.
 - **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
@@ -2065,7 +2068,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** Im Entwurf entfällt die Auswahl „Versenden über“. Ein Entwurf verschickt über den Server seines
   Newsletters; eine neue Zuweisung stellt offene Entwürfe um (dann braucht es eine neue Test-Mail). Freigegebene
   Versände behalten den geprüften Server. **Grund:** Den Server zu wählen gibt es so genau einmal.
-- **Entscheidung (Umstellung, Migration 0050):** Nichts verschickt danach anders als vorher. Standard der
+- **Entscheidung (Umstellung, Migration 0051):** Nichts verschickt danach anders als vorher. Standard der
   Installation wird der Server, über den der erste Kunde (kleinste Nummer) bisher verschickt hat; jeder andere Kunde,
   der über einen anderen Server verschickt hat, bekommt diesen als Zuweisung. Ein eigener Absender eines Kunden auf
   einem gemeinsamen Server wird ein eigener Eintrag mit denselben Zugangsdaten und diesem Absender
@@ -2168,6 +2171,22 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
+
+- **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
+  Vorschau („Geht an N“, „Nicht dabei“), Empfängerliste (`campaign=<Nr>`), Assistent (`check_draft`, `contacts`) und
+  Freigabe (`recipient_condition`) bauen darauf auf. Die Zahl im Entwurf ist die Zahl der Sendungen, kein zweiter Weg.
+- **Gründe für „Nicht dabei“** (je Person genau einer, in dieser Reihenfolge): dauerhaft unzustellbar, abgemeldet
+  (Person oder dieser Newsletter), Anmeldung unbestätigt, sonst „Newsletter nicht abonniert“ (mit Tags: „Tag nur von
+  Hand gesetzt“). Bei Tags zählen nur Personen mit den Tags; ohne Tag alle Personen des Kunden. **Grund:** ein
+  Grund je Person, damit die Zahlen zusammen die Menge der Nicht-Dabei ergeben.
+- **Liste:** Filter `campaign` und `campaign_part=included|excluded` gelten in Liste, CSV, Sammelaktionen und
+  Assistent. Ein schon freigegebener Versand zeigt, wer eine Mail bekam (Sendungen), nicht die heutige Auswahl.
+  Wer Entwürfe, aber keine Empfänger lesen darf, sieht Zahl und Gründe, aber keinen Link und keine Liste.
+- **„Liste ansehen“ speichert zuerst** (`autosave.flush`), damit die Liste zur Auswahl auf dem Bildschirm passt.
+- **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
+  Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
+
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
 - **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
@@ -2181,6 +2200,18 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Fehlversuche** laufen unter dem Handelnden „Nicht angemeldet“ (`actor = visitor`), mit der Person als Objekt, nicht
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
+
+## 2026-12-21 – Nachtrag aus der Abnahme: Newsletter stilllegen/löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Auf der Seite, in ihren Meldungen und in den Titeln der Werkzeuge zum Anlegen, Umbenennen,
+  Stilllegen und Löschen steht nur noch „Newsletter“. Die Namen `customer_*`, `/customers/…` und die Tabelle
+  `mandanten` bleiben (Umbenennung der Namen im Code gehört zur Karte der Umbenennung). Beim schon stillgelegten
+  Newsletter entfällt „Stilllegen“ im Löschfenster. „Endgültig löschen“ bleibt gesperrt, solange Mails unterwegs sind
+  (Browser-Test mit einer Auslieferung im Zustand „sending“). Das Konzept `docs/konzept/customers-users.md` liegt
+  jetzt auf `main`, die PDF nur an der Karte (8,5 MB). „Von allen Geräten abmelden“ bleibt bei Personen „noch nicht
+  eingerichtet“ sichtbar (Nit der Abnahme, nicht umgesetzt): Die Meldung danach ist harmlos, ein Ausblenden hätte
+  den Ablauf in `e2e/assign.mjs` und die Regeln je Zustand der Person berührt.
+- **Grund:** Abnahme f-d6236b55 (Befunde 1–4, 7).
 
 ## 2026-12-21 – Verlauf am Objekt, Tabelle, Aufbewahrung (Karte 2B753129)
 

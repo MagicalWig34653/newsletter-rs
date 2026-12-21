@@ -51,10 +51,22 @@ pub fn match_all(tags: usize, word: Option<&str>) -> Result<bool, &'static str> 
 
 /// How many get the campaign, and (tag campaigns only) how many carry the tag but have neither subscribed nor entered
 /// themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Audience {
     pub recipients: u64,
     pub without_proof: u64,
+    /// Who is left out, one entry per reason; empty when nobody is.
+    pub excluded: Vec<Excluded>,
+}
+
+/// People left out of an audience for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Excluded {
+    /// Stable key: `undeliverable`, `unsubscribed`, `pending` or `not_subscribed`.
+    pub reason: &'static str,
+    /// The reason in words for the person.
+    pub label: &'static str,
+    pub count: u64,
 }
 
 /// The audience in words, for test mail and assistant.
@@ -300,16 +312,63 @@ pub struct Report {
     pub release_pending: bool,
 }
 
-/// Who gets mail when campaign `k` is released. Without a tag: subscribed people with an active subscription to the
-/// campaign's newsletter. With tags: those of them who have the tags (all or at least one), plus whoever entered the
-/// tags themselves without subscribing (separate consent); never permanently excluded addresses.
+/// Who gets mail from a campaign with these tags (`all`: every tag, otherwise one is enough) on `newsletter` (an SQL
+/// expression). Without a tag: subscribed people with an active subscription to the newsletter. With tags: those of them
+/// who have the tags, plus whoever entered the tags themselves without subscribing (separate consent); never
+/// permanently excluded addresses. Count, preview, list and release all use this one condition.
+// nl-frei: Baustein für Zählung, Liste und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
+fn audience_condition(tags: &[u64], all: bool, newsletter: &str) -> String {
+    if tags.is_empty() {
+        subscriber(newsletter)
+    } else {
+        reached(tags, all, newsletter)
+    }
+}
+
+fn campaign_tag_ids(c: &Campaign) -> Vec<u64> {
+    if c.tag_id.is_none() {
+        return vec![];
+    }
+    c.tags.iter().map(|t| t.id).collect()
+}
+
+/// Who gets mail when campaign `k` is released.
 // nl-frei: Baustein für Zählung und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 fn recipient_condition(c: &Campaign) -> String {
-    if c.tag_id.is_none() {
-        return subscriber("k.newsletter_id");
+    audience_condition(&campaign_tag_ids(c), c.match_all, "k.newsletter_id")
+}
+
+/// For the list of people (`c`): who of the customer gets campaign `c` (`excluded` false), or is left out of it.
+/// A campaign that was released is judged by its mails: whoever got one is in.
+// nl-frei: Baustein für die Empfängerliste, der Aufrufer hat den Versand gegen den Umfang geprüft
+pub fn audience_filter(c: &Campaign, excluded: bool) -> String {
+    let (included, universe) = if c.status == "draft" {
+        let tags = campaign_tag_ids(c);
+        let newsletter = newsletter_of(c.id);
+        let universe = if tags.is_empty() {
+            "TRUE".to_string()
+        } else {
+            join_tags(&tags, c.match_all, has_tag)
+        };
+        (
+            audience_condition(&tags, c.match_all, &newsletter),
+            universe,
+        )
+    } else {
+        // nl-frei: building block for the recipient list, the caller holds `versand_gate` or `versand_pruefen`
+        (
+            format!(
+                "EXISTS (SELECT 1 FROM deliveries d WHERE d.campaign_id = {} AND d.contact_id = c.id)",
+                c.id
+            ),
+            "TRUE".to_string(),
+        )
+    };
+    if excluded {
+        format!("({universe} AND NOT {included})")
+    } else {
+        format!("({included})")
     }
-    let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-    reached(&tags, c.match_all, "k.newsletter_id")
 }
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
@@ -756,43 +815,97 @@ impl Store {
         Ok(n as u64)
     }
 
-    /// Recipients now, and how many have the tags of the campaign but never entered them themselves.
+    /// Who gets the campaign now and who is left out, with the reasons: the same condition the release uses.
     pub async fn audience(&self, c: &Campaign) -> Result<Audience, StoreError> {
-        let without_proof = if c.tag_id.is_some() {
-            let tags: Vec<u64> = c.tags.iter().map(|t| t.id).collect();
-            self.tag_counts(&tags, c.match_all, Some(c.id))
-                .await?
-                .without_proof
-        } else {
-            0
-        };
-        Ok(Audience {
-            recipients: self.count_empfaenger(c.id).await?,
-            without_proof,
-        })
+        self.tag_counts(&campaign_tag_ids(c), c.match_all, Some(c.id))
+            .await
     }
 
-    /// Both numbers for a selection of tags of this customer: of the saved campaign `id`, or of a not yet saved draft.
+    /// The addresses of the first `limit` recipients of the draft `c`, within what the caller may read (`scope` is an
+    /// SQL condition on `c`).
+    pub async fn audience_sample(
+        &self,
+        c: &Campaign,
+        scope: &str,
+        limit: u32,
+    ) -> Result<Vec<String>, StoreError> {
+        // nl-frei: Aufrufer hat den Versand geprüft; `scope` ist `Umfang::kontakte`
+        Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT c.email FROM contacts c WHERE c.mandant_id = ? AND {scope} AND {} ORDER BY c.id LIMIT ?",
+            audience_filter(c, false)
+        )))
+        .bind(self.mandant())
+        .bind(limit)
+        .fetch_all(self.pool())
+        .await?)
+    }
+
+    /// Both numbers and the reasons for a selection of tags of this customer: of the saved campaign `id`, or of a not
+    /// yet saved draft. No tag means everybody who subscribed.
     pub async fn tag_counts(
         &self,
         tags: &[u64],
         all: bool,
         id: Option<u64>,
     ) -> Result<Audience, StoreError> {
-        // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
-        let (recipients, without_proof): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT CAST(COALESCE(SUM(is_reached), 0) AS SIGNED), CAST(COALESCE(SUM(1 - is_reached), 0) AS SIGNED) FROM \
-             (SELECT {} AS is_reached FROM contacts c \
-              WHERE c.mandant_id = ? AND c.status <> 'cleaned' AND {}) x",
-            reached(tags, all, &newsletter_of(id.unwrap_or(0))),
+        let newsletter = newsletter_of(id.unwrap_or(0));
+        let universe = if tags.is_empty() {
+            "TRUE".to_string()
+        } else {
             join_tags(tags, all, has_tag)
+        };
+        let gone = |status: &str| {
+            // nl-frei: counts only, the caller holds `versand_gate` or `versand_pruefen`
+            format!(
+                "(c.status = '{status}' OR EXISTS (SELECT 1 FROM abos ea \
+                 WHERE ea.contact_id = c.id AND ea.newsletter_id = {newsletter} AND ea.status = '{status}'))"
+            )
+        };
+        // nl-frei: counts only, after `versand_gate` or with `versand.bearbeiten` for all newsletters (tags are per customer)
+        let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT CASE WHEN {} THEN 'recipient' WHEN c.status = 'cleaned' THEN 'undeliverable' \
+                    WHEN {} THEN 'unsubscribed' WHEN {} THEN 'pending' ELSE 'not_subscribed' END AS part, COUNT(*) \
+             FROM contacts c WHERE c.mandant_id = ? AND {universe} GROUP BY part",
+            audience_condition(tags, all, &newsletter),
+            gone("unsubscribed"),
+            gone("pending"),
         )))
         .bind(self.mandant())
-        .fetch_one(self.pool())
+        .fetch_all(self.pool())
         .await?;
+        let count = |part: &str| rows.iter().find(|r| r.0 == part).map_or(0, |r| r.1 as u64);
+        let not_subscribed = if tags.is_empty() {
+            "Newsletter nicht abonniert"
+        } else {
+            "Newsletter nicht abonniert, Tag nur von Hand gesetzt"
+        };
+        let excluded: Vec<Excluded> = [
+            ("unsubscribed", "Abgemeldet"),
+            ("pending", "Anmeldung noch nicht bestätigt"),
+            ("undeliverable", "Adresse dauerhaft unzustellbar"),
+            ("not_subscribed", not_subscribed),
+        ]
+        .into_iter()
+        .map(|(reason, label)| Excluded {
+            reason,
+            label,
+            count: count(reason),
+        })
+        .filter(|e| e.count > 0)
+        .collect();
+        let without_proof = if tags.is_empty() {
+            0
+        } else {
+            excluded
+                .iter()
+                .filter(|e| e.reason != "undeliverable")
+                .map(|e| e.count)
+                .sum()
+        };
         Ok(Audience {
-            recipients: recipients as u64,
-            without_proof: without_proof as u64,
+            recipients: count("recipient"),
+            without_proof,
+            excluded,
         })
     }
 

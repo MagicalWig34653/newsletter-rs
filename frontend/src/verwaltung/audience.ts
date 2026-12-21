@@ -14,3 +14,7 @@ export const withTags = (tags: AudienceTag[], match: TagMatch | null) =>
 
 /** A tag to choose from, with how many subscribers carry it. */
 export type TagChoice = { id: number; name: string; recipients: number; without_proof: number };
+
+/** A reason why people with the tags still get nothing, and how many it applies to. */
+export type Excluded = { reason: string; label: string; count: number };
+export type AudienceCount = { recipients: number; without_proof: number; excluded: Excluded[] };

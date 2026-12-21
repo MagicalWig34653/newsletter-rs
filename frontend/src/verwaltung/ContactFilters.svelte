@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail } from '@lucide/svelte';
+  import { X, Tags, Users, CalendarDays, MapPin, CircleCheck, Mail, PencilLine } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -25,6 +25,8 @@
     { name: 'Herkunft', hint: 'Anmeldeseite, Verwaltung oder Import', icon: MapPin },
     { name: 'Status', hint: 'Zum Beispiel angemeldet, unbestätigt oder unzustellbar', icon: CircleCheck },
     { name: 'Zeitraum', hint: 'Datum der Eintragung', icon: CalendarDays },
+    // Set by the draft's send column: a chip that can only be removed.
+    { name: 'Entwurf', hint: '', icon: PencilLine, fixed: true },
     // Only reachable through old links: "Unzustellbar" is chosen under Status.
     { name: 'Zustellbarkeit', hint: '', icon: Mail, fixed: true },
   ].map((kind) => ({ ...kind, keys: kindKeys[kind.name] }));

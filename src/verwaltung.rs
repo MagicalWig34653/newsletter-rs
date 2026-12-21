@@ -1924,6 +1924,7 @@ async fn empfaenger_liste(State(a): St, h: HeaderMap, Query(f): Query<ContactFil
     match contact_page(
         &a.o.store.fuer(s.mandant),
         &s.zugriff.umfang("kontakte.lesen"),
+        &s.zugriff.umfang("versand.lesen"),
         &f,
         (a.o.clock)(),
     )
@@ -1947,9 +1948,11 @@ pub(crate) struct ContactPage {
 pub(crate) async fn contact_page(
     store: &Store,
     scope: &Umfang,
+    draft_scope: &Umfang,
     f: &ContactFilter,
     now: DateTime<Utc>,
 ) -> Result<ContactPage, Response> {
+    let f = &f.with_campaign(store, draft_scope).await?;
     let (condition, pattern) = filter_sql(f, store.mandant(), scope)?;
     let page = f.page.max(1);
     // nl-frei: filter_sql applies `Umfang::kontakte` to the selection and count.
@@ -2095,6 +2098,16 @@ async fn empfaenger_csv(
     if let Err(r) = bestaetigt(&a, &s, BESTAETIGUNG_EXPORT) {
         return r;
     }
+    let f = match f
+        .with_campaign(
+            &a.o.store.fuer(s.mandant),
+            &s.zugriff.umfang("versand.lesen"),
+        )
+        .await
+    {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
     let (wo, muster) = match filter_sql(&f, s.mandant, &s.zugriff.umfang("kontakte.export")) {
         Ok(v) => v,
         Err(r) => return r,
@@ -2863,10 +2876,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             .fetch_one(st.pool())
             .await
             .unwrap_or(None);
-    let audience = st.audience(&c).await.unwrap_or(versand::Audience {
-        recipients: 0,
-        without_proof: 0,
-    });
+    let audience = st.audience(&c).await.unwrap_or_default();
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
@@ -2914,6 +2924,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
+        "excluded": audience.excluded,
     }))
 }
 
@@ -3269,7 +3280,9 @@ async fn campaign_tags(State(a): St, h: HeaderMap, Query(q): Query<TagSelection>
         .tag_counts(&chosen, q.r#match.as_deref() == Some("all"), q.versand)
         .await
     {
-        Ok(n) => json!({"recipients": n.recipients, "without_proof": n.without_proof}),
+        Ok(n) => {
+            json!({"recipients": n.recipients, "without_proof": n.without_proof, "excluded": n.excluded})
+        }
         Err(e) => return failure("Empfänger zählen", e),
     };
     ok(json!({"allowed": true, "tags": rows, "selection": selection}))
@@ -4632,11 +4645,11 @@ async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie legen einen Kunden an.");
+    bestaetigt!(a, s, "Sie legen einen Newsletter an.");
     let b: NurName = koerper!(body);
     match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("Kunde anlegen", e),
+        Err(e) => store_fehler("Newsletter anlegen", e),
     }
 }
 
@@ -4650,12 +4663,12 @@ async fn mandant_umbenennen(
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie benennen einen Kunden um.");
+    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();
     match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Kunde umbenennen", e),
+        Err(e) => store_fehler("Newsletter umbenennen", e),
     }
 }
 
