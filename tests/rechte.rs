@@ -2672,6 +2672,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("newsletter.verwalten"),
     ),
     (
+        "signup_mail_restore",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
         "signup_mail_welcome",
         "assistent.versenden",
         Some("newsletter.verwalten"),

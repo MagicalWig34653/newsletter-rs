@@ -632,6 +632,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
         ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
@@ -954,6 +955,10 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/signup-mails/{key}/restore",
+        "signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed",
+    ),
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",

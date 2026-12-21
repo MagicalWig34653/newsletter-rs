@@ -2216,3 +2216,14 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
 - **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
   das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
+- **Frühere Fassungen** (Abnahme 21.12.): „Übernehmen“ und „Zurück auf Standard“ legen die bisherige eigene Fassung
+  unter „Frühere Fassungen“ ab, „Zurück auf Standard“ und „Zurückholen“ auch eine offene Änderung; höchstens 30 je
+  Mail. „Zurückholen“ setzt eine Fassung als Änderung in den Editor; Leser bekommen sie erst nach Test-Mail und
+  „Übernehmen“. Dasselbe im Assistenten (`signup_mail_read` listet die Fassungen, `signup_mail_restore`).
+- **Gleichzeitig geändert:** Der Editor schickt beim Speichern den geladenen Stand mit. Hat jemand anderes inzwischen
+  gespeichert, fragt die Seite „Neu laden“ oder „Meine Fassung behalten“; ohne Stand (Assistent) wird gespeichert.
+- **Hinweise im Editor:** Fehlen Impressum oder Datenschutzerklärung in den Einstellungen, sagt der Editor, was im Fuß
+  fehlt. Ist die Bestätigungs-Mail des Newsletters aus, steht dort und in der Liste „geht gerade nicht raus“. Der
+  Schalter „Bestätigungs-Mail“ in den Einstellungen verlinkt auf den Text der Mail.
+- **Hilfetexte ohne Platzhalter-Codes:** Meldungen nennen den Bestätigungslink und die anderen Platzhalter mit Namen;
+  nur das Beispiel für die HTML-Fassung zeigt den Code, weil er dort wörtlich in den Link gehört.
