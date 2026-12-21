@@ -125,18 +125,18 @@ pub(super) async fn save_form(
         ("optin_way", Some(way)),
         host.as_deref()
             .or(page.as_deref())
-            .unwrap_or("Standard des Kunden"),
+            .unwrap_or("Standard des Newsletters"),
     )
     .await;
     ok(json!({"ergebnis": "gespeichert", "link_host": host, "link_page": page}))
 }
 
-/// Current address of the customer for the forms page ("Standard des Kunden"); read-only.
+/// Current address of the customer for the forms page ("Standard des Newsletters"); read-only.
 pub(super) async fn read(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
     let k = match a.o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     match state(&a, &k).await {
         Ok(v) => ok(v),
@@ -184,7 +184,7 @@ pub(super) async fn new_key(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let b: KeyBody = koerper!(body);
     let k = match a.o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     if k.website_schluessel.is_some() && !b.replace {
         return fehler(
@@ -245,7 +245,7 @@ pub(super) async fn remove(State(a): St, h: HeaderMap, body: Bytes) -> Response 
 async fn respond(a: &App, mandant: u64) -> Response {
     let k = match a.o.store.fuer(mandant).kunde().await {
         Ok(k) => k,
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     match state(a, &k).await {
         Ok(v) => ok(json!({"ergebnis": "gespeichert", "link_address": v})),

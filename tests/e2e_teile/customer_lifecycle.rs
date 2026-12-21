@@ -523,36 +523,39 @@ async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
     let person = unique("assistant");
     app.pruefadressen(&person).await;
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("customer_create", json!({"name": "Beispielverein Süd"}));
+    let (err, text, d) = mcp.werkzeug("newsletter_create", json!({"name": "Beispielverein Süd"}));
     assert!(!err, "{text}");
     let id = d["id"].as_u64().unwrap();
     // Deactivating asks first.
-    let mut args = json!({"customer": "Beispielverein Süd"});
-    let (err, text, d) = mcp.werkzeug("customer_archive", args.clone());
+    let mut args = json!({"newsletter": "Beispielverein Süd"});
+    let (err, text, d) = mcp.werkzeug("newsletter_archive", args.clone());
     assert!(!err && d["changed"] == false, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, text, d) = mcp.werkzeug("customer_archive", args.clone());
+    let (err, text, d) = mcp.werkzeug("newsletter_archive", args.clone());
     assert!(!err && d["changed"] == true, "{text}");
-    let (err, text, d) = mcp.werkzeug("kunden", json!({}));
+    let (err, text, d) = mcp.werkzeug("newsletters", json!({}));
     assert!(
         !err && text.contains("Stillgelegt: Beispielverein Süd"),
         "{text} {d}"
     );
     let (err, text, _) = mcp.werkzeug(
-        "customer_restore",
-        json!({"customer": "Beispielverein Süd"}),
+        "newsletter_restore",
+        json!({"newsletter": "Beispielverein Süd"}),
     );
     assert!(!err, "{text}");
     // Active again: deleting works from here, no deactivating needed.
     let (err, text, d) = mcp.werkzeug(
-        "customer_consent_proofs",
-        json!({"customer": "Beispielverein Süd"}),
+        "newsletter_consent_proofs",
+        json!({"newsletter": "Beispielverein Süd"}),
     );
     assert!(!err, "{text}");
     assert!(d["csv"].as_str().unwrap().starts_with("E-Mail"), "{d}");
 
     // First call: only the preview, the code goes to the person by mail and is not in the answer.
-    let (err, text, d) = mcp.werkzeug("customer_delete", json!({"customer": "Beispielverein Süd"}));
+    let (err, text, d) = mcp.werkzeug(
+        "newsletter_delete",
+        json!({"newsletter": "Beispielverein Süd"}),
+    );
     assert!(!err, "{text}");
     assert_eq!(d["deleted"], false, "{d}");
     let mail = app.mail_id(&person, "Code zum endgültigen Löschen").await;
@@ -568,8 +571,8 @@ async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
 
     let wrong = if code == "000000" { "000001" } else { "000000" };
     let (err, text, _) = mcp.werkzeug(
-        "customer_delete",
-        json!({"customer": "Beispielverein Süd", "code": wrong}),
+        "newsletter_delete",
+        json!({"newsletter": "Beispielverein Süd", "code": wrong}),
     );
     assert!(err, "{text}");
     assert_eq!(
@@ -577,8 +580,8 @@ async fn customer_lifecycle_assistant_deletes_only_with_the_mailed_code() {
         1
     );
     let (err, text, d) = mcp.werkzeug(
-        "customer_delete",
-        json!({"customer": "Beispielverein Süd", "code": code}),
+        "newsletter_delete",
+        json!({"newsletter": "Beispielverein Süd", "code": code}),
     );
     assert!(!err, "{text}");
     assert_eq!(d["deleted"], true, "{d}");

@@ -39,10 +39,10 @@ fi
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
-# E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
-NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}"
+NUR="${E2E_ONLY_GROUPS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -64,6 +64,16 @@ editability_browser() {
     DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_EDIT:-browser_edit} node "$ROOT/e2e/editability.mjs" ||
     { tail -40 "$TMP/edit.log"; exit 1; }
 }
+groups_browser() {
+  echo "Browser E2E: newsletter groups …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_GROUPS:-browser_groups}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/groups.log"
+  GROUPS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$GROUPS_ADMIN node "$ROOT/e2e/newsletter-groups.mjs" ||
+    { tail -40 "$TMP/groups.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_GROUPS:-}" ]]; then groups_browser; echo "E2E (newsletter groups only) green."; exit 0; fi
 if [[ -n "${E2E_NUR_EDIT:-}" ]]; then editability_browser; echo "E2E (editability only) green."; exit 0; fi
 protection_browser() {
   echo "Browser E2E: signup protection …"
@@ -352,6 +362,7 @@ editability_browser
 audit_browser
 media_browser
 selection_browser
+groups_browser
 templates_browser
 contact_delete_browser
 echo "E2E grün."

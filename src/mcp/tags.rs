@@ -360,7 +360,7 @@ impl Server {
         let seite = u32::try_from(a["seite"].as_u64().unwrap_or(1))
             .unwrap_or(1)
             .max(1);
-        // `wo` enthält den Kunden und den Umfang.
+        // `wo` holds the newsletter and the scope.
         let q = format!(
             "SELECT c.email, c.status FROM contacts c WHERE {wo} ORDER BY c.id DESC LIMIT ? OFFSET ?"
         );
@@ -410,7 +410,7 @@ impl Server {
                 let address = match (&w.link_host, &w.link_page) {
                     (Some(host), _) => format!("Eigene Domain (DNS): {host}"),
                     (None, Some(page)) => format!("Über Ihre Website (SDK): {page}"),
-                    (None, None) => "Standard des Kunden".into(),
+                    (None, None) => "Standard des Newsletters".into(),
                 };
                 let effect = match &w.tag_name {
                     Some(tag) => format!("setzt Tag „{tag}“"),
@@ -606,13 +606,13 @@ impl Server {
             user,
             "form.link_address",
             ("form", way.id),
-            address.unwrap_or("customer default"),
+            address.unwrap_or("newsletter default"),
         )
         .await;
         Ok((
             match address {
                 Some(a) => format!("„{}“ bestätigt jetzt über {a}.", way.name),
-                None => format!("„{}“ nutzt wieder die Adresse des Kunden.", way.name),
+                None => format!("„{}“ nutzt wieder die Adresse des Newsletters.", way.name),
             },
             json!({"link_host": host, "link_page": page}),
         ))
@@ -685,7 +685,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name oder Nummer des Formulars"},
                 "mode": {"type": "string", "enum": ["default", "subdomain", "website"],
-                    "description": "default: Adresse des Kunden; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
+                    "description": "default: Adresse des Newsletters; subdomain: Eigene Domain (DNS), braucht host; website: Über Ihre Website (SDK), braucht url"},
                 "host": {"type": "string", "description": "Eigene Domain, z. B. news.ihre-praxis.de"},
                 "url": {"type": "string", "description": "Seite auf der Website, z. B. https://www.ihre-praxis.de/newsletter.php"}
             }, "required": ["way", "mode"]},

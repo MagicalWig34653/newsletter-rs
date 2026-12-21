@@ -143,7 +143,7 @@ await p.setViewportSize(DESKTOP);
 for (const s of [first, second, third]) await tick(s).click();
 await chosen(3);
 await button('Löschen', bar()).waitFor();
-await button('Anderem Kunden zuweisen', bar()).waitFor();
+await button('Newsletter zuweisen', bar()).waitFor();
 assert.equal(await bar().getByRole('button', { name: /Test|Freigeben/ }).count(), 0, 'test mail and release are never bulk actions');
 // Ticking the third card may have scrolled the list; the picture starts at the top.
 await p.evaluate(() => document.querySelectorAll('.page-scroll').forEach((e) => { e.scrollTop = 0; }));
@@ -215,9 +215,9 @@ await images('deleted-one-released');
 for (const s of [fourth, fifth]) await tick(s).click();
 // The result of the earlier action does not stay beside the next one.
 await p.getByText('2 Entwürfe gelöscht.', { exact: false }).waitFor({ state: 'detached' });
-await button('Anderem Kunden zuweisen', bar()).click();
+await button('Newsletter zuweisen', bar()).click();
 await dialog().getByText(/^2 Entwürfe\./).waitFor();
-await dialog().getByLabel('Neuer Kunde').selectOption({ label: NORTH });
+await dialog().getByLabel('Ziel-Newsletter').selectOption({ label: NORTH });
 await dialog().getByTestId('assign-preview').getByText('2 Entwürfe', { exact: false }).first().waitFor();
 await images('assign-preview');
 await button('Zuweisen', dialog()).click();

@@ -244,18 +244,19 @@ impl Server {
 
 pub(super) fn note_tools() -> Vec<Value> {
     let email = json!({"type":"string","description":"Eine Adresse, die schon in der Liste steht"});
-    let customer = json!({"type":"string","description":"Name des Kunden (siehe kunden)"});
+    let customer =
+        json!({"type":"string","description":"Name des Newsletters (siehe newsletters)"});
     vec![
         json!({
             "name":"contact","title":"Eine Adresse ansehen",
             "description":"Zeigt eine Adresse mit Status, Tags, Notiz und allen Wegen, auf denen sie eingetragen wurde (Formular, Anmeldeseite, Import, von Hand).",
-            "inputSchema":{"type":"object","properties":{"customer":customer.clone(),"email":email.clone()},"required":["email"]},
+            "inputSchema":{"type":"object","properties":{"newsletter":customer.clone(),"email":email.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         }),
         json!({
             "name":"contact_note_save","title":"Notiz zu einer Adresse speichern",
             "description":"Speichert die Notiz zu einer Adresse, die schon in der Liste steht; sie ersetzt die bisherige, leer entfernt sie. Nur intern, die Person sieht sie nie. Höchstens 2000 Zeichen.",
-            "inputSchema":{"type":"object","properties":{"customer":customer,"email":email,"note":{"type":"string"}},"required":["email","note"]},
+            "inputSchema":{"type":"object","properties":{"newsletter":customer,"email":email,"note":{"type":"string"}},"required":["email","note"]},
             "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
         }),
     ]
@@ -268,7 +269,7 @@ pub(super) fn tool() -> Value {
         "name":"contacts","title":"Empfänger filtern",
         "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Gruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
         "inputSchema":{"type":"object","properties":{
-            "customer":{"type":"string","description":"Name des Kunden (siehe kunden)"},
+            "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "search":{"type":"string"},"campaign":{"type":"integer","minimum":1,"description":"Nummer eines Entwurfs: nur wer ihn bekommt (campaign_part included) oder nicht dabei ist (excluded)"},"campaign_part":{"type":"string","enum":["included","excluded"]},"page":{"type":"integer","minimum":1},
             "tags_all":ids,"tags_any":ids,"tags_none":ids,"groups":ids,
             "statuses":{"type":"array","items":{"type":"string","enum":["subscribed","pending","unsubscribed","cleaned","none","undeliverable"]}},
@@ -284,7 +285,7 @@ pub(super) fn delete_tool() -> Value {
         "name":"contact_delete","title":"Empfänger löschen",
         "description":"Löscht Empfänger endgültig mit Verlauf, Tags und Einwilligungsnachweis; Berichte behalten nur Zahlen. Ohne confirm passiert nichts: die Antwort nennt die Adressen. Erst nach dem Ja der Person mit confirm=true aufrufen. block=true sperrt die Adressen (nur ein Prüfwert bleibt), damit sie nicht wieder importiert oder eingetragen werden. Wer nur keine Mails mehr will, wird besser abgemeldet.",
         "inputSchema":{"type":"object","properties":{
-            "customer":{"type":"string","description":"Name des Kunden (siehe kunden)"},
+            "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "ids":{"type":"array","items":{"type":"integer","minimum":1},"maxItems":200,"description":"Nummern der Empfänger (contacts)"},
             "emails":{"type":"array","items":{"type":"string"},"maxItems":200,"description":"Adressen der Empfänger"},
             "block":{"type":"boolean","description":"Adressen sperren, damit sie nicht wieder importiert oder eingetragen werden (Standard: nein)"},

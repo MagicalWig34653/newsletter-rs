@@ -52,7 +52,7 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
         Ok(s) => s,
         Err(r) => return r,
     };
-    bestaetigt!(a, s, "Sie weisen etwas einem anderen Kunden zu.");
+    bestaetigt!(a, s, "Sie weisen etwas einem anderen Newsletter zu.");
     let q = match request(&body) {
         Ok(q) => q,
         Err(r) => return r,

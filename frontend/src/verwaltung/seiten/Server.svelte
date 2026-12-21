@@ -56,7 +56,7 @@
   }
 </script>
 
-<Kopf titel="Server" text="Einstellungen der ganzen Installation. Texte, Farben und Adressen eines Kunden stehen unter „Einstellungen“." />
+<Kopf titel="Server" text="Einstellungen der ganzen Installation. Texte, Farben und Adressen eines Newsletters stehen unter „Einstellungen“." />
 
 {#if fehler}
   <Ladefehler text={fehler} erneut={laden} />

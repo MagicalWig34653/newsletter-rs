@@ -67,7 +67,7 @@ try {
 }
 ```
 
-Hat der Kunde mehrere Newsletter, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
+Hat der Newsletter mehrere Listen, wählt `newsletter:` einen davon über seine Kennung (z. B. `newsletter: 'rezepte'`).
 Ohne Angabe gilt wie bisher der Standard-Newsletter. Eine unbekannte oder nicht öffentliche Kennung lehnt das
 Newsletter-System ab (`RejectedException`, 404).
 

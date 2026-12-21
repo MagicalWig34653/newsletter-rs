@@ -1720,7 +1720,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     e.st.tag(tag).await.unwrap();
 }
 
-/// Migration 0063: a secret saved for the customer so far moves into every form with Turnstile, not into the others.
+/// Migration 0064: a secret saved for the customer so far moves into every form with Turnstile, not into the others.
 #[tokio::test]
 async fn migration_copies_the_customer_secret_into_forms_with_turnstile() {
     let e = env().await;
@@ -1742,7 +1742,7 @@ async fn migration_copies_the_customer_secret_into_forms_with_turnstile() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    let sql = include_str!("../migrations/0063_form_turnstile_secret.sql");
+    let sql = include_str!("../migrations/0064_form_turnstile_secret.sql");
     sqlx::query(&sql[sql.find("UPDATE").unwrap()..])
         .execute(e.st.pool())
         .await
@@ -2720,7 +2720,7 @@ async fn send_to_a_tag_through_the_assistant() {
     assert!(text.contains("2 Personen mit dem Tag „Shop“"), "{text}");
     assert!(text.contains("1 "), "{text}");
     assert_eq!(d["tags"], json!(["Shop"]));
-    let (err, _, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (err, _, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(!err, "{text}");
     assert!(text.contains("Tag „Shop“"), "{text}");
 
@@ -3106,7 +3106,7 @@ async fn several_tags_through_the_assistant() {
         text.contains("4 Personen mit dem Tag „Kurs“ oder „Shop“"),
         "{text}"
     );
-    let (_, d, text) = e.mcp(None, "newsletter_liste", json!({})).await;
+    let (_, d, text) = e.mcp(None, "campaign_list", json!({})).await;
     assert!(text.contains("Tag „Kurs“ oder „Shop“"), "{text}");
     assert_eq!(d["newsletter"][0]["tags"], json!(["Kurs", "Shop"]));
 }
