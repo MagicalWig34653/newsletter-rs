@@ -425,7 +425,7 @@
           Ihre Änderung ist nicht gespeichert.
           <span class="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onclick={reload}>Neu laden</Button>
-            <Button type="button" variant="outline" size="sm" onclick={keepMine}>Meine Fassung speichern</Button>
+            <Button type="button" variant="outline" size="sm" onclick={keepMine}>Meine Fassung behalten</Button>
           </span>
         </Meldung>
       </div>

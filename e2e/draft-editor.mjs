@@ -264,7 +264,7 @@ assert.equal(await body.inputValue(), 'Aus dem zweiten Fenster.');
 await changedElsewhere('Noch einmal aus dem zweiten Fenster.');
 await body.fill('Meine Fassung gilt.');
 await conflict.waitFor();
-await conflict.getByRole('button', { name: 'Meine Fassung speichern' }).click();
+await conflict.getByRole('button', { name: 'Meine Fassung behalten' }).click();
 await saved();
 await p.reload();
 await saved();
