@@ -2815,6 +2815,13 @@ habe.“
   automatischen Anmeldungen“; Code und Hinweis folgen ihr (Verwaltung, MCP, PHP-Beispiel). Ohne Prüfung steht nichts davon
   im Code. Mit dem Schutz heißt das Feld `nl-check` (Hinweis nennt es so), kein Cloudflare-Skript, keine Cloudflare-Klasse,
   kein Site Key. Die Ladefunktion heißt neutral (`window.nlCheck`). **Grund:** Turnstile-Teile nur bei „an“ (Karte).
+- **Nachtrag aus der Abnahme (Befund B1):** Mit dem Schutz steht im Code gar nichts mehr, das nach Turnstile heißt
+  (Linos Wortlaut „mit Torwache nur Torwache-Teile“). Das ausgelieferte Skript des Schutzes bietet seine Schnittstelle
+  zusätzlich als `window.nlProtection` an; das HTML-Formular schickt die Antwort als `check` (die Schnittstelle nimmt
+  `check` und `turnstile`), die PHP-Seite trägt sie in ein eigenes Feld `check` ein. Der Kern (Torwache) bleibt
+  unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
+  `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).
+
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).

@@ -1142,9 +1142,17 @@ async fn protection_check(
 }
 
 async fn protection_script() -> Response {
+    // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
+    static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!(
+            "{}\n{} = window.turnstile;\n",
+            verification::WIDGET,
+            crate::signup_guard::SCRIPT_GLOBAL
+        )
+    });
     let mut r = (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        verification::WIDGET,
+        SCRIPT.as_str(),
     )
         .into_response();
     r.headers_mut().insert(
@@ -1862,6 +1870,8 @@ struct WayBody {
     consent_text: String,
     /// Honeypot: people never fill it.
     website: String,
+    /// Answer of the check: `turnstile` from forms with Turnstile, `check` from forms with the signup protection.
+    #[serde(alias = "check")]
     turnstile: String,
 }
 
