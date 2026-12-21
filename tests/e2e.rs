@@ -37,6 +37,8 @@ mod mail_servers;
 mod media;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/signup_mails.rs"]
+mod signup_mails;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
 

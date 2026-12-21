@@ -43,6 +43,8 @@ const chosen = (n) => bar().getByText(`${n} ausgewählt`, { exact: true }).waitF
 async function images(name, s = p) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await s.setViewportSize(viewport);
+    // The page lays itself out once more after a resize: shoot only when that is done (else the first card is cut off).
+    await s.evaluate(() => new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 300)));
     assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await s.getByRole('dialog').count()) > 0;
     if (!IMAGES) continue;
@@ -143,6 +145,8 @@ await chosen(3);
 await button('Löschen', bar()).waitFor();
 await button('Anderem Kunden zuweisen', bar()).waitFor();
 assert.equal(await bar().getByRole('button', { name: /Test|Freigeben/ }).count(), 0, 'test mail and release are never bulk actions');
+// Ticking the third card may have scrolled the list; the picture starts at the top.
+await p.evaluate(() => document.querySelectorAll('.page-scroll').forEach((e) => { e.scrollTop = 0; }));
 await images('three-ticked');
 // "All" ticks every draft shown, "Auswahl aufheben" removes every tick.
 await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
@@ -154,9 +158,11 @@ for (const s of [first, second, third]) await tick(s).click();
 // ---------------------------------------------------------------- The bar stays in sight while scrolling
 for (const viewport of [DESKTOP, { width: 1024, height: 700 }, { width: 768, height: 700 }, PHONE]) {
   await p.setViewportSize(viewport);
+  await settled();
   await barStaysVisible(p, toTheEnd(p));
 }
 await useWideFont(p);
+await settled();
 await barStaysVisible(p, toTheEnd(p));
 await images('scrolled');
 if (IMAGES) {
@@ -219,6 +225,9 @@ await dialog().getByText(`2 Entwürfe gehören jetzt zu „${NORTH}“.`, { exac
 await button('Schließen', dialog()).click();
 await row(fourth).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
+// The dialog gives focus back on its way out; wait for that before looking where the focus is.
+await p.waitForTimeout(800);
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'inhalt', 'focus not on the page after assigning');
 
 // ---------------------------------------------------------------- A single draft, in the opened draft
 const remaining = [...subjects].reverse()[5];
@@ -241,6 +250,7 @@ await p.goto(`${BASE}/verwaltung/empfaenger`);
 await h1(p, 'Empfänger');
 for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
   await p.setViewportSize(viewport);
+  await settled();
   const box = p.getByRole('checkbox', { name: 'leser40@example.test auswählen' }).filter({ visible: true });
   await box.waitFor();
   if (!(await box.isChecked())) await box.click();
