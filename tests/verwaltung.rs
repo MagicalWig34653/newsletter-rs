@@ -602,6 +602,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
@@ -975,6 +976,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
     "/verwaltung/api/mail-blocks/render",
+    "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
     "/verwaltung/api/mail-blocks/render",
 ];
@@ -3871,4 +3873,18 @@ async fn signup_protection_per_way_with_statistics() {
         .unwrap()
         .clone();
     assert_eq!(forms["state"], "on", "{shown}");
+}
+
+/// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
+/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+#[tokio::test]
+async fn administration_shows_images_of_a_pasted_mail() {
+    let e = env().await;
+    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let csp = r.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
+    assert_eq!(
+        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        newsletter::web::CSP,
+    );
 }

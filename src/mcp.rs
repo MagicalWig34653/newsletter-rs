@@ -238,6 +238,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "rights_group_edit"
         | "draft_copy"
         | "draft_version_restore"
+        | "draft_convert_blocks"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -283,6 +284,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_delete"
         | "draft_copy"
         | "draft_version_restore"
+        | "draft_convert_blocks"
         | "draft_delete"
         | "template_save"
         | "template_rename"
@@ -335,6 +337,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 mod assign;
 mod audit;
 mod contacts;
+mod convert;
 mod customers;
 mod groups;
 mod mail_servers;
@@ -746,6 +749,7 @@ impl Server {
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
             "template_save" => s.template_save(args, &u, user).await,
@@ -1004,7 +1008,7 @@ impl Server {
                         id,
                         crate::draft_versions::Reason::Save {
                             by: user,
-                            drops_blocks: content.blocks.is_none(),
+                            has_blocks: content.blocks.is_some(),
                         },
                         chrono::Utc::now(),
                     )
@@ -1854,6 +1858,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
         l.extend(signup_protection::tools());

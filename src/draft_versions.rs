@@ -1,6 +1,7 @@
 //! Earlier versions of a draft (card 7B5355B7, concept 6 "Fassungen"): what a draft looked like before a save
 //! changed it, to bring back a lost text or blocks turned into HTML. Kept at most every [`EVERY`], always before
-//! somebody else's change, before blocks become HTML and before a restore; the last [`KEEP`] per draft.
+//! somebody else's change, before blocks become HTML, before a pasted mail becomes blocks and before a restore; the
+//! last [`KEEP`] per draft.
 
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -27,10 +28,13 @@ pub struct Version {
 /// Why a version is kept now, besides the time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
-    /// An ordinary save: kept when the last version is older than [`EVERY`] or somebody else saved last.
-    Save { by: Option<u64>, drops_blocks: bool },
+    /// An ordinary save: kept when the last version is older than [`EVERY`], somebody else saved last, or the
+    /// mail is made of blocks before and not after the save or the other way round (`has_blocks`: after).
+    Save { by: Option<u64>, has_blocks: bool },
     /// Before an earlier version is brought back: always.
     Restore,
+    /// Before a pasted mail is replaced by blocks (`draft_convert_blocks`): always.
+    Convert,
 }
 
 /// Subject, text, HTML, blocks, own text: the content of a draft or a version.
@@ -88,9 +92,9 @@ impl Store {
             return Ok(false);
         }
         let due = match reason {
-            Reason::Restore => true,
-            Reason::Save { by, drops_blocks } => {
-                (drops_blocks && blocks.is_some())
+            Reason::Restore | Reason::Convert => true,
+            Reason::Save { by, has_blocks } => {
+                has_blocks != blocks.is_some()
                     || (edited_by.is_some() && edited_by != by)
                     || last
                         .as_ref()
@@ -218,7 +222,7 @@ mod tests {
             id,
             Reason::Save {
                 by: Some(by),
-                drops_blocks: false,
+                has_blocks: false,
             },
             at(minute),
         )
@@ -269,7 +273,7 @@ mod tests {
                 id,
                 Reason::Save {
                     by: Some(ben),
-                    drops_blocks: true,
+                    has_blocks: false,
                 },
                 at(6),
             )
@@ -295,6 +299,45 @@ mod tests {
             st.restore_version(other, first, at(8)).await,
             Err(StoreError::NotFound)
         ));
+    }
+
+    #[tokio::test]
+    async fn pasted_mail_is_kept_when_it_becomes_blocks() {
+        let st = testdb::fresh().await;
+        let anna = person(&st, "Anna").await;
+        let id = st
+            .create_campaign("Betreff", "Text", Some("<p>Alt</p>"), at(0))
+            .await
+            .unwrap();
+        // Anna pastes a mail: the old content is kept, the pasted one is not yet a version.
+        st.keep_version(
+            id,
+            Reason::Save {
+                by: Some(anna),
+                has_blocks: false,
+            },
+            at(0),
+        )
+        .await
+        .unwrap();
+        st.update_campaign(id, "Betreff", "Text", Some("<p>Eingefügt</p>"))
+            .await
+            .unwrap();
+        st.mark_edited(id, Some(anna), at(0)).await.unwrap();
+        // Within 2 minutes the same person takes the blocks: the pasted mail is kept all the same.
+        let kept = st
+            .keep_version(
+                id,
+                Reason::Save {
+                    by: Some(anna),
+                    has_blocks: true,
+                },
+                at(1),
+            )
+            .await
+            .unwrap();
+        assert!(kept);
+        assert_eq!(st.draft_versions(id).await.unwrap()[0].kind, "html");
     }
 
     #[tokio::test]

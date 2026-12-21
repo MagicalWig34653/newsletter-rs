@@ -6,6 +6,7 @@
   import { anfrage } from '../api.svelte';
   import Meldung from '../Meldung.svelte';
   import BlockSettings from './BlockSettings.svelte';
+  import ConvertBlocks from './ConvertBlocks.svelte';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -252,6 +253,15 @@
     html = v;
   }
 
+  // Pasted HTML into blocks: the comparison decides, "Übernehmen" puts the blocks in (one step for "Rückgängig").
+  let converting = $state(false);
+  const convertible = $derived(editable && !blocks && !!html.trim());
+  function takeConverted(list: Block[]) {
+    setBlocks(list, list.map(() => key()));
+    selected = null;
+    mode = 'design';
+  }
+
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
   const modes = $derived<{ id: Mode; label: string }[]>([
@@ -385,8 +395,10 @@
       </div>
     </div>
   {:else if mode === 'text' && textEdit}
+    {#if convertible}{@render convertHint()}{/if}
     {@render textEdit(width)}
   {:else if mode === 'html' && editable}
+    {#if convertible && !textEdit}{@render convertHint()}{/if}
     <div class="grid min-w-0 gap-4 xl:grid-cols-2">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -410,6 +422,15 @@
   {/if}
 </div>
 
+{#snippet convertHint()}
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
+    <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
+    <Button type="button" variant="outline" size="sm" onclick={() => (converting = true)}>In Bausteine umwandeln …</Button>
+  </div>
+{/snippet}
+
+{#if convertible}<ConvertBlocks bind:open={converting} {html} ontake={takeConverted} />{/if}
+
 <Dialog.Root bind:open={askConvert}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
@@ -430,6 +451,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
+     Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
+  .mail-card :global(img) {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .mail-card :global(table) {
+    max-width: 100% !important;
   }
   .mail-block {
     position: relative;
