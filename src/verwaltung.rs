@@ -197,6 +197,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(signup_mails::reset),
         )
         .route(
+            "/verwaltung/api/signup-mails/{key}/restore",
+            post(signup_mails::restore),
+        )
+        .route(
             "/verwaltung/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
@@ -205,6 +209,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
         .route("/verwaltung/api/ways/{id}/test", post(ways::test))
         .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route(
+            "/verwaltung/api/contacts/delete",
+            post(contact_delete::delete),
+        )
         .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
         .route(
             "/verwaltung/api/empfaenger/{id}/abmelden",
@@ -664,6 +672,7 @@ macro_rules! koerper {
 
 mod assign;
 mod assignments;
+mod contact_delete;
 mod contact_groups;
 mod customers;
 mod link_address;
@@ -1142,6 +1151,9 @@ struct NurEmail {
     email: String,
     /// Für welchen Newsletter (ID); ohne Angabe der Standard.
     newsletter: Option<u64>,
+    /// Adding a recipient: lift the block of a deleted address first.
+    #[serde(default)]
+    unblock: bool,
 }
 
 /// „Passwort vergessen“ bzw. kein Passkey zur Hand: Wiederherstellungslink per Mail; antwortet immer gleich.
@@ -2401,6 +2413,34 @@ async fn empfaenger_anlegen(
     };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
+    // A deleted and blocked address comes back only when the person lifts the block on purpose.
+    let blocked = match st.pool().acquire().await {
+        Ok(mut c) => crate::removal::is_blocked(&mut c, s.mandant, &email).await,
+        Err(e) => Err(e.into()),
+    };
+    let lift = matches!(blocked, Ok(true));
+    match blocked {
+        Ok(false) => {}
+        Ok(true) if !b.unblock => {
+            let may = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
+            return api(
+                StatusCode::CONFLICT,
+                json!({
+                    "fehler": "Diese Adresse wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird.",
+                    "gesperrt": true,
+                    "darf_aufheben": may,
+                }),
+            );
+        }
+        Ok(true) if !s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel) => {
+            return fehler(
+                StatusCode::FORBIDDEN,
+                "Die Sperre aufheben darf nur, wer Empfänger löschen darf.",
+            );
+        }
+        Ok(true) => {}
+        Err(e) => return store_fehler("Sperre lesen", e),
+    }
     let kunde = match st.kunde().await {
         Ok(k) => k,
         Err(e) => return failure("Kunde lesen", e),
@@ -2486,6 +2526,13 @@ async fn empfaenger_anlegen(
             )
         ))
     };
+    // Only now, after the question about the mail: a cancelled dialog leaves the block in place.
+    if lift
+        && let Err(e) =
+            crate::removal::unblock(&st, &email, (Some(s.benutzer.id), "web"), now).await
+    {
+        return store_fehler("Sperre aufheben", e);
+    }
     let (stored, mut tokens) = match st
         .signup_abos(&input, &[(ziel, input.consent_version.clone())], false)
         .await
@@ -4612,9 +4659,18 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             Ok(v) => v,
             Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
         };
+    // The switch "Bestätigungs-Mail" belongs to the standard newsletter; the page links to the text of its mail.
+    let confirm_mail = match o.store.fuer(s.mandant).newsletter_liste().await {
+        Ok(l) => l
+            .iter()
+            .find(|n| n.standard == 1)
+            .map(|n| crate::signup_mails::service::key(n.id, crate::signup_mails::Kind::Confirm)),
+        Err(e) => return failure("Newsletter lesen", e),
+    };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "bestaetigungsmail": bestaetigungsmail,
+        "confirm_mail": confirm_mail,
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,

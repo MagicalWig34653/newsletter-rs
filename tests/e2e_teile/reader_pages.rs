@@ -293,10 +293,7 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
         .await;
     assert_eq!(status, 422, "{v}");
     assert!(
-        v["fehler"]
-            .as_str()
-            .unwrap()
-            .contains("{{unsubscribe_link}}"),
+        v["fehler"].as_str().unwrap().contains("Abmeldelink fehlt"),
         "{v}"
     );
 
@@ -392,4 +389,50 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     assert!(!err && text.contains("{{unsubscribe_link}}"), "{text}");
     let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"kind": "page_other"}));
     assert!(err && text.contains("page_link_expired"), "{text}");
+}
+
+#[tokio::test]
+async fn an_earlier_page_comes_back_with_its_blocks() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let first = json!([{"type": "text", "text": "Erste Fassung der Seite"}]);
+    publish_page(
+        &app,
+        &chef,
+        "page_unsubscribed",
+        "Erste Fassung",
+        first.clone(),
+    )
+    .await;
+    publish_page(
+        &app,
+        &chef,
+        "page_unsubscribed",
+        "Zweite Fassung",
+        json!([{"type": "text", "text": "Zweite Fassung der Seite"}]),
+    )
+    .await;
+    let key = key_of(&app, &chef, "page_unsubscribed").await;
+    let (_, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let earlier = v["versions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{v}"))
+        .iter()
+        .find(|x| x["subject"] == "Erste Fassung")
+        .unwrap_or_else(|| panic!("{v}"))["id"]
+        .as_u64()
+        .unwrap();
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/restore"),
+            json!({"version": earlier}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["draft"]["subject"], "Erste Fassung", "{v}");
+    assert_eq!(
+        v["draft"]["blocks"][0]["text"], first[0]["text"],
+        "a page is its blocks: {v}"
+    );
 }

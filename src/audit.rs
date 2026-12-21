@@ -86,6 +86,12 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Neue Adresse verworfen",
     ),
     ("kontakt.export", Area::Recipients, "Empfänger exportiert"),
+    ("contact.delete", Area::Recipients, "Empfänger gelöscht"),
+    (
+        "contact.unblock",
+        Area::Recipients,
+        "Sperre einer gelöschten Adresse aufgehoben",
+    ),
     (
         "kontakt.tag_setzen",
         Area::Recipients,
@@ -296,6 +302,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "signup_mail.reset",
         Area::Settings,
         "Mail oder Seite an Leser auf Standard zurückgesetzt",
+    ),
+    (
+        "signup_mail.restore",
+        Area::Settings,
+        "Frühere Fassung einer Anmelde-Mail zurückgeholt",
     ),
     (
         "signup_mail.enabled",
@@ -971,6 +982,7 @@ mod tests {
     fn signup_mail_details_name_the_mail_not_its_key() {
         assert!(
             known("signup_mail.save")
+                && known("signup_mail.restore")
                 && known("signup_mail.publish")
                 && known("signup_mail.enabled")
         );

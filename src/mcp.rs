@@ -65,6 +65,9 @@ keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den 
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
+contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
+erst ohne confirm aufrufen, der Person die Adressen nennen und fragen, ob sie gesperrt werden sollen. Wer nur keine \
+Mails mehr bekommen soll, wird besser abgemeldet (Verwaltung oder Abmelde-Link): dann bleibt der Nachweis. \
 Import aus Mailchimp: erst import_mailchimp ohne ausfuehren_code (Probelauf), Ergebnis der Person \
 zeigen, nach ihrer Zustimmung mit dem ausfuehren_code des Probelaufs wiederholen.";
 
@@ -172,6 +175,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "rights_group_edit"
         | "draft_copy"
         | "draft_delete"
+        | "contact_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -181,6 +185,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_test"
         | "signup_mail_publish"
         | "signup_mail_reset"
+        | "signup_mail_restore"
         | "signup_mail_welcome" => Some("assistent.versenden"),
         _ => None,
     }
@@ -214,6 +219,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen" | "group_save" | "group_members" | "group_delete" => Some("kontakte.aendern"),
+        "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
@@ -611,6 +617,7 @@ impl Server {
             "draft_copy",
             "audit_log",
             "draft_delete",
+            "contact_delete",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -657,6 +664,7 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "contact_delete" => s.contact_delete(args, &u, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -681,6 +689,7 @@ impl Server {
             "signup_mail_test" => s.signup_mail_test(args, &u, user).await,
             "signup_mail_publish" => s.signup_mail_publish(args, &u, user).await,
             "signup_mail_reset" => s.signup_mail_reset(args, &u, user).await,
+            "signup_mail_restore" => s.signup_mail_restore(args, &u, user).await,
             "signup_mail_welcome" => s.signup_mail_welcome(args, &u, user).await,
             _ => Err(format!("unbekanntes Werkzeug {name:?}")),
         }
@@ -1513,6 +1522,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(contacts::delete_tool());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());

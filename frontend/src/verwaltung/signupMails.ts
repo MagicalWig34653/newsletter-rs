@@ -25,8 +25,21 @@ export type MailSummary = {
   name: string;
   state: MailState;
   enabled: boolean;
+  /** False while the newsletter's switch „Bestätigungs-Mail“ is off: then neither mail goes out. */
+  sent: boolean;
   /** Subject of a mail, heading of a page. */
   subject: string;
+};
+
+/** An earlier version; `published_at` is empty for a change that was never published. */
+export type Version = {
+  id: number;
+  subject: string;
+  text: string;
+  html: string | null;
+  published_at: string | null;
+  published_by: string | null;
+  replaced_at: string;
 };
 
 export type Template = { subject: string; text: string; html: string | null; blocks: Block[] | null };
@@ -40,6 +53,11 @@ export type MailDetail = MailSummary & {
   fixed_parts: string;
   published_at: string | null;
   published_by: string | null;
+  /** Sent back on save, so a newer change by someone else is noticed. */
+  revision: string;
+  versions: Version[];
+  /** Links the footer lacks because the settings have none: „Impressum“, „Datenschutzerklärung“. */
+  missing_legal: string[];
 };
 
 export const sections: { id: Section; title: string; hint: string }[] = [
