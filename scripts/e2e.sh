@@ -35,7 +35,7 @@ else
 fi
 
 # E2E_NUR_ENTWUERFE=1, E2E_NUR_TAGS=1 bzw. E2E_NUR_ASSIGN=1: nur das Browser-Skript zu Entwürfen und
-# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the shared mail servers.
+# Versänden, zu Tags bzw. zum Zuweisen samt Seite je Person. E2E_NUR_MAILSERVERS=1: only the mail servers.
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
@@ -263,7 +263,7 @@ fi
 if [[ -n "${E2E_ONLY_LAYOUT:-}" ]]; then echo "E2E (layout only) green."; exit 0; fi
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}" ]]; then
-echo "Browser E2E: shared mail servers …"
+echo "Browser E2E: mail servers …"
 if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_MAILSERVERS:-browser_mailservers}"
 APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/mailservers.log"

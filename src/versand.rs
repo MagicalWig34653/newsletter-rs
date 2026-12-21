@@ -769,30 +769,6 @@ impl Store {
         Ok(r.last_insert_id())
     }
 
-    /// Wählt den Mailserver eines Entwurfs; nach der Freigabe nicht mehr möglich.
-    pub async fn campaign_mailserver_setzen(
-        &self,
-        id: u64,
-        mailserver: u64,
-    ) -> Result<(), StoreError> {
-        let c = self.campaign(id).await?;
-        // Nur Mailserver desselben Kunden (beide Zugriffe sind auf ihn beschränkt).
-        self.mailserver(mailserver).await?;
-        if c.status != "draft" {
-            return Err(StoreError::State(format!(
-                "Nicht möglich: Newsletter {id} ist {}. Der Mailserver lässt sich nur im Entwurf ändern.",
-                zustand(&c.status)
-            )));
-        }
-        // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        sqlx::query("UPDATE campaigns SET mailserver_id = ? WHERE id = ? AND status = 'draft'")
-            .bind(mailserver)
-            .bind(id)
-            .execute(self.pool())
-            .await?;
-        Ok(())
-    }
-
     /// Sets the audience of a draft: tags of this customer in three buckets, or none for the subscribers.
     pub async fn set_campaign_tags(&self, id: u64, tags: &TagSet) -> Result<(), StoreError> {
         let c = self.campaign(id).await?;
@@ -1614,16 +1590,29 @@ async fn approve_locked(
     Ok(n)
 }
 
-/// Keeps the server name for the report and, for a shared server, the tested configuration and the server itself
-/// (a later change of the customer's default does not move a released send).
+/// Keeps the server name for the report, the tested configuration and the server itself (a later change of the
+/// customer's server or of the default does not move a released send).
 async fn freeze_server(
     connection: &mut sqlx::MySqlConnection,
     c: &Campaign,
 ) -> Result<(), StoreError> {
     // nl-frei: release or resume after `versand_gate`/`versand_pruefen`
-    let row = sqlx::query_as::<_, (u64, String, String, u16, String, String, String, String, String, i64)>(
-        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to, \
-         CAST(is_global AS SIGNED) FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
+    let row = sqlx::query_as::<
+        _,
+        (
+            u64,
+            String,
+            String,
+            u16,
+            String,
+            String,
+            String,
+            String,
+            String,
+        ),
+    >(
+        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to \
+         FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
          ORDER BY id <=> ? DESC LIMIT 1",
     )
     .bind(c.mandant_id)
@@ -1631,31 +1620,27 @@ async fn freeze_server(
     .bind(c.mailserver_id)
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to, shared)) =
-        row
+    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to)) = row
     else {
         return Ok(());
     };
-    let config = (shared != 0).then(|| {
-        serde_json::to_string(&crate::mailserver::SendConfig {
-            host: host.to_ascii_lowercase(),
-            port,
-            tls,
-            username,
-            sender_name,
-            sender_address,
-            reply_to,
-        })
-        .unwrap_or_default()
-    });
+    let config = serde_json::to_string(&crate::mailserver::SendConfig {
+        host: host.to_ascii_lowercase(),
+        port,
+        tls,
+        username,
+        sender_name,
+        sender_address,
+        reply_to,
+    })
+    .unwrap_or_default();
     // nl-frei: same send, checked by the caller (`versand_gate`, `versand_pruefen`)
     sqlx::query(
-        "UPDATE campaigns SET server_label = ?, approved_config = ?, pause_reason = NULL, \
-         mailserver_id = IF(?, ?, mailserver_id) WHERE id = ?",
+        "UPDATE campaigns SET server_label = ?, approved_config = ?, pause_reason = NULL, mailserver_id = ? \
+         WHERE id = ?",
     )
     .bind(label)
     .bind(config)
-    .bind(shared != 0)
     .bind(id)
     .bind(c.id)
     .execute(&mut *connection)
@@ -2122,7 +2107,7 @@ async fn pass(
     // Keyed by the last text change too: a send corrected while paused must not come from the cache.
     let mut campaigns: std::collections::HashMap<(u64, Option<NaiveDateTime>), Campaign> =
         Default::default();
-    // What each customer may send through (own and released shared servers); limits count per server.
+    // What each customer may send through (every server, its own marked); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
     for customer in crate::mandanten::liste(store).await? {
@@ -2141,7 +2126,7 @@ async fn pass(
     // Verknüpfung, damit die Sperre der Sendung nicht auch Zeilen der Mailserver sperrt.
     let standard = match server
         .iter()
-        .filter(|(_, m)| m.standard)
+        .filter(|(_, m)| m.used_here)
         .map(|((customer, id), _)| format!(" WHEN {customer} THEN {id}"))
         .collect::<String>()
     {
@@ -2314,18 +2299,16 @@ async fn pass(
         tx.commit().await?;
 
         let mut chosen = server[&(contact.mandant_id, ms_id)].clone();
-        if chosen.global {
-            // nl-frei: Systemlauf: tested configuration of exactly this send
-            let frozen: Option<String> =
-                sqlx::query_scalar("SELECT approved_config FROM campaigns WHERE id = ?")
-                    .bind(cid)
-                    .fetch_one(pool)
-                    .await?;
-            if let Some(config) =
-                frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
-            {
-                config.apply(&mut chosen);
-            }
+        // nl-frei: Systemlauf: tested configuration of exactly this send
+        let frozen: Option<String> =
+            sqlx::query_scalar("SELECT approved_config FROM campaigns WHERE id = ?")
+                .bind(cid)
+                .fetch_one(pool)
+                .await?;
+        if let Some(config) =
+            frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
+        {
+            config.apply(&mut chosen);
         }
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);

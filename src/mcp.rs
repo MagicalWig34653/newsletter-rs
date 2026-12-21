@@ -184,8 +184,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "contact_delete"
         | "mail_server_default"
         | "mail_server_test"
+        | "mail_server_assign"
         | "mail_server_save"
-        | "mail_server_share"
         | "mail_server_delete"
         | "signup_mail_save"
         | "signup_mail_test"
@@ -233,7 +233,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_default" | "mail_server_test" => {
+        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
             Some("mailserver.verwalten")
         }
         _ => None,
@@ -606,9 +606,9 @@ impl Server {
             "customer_restore" => return self.customer_restore(args, user).await,
             "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
             "customer_delete" => return self.customer_delete(args, user).await,
-            // Shared mail servers belong to the operator: no customer selection, superadmins only.
+            // Mail servers belong to the installation: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_share" => return self.mail_server_share(args, user).await,
+            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
             _ => {}
         }
@@ -697,7 +697,7 @@ impl Server {
             "customer_link_check" => s.customer_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_default" => s.mail_server_default(args, user).await,
+            "mail_server_assign" => s.mail_server_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,

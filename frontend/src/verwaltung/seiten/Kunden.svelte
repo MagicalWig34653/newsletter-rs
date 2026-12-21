@@ -97,7 +97,7 @@
     offen = false;
     meldung = kunde
       ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt. Als Nächstes zu diesem Newsletter wechseln und unter „Mailserver“ den Postausgang eintragen.`;
+      : `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
     // Der Umschalter in der Leiste zeigt den neuen Stand.
     await Promise.all([laden(), sitzungLaden()]);
   }
