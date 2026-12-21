@@ -787,7 +787,7 @@ pub async fn inline_images(
     html: Option<&str>,
 ) -> Result<Vec<crate::mailer::InlineImage>, sqlx::Error> {
     use crate::media::storage::{DatabaseStorage, MediaStorage, Slot};
-    let storage = DatabaseStorage::new(pool.clone());
+    let mut conn = pool.acquire().await?;
     let mut out = vec![];
     for token in embedded_tokens(html.unwrap_or_default()) {
         // nl-frei: system run and test mail: the campaign was checked by the caller; only its customer's media
@@ -795,11 +795,11 @@ pub async fn inline_images(
             sqlx::query_as("SELECT id, mime FROM media WHERE customer_id = ? AND token = ?")
                 .bind(customer)
                 .bind(&token)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *conn)
                 .await?;
         let Some((id, mime)) = row else { continue };
         // The bytes come from the storage of "Medien", wherever it keeps them.
-        if let Some(data) = storage.read(id, Slot::Current).await? {
+        if let Some(data) = DatabaseStorage.read(&mut conn, id, Slot::Current).await? {
             out.push(crate::mailer::InlineImage {
                 cid: format!("media-{token}@newsletter"),
                 mime,
