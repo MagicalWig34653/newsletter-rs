@@ -221,7 +221,8 @@ await chooseCustomer(p, NORTH);
 await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
 await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
-// The preview shows the sender of the assigned server.
+// The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
+await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
 await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielpraxis <nord@example.test>').waitFor();
 await images(p, '11-draft-sends-over-assigned');
 await inNorth(`versaende/${campaign}/test`, {});
@@ -265,7 +266,7 @@ await images(p, '15-operator-new-default');
 await button(card(p, DEFAULT), `${DEFAULT} löschen`).click();
 await button(dialog, 'Löschen').click();
 await p.getByText(`„${DEFAULT}“ ist gelöscht.`).waitFor();
-assert.equal(await card(p, DEFAULT).count(), 0, 'deleted server still listed');
+await card(p, DEFAULT).waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted server still listed'));
 // A single server again: nothing to choose.
 assert.equal(await choice.count(), 0, 'choice with a single server');
 await images(p, '16-operator-old-default-deleted');

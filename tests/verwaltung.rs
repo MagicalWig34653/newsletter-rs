@@ -473,6 +473,15 @@ async fn jede_route_genau_ein_recht() {
         e.st.create_campaign("Delete me", "Text", None, e.t())
             .await
             .unwrap();
+    // Two templates: one to read, rename and use, one to delete.
+    let tpl =
+        e.st.template_from_campaign(c, "Vorlage eins", e.t())
+            .await
+            .unwrap();
+    let tpl2 =
+        e.st.template_from_campaign(c, "Vorlage zwei", e.t())
+            .await
+            .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
     let gid = benutzer::gruppen(&e.st)
@@ -596,6 +605,12 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("GET", "/verwaltung/api/templates", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
+        ("POST", "/verwaltung/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
+        ("POST", "/verwaltung/api/templates/{id}", tpl, "versand.bearbeiten", json!({"name": "Vorlage eins neu"}), OK),
+        ("POST", "/verwaltung/api/templates/{id}/draft", tpl, "versand.bearbeiten", json!({"name": ""}), OK),
+        ("POST", "/verwaltung/api/templates/{id}/delete", tpl2, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/verwaltung/api/media", 0, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/media/{id}", medium, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/media", 0, "versand.bearbeiten", json!({"filename": "neu.png", "data": PIXEL}), OK),
