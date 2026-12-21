@@ -1660,6 +1660,20 @@ Lino 19.12. 22:14: das Feature ohne Konzept-Review, mit automatischer Abnahme. B
   Auswahl ginge der Entwurf an alle.
 - **Wörter:** Person, „gehört zu“, Anmeldung (Passwort, Passkeys), Vorschau.
 
+## 2026-12-21 – Entwurfsansicht nach der Abnahme: Kopf, ungültige Test-Mail, Bilder (Karte 75584588)
+
+- **Entscheidung:** Der Kopf der Entwurfsansicht nennt den Speicherstand einmal. Wer zuletzt gespeichert hat, steht in
+  „Gespeichert … von …“; daneben bleibt nur der Link „Im Protokoll ansehen“ (`ObjectHistory` mit `linkOnly`). Ohne
+  Recht zum Bearbeiten (kein Speicherstand) bleibt „Zuletzt geändert von …“ stehen.
+- **Entscheidung:** Ändert jemand den Entwurf nach einer Test-Mail, springt die Leiste zurück auf „Test-Mail“ und ein
+  Satz sagt warum: „Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken
+  Sie sich eine neue Test-Mail.“ Der Satz gilt nur in der Sitzung, in der geändert wurde, nicht nach dem Neuladen.
+- **Entscheidung:** Die Fußnote der Vorschau („Die Test-Mail vor der Freigabe bleibt Pflicht“) steht nicht bei
+  Personen, die weder testen noch freigeben dürfen.
+- **Entscheidung:** Das Vollbild gibt es auf dem Handy nicht (dort ist der Reiter „Vorschau“ die große Ansicht), also
+  gibt es dazu auch kein Handy-Bild.
+- **Grund:** Befunde M1, M2, N1 und N3 der Abnahme von Bau 2.
+
 ## 2026-12-20 – Zuweisen: Entscheidungen beim Bau (Karte 8466046A)
 
 - **Bestätigung:** Jedes Zuweisen verlangt Passkey oder Passwort wie andere sensible Änderungen; die Vorschau nicht.
