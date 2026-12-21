@@ -35,6 +35,7 @@ pub mod rechte;
 pub mod removal;
 pub mod schluessel;
 pub mod signup_guard;
+pub mod signup_mails;
 pub mod spam_check;
 pub mod sperre;
 pub mod store;

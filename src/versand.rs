@@ -1432,11 +1432,8 @@ pub async fn send_test(
             .await
             .map_err(|e| e.to_string())?
     };
-    let basis = store
-        .kunde()
-        .await
-        .map_err(|e| e.to_string())?
-        .basis(&s.public_url);
+    let kunde = store.kunde().await.map_err(|e| e.to_string())?;
+    let basis = kunde.basis(&s.public_url);
     let probe = Contact {
         id: 0,
         mandant_id: c.mandant_id,
@@ -1469,6 +1466,7 @@ pub async fn send_test(
         &crate::media::to_customer_address(&view, &s.public_url, &basis),
         &probe,
         &basis,
+        &crate::mailer::Legal::of(&kunde),
     );
     m.inline =
         crate::mail_blocks::inline_images(store.pool(), c.mandant_id, c.body_html.as_deref())
@@ -1560,6 +1558,7 @@ pub fn vorschau_mail(
     liste: Option<&str>,
     c: &Campaign,
     basis: &str,
+    legal: &crate::mailer::Legal,
 ) -> crate::mailer::Mail {
     let platzhalter = Contact {
         id: 0,
@@ -1576,7 +1575,7 @@ pub fn vorschau_mail(
         confirm_expires_at: None,
         unsubscribe_token: Some("vorschau".into()),
     };
-    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis)
+    crate::mailer::campaign_mail(absender_name, liste, c, &platzhalter, basis, legal)
 }
 
 /// Setzt `<base target="_blank">` in das Mail-HTML der Vorschau, damit Klicks auf Links nicht im Rahmen
@@ -1988,15 +1987,15 @@ async fn pass(
             }
         }
         let ms = &newsletter.absender(&chosen);
-        let basis = kunden
-            .get(&campaign.mandant_id)
-            .map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
+        let kunde = kunden.get(&campaign.mandant_id);
+        let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
         let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
             &contact,
             &basis,
+            &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
         mail.inline = match inline.get(&(cid, changed_at)) {
             Some(i) => i.clone(),
