@@ -323,7 +323,8 @@
         {/if}
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
+      <!-- Sticky beside the tools: long block settings scroll, the mail with the block being set stays in view. -->
+      <div class="mail-stage min-w-0 rounded-xl lg:sticky lg:top-0 lg:self-start border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
