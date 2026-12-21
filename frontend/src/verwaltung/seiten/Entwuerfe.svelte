@@ -55,10 +55,18 @@
     await tick();
     noticeBox?.focus({ preventScroll: true });
   }
+  // The dialog of "assign" is part of the bar: it goes away with the selection and, on its way out, gives the focus
+  // back to a button that is gone. So the page takes the focus again, unless it is somewhere sensible by then.
+  function focusPage() {
+    const take = () => {
+      if (!document.activeElement || document.activeElement === document.body) document.getElementById('inhalt')?.focus({ preventScroll: true });
+    };
+    for (const ms of [0, 150, 400]) setTimeout(take, ms);
+  }
   async function assigned() {
     notice = null;
     await reload();
-    document.getElementById('inhalt')?.focus({ preventScroll: true });
+    focusPage();
   }
 </script>
 

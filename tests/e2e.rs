@@ -17,8 +17,12 @@ mod access;
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/audience_preview.rs"]
+mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
+#[path = "e2e_teile/contact_delete.rs"]
+mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]
@@ -29,14 +33,18 @@ mod draft_delete;
 mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
-#[path = "e2e_teile/mail_blocks.rs"]
-mod mail_blocks;
 #[path = "e2e_teile/mail_servers.rs"]
 mod mail_servers;
 #[path = "e2e_teile/media.rs"]
 mod media;
 #[path = "e2e_teile/people.rs"]
 mod people;
+#[path = "e2e_teile/reader_pages.rs"]
+mod reader_pages;
+#[path = "e2e_teile/signup_mails.rs"]
+mod signup_mails;
+#[path = "e2e_teile/tag_buckets.rs"]
+mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
 
@@ -409,9 +417,13 @@ async fn d_ungueltiger_link() {
     assert_eq!(page.status(), 200, "Die Oberfläche zeigt die Meldung");
     let r = app.get("/api/bestaetigen?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
+    let v = r.json::<Value>().await.unwrap();
+    assert_eq!(v["fehler"], "link-ungueltig", "{v}");
+    assert_eq!(v["art"], "bestaetigen", "{v}");
+    // The page "Link abgelaufen" from "Mails an Leser" comes along (card 336C5489).
     assert_eq!(
-        r.json::<Value>().await.unwrap(),
-        json!({"fehler": "link-ungueltig", "art": "bestaetigen"})
+        v["page"]["title"], "Dieser Link ist nicht mehr gültig",
+        "{v}"
     );
     let r = app.get("/api/abmelden?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);

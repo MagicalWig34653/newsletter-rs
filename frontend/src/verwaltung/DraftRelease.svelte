@@ -10,6 +10,7 @@
   let {
     resume,
     tested,
+    voided,
     blocked,
     busy,
     message,
@@ -23,6 +24,8 @@
     resume: boolean;
     /** The test mail shows the content as it is now. */
     tested: boolean;
+    /** The content changed after a test mail: the old code is void. */
+    voided: boolean;
     /** The content is not stored: no test mail and no release. */
     blocked: boolean;
     busy: boolean;
@@ -65,6 +68,7 @@
       <button type="button" class="ml-1 cursor-pointer border-0 bg-transparent p-0 py-1 text-sm font-normal underline underline-offset-4 hover:text-foreground disabled:opacity-50" disabled={busy} onclick={ontest}>Erneut senden</button>
     </p>
   {:else}
+    {#if voided}<p class="m-0 text-sm" role="status">Sie haben den Entwurf nach der Test-Mail geändert. Der bisherige Code gilt nicht mehr: Schicken Sie sich eine neue Test-Mail.</p>{/if}
     <Button variant="outline" disabled={busy || blocked} onclick={ontest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
     <p class="m-0 text-xs text-muted-foreground">Geht nur an {app.sitzung?.benutzer.email}. Darin steht der Code für {resume ? 'das Fortsetzen' : 'die Freigabe'}.</p>
   {/if}

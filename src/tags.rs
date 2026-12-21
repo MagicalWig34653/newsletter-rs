@@ -7,10 +7,6 @@ use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-/// Neutrale Vorschläge für die Bestätigungs-Mail; je Tag anpassbar. Ersetzt werden `{{tag}}` und `{{kunde}}`.
-pub const MAIL_BETREFF: &str = "Bitte bestätigen: {{tag}}";
-pub const MAIL_TEXT: &str = "Bitte bestätigen Sie Ihren Eintrag „{{tag}}“. Wenn Sie das nicht waren, müssen Sie nichts tun.";
-
 /// Offene, abgelaufene Anfragen werden so lange aufgehoben.
 const AUFHEBEN_TAGE: i64 = 30;
 
@@ -19,8 +15,6 @@ pub struct Tag {
     pub id: u64,
     pub kennung: String,
     pub name: String,
-    pub mail_betreff: Option<String>,
-    pub mail_text: Option<String>,
     /// Aus: Eine Vormerkung über das Formular gilt sofort.
     pub bestaetigungsmail: bool,
     #[sqlx(default)]
@@ -34,13 +28,12 @@ pub type Feldfehler = (&'static str, &'static str);
 #[derive(Debug, Clone)]
 pub struct TagEingabe {
     pub name: String,
-    pub mail_betreff: Option<String>,
-    pub mail_text: Option<String>,
     /// `None`: bleibt, wie es ist (neu: an).
     pub bestaetigungsmail: Option<bool>,
 }
 
-pub fn eingabe(name: &str, betreff: &str, text: &str) -> Result<TagEingabe, Feldfehler> {
+/// The confirmation mail of a tag is edited on the page "Mails an Leser" (`signup_mails`), not with the tag.
+pub fn eingabe(name: &str) -> Result<TagEingabe, Feldfehler> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
         return Err((
@@ -48,21 +41,8 @@ pub fn eingabe(name: &str, betreff: &str, text: &str) -> Result<TagEingabe, Feld
             "Bitte einen Namen mit höchstens 100 Zeichen eingeben.",
         ));
     }
-    let (betreff, text) = (betreff.trim(), text.trim());
-    if betreff.chars().count() > 200 || betreff.chars().any(char::is_control) {
-        return Err((
-            "mail_betreff",
-            "Der Betreff ist eine Zeile mit höchstens 200 Zeichen.",
-        ));
-    }
-    if text.chars().count() > 2000 {
-        return Err(("mail_text", "Der Text darf höchstens 2000 Zeichen haben."));
-    }
-    let voll = |s: &str| (!s.is_empty()).then(|| s.to_string());
     Ok(TagEingabe {
         name: name.into(),
-        mail_betreff: voll(betreff),
-        mail_text: voll(text),
         bestaetigungsmail: None,
     })
 }
@@ -94,7 +74,9 @@ pub struct Vormerkung {
     pub now: DateTime<Utc>,
 }
 
-const SPALTEN: &str = "t.id, t.kennung, t.name, t.mail_betreff, t.mail_text, t.bestaetigungsmail";
+// The old columns `mail_betreff` and `mail_text` stay for the way back to an older version; migration 0042 copied
+// them into `signup_mails`.
+const SPALTEN: &str = "t.id, t.kennung, t.name, t.bestaetigungsmail";
 
 fn doppelt(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -181,14 +163,11 @@ impl Store {
             }
         };
         let r = sqlx::query(
-            "INSERT INTO tags (mandant_id, kennung, name, mail_betreff, mail_text, bestaetigungsmail) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tags (mandant_id, kennung, name, bestaetigungsmail) VALUES (?, ?, ?, ?)",
         )
         .bind(self.mandant())
         .bind(&k)
         .bind(&e.name)
-        .bind(&e.mail_betreff)
-        .bind(&e.mail_text)
         .bind(e.bestaetigungsmail.unwrap_or(true))
         .execute(self.pool())
         .await
@@ -196,16 +175,14 @@ impl Store {
         Ok(r.last_insert_id())
     }
 
-    /// Ändert Name und Mail-Text; die Kennung bleibt, damit die Website weiter funktioniert.
+    /// Ändert den Namen; die Kennung bleibt, damit die Website weiter funktioniert.
     pub async fn tag_aendern(&self, id: u64, e: &TagEingabe) -> Result<(), StoreError> {
         self.tag(id).await?;
         sqlx::query(
-            "UPDATE tags SET name = ?, mail_betreff = ?, mail_text = ?, \
-             bestaetigungsmail = COALESCE(?, bestaetigungsmail) WHERE id = ? AND mandant_id = ?",
+            "UPDATE tags SET name = ?, bestaetigungsmail = COALESCE(?, bestaetigungsmail) \
+             WHERE id = ? AND mandant_id = ?",
         )
         .bind(&e.name)
-        .bind(&e.mail_betreff)
-        .bind(&e.mail_text)
         .bind(e.bestaetigungsmail)
         .bind(id)
         .bind(self.mandant())
@@ -296,6 +273,12 @@ impl Store {
     pub async fn vormerken(&self, tag: &Tag, v: &Vormerkung) -> Result<Option<String>, StoreError> {
         let key = norm_key(&v.email);
         let now = millis(v.now);
+        // A deleted and blocked address: nothing is kept and no mail goes out.
+        if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
+            .await?
+        {
+            return Ok(None);
+        }
         sqlx::query("DELETE FROM tag_anmeldungen WHERE offen = 1 AND expires_at < ? LIMIT 100")
             .bind(millis(v.now - Duration::days(AUFHEBEN_TAGE)))
             .execute(self.pool())
@@ -657,9 +640,9 @@ async fn mail_tags(
     const OF_MAIL: &str = "SELECT COALESCE(m.new_tag_id, s.tag_id) FROM campaign_tags s \
          JOIN campaigns k ON k.id = s.campaign_id LEFT JOIN moved_tags m ON m.old_tag_id = s.tag_id \
          JOIN mandanten km ON km.id = k.mandant_id JOIN mandanten am ON am.id = ? \
-         WHERE k.id = ? AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
+         WHERE k.id = ? AND s.bucket <> 'none' AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
          UNION SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
-         WHERE k.id = ? AND k.mandant_id = ?";
+         WHERE k.id = ? AND s.bucket <> 'none' AND k.mandant_id = ?";
     // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries and tags for this mail only
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.tag_id, COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \

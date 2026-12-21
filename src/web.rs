@@ -6,6 +6,7 @@ use crate::links;
 use crate::mailer::{self, Mailer};
 use crate::mailserver::Mailserver;
 use crate::mandanten::{self, Mandant};
+use crate::signup_guard::{Module, Verdict, Way};
 use crate::store::{SignupInput, Store, StoreError};
 use axum::Extension;
 use axum::body::Bytes;
@@ -16,7 +17,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -58,7 +59,7 @@ impl Options {
 
 /// Inhaltsrichtlinie: nur eigene Skripte, Stile und Abrufe; keine fremden Quellen.
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
-                       connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                       connect-src 'self'; worker-src blob:; frame-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_SOURCE: usize = 64;
@@ -277,6 +278,11 @@ pub fn router(o: Options) -> Router {
         .route("/anmelden", get(spa))
         .route("/anmelden/{newsletter}", get(newsletter_spa))
         .route("/bestaetigen", get(spa))
+        .route(
+            crate::signup_mails::TEST_PAGE,
+            get(crate::signup_mails::test_page),
+        )
+        .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
         .route("/abmelden", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
@@ -306,6 +312,16 @@ pub fn router(o: Options) -> Router {
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
+        // Signup protection: the widget and its two requests, also from a customer's website (CORS).
+        .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
+        .route(
+            "/protection/v1/challenge",
+            post(protection_challenge).options(protection_preflight),
+        )
+        .route(
+            "/protection/v1/solve",
+            post(protection_solve).options(protection_preflight),
+        )
         .merge(website_routes())
         .merge(api_routes)
         .merge(mcp_routes)
@@ -823,8 +839,25 @@ async fn settings(
         "thema": texte.topic,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
-        "frist_tage": crate::store::confirm_ttl().num_days(),
     });
+    let way = if host.is_some() {
+        Way::Domain
+    } else {
+        Way::System
+    };
+    match a.protection().await {
+        Ok(module) => {
+            if let Some(sitekey) = module.sitekey(m.id, way) {
+                v["protection"] = json!({
+                    "sitekey": sitekey,
+                    "action": crate::signup_guard::ACTION,
+                    "script": crate::signup_guard::SCRIPT_PATH,
+                    "api": crate::signup_guard::API_PATH,
+                });
+            }
+        }
+        Err(r) => return r,
+    }
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {
         v["paused"] = json!(true);
@@ -852,6 +885,8 @@ struct SignupBody {
     kunde: String,
     /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
     newsletters: Option<Vec<String>>,
+    /// Answer of the signup protection's widget, if the page shows it.
+    protection: String,
 }
 
 fn clean_source(s: &str) -> String {
@@ -994,7 +1029,14 @@ async fn signup(
     };
     // Honeypot: Programme füllen das versteckte Feld; sie sehen dieselbe Antwort, es passiert aber nichts.
     if !b.website.is_empty() {
-        return thanks();
+        let page = match a.customer_of(&host, &b.kunde).await {
+            Ok(kunde) => match wahl(&a, &kunde, b.newsletters.as_deref()).await {
+                Ok(w) => Some(pending_page(&a, &kunde, &w).await),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        };
+        return danke(false, page);
     }
     let email = match check_email(&b) {
         Ok(v) => v,
@@ -1011,9 +1053,172 @@ async fn signup(
         Ok(w) => w,
         Err(r) => return r,
     };
-    match check_einwilligung(&b) {
-        Ok(source) => store_signup(&a, &kunde, wahl, email, source, ip, now).await,
-        Err(r) => r,
+    let source = match check_einwilligung(&b) {
+        Ok(source) => source,
+        Err(r) => return r,
+    };
+    let way = if host.is_some() {
+        Way::Domain
+    } else {
+        Way::System
+    };
+    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now).await {
+        return r;
+    }
+    store_signup(&a, &kunde, wahl, email, source, ip, now).await
+}
+
+const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
+
+impl App {
+    async fn protection(&self) -> Result<Arc<Module>, Response> {
+        Module::of(&self.o.store, &self.o.public_url)
+            .await
+            .map_err(|e| failure("Read signup protection", e))
+    }
+}
+
+/// The signup protection's verdict on one signup; the response if it does not pass.
+async fn protection_check(
+    a: &App,
+    customer: u64,
+    way: Way,
+    token: &str,
+    now: DateTime<Utc>,
+) -> Result<(), Response> {
+    match a.protection().await?.check(customer, way, token, now).await {
+        Verdict::NotProtected | Verdict::Passed => Ok(()),
+        Verdict::Rejected => Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": PROTECTION_FAILED, "feld": "protection", "message": PROTECTION_FAILED, "field": "protection"}),
+        )),
+        Verdict::Unavailable => Err(failure("Signup protection", "database unavailable")),
+    }
+}
+
+async fn protection_script() -> Response {
+    let mut r = (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        verification::WIDGET,
+    )
+        .into_response();
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=3600"),
+    );
+    r
+}
+
+/// The answer of the core with CORS for pages the protection knows (forms on a customer's website).
+fn protection_answer(
+    module: &Module,
+    headers: &HeaderMap,
+    a: verification::BrowserAnswer,
+) -> Response {
+    let status = StatusCode::from_u16(a.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut r = (status, [(header::CONTENT_TYPE, "application/json")], a.body).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::VARY, HeaderValue::from_static("origin"));
+    if let Some(seconds) = a.retry_after_s {
+        h.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    }
+    if let Some(origin) = headers.get(header::ORIGIN)
+        && origin.to_str().is_ok_and(|o| module.allowed_origin(o))
+    {
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+        h.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("retry-after"),
+        );
+    }
+    r
+}
+
+async fn protection_preflight() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+            (header::ACCESS_CONTROL_ALLOW_METHODS, "POST"),
+            (header::ACCESS_CONTROL_ALLOW_HEADERS, "content-type"),
+            (header::ACCESS_CONTROL_MAX_AGE, "600"),
+        ],
+    )
+        .into_response()
+}
+
+fn visitor_ip(a: &App, headers: &HeaderMap, peer: SocketAddr) -> std::net::IpAddr {
+    client_ip(headers, peer, &a.o.installation.proxys())
+        .parse()
+        .unwrap_or(peer.ip())
+}
+
+async fn protection_challenge(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let module = match a.protection().await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    let ip = visitor_ip(&a, &headers, peer);
+    let answer = module.challenge(&body, origin, ip, (a.o.clock)());
+    protection_answer(&module, &headers, answer)
+}
+
+async fn protection_solve(
+    State(a): St,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let module = match a.protection().await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    let ip = visitor_ip(&a, &headers, peer);
+    let answer = module.solve(&body, ip, (a.o.clock)());
+    protection_answer(&module, &headers, answer)
+}
+
+/// A confirmation page as the reader app shows it (card 336C5489); `newsletter` `None`: the customer's first.
+async fn reader_page(
+    a: &App,
+    kunde: &Mandant,
+    newsletter: Option<&Newsletter>,
+    kind: crate::signup_mails::Kind,
+) -> Value {
+    let sender = a.absender_name(kunde.id).await;
+    let base = kunde.basis(&a.o.public_url);
+    let input = crate::signup_mails::PageInput {
+        customer: kunde,
+        newsletter,
+        sender: &sender,
+        base: &base,
+    };
+    json!(crate::signup_mails::reader_page(&a.o.store.fuer(kunde.id), kind, &input).await)
+}
+
+/// The page "Bitte bestätigen" after a signup; for several newsletters at once the fixed text.
+async fn pending_page(a: &App, kunde: &Mandant, wahl: &[Newsletter]) -> Value {
+    match wahl {
+        [n] => reader_page(a, kunde, Some(n), crate::signup_mails::Kind::PagePending).await,
+        _ => {
+            let sender = a.absender_name(kunde.id).await;
+            let base = kunde.basis(&a.o.public_url);
+            json!(crate::signup_mails::reader_page_several(
+                &crate::signup_mails::PageInput {
+                    customer: kunde,
+                    newsletter: None,
+                    sender: &sender,
+                    base: &base,
+                }
+            ))
+        }
     }
 }
 
@@ -1065,15 +1270,18 @@ async fn wahl(
 }
 
 fn thanks() -> Response {
-    danke(false)
+    danke(false, None)
 }
 
 /// Antwort auf Anmeldung und Vormerkung. `sofort`: Das Formular gilt ohne Bestätigungs-Mail. Das hängt nur an
 /// seiner Einstellung, nie an der Adresse: die Antwort verrät nicht, wer schon gespeichert ist.
-fn danke(sofort: bool) -> Response {
+/// `page`: the page "Bitte bestätigen" for the reader app (card 336C5489).
+fn danke(sofort: bool, page: Option<Value>) -> Response {
     let mut v = json!({"ergebnis": "danke"});
     if sofort {
         v["sofort"] = json!(true);
+    } else if let Some(page) = page {
+        v["page"] = page;
     }
     api(StatusCode::OK, v)
 }
@@ -1119,6 +1327,7 @@ async fn store_signup(
     ip: String,
     now: DateTime<Utc>,
 ) -> Response {
+    let page = Some(pending_page(a, kunde, &wahl).await);
     let st = a.o.store.fuer(kunde.id);
     let sofort = match crate::newsletter::bestaetigungsmail(&st).await {
         Ok(mail) => !mail,
@@ -1127,7 +1336,7 @@ async fn store_signup(
     // The global limit counts per mail; what exceeds it is dropped silently (same answer).
     wahl.retain(|_| a.allow_mail(now));
     if wahl.is_empty() {
-        return danke(sofort);
+        return danke(sofort, page);
     }
     let input = SignupInput {
         email,
@@ -1152,16 +1361,19 @@ async fn store_signup(
                 continue;
             };
             let ms = n.absender(&ms);
-            let mail = mailer::confirm_mail(
+            let mail = crate::signup_mails::newsletter_confirm(
+                &st,
+                kunde,
+                n,
                 &ms.absender_name,
-                n.liste(),
                 &stored,
                 &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
-            );
+            )
+            .await;
             a.outbox.send("Bestätigungs-Mail", ms, mail);
         }
     }
-    danke(sofort)
+    danke(sofort, page)
 }
 
 #[derive(Deserialize, Default)]
@@ -1270,6 +1482,28 @@ const ANMELDUNG_GESTOERT: &str =
 const VORMERKEN_GESTOERT: &str =
     "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
 
+/// Signups from the customer's website (embedded forms and the PHP library) follow the switch "Formulare auf Ihrer
+/// Website": on, the answer of the own widget replaces the Turnstile answer; off, the signup is counted and the
+/// website's Turnstile check stays as it was. `Ok(true)`: checked here, `Ok(false)`: the caller checks Turnstile.
+async fn website_protection(
+    a: &App,
+    customer: u64,
+    answer: &str,
+    disturbed: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, Response> {
+    let module = a.protection().await?;
+    if module.sitekey(customer, Way::Forms).is_none() {
+        module.check(customer, Way::Forms, "", now).await;
+        return Ok(false);
+    }
+    match module.check(customer, Way::Forms, answer.trim(), now).await {
+        Verdict::NotProtected | Verdict::Passed => Ok(true),
+        Verdict::Rejected => Err(form_field_error("turnstile", PROTECTION_FAILED)),
+        Verdict::Unavailable => Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed)),
+    }
+}
+
 async fn turnstile_tor(
     z: &crate::website::Zugang,
     antwort: &str,
@@ -1332,8 +1566,14 @@ async fn website_signup(
     }) else {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "newsletter"}));
     };
-    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
-        return r;
+    match website_protection(&a, kunde.id, &b.turnstile, ANMELDUNG_GESTOERT, now).await {
+        Ok(true) => {}
+        Ok(false) => {
+            if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, ANMELDUNG_GESTOERT).await {
+                return r;
+            }
+        }
+        Err(r) => return r,
     }
     store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
 }
@@ -1385,8 +1625,14 @@ async fn website_preregister(
     if wortlaut.chars().count() > 1000 {
         return abgelehnt("einwilligung_text", VORMERKEN_GESTOERT);
     }
-    if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
-        return r;
+    match website_protection(&a, kunde.id, &b.turnstile, VORMERKEN_GESTOERT, now).await {
+        Ok(true) => {}
+        Ok(false) => {
+            if let Err(r) = turnstile_tor(&z, &b.turnstile, &ip, VORMERKEN_GESTOERT).await {
+                return r;
+            }
+        }
+        Err(r) => return r,
     }
     let st = a.o.store.fuer(kunde.id);
     let wunsch = b.tag.as_deref().unwrap_or_default();
@@ -1407,7 +1653,7 @@ async fn website_preregister(
         now,
     };
     match store_interest(&a, &kunde, &tag, v, None).await {
-        Ok(immediate) => danke(immediate),
+        Ok(immediate) => danke(immediate, None),
         Err(error) => failure("Vormerkung speichern", error),
     }
 }
@@ -1436,7 +1682,7 @@ async fn store_interest(
             &kunde.basis(&a.o.public_url),
             &token,
         );
-        let mail = mailer::vormerk_mail(&ms.absender_name, &email, tag, links);
+        let mail = crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
         a.outbox.send("Interest confirmation email", ms, mail);
     }
     Ok(!tag.bestaetigungsmail)
@@ -1622,7 +1868,13 @@ async fn submit_way(
             "Bitte bestätigen Sie die Einwilligung mit dem Häkchen.",
         );
     }
-    if way.turnstile {
+    // The signup protection replaces Cloudflare Turnstile for forms once the customer switched it on for them.
+    let protected =
+        match website_protection(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
+            Ok(checked) => checked,
+            Err(r) => return r,
+        };
+    if !protected && way.turnstile {
         let access = crate::website::Zugang {
             schluessel: String::new(),
             turnstile_secret: customer
@@ -1771,21 +2023,33 @@ async fn unsubscribe_link(
         Ok(c) => {
             if let Some(ms) = a.standard_mailserver("Abmelde-Link", kunde.id).await {
                 let st = a.o.store.fuer(kunde.id);
-                let abos = match st.newsletter_liste().await {
-                    Ok(l) if l.len() > 1 => st.abmelde_links(c.id).await,
-                    Ok(_) => Ok(vec![]),
-                    Err(e) => Err(e),
-                };
-                let abos = match abos {
-                    Ok(a) => a,
+                let liste = match st.newsletter_liste().await {
+                    Ok(l) => l,
                     Err(e) => return failure("Abmelde-Link", e),
                 };
-                let mail = mailer::unsubscribe_link_mail(
+                let abos = if liste.len() > 1 {
+                    match st.abmelde_links(c.id).await {
+                        Ok(a) => a,
+                        Err(e) => return failure("Abmelde-Link", e),
+                    }
+                } else {
+                    vec![]
+                };
+                // Card 336C5489: the text of the customer's first newsletter ("Mails an Leser").
+                let Some(n) = liste.first() else {
+                    return sent();
+                };
+                let ms = n.absender(&ms);
+                let mail = crate::signup_mails::unsubscribe_link_mail(
+                    &st,
+                    &kunde,
+                    n,
                     &ms.absender_name,
                     &c,
                     &kunde.basis(&a.o.public_url),
                     &abos,
-                );
+                )
+                .await;
                 // Im Hintergrund: weder Dauer noch Fehler des Versands ändern die Antwort.
                 a.outbox.send("Abmelde-Link", ms, mail);
             }
@@ -1802,6 +2066,8 @@ struct TokenParam {
     token: String,
     /// Nur beim Abmelden: auch von allen anderen Newslettern.
     alle: bool,
+    /// Customer of the page (`/k/<id>/…`), for the page "Link abgelaufen" of an unknown link.
+    kunde: String,
 }
 
 fn token_body(body: &Bytes) -> TokenParam {
@@ -1838,13 +2104,38 @@ async fn paused_token(a: &App, token: &str) -> Option<Response> {
     }
 }
 
-async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
+/// An invalid confirmation link, with the page "Link abgelaufen" of the customer of the page.
+async fn invalid_confirm_link(
+    a: &App,
+    host: &Option<Extension<CustomerHost>>,
+    kunde: &str,
+    e: StoreError,
+) -> Response {
+    let r = invalid_link("bestaetigen", e);
+    if !matches!(r.status(), StatusCode::NOT_FOUND | StatusCode::GONE) {
+        return r;
+    }
+    let Ok(kunde) = a.customer_of(host, kunde).await else {
+        return r;
+    };
+    let page = reader_page(a, &kunde, None, crate::signup_mails::Kind::PageLinkExpired).await;
+    api(
+        r.status(),
+        json!({"fehler": "link-ungueltig", "art": "bestaetigen", "page": page}),
+    )
+}
+
+async fn check_confirm(
+    State(a): St,
+    host: Option<Extension<CustomerHost>>,
+    Query(q): Query<TokenParam>,
+) -> Response {
     if let Some(r) = paused_token(&a, &q.token).await {
         return r;
     }
     let nl = match a.o.store.bestaetigung(&q.token, (a.o.clock)()).await {
         Ok(id) => benannt(&a, id).await,
-        Err(e) => return invalid_link("bestaetigen", e),
+        Err(e) => return invalid_confirm_link(&a, &host, &q.kunde, e).await,
     };
     match nl {
         Ok(n) => api(
@@ -1858,25 +2149,62 @@ async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
 async fn confirm(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    host: Option<Extension<CustomerHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
-    let token = token_body(&body).token;
-    if let Some(r) = paused_token(&a, &token).await {
+    let b = token_body(&body);
+    if let Some(r) = paused_token(&a, &b.token).await {
         return r;
     }
-    let (c, id) = match a.o.store.confirm_abo(&token, (a.o.clock)(), &ip).await {
+    let (c, id) = match a.o.store.confirm_abo(&b.token, (a.o.clock)(), &ip).await {
         Ok(c) => c,
-        Err(e) => return invalid_link("bestaetigen", e),
+        Err(e) => return invalid_confirm_link(&a, &host, &b.kunde, e).await,
     };
     match welcome(&a, &c, id).await {
-        Ok((list, topic)) => api(
-            StatusCode::OK,
-            json!({"ergebnis": "bestaetigt", "newsletter": list, "thema": topic}),
-        ),
+        Ok((list, topic)) => {
+            let page = match confirmed_page(&a, &c, id).await {
+                Ok(p) => p,
+                Err(r) => return r,
+            };
+            api(
+                StatusCode::OK,
+                json!({"ergebnis": "bestaetigt", "newsletter": list, "thema": topic, "page": page}),
+            )
+        }
         Err(r) => r,
     }
+}
+
+/// The page "Anmeldung bestätigt" of the confirmed newsletter (a changed address: the customer's first).
+async fn confirmed_page(
+    a: &App,
+    c: &crate::store::Contact,
+    id: Option<u64>,
+) -> Result<Value, Response> {
+    let kunde =
+        a.o.store
+            .fuer(c.mandant_id)
+            .kunde()
+            .await
+            .map_err(|e| failure("Kunde lesen", e))?;
+    let n = match id {
+        Some(id) => Some(
+            a.o.store
+                .newsletter(id)
+                .await
+                .map_err(|e| failure("Newsletter lesen", e))?,
+        ),
+        None => None,
+    };
+    Ok(reader_page(
+        a,
+        &kunde,
+        n.as_ref(),
+        crate::signup_mails::Kind::PageConfirmed,
+    )
+    .await)
 }
 
 /// Welcome mail after a confirmation (only a greeting: the subscription counts even if it fails).
@@ -1903,15 +2231,33 @@ async fn welcome(
         .map_or_else(|| kunde.texte(), |n| n.texte(&kunde))
         .topic;
     let liste = nl.as_ref().and_then(Newsletter::liste);
-    if let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await {
-        let ms = nl.as_ref().map_or_else(|| ms.clone(), |n| n.absender(&ms));
-        let mail = mailer::welcome_mail(
+    // Without a newsletter (a changed address) the standard newsletter's welcome mail applies.
+    let st = a.o.store.fuer(kunde.id);
+    let wahl = match &nl {
+        Some(n) => Some(n.clone()),
+        None => st
+            .newsletter_liste()
+            .await
+            .ok()
+            .and_then(|l| l.into_iter().next()),
+    };
+    if let Some(n) = wahl
+        && let Some(ms) = a.standard_mailserver("Willkommens-Mail", kunde.id).await
+    {
+        let ms = n.absender(&ms);
+        let Some(mail) = crate::signup_mails::newsletter_welcome(
+            &st,
+            &kunde,
+            &n,
             &ms.absender_name,
-            liste,
             &thema,
             c,
             &kunde.basis(&a.o.public_url),
-        );
+        )
+        .await
+        else {
+            return Ok((liste.map(str::to_string), thema));
+        };
         match tokio::time::timeout(
             std::time::Duration::from_secs(30),
             a.o.mailer.send(&ms, mail),
@@ -2060,13 +2406,29 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
         Ok(r) => r,
         Err(e) => return invalid_link("abmelden", e),
     };
-    match benannt(&a, r.newsletter).await {
-        Ok(n) => api(
-            StatusCode::OK,
-            json!({"ergebnis": "abgemeldet", "newsletter": n.map(|n| n.name), "weitere": r.weitere}),
-        ),
-        Err(e) => failure("Newsletter lesen", e),
-    }
+    let kunde = match a.o.store.fuer(r.contact.mandant_id).kunde().await {
+        Ok(k) => k,
+        Err(e) => return failure("Kunde lesen", e),
+    };
+    let n = match r.newsletter {
+        Some(id) => match a.o.store.newsletter(id).await {
+            Ok(n) => Some(n),
+            Err(e) => return failure("Newsletter lesen", e),
+        },
+        None => None,
+    };
+    let page = reader_page(
+        &a,
+        &kunde,
+        n.as_ref(),
+        crate::signup_mails::Kind::PageUnsubscribed,
+    )
+    .await;
+    let name = n.filter(|n| n.liste().is_some()).map(|n| n.name);
+    api(
+        StatusCode::OK,
+        json!({"ergebnis": "abgemeldet", "newsletter": name, "weitere": r.weitere, "page": page}),
+    )
 }
 
 /// Back to the signup page of the same customer (on its own address without `/k/…`).

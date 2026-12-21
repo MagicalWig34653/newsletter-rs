@@ -18,38 +18,35 @@
     text = $bindable(),
     textManual = $bindable(),
     editable = true,
+    allowHtml = true,
+    target = 'mail',
     preview,
     textEdit,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
+    emptyNote = null,
+    ownPreview = false,
   }: {
     blocks: Block[] | null;
     html: string;
     text: string;
     textManual: boolean;
     editable?: boolean;
+    /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
+    allowHtml?: boolean;
+    /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
+    target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
     /** "Text ändern": edit texts right in the mail, for any HTML. */
     textEdit?: Snippet;
     footerNote?: string;
     htmlError?: string | null;
+    /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    emptyNote?: string | null;
+    /** True where the page has no preview column of its own (the draft with blocks): the "Vorschau" tab stays on wide screens. */
+    ownPreview?: boolean;
   } = $props();
-
-  /**
-   * The page's content policy (`style-src 'self'`) ignores the `style` attributes of the mail HTML that `{@html}` puts
-   * in. Setting them again through the CSSOM is allowed and shows the blocks as the mail looks.
-   */
-  function inlineStyles(node: HTMLElement, _html?: string) {
-    const apply = () => {
-      for (const el of node.querySelectorAll<HTMLElement>('[style]')) {
-        const css = el.getAttribute('style');
-        if (css) el.style.cssText = css;
-      }
-    };
-    apply();
-    return { update: apply };
-  }
 
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
@@ -114,6 +111,8 @@
   // Block operations.
   function setBlocks(next: Block[], nextKeys: number[], tag = '') {
     remember(tag);
+    // The first blocks of a mail without text: the text version follows the mail.
+    if (!blocks && !text.trim()) textManual = false;
     blocks = next;
     keys = nextKeys;
   }
@@ -185,6 +184,23 @@
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
   }
 
+  /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
+   *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
+  function mailPart(node: HTMLElement, part: string) {
+    const put = (h: string) => {
+      const doc = new DOMParser().parseFromString(h, 'text/html');
+      const styled = [...doc.body.querySelectorAll<HTMLElement>('[style]')].map((el) => {
+        const css = el.getAttribute('style') ?? '';
+        el.removeAttribute('style');
+        return [el, css] as const;
+      });
+      node.replaceChildren(...doc.body.childNodes);
+      for (const [el, css] of styled) el.style.cssText = css;
+    };
+    put(part);
+    return { update: put };
+  }
+
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
   let blockError = $state<{ index: number | null; text: string } | null>(null);
@@ -239,7 +255,7 @@
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
     ...(editable && textEdit ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
-    ...(editable ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
+    ...(editable && allowHtml ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
     { id: 'preview', label: 'Vorschau' },
   ]);
   $effect(() => {
@@ -256,7 +272,7 @@
   <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
-        <button type="button" class={tab} aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+        <button type="button" class="{tab} {m.id === 'preview' && editable && !ownPreview ? 'xl:hidden' : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
       {/each}
     </div>
     {#if editable}
@@ -278,13 +294,13 @@
       <aside class="mail-tools flex min-w-0 flex-col gap-4 rounded-xl border p-4" aria-label="Bausteine">
         <section class="flex flex-col gap-2" aria-labelledby="palette-title">
           <h3 id="palette-title" class="m-0 text-sm font-semibold">Bausteine</h3>
-          <p class="m-0 text-xs text-muted-foreground">In die Mail ziehen oder antippen.</p>
+          <p class="m-0 text-xs text-muted-foreground">In die {target === 'page' ? 'Seite' : 'Mail'} ziehen oder antippen.</p>
           <ul class="m-0 grid list-none grid-cols-2 gap-2 p-0 lg:grid-cols-1" data-testid="block-palette">
             {#each blockKinds as k (k.type)}
               <li>
                 <button type="button" draggable="true" ondragstart={(e) => dragNew(e, k.type)} onclick={() => add(k.type)} class="flex w-full cursor-grab flex-col items-start rounded-md border bg-background px-3 py-2 text-left hover:bg-muted" title={k.hint}>
                   <span class="text-sm font-medium">{k.label}</span>
-                  <span class="hidden text-xs text-muted-foreground lg:block">{k.hint}</span>
+                  <span class="hidden text-xs text-muted-foreground lg:block">{target === 'page' && k.type === 'image' ? 'Bild aus „Medien“' : k.hint}</span>
                 </button>
               </li>
             {/each}
@@ -293,11 +309,11 @@
         {#if blocks && selected !== null && blocks[selected]}
           <div class="border-t pt-4">
             {#key keys[selected]}
-              <BlockSettings block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
+              <BlockSettings {target} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} />
             {/key}
           </div>
         {:else if blocks?.length}
-          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der Mail anklicken, um ihn hier einzustellen.</p>
+          <p class="m-0 border-t pt-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn hier einzustellen.</p>
         {/if}
       </aside>
 
@@ -307,10 +323,11 @@
         <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
           {#if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
-              <p class="m-0 text-base text-[#374151]">Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.</p>
+              {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
+              <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
               <div class="flex flex-wrap justify-center gap-2">
                 <Button type="button" onclick={startWith}>Überschrift und Text</Button>
-                <Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>
+                {#if allowHtml}<Button type="button" variant="outline" class="bg-white text-[#1f2937]" onclick={() => (mode = 'html')}>HTML einfügen</Button>{/if}
               </div>
             </div>
           {:else}
@@ -329,7 +346,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); selected = i; }} onkeydown={(e) => e.key === 'Enter' && (selected = i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:inlineStyles={parts[i]}>{@html parts[i]}</div>
+                    <div class="contents" use:mailPart={parts[i]}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: links „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -465,8 +482,8 @@
     margin: 2px 0;
     border-radius: 4px;
   }
+  /* Same height when active: a growing line would push the mail away under the pointer. */
   .drop-line.active {
-    min-height: 2.5rem;
     background: #eef4fb;
     box-shadow: inset 0 0 0 2px #0054a3;
   }

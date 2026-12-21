@@ -37,8 +37,6 @@
     knopf: 'Anmelden',
     thema: '',
   });
-  // Gültigkeit des Bestätigungslinks in Tagen; kommt nur vom Server, damit es genau einen Wert gibt.
-  let fristTage = $state(0);
 
   const titel: Record<Exclude<Ansicht, 'anmelden'>, string> = {
     laden: 'Newsletter',
@@ -108,14 +106,31 @@
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
+  // Signup protection: the page loads the widget only if the customer switched it on for this way.
+  type Schutz = { sitekey: string; action: string; script: string; api: string };
+  let schutz = $state<Schutz | null>(null);
+  let schutzFeld = $state<HTMLElement | null>(null);
+  let schutzToken = '';
+  let schutzWartet: (() => void) | null = null;
+  type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
+  const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
   let fehler = $state('');
   let fehlerFeld = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
   // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
+  // Confirmation pages (card 336C5489): heading and HTML come from the server, as set under "Mails an Leser".
+  type Page = { title: string; html: string };
+  let page = $state<Page | null>(null);
+  function takePage(daten: Record<string, unknown>) {
+    const p = daten.page as Page | undefined;
+    page = p && typeof p.title === 'string' && typeof p.html === 'string' ? p : null;
+  }
+  const pageViews: Ansicht[] = ['danke', 'bestaetigt', 'abgemeldet'];
+  const showsPage = $derived(!!page && (pageViews.includes(ansicht) || (ansicht === 'link-ungueltig' && art === 'bestaetigen')));
 
-  const kopf = $derived(ansicht === 'anmelden' ? texte.ueberschrift : titel[ansicht]);
+  const kopf = $derived(ansicht === 'anmelden' ? texte.ueberschrift : showsPage ? page!.title : titel[ansicht]);
 
   $effect(() => {
     document.title = absender ? `${kopf} – ${absender}` : kopf;
@@ -131,7 +146,8 @@
     }
   }
 
-  function linkFehler(status: number, a: 'bestaetigen' | 'abmelden') {
+  function linkFehler(status: number, a: 'bestaetigen' | 'abmelden', daten: Record<string, unknown> = {}) {
+    takePage(daten);
     if (status === 404 || status === 410) {
       art = a;
       zeige('link-ungueltig');
@@ -145,6 +161,16 @@
   }
 
   onMount(async () => {
+    // Preview from "Mails an Leser": the page with its frame, without asking the server.
+    const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
+    if (preview) {
+      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[] };
+      absender = p.sender;
+      rechtliches = p.legal;
+      page = { title: p.title, html: p.html };
+      zeige(p.view);
+      return;
+    }
     const q = new URLSearchParams();
     if (kunde) q.set('kunde', kunde);
     if (seite) q.set('newsletter', seite);
@@ -155,7 +181,8 @@
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
-      if (typeof r.daten.frist_tage === 'number') fristTage = r.daten.frist_tage;
+      const p = r.daten.protection as Schutz | undefined;
+      if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
         { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
@@ -177,15 +204,55 @@
       zeige('abmeldelink');
     } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
       const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
-      const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}`), einst]);
+      const kundeParam = kunde ? `&kunde=${encodeURIComponent(kunde)}` : '';
+      const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
       if (typeof r.daten.newsletter === 'string') newsletter = r.daten.newsletter;
       if (r.status === 200) zeige(a);
-      else linkFehler(r.status, a);
+      else linkFehler(r.status, a, r.daten);
     } else {
       await einst;
       zeige('unbekannt');
     }
   });
+
+  // Loads the widget once the form is shown; it starts on the first input and fills in its answer by itself.
+  $effect(() => {
+    const el = schutzFeld;
+    const s = schutz;
+    if (!el || !s) return;
+    const start = () =>
+      widget()?.render(el, {
+        sitekey: s.sitekey,
+        action: s.action,
+        callback: (t: string) => {
+          schutzToken = t;
+          schutzWartet?.();
+        },
+        'expired-callback': () => (schutzToken = ''),
+      });
+    if (widget()) {
+      start();
+      return;
+    }
+    const tag = document.createElement('script');
+    tag.src = `${s.script}?render=explicit`;
+    tag.dataset.apiBase = s.api;
+    tag.onload = start;
+    document.head.append(tag);
+  });
+
+  /** Waits until the widget has its answer (it is usually ready before the person submits). */
+  function schutzBereit(): Promise<void> {
+    if (!schutz || schutzToken) return Promise.resolve();
+    return new Promise((fertig) => {
+      const ende = setTimeout(fertig, 60000);
+      schutzWartet = () => {
+        clearTimeout(ende);
+        schutzWartet = null;
+        fertig();
+      };
+    });
+  }
 
   async function anmelden(e: SubmitEvent) {
     e.preventDefault();
@@ -193,7 +260,13 @@
     sendet = true;
     fehler = '';
     fehlerFeld = '';
+    await schutzBereit();
+    const antwort = schutzToken;
+    // Each answer counts once: after this attempt the widget computes a new one.
+    schutzToken = '';
+    if (schutz && schutzFeld) widget()?.reset(schutzFeld);
     const r = await api('POST', '/api/anmelden', {
+      protection: antwort,
       email: email.trim(),
       // In der Auswahl sind die Haken selbst die Einwilligung.
       einwilligung: mehrere ? gewaehlt.length > 0 : einwilligung,
@@ -203,6 +276,7 @@
       newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
     });
     sendet = false;
+    if (r.status === 200) takePage(r.daten);
     if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
     else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
     else if (r.status === 429) {
@@ -239,10 +313,10 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/bestaetigen', { token });
+    const r = await api('POST', '/api/bestaetigen', { token, kunde });
     sendet = false;
-    if (r.status !== 200) return linkFehler(r.status, 'bestaetigen');
-    if (typeof r.daten.thema === 'string') texte.thema = r.daten.thema;
+    if (r.status !== 200) return linkFehler(r.status, 'bestaetigen', r.daten);
+    takePage(r.daten);
     zeige('bestaetigt');
   }
 
@@ -253,6 +327,7 @@
     const r = await api('POST', '/api/abmelden', { token, alle });
     sendet = false;
     if (r.status !== 200) return linkFehler(r.status, 'abmelden');
+    takePage(r.daten);
     weitere = Array.isArray(r.daten.weitere) ? (r.daten.weitere as string[]) : [];
     alleAbgemeldet = alle;
     await zeige('abgemeldet');
@@ -288,6 +363,11 @@
 {#snippet ungetrennt(text: string)}
   {#each ohneTrennung(text) as teil, i (i)}{#if teil.fest}<span class="whitespace-nowrap">{teil.text}</span
       >{:else}{teil.text}{/if}{/each}
+{/snippet}
+
+<!-- A confirmation page from "Mails an Leser": built by the server from blocks, text escaped there. -->
+{#snippet pageContent()}
+  {#if page}<div class="reader-page" data-testid="page-content">{@html page.html}</div>{/if}
 {/snippet}
 
 {#snippet fehlerHinweis()}
@@ -414,6 +494,9 @@
           <label for="website">Dieses Feld bitte leer lassen</label>
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
+        {#if schutz}
+          <div bind:this={schutzFeld} class="mb-4 min-h-6 text-[0.975rem] text-muted-foreground" data-testid="schutz"></div>
+        {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
       </form>
@@ -423,24 +506,8 @@
           angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.
         </p>
       {/if}
-    {:else if ansicht === 'danke' && mehrere}
-      <p class={absatz}>
-        Vielen Dank für Ihr Interesse! Wir schicken Ihnen je gewähltem Newsletter eine eigene <span class="whitespace-nowrap">E-Mail</span>. Bitte
-        klicken Sie in jeder auf den Link, um die Anmeldung zu bestätigen.
-      </p>
-      <p class={leise}>
-        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Die Links sind {fristTage} Tage gültig.{/if} Für
-        Newsletter, für die Sie schon angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
-      </p>
-    {:else if ansicht === 'danke'}
-      <p class={absatz}>
-        Vielen Dank für Ihr Interesse! Wir haben Ihnen eine <span class="whitespace-nowrap">E-Mail</span> geschickt. Bitte klicken Sie auf den Link darin, um
-        Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie unseren Newsletter.
-      </p>
-      <p class={leise}>
-        Keine <span class="whitespace-nowrap">E-Mail</span> bekommen? Bitte schauen Sie auch im Spam-Ordner nach. {#if fristTage}Der Link ist {fristTage} Tage gültig.{/if} Wenn Sie schon
-        angemeldet sind, schicken wir Ihnen keine weitere <span class="whitespace-nowrap">E-Mail</span>.
-      </p>
+    {:else if ansicht === 'danke' || ansicht === 'bestaetigt'}
+      {@render pageContent()}
     {:else if ansicht === 'angemeldet'}
       <p class={absatz}>
         Ihre Anmeldung ist eingegangen. Ab jetzt erhalten Sie unseren Newsletter{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}.
@@ -458,12 +525,6 @@
       <form method="post" class="mt-7" onsubmit={bestaetigen}>
         <Button type="submit" class={knopf} disabled={sendet}>Anmeldung bestätigen</Button>
       </form>
-    {:else if ansicht === 'bestaetigt'}
-      <p class={absatz}>
-        Vielen Dank! Ab jetzt erhalten Sie {newsletter ? `den Newsletter „${newsletter}“` : 'unseren Newsletter'}{texte.thema ? ' mit ' : ''}{@render ungetrennt(texte.thema)}. Zur Begrüßung
-        haben wir Ihnen eine kurze <span class="whitespace-nowrap">E-Mail</span> geschickt.
-      </p>
-      <p class={leise}>Abmelden können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span>.</p>
     {:else if ansicht === 'abmelden'}
       <p class={absatz}>
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
@@ -473,12 +534,9 @@
         <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
+      {@render pageContent()}
       {#if alleAbgemeldet}
-        <p class={absatz}>Sie erhalten von uns keine Newsletter mehr.</p>
-      {:else if newsletter}
-        <p class={absatz}>Von „{newsletter}“ bekommen Sie keine <span class="whitespace-nowrap">E-Mails</span> mehr.</p>
-      {:else}
-        <p class={absatz}>Sie erhalten ab jetzt keinen Newsletter mehr von uns.</p>
+        <p class={absatz}>Sie sind jetzt auch von allen anderen Newslettern abgemeldet.</p>
       {/if}
       {#if weitere.length}
         <div class="mb-5 rounded-lg border border-border p-4">
@@ -491,10 +549,6 @@
           </form>
         </div>
       {/if}
-      <p class={absatz}>
-        Möchten Sie {newsletter || alleAbgemeldet ? 'später wieder E-Mails von uns' : 'den Newsletter später wieder'} erhalten?
-        Dann können Sie sich jederzeit <a class={link} href={`${basis}/anmelden`}>neu anmelden</a>.
-      </p>
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
@@ -528,14 +582,7 @@
         <p class={absatz}>Wir können diesen Abmelde-Link leider nicht zuordnen.</p>
         {@render linkFormular(true)}
       {:else}
-        <p class={absatz}>
-          Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts weiter tun.
-        </p>
-        <p class={absatz}>
-          Ansonsten ist der Link abgelaufen {#if fristTage}(er gilt {fristTage} Tage){/if} oder wurde durch eine neuere <span class="whitespace-nowrap">E-Mail</span> ersetzt. Sie können sich
-          einfach noch einmal anmelden.
-        </p>
-        <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+        {@render pageContent()}
       {/if}
     {:else if ansicht === 'zuviele' && zuvieleBei === 'abmeldelink'}
       <p class={absatz}>

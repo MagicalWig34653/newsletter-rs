@@ -306,7 +306,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
-               "mail_betreff": null, "mail_text": null, "anzahl": 0, "bestaetigungsmail": true})
+               "anzahl": 0, "bestaetigungsmail": true})
     );
     let r = e
         .post(
@@ -338,10 +338,25 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         1
     );
 
+    // The mail text moved to the page "Mails an Leser" (cards DD603CB1, 336C5489).
+    let r = e
+        .post(
+            Some(&w),
+            &format!("/verwaltung/api/tags/{id}"),
+            json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}"}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.json()["fehler"]
+            .as_str()
+            .unwrap()
+            .contains("Mails an Leser")
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}"),
-        json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}", "mail_text": ""}),
+        json!({"name": "Karten", "mail_betreff": null, "mail_text": ""}),
     )
     .await
     .ok();
@@ -358,12 +373,13 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         t["kennung"], "kartenverkauf-fuer-oeffnung",
         "Kennung bleibt"
     );
-    assert_eq!(t["mail_betreff"], "Ihr Eintrag {{tag}}");
-    assert_eq!(t["mail_text"], Value::Null);
 
     e.eingetragen("leser@example.test", "kartenverkauf-fuer-oeffnung")
         .await;
-    assert_eq!(e.sent().await.last().unwrap().subject, "Ihr Eintrag Karten");
+    assert_eq!(
+        e.sent().await.last().unwrap().subject,
+        "Bitte bestätigen: Karten"
+    );
     e.post(
         Some(&w),
         &format!("/verwaltung/api/tags/{id}/loeschen"),
@@ -988,7 +1004,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         .mcp(
             None,
             "tag_speichern",
-            json!({"tag": "kartenverkauf", "name": "Karten", "mail_betreff": "Hallo {{tag}}"}),
+            json!({"tag": "kartenverkauf", "name": "Karten"}),
         )
         .await;
     assert!(!err, "{text}");
@@ -1177,13 +1193,14 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
 async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let e = env().await;
     let w = e.verwalter().await;
-    // Vorgabe: Mail geht raus, die Antwort sagt es.
-    assert_eq!(
-        e.signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
-            .await
-            .ok(),
-        json!({"ergebnis": "danke"})
-    );
+    // Vorgabe: Mail geht raus, die Antwort sagt es (samt Seite „Bitte bestätigen“).
+    let v = e
+        .signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
+        .await
+        .ok();
+    assert_eq!(v["ergebnis"], json!("danke"), "{v}");
+    assert!(v.get("sofort").is_none(), "{v}");
+    assert!(v["page"]["html"].is_string(), "{v}");
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
@@ -2087,11 +2104,8 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
             )
             .await
             .ok();
-        assert_eq!(
-            r["selection"],
-            json!({"recipients": recipients, "without_proof": without_proof}),
-            "{mode}"
-        );
+        assert_eq!(r["selection"]["recipients"], recipients, "{mode}");
+        assert_eq!(r["selection"]["without_proof"], without_proof, "{mode}");
     }
     // Two tags need the word "and" or "or".
     let r = e
@@ -2465,7 +2479,10 @@ impl Env {
             .create_campaign(subject, "Text", None, self.t())
             .await
             .unwrap();
-        self.st.set_campaign_tags(id, &[tag], false).await.unwrap();
+        self.st
+            .set_campaign_tags(id, &newsletter::versand::TagSet::legacy(&[tag], false))
+            .await
+            .unwrap();
         if let Err(e) = self.st.approve_campaign(id, self.t()).await {
             assert!(e.to_string().contains("selbst dafür eingetragen"), "{e}");
             return Vec::new();
@@ -3207,9 +3224,12 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         e.st.create_campaign("Shop offen", "Text", None, e.t())
             .await
             .unwrap();
-    e.st.set_campaign_tags(id, &[shop, courses], false)
-        .await
-        .unwrap();
+    e.st.set_campaign_tags(
+        id,
+        &newsletter::versand::TagSet::legacy(&[shop, courses], false),
+    )
+    .await
+    .unwrap();
     e.st.approve_campaign(id, e.t()).await.unwrap();
     let mails = e.delivered().await;
     for who in ["self@example.test", "interested@example.test"] {

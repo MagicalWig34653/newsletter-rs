@@ -504,6 +504,108 @@ fn inline_text(line: &str) -> String {
         .collect()
 }
 
+/// Builds a reader page (card 336C5489): the same blocks in the frame of the reader pages, which brings heading,
+/// sender, colours and the links to imprint and privacy policy. Pages run under a policy without inline styles, so
+/// the HTML carries classes only (styled in `frontend/src/app.css`); images always load over their link.
+pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
+    use crate::hilfe::html_escape as esc;
+    let center = |a: Align| match a {
+        Align::Left => "",
+        Align::Center => " page-center",
+    };
+    let mut out = String::new();
+    for b in blocks {
+        let part = match b {
+            Block::Heading { text, align } => format!(
+                "<h2 class=\"page-heading{}\">{}</h2>\n",
+                center(*align),
+                page_inline(text)
+            ),
+            Block::Text { text, align } => page_paragraphs(text, center(*align)),
+            Block::Button { label, url, align } => format!(
+                "<p class=\"page-actions{}\"><a class=\"page-button\" href=\"{}\">{}</a></p>\n",
+                center(*align),
+                esc(url.trim()),
+                esc(label.trim())
+            ),
+            Block::Note { text } => format!(
+                "<div class=\"page-note\">{}</div>\n",
+                page_paragraphs(text, "").trim_end()
+            ),
+            Block::Divider => "<hr class=\"page-divider\">\n".to_string(),
+            Block::Spacer { size } => {
+                let size = match size {
+                    SpacerSize::Small => "small",
+                    SpacerSize::Medium => "medium",
+                    SpacerSize::Large => "large",
+                };
+                format!("<div class=\"page-spacer-{size}\" aria-hidden=\"true\"></div>\n")
+            }
+            Block::Image {
+                media, link, align, ..
+            } => {
+                let Some(r) = ctx.images.get(media) else {
+                    continue;
+                };
+                let img = format!(
+                    "<img class=\"page-image\" src=\"{}\" alt=\"{}\" width=\"{}\" height=\"{}\">",
+                    esc(&r.link),
+                    esc(&r.alt),
+                    r.width,
+                    r.height
+                );
+                let inner = match link.trim() {
+                    "" => img,
+                    l => format!("<a href=\"{}\">{img}</a>", esc(l)),
+                };
+                format!("<p class=\"page-figure{}\">{inner}</p>\n", center(*align))
+            }
+        };
+        out.push_str(&part);
+    }
+    out
+}
+
+fn page_paragraphs(text: &str, extra: &str) -> String {
+    let mut out = String::new();
+    for para in split_paragraphs(text) {
+        let lines: Vec<&str> = para.lines().collect();
+        if lines.iter().all(|l| l.trim_start().starts_with("- ")) {
+            out.push_str(&format!("<ul class=\"page-list{extra}\">\n"));
+            for l in lines {
+                out.push_str(&format!("<li>{}</li>\n", page_inline(&l.trim_start()[2..])));
+            }
+            out.push_str("</ul>\n");
+        } else {
+            let html: Vec<String> = lines.iter().map(|l| page_inline(l)).collect();
+            out.push_str(&format!(
+                "<p class=\"page-text{extra}\">{}</p>\n",
+                html.join("<br>\n")
+            ));
+        }
+    }
+    out
+}
+
+fn page_inline(line: &str) -> String {
+    use crate::hilfe::html_escape as esc;
+    // "E-Mail" never breaks at its hyphen on a narrow screen.
+    let nobreak = |t: String| t.replace("E-Mail", "<span class=\"page-nobreak\">E-Mail</span>");
+    pieces(line)
+        .into_iter()
+        .map(|p| match p {
+            Piece::Plain(t) => nobreak(esc(&t)),
+            Piece::Bold(t) => format!("<strong>{}</strong>", esc(&t)),
+            Piece::Italic(t) => format!("<em>{}</em>", esc(&t)),
+            Piece::Link(l, u) => format!(
+                "<a class=\"page-link\" href=\"{}\">{}</a>",
+                esc(u.trim()),
+                esc(&l)
+            ),
+        })
+        .collect()
+}
+
 /// The plain text version of the blocks, for mail programs without HTML.
 pub fn render_text(blocks: &[Block]) -> String {
     let parts: Vec<String> = blocks
@@ -852,5 +954,62 @@ mod tests {
         );
         let e = validate(&parse(r#"[{"type":"image","media":9}]"#).unwrap(), &ctx).unwrap_err();
         assert!(e.starts_with("Baustein 1 (Bild):"), "{e}");
+    }
+
+    #[test]
+    fn page_html_uses_classes_only_and_escapes() {
+        // Reader pages (card 336C5489) run under a policy without inline styles: classes only, no tables.
+        let blocks = parse(
+            r#"[{"type":"heading","text":"Willkommen <b>"},
+                {"type":"text","text":"Hallo **Sie**, [neu anmelden]({{signup_link}}).\n\n- eins\n- zwei","align":"center"},
+                {"type":"button","label":"Zur Anmeldung","url":"{{signup_link}}"},
+                {"type":"note","text":"Spam-Ordner?"},
+                {"type":"divider"},
+                {"type":"spacer","size":"small"}]"#,
+        )
+        .unwrap();
+        let html = render_page(&blocks, &Context::new("#0054a3"));
+        assert!(!html.contains("style="), "{html}");
+        assert!(!html.contains("<table"), "{html}");
+        assert!(
+            html.contains("<h2 class=\"page-heading\">Willkommen &lt;b&gt;</h2>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<p class=\"page-text page-center\">Hallo <strong>Sie</strong>, <a class=\"page-link\" href=\"{{signup_link}}\">neu anmelden</a>.</p>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<ul class=\"page-list page-center\">"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<p class=\"page-actions\"><a class=\"page-button\" href=\"{{signup_link}}\">Zur Anmeldung</a></p>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<div class=\"page-note\"><p class=\"page-text\">Spam-Ordner?</p></div>"),
+            "{html}"
+        );
+        assert!(html.contains("<hr class=\"page-divider\">"), "{html}");
+        assert!(
+            html.contains("<div class=\"page-spacer-small\" aria-hidden=\"true\"></div>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn page_images_load_over_their_link_even_when_embedded_in_mails() {
+        let ctx = with_images();
+        let html = render_page(
+            &parse(r#"[{"type":"image","media":2,"embed":true,"link":"https://example.test/x"}]"#)
+                .unwrap(),
+            &ctx,
+        );
+        assert!(
+            html.contains("<a href=\"https://example.test/x\"><img class=\"page-image\" src=\"https://news.example.test/media/tok2/"),
+            "{html}"
+        );
+        assert!(!html.contains("cid:"), "{html}");
     }
 }

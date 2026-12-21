@@ -86,6 +86,12 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Neue Adresse verworfen",
     ),
     ("kontakt.export", Area::Recipients, "Empfänger exportiert"),
+    ("contact.delete", Area::Recipients, "Empfänger gelöscht"),
+    (
+        "contact.unblock",
+        Area::Recipients,
+        "Sperre einer gelöschten Adresse aufgehoben",
+    ),
     (
         "kontakt.tag_setzen",
         Area::Recipients,
@@ -281,6 +287,36 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("newsletter.aendern", Area::Settings, "Newsletter geändert"),
     ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
+    (
+        "signup_mail.save",
+        Area::Settings,
+        "Mail oder Seite an Leser gespeichert",
+    ),
+    (
+        "signup_mail.test",
+        Area::Settings,
+        "Mail oder Seite an Leser geprüft",
+    ),
+    (
+        "signup_mail.publish",
+        Area::Settings,
+        "Mail oder Seite an Leser übernommen",
+    ),
+    (
+        "signup_mail.reset",
+        Area::Settings,
+        "Mail oder Seite an Leser auf Standard zurückgesetzt",
+    ),
+    (
+        "signup_mail.restore",
+        Area::Settings,
+        "Frühere Fassung einer Anmelde-Mail zurückgeholt",
+    ),
+    (
+        "signup_mail.enabled",
+        Area::Settings,
+        "Willkommens-Mail geschaltet",
+    ),
     ("media.upload", Area::Drafts, "Bild hochgeladen"),
     ("media.replace", Area::Drafts, "Bild ersetzt"),
     (
@@ -301,6 +337,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "kunde.angaben",
         Area::Settings,
         "Angaben zum Kunden geändert",
+    ),
+    (
+        "signup_protection.save",
+        Area::Settings,
+        "Anmeldeschutz geändert",
     ),
     (
         "installation.einstellungen",
@@ -384,6 +425,8 @@ pub struct Query {
     pub to: Option<String>,
     pub before: Option<u64>,
     pub limit: Option<u32>,
+    /// Customer for a download (a link cannot send the header of the customer switch).
+    pub kunde: Option<u64>,
 }
 
 impl Query {
@@ -576,6 +619,24 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
         },
         "form.link_address" => text.replace("customer default", "Standard des Kunden"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
+        a if a.starts_with("signup_mail.") => {
+            // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".
+            let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
+            let kind = key
+                .splitn(3, '-')
+                .nth(2)
+                .and_then(crate::signup_mails::Kind::parse);
+            let mail = match kind {
+                Some(k) if k.is_page() => format!("Seite „{}“", k.label()),
+                Some(k) => k.label().to_string(),
+                None => "Mail an Leser".to_string(),
+            };
+            match state {
+                "an" => format!("{mail} eingeschaltet"),
+                "aus" => format!("{mail} ausgeschaltet"),
+                _ => mail,
+            }
+        }
         _ => text,
     }
 }
@@ -721,6 +782,50 @@ pub async fn list(st: &Store, f: &Filter, may: impl Fn(&str) -> bool) -> Result<
         more,
         total,
     })
+}
+
+/// How long entries are kept (card 2B753129): two years.
+pub const RETENTION_DAYS: i64 = 730;
+
+/// Deletes the entries older than the retention of every customer; the run is system wide, so it names no customer.
+pub async fn purge(pool: &sqlx::MySqlPool, now: DateTime<Utc>) -> Result<u64, StoreError> {
+    let before = (now - chrono::Duration::days(RETENTION_DAYS)).naive_utc();
+    let mut deleted = 0;
+    loop {
+        // nl-frei: system run: audit log of all customers, older than the retention
+        let n = sqlx::query("DELETE FROM audit_log WHERE at < ? LIMIT 5000")
+            .bind(before)
+            .execute(pool)
+            .await?
+            .rows_affected();
+        deleted += n;
+        if n < 5000 {
+            return Ok(deleted);
+        }
+    }
+}
+
+/// Most rows a CSV holds; the page asks for a narrower filter beyond it.
+pub const MAX_EXPORT: usize = 50_000;
+
+/// Every entry of the filter, newest first, for the CSV. `limit` and `before` of the filter are ignored.
+pub async fn all(
+    st: &Store,
+    f: &Filter,
+    may: impl Fn(&str) -> bool,
+) -> Result<Vec<Entry>, StoreError> {
+    let mut f = f.clone();
+    f.limit = Some(MAX_PAGE);
+    f.before = None;
+    let mut out = Vec::new();
+    loop {
+        let page = list(st, &f, &may).await?;
+        f.before = page.entries.last().map(|e| e.id);
+        out.extend(page.entries);
+        if !page.more || out.len() >= MAX_EXPORT {
+            return Ok(out);
+        }
+    }
 }
 
 /// Who acted, also without a signed-in person; the flag says it went through the assistant.
@@ -878,6 +983,45 @@ mod tests {
             .filter(|s| !known(s) && *s != "newsletter.php")
             .collect();
         assert!(missing.is_empty(), "missing in the catalog: {missing:?}");
+    }
+
+    #[test]
+    fn signup_mail_details_name_the_mail_not_its_key() {
+        assert!(
+            known("signup_mail.save")
+                && known("signup_mail.restore")
+                && known("signup_mail.publish")
+                && known("signup_mail.enabled")
+        );
+        assert_eq!(
+            readable("signup_mail.save", "newsletter", "newsletter-3-confirm"),
+            "Bestätigungs-Mail"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.enabled",
+                "newsletter",
+                "newsletter-3-welcome: aus"
+            ),
+            "Willkommens-Mail ausgeschaltet"
+        );
+        // The system mail and the pages of "Mails an Leser" (card 336C5489) are named, not taken for the confirmation mail.
+        assert_eq!(
+            readable(
+                "signup_mail.publish",
+                "newsletter",
+                "newsletter-3-page_confirmed"
+            ),
+            "Seite „Anmeldung bestätigt“"
+        );
+        assert_eq!(
+            readable(
+                "signup_mail.save",
+                "newsletter",
+                "newsletter-12-unsubscribe_link"
+            ),
+            "Neuer Abmelde-Link"
+        );
     }
 
     #[test]

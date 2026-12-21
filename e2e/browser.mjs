@@ -20,7 +20,7 @@ if (process.argv.includes('--filters')) {
   await button('Weiter zur Verwaltung').click();
   await page.getByRole('heading', { name: 'Übersicht' }).first().waitFor();
   await page.goto(BASE + '/verwaltung/empfaenger');
-  const capture = async (state) => {
+  const capture = async (state, fullPage = false) => {
     if (!process.env.FILTER_IMAGES) return;
     for (const width of [1280, 390])
       for (const colorScheme of ['light', 'dark']) {
@@ -31,6 +31,7 @@ if (process.argv.includes('--filters')) {
         await page.screenshot({
           path: process.env.FILTER_IMAGES + '/' + state + '-' + width + '-' + colorScheme + '.png',
           animations: 'disabled',
+          fullPage,
         });
       }
     await page.setViewportSize({ width: 1280, height: 850 });
@@ -38,16 +39,26 @@ if (process.argv.includes('--filters')) {
   await button('Filter').click();
   assert.equal(await button('Gruppe').count(), 0);
   await button('Herkunft').waitFor();
+  // "Unzustellbar" lives in one place only: under Status.
+  assert.equal(await button('Zustellbarkeit').count(), 0);
   await capture('kinds');
   await button('Tags').click();
-  const pick = async (label, name) => {
+  const dialogTop = () => page.getByRole('dialog').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await page.getByLabel('Muss alle haben', { exact: true }).waitFor();
+  await page.waitForTimeout(400);
+  const topBefore = await dialogTop();
+  const pick = async (label, name, id) => {
     await page.getByLabel(label, { exact: true }).fill(name.slice(0, 3));
+    // Opening the suggestion list must not move the window.
+    assert.ok(Math.abs((await dialogTop()) - topBefore) <= 1, 'dialog moved while the list was open');
     await button(name + ' hinzufügen').click();
+    // The person keeps working in the bucket they picked from.
+    assert.equal(await page.evaluate(() => document.activeElement?.id), id);
   };
-  await pick('Muss alle haben', 'Patienteninfo');
-  await pick('Muss mindestens einen haben', 'Konzerte');
-  await pick('Muss mindestens einen haben', 'Vorstand');
-  await pick('Darf keinen haben', 'Ehemalige');
+  await pick('Muss alle haben', 'Patienteninfo', 'tags_all');
+  await pick('Muss mindestens einen haben', 'Konzerte', 'tags_any');
+  await pick('Muss mindestens einen haben', 'Vorstand', 'tags_any');
+  await pick('Darf keinen haben', 'Ehemalige', 'tags_none');
   const sentence = 'Patienteninfo und (Konzerte oder Vorstand), ohne Ehemalige';
   await page.getByRole('dialog').getByText(sentence, { exact: false }).waitFor();
   await button('2 Treffer anzeigen').waitFor();
@@ -59,10 +70,19 @@ if (process.argv.includes('--filters')) {
   const rows = page.locator('tbody tr');
   await rows.first().waitFor();
   assert.deepEqual(await rows.locator('a').allTextContents(), ['ben@example.test', 'anna@example.test']);
+  // The chip reads like the rule itself.
+  await button('Tags: ' + sentence).waitFor();
   await capture('results');
   await page.getByLabel('Suche', { exact: true }).fill('clara');
   await page.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+  // The empty state names which restriction removes everyone and offers the next smaller step.
+  await page.getByText('Ohne die Suche „clara“ wären es 2 Empfänger.').waitFor();
+  await page.getByText('Ohne den Filter „Tags“ wäre es 1 Empfänger.').waitFor();
   await capture('empty');
+  await button('Filter „Tags“ entfernen').click();
+  await page.getByText('1 Empfänger', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('tbody tr a').allTextContents(), ['clara@example.test']);
+  await page.goBack();
   await page.goBack();
   await rows.nth(1).waitFor();
   let release;
@@ -111,6 +131,103 @@ if (process.argv.includes('--filters')) {
   await page.getByLabel('Bis', { exact: true }).fill('2026-03-29');
   await page.getByRole('alert').filter({ hasText: 'Das Enddatum liegt vor dem Anfangsdatum.' }).waitFor();
   await button('Abbrechen').click();
+  // „Keine Treffer“ names the real cause, never offers a step that ends at zero again and keeps the bucket
+  // „mindestens einen“ apart from the required tags.
+  const tagId = await page.evaluate(async () => {
+    const tags = await (await fetch('/verwaltung/api/tags')).json();
+    return Object.fromEntries(tags.map((tag) => [tag.name, String(tag.id)]));
+  });
+  const concert = tagId.Konzerte;
+  const board = tagId.Vorstand;
+  const box = page.getByTestId('no-hits');
+  const actions = async () => (await box.getByRole('button').allTextContents()).map((text) => text.trim());
+  const open = async (query) => {
+    await page.goto(BASE + '/verwaltung/empfaenger?' + query);
+    await box.waitFor();
+    // The next steps appear once their numbers are known.
+    await box.getByRole('button').first().waitFor();
+  };
+  const relax = 'Ein passender Tag reicht';
+  // Each scenario reports on its own, so one run shows everything that is still wrong.
+  const failures = [];
+  const scenario = async (name, run) => {
+    try {
+      await run();
+    } catch (error) {
+      failures.push(name + ': ' + String(error.message).split('\n').slice(0, 3).join(' '));
+    }
+  };
+  // 1. Tags contradict each other (nobody has both): one smaller step with its number, and one way out.
+  await scenario('tags contradict each other', async () => {
+    await open(`tags_all=${concert},${board}`);
+    await box.getByText('Wenn ein passender Tag reicht, wären es 4 Empfänger.').waitFor();
+    await box.getByText('Ohne den Filter „Tags“ wären es 5 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen']);
+    await capture('nohit-tag-contradiction', true);
+    await button(relax).click();
+    await page.getByText('4 Empfänger', { exact: true }).waitFor();
+    assert.ok(/tags_any=/.test(page.url()) && !/tags_all=/.test(page.url()), page.url());
+  });
+  // 2. The status is the cause: it says so and the tag step is offered with its own number.
+  await scenario('status is the cause', async () => {
+    await open(`tags_all=${tagId.Patienteninfo},${concert}&statuses=pending`);
+    await box.getByText('Ohne den Filter „Status“ wären es 2 Empfänger.').waitFor();
+    await box.getByText('Wenn ein passender Tag reicht, wäre es 1 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), [relax, 'Filter „Tags“ entfernen', 'Filter „Status“ entfernen', 'Suche und Filter zurücksetzen']);
+    await capture('nohit-tags-and-status', true);
+    await button(relax).click();
+    await page.getByText('1 Empfänger', { exact: true }).waitFor();
+    assert.deepEqual(await page.locator('tbody tr a').allTextContents(), ['emil@example.test']);
+  });
+  // 3. Relaxing the tags would still end at zero: the step is not offered.
+  await scenario('relaxing would end at zero', async () => {
+    await open(`tags_all=${concert},${board}&statuses=pending`);
+    await box.getByText('Ohne den Filter „Tags“ wäre es 1 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), ['Filter „Tags“ entfernen', 'Suche und Filter zurücksetzen']);
+    assert.equal(await box.getByText(/Kein Empfänger hat alle gewählten Tags/).count(), 0);
+  });
+  // 4. An existing bucket „mindestens einen“ is never merged with the required tags.
+  await scenario('bucket any stays apart', async () => {
+    await open(`tags_all=${concert},${board}&tags_any=${tagId.Patienteninfo},${tagId.Ehemalige}`);
+    await box.getByText('Ohne den Filter „Tags“ wären es 5 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), ['Filter „Tags“ entfernen']);
+  });
+  // 5. One filter, one main action: no second button with the same effect.
+  await scenario('one filter one action', async () => {
+    await open('statuses=cleaned');
+    await box.getByText('Ohne den Filter „Status“ wären es 5 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), ['Filter „Status“ entfernen']);
+    await open('search=zzz');
+    await box.getByText('Ohne die Suche „zzz“ wären es 5 Empfänger.').waitFor();
+    assert.deepEqual(await actions(), ['Suche entfernen']);
+    // Two things are active and no single step helps: only then a reset makes sense.
+    await open('statuses=cleaned&search=zzz');
+    assert.deepEqual(await actions(), ['Suche und Filter zurücksetzen']);
+  });
+  // 6. An old link with „zustellbar“ reads as a sentence.
+  await scenario('old link chip', async () => {
+    await page.goto(BASE + '/verwaltung/empfaenger?deliverable=false');
+    // The chip (a plain label, it can only be removed) and the sentence under the bar read the same.
+    await page.getByText('Zustellbarkeit: unzustellbar', { exact: true }).nth(1).waitFor();
+    await page.goto(BASE + '/verwaltung/empfaenger?deliverable=true');
+    await page.getByText('Zustellbarkeit: zustellbar', { exact: true }).nth(1).waitFor();
+  });
+  // Escape closes an open suggestion list first; the dialog and the picked tags stay. A second Escape closes the dialog.
+  await scenario('escape', async () => {
+    await page.goto(BASE + '/verwaltung/empfaenger');
+    await button('Filter').click();
+    await button('Tags').click();
+    await page.getByLabel('Muss alle haben', { exact: true }).fill('Pat');
+    await button('Patienteninfo hinzufügen').click();
+    await page.getByLabel('Muss alle haben', { exact: true }).fill('Kon');
+    await button('Konzerte hinzufügen').waitFor();
+    await page.keyboard.press('Escape');
+    await button('Konzerte hinzufügen').waitFor({ state: 'hidden' });
+    await button('Patienteninfo entfernen').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  });
+  assert.deepEqual(failures, []);
   await page.route('**/api/sitzung', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), all_contacts: false } });
@@ -159,7 +276,8 @@ const STANDARD = {
   ueberschrift: 'Newsletter',
   einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
   knopf: 'Anmelden',
-  angemeldet: 'Ab jetzt erhalten Sie unseren Newsletter. Zur',
+  // No sentence about a welcome mail: it can be switched off ("Mails an Leser").
+  angemeldet: 'Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter.',
 };
 const VEREIN = {
   base: BASE_TEXTE,
@@ -189,7 +307,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  // Die Frist kommt vom Server (`frist_tage`), wie die in der Mail.
+  // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
   await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
@@ -425,7 +543,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.getByText('Sie erhalten noch:').waitFor();
   await p.getByRole('listitem').filter({ hasText: 'Praxis-Neuigkeiten' }).waitFor();
   await p.getByRole('button', { name: 'Auch von allen anderen Newslettern abmelden' }).click();
-  await p.getByText('Sie erhalten von uns keine Newsletter mehr.').waitFor();
+  await p.getByText('Sie sind jetzt auch von allen anderen Newslettern abgemeldet.').waitFor();
   assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
 
   // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.
