@@ -567,10 +567,10 @@ impl Store {
         let mut tx = self.pool().begin().await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let r = sqlx::query(
-            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, newsletter_id, tag_id, \
-             tag_match_all, mailserver_id) \
-             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, 'draft', ?, k.newsletter_id, k.tag_id, \
-             k.tag_match_all, COALESCE( \
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, blocks, text_manual, status, created_at, \
+             newsletter_id, tag_id, tag_match_all, mailserver_id) \
+             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, k.blocks, k.text_manual, 'draft', ?, \
+             k.newsletter_id, k.tag_id, k.tag_match_all, COALESCE( \
                (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.id = k.mailserver_id), \
                (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.is_default)) \
              FROM campaigns k WHERE k.id = ? AND k.mandant_id = ?",

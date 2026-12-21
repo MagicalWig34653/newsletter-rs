@@ -127,7 +127,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_list"
         | "media_get"
         | "mail_server_check"
-        | "audit_log" => Some("assistent.lesen"),
+        | "audit_log"
+        | "draft_read"
+        | "template_list" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -167,6 +169,10 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "rights_group_edit"
         | "draft_copy"
         | "draft_delete"
+        | "template_save"
+        | "template_rename"
+        | "template_delete"
+        | "draft_create_from_template"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -181,9 +187,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 /// `person_customers` and `customer_assign` are for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
-        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get" => {
-            Some("versand.lesen")
-        }
+        "bericht" | "newsletter_liste" | "check_draft" | "media_list" | "media_get"
+        | "draft_read" | "template_list" => Some("versand.lesen"),
         "contacts" | "tags" | "groups" | "interessenten" | "optin_ways" => Some("kontakte.lesen"),
         "customer_link_check" | "customer_settings" => Some("einstellungen.lesen"),
         "entwurf_speichern"
@@ -195,7 +200,11 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_restore_previous"
         | "media_delete"
         | "draft_copy"
-        | "draft_delete" => Some("versand.bearbeiten"),
+        | "draft_delete"
+        | "template_save"
+        | "template_rename"
+        | "template_delete"
+        | "draft_create_from_template" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
@@ -245,6 +254,7 @@ mod mail_servers;
 mod media;
 mod people;
 mod tags;
+mod templates;
 
 /// Way of the address in mails as the assistant names it.
 fn link_mode(m: &Mandant) -> &str {
@@ -594,6 +604,11 @@ impl Server {
             "draft_copy",
             "audit_log",
             "draft_delete",
+            "template_save",
+            "template_list",
+            "template_rename",
+            "template_delete",
+            "draft_create_from_template",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -617,6 +632,12 @@ impl Server {
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
+            "draft_read" => s.draft_read(args, &u).await,
+            "template_save" => s.template_save(args, &u, user).await,
+            "template_list" => s.template_list(&u).await,
+            "template_rename" => s.template_rename(args, &u, user).await,
+            "template_delete" => s.template_delete(args, &u, user).await,
+            "draft_create_from_template" => s.draft_create_from_template(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -761,11 +782,30 @@ impl Server {
 
     async fn entwurf(&self, a: &Value, umfang: &Umfang, user: Option<u64>) -> Ergebnis {
         let betreff = text(a, "betreff")?;
-        let inhalt = text(a, "text")?;
-        let html = a["html"].as_str();
-        if let Some(h) = html {
-            fotos_pruefen(h, &self.settings.public_url)?;
+        let blocks = a.get("blocks").filter(|v| !v.is_null());
+        let given_html = a["html"].as_str();
+        if blocks.is_none() {
+            if let Some(h) = given_html {
+                fotos_pruefen(h, &self.settings.public_url)?;
+            }
+            text(a, "text")?;
         }
+        let accent = self
+            .store
+            .kunde()
+            .await
+            .map_err(|e| e.to_string())?
+            .farbe()
+            .to_string();
+        let content = crate::mail_blocks::content(
+            blocks,
+            a["text"].as_str().unwrap_or_default(),
+            given_html,
+            a["text_manual"].as_bool().unwrap_or(false),
+            &crate::mail_blocks::Context::new(&accent),
+        )?;
+        let inhalt = content.text.as_str();
+        let html = content.html.as_deref();
         // Audience: missing = unchanged, [] = all subscribers, otherwise names or identifiers of tags.
         if !a["tag"].is_null() {
             return Err(
@@ -813,14 +853,24 @@ impl Server {
                     .update_campaign(id, betreff, inhalt, html)
                     .await
                     .map_err(|e| meldung(e, id))?;
+                self.store
+                    .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+                    .await
+                    .map_err(|e| meldung(e, id))?;
                 id
             }
             None => {
                 let newsletter = self.newsletter_waehlen(umfang, a).await?;
-                self.store
+                let id = self
+                    .store
                     .create_campaign_fuer(betreff, inhalt, html, newsletter, chrono::Utc::now())
                     .await
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+                self.store
+                    .set_campaign_blocks(id, content.blocks.as_deref(), content.text_manual)
+                    .await
+                    .map_err(|e| meldung(e, id))?;
+                id
             }
         };
         if let Some((tags, all)) = &choice {
@@ -1302,10 +1352,19 @@ fn werkzeuge() -> Value {
                 "betreff": {"type": "string", "description": "Betreff, eine Zeile"},
                 "text": {"type": "string", "description": "Inhalt als Text; die Abmelde-Fußzeile kommt automatisch dazu"},
                 "html": {"type": "string", "description": "Optional: Inhalt als HTML. Fotos nur als <img src=\"https://…\"> auf ein öffentlich erreichbares Bild oder das html aus foto_uebernehmen"},
+                "blocks": {"type": "array", "items": {"type": "object"}, "description": "Optional: der Inhalt als Bausteine statt text/html (Überschrift, Text, Knopf, Hinweis, Trennlinie, Abstand, Bild). Das Programm baut daraus HTML und, wenn text_manual nicht gesetzt ist, die Textfassung. draft_read liefert sie zurück"},
+                "text_manual": {"type": "boolean", "description": "Mit blocks: true = text ist die eigene Textfassung der Person, sonst schreibt das Programm sie aus den Bausteinen"},
                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional: Namen oder Kennungen von Tags (siehe tags). Dann geht der Newsletter nur an Personen, die sich selbst für diese Tags eingetragen haben. Leere Liste = wieder an alle Abonnenten; weglassen = unverändert"},
                 "tag_match": {"type": "string", "enum": ["any", "all"], "description": "Nötig bei mehreren Tags: any = oder (mindestens einer der Tags), all = und (alle Tags). Die Person fragen, nicht raten"}
-            }, "required": ["betreff", "text"]},
+            }, "required": ["betreff"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "draft_read",
+            "title": "Entwurf lesen",
+            "description": "Liefert Betreff, Text, HTML und die Bausteine (blocks, sonst null) eines Entwurfs oder Versands.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
             "name": "test_mail_senden",
@@ -1444,6 +1503,7 @@ fn werkzeuge() -> Value {
         l.extend(assign::tools());
         l.extend(people::tools());
         l.extend(customers::tools());
+        l.extend(templates::tools());
         l.extend(mail_servers::tools());
         l.push(json!({
             "name": "customer_link_check",

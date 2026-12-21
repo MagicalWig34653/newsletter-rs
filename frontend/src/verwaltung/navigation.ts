@@ -1,4 +1,4 @@
-import { BookUser, Building2, FileCode, History, House, Image, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
+import { BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -17,6 +17,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'tags', pfad: '/tags', titel: 'Tags', beschreibung: 'Merkmale an Adressen, zum Beispiel für den Kartenverkauf', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: Tag },
   { id: 'forms', pfad: '/formulare', titel: 'Formulare', beschreibung: 'Anmeldeformulare für die Website, je mit eigenem Tag', gruppe: 'Newsletter', recht: 'kontakte.lesen', icon: FileCode },
   { id: 'entwuerfe', pfad: '/drafts', titel: 'Entwürfe', beschreibung: 'Schreiben, Vorschau, Test-Mail und Freigabe', gruppe: 'Newsletter', recht: 'versand.lesen', icon: PencilLine },
+  { id: 'vorlagen', pfad: '/templates', titel: 'Vorlagen', beschreibung: 'Fertige Entwürfe zum Wiederverwenden', gruppe: 'Newsletter', recht: 'versand.lesen', icon: LayoutTemplate },
   { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Send },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Image },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
