@@ -134,6 +134,27 @@ pub async fn apply(
     public_url: &str,
     seed: &Seed,
 ) -> Result<(), String> {
+    // Seeding is test setup, not an action in the administration: leave no audit entries behind.
+    let before: i64 =
+        sqlx::query_scalar("SELECT CAST(COALESCE(MAX(id), 0) AS SIGNED) FROM audit_log")
+            .fetch_one(store.pool())
+            .await
+            .map_err(|e| format!("audit log: {e}"))?;
+    apply_changes(store, key, public_url, seed).await?;
+    sqlx::query("DELETE FROM audit_log WHERE id > ?")
+        .bind(before)
+        .execute(store.pool())
+        .await
+        .map_err(|e| format!("audit log: {e}"))?;
+    Ok(())
+}
+
+async fn apply_changes(
+    store: &Store,
+    key: &Schluessel,
+    public_url: &str,
+    seed: &Seed,
+) -> Result<(), String> {
     let now = Utc::now();
     let fail = |what: &str, e: &dyn std::fmt::Display| format!("{what}: {e}");
     if let Some(details) = seed.customer_details() {
