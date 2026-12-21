@@ -154,9 +154,11 @@ for (const s of [first, second, third]) await tick(s).click();
 // ---------------------------------------------------------------- The bar stays in sight while scrolling
 for (const viewport of [DESKTOP, { width: 1024, height: 700 }, { width: 768, height: 700 }, PHONE]) {
   await p.setViewportSize(viewport);
+  await settled();
   await barStaysVisible(p, toTheEnd(p));
 }
 await useWideFont(p);
+await settled();
 await barStaysVisible(p, toTheEnd(p));
 await images('scrolled');
 if (IMAGES) {
@@ -219,6 +221,9 @@ await dialog().getByText(`2 Entwürfe gehören jetzt zu „${NORTH}“.`, { exac
 await button('Schließen', dialog()).click();
 await row(fourth).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
+// The dialog gives focus back on its way out; wait for that before looking where the focus is.
+await p.waitForTimeout(800);
+assert.equal(await p.evaluate(() => document.activeElement?.id), 'inhalt', 'focus not on the page after assigning');
 
 // ---------------------------------------------------------------- A single draft, in the opened draft
 const remaining = [...subjects].reverse()[5];
@@ -241,6 +246,7 @@ await p.goto(`${BASE}/verwaltung/empfaenger`);
 await h1(p, 'Empfänger');
 for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
   await p.setViewportSize(viewport);
+  await settled();
   const box = p.getByRole('checkbox', { name: 'leser40@example.test auswählen' }).filter({ visible: true });
   await box.waitFor();
   if (!(await box.isChecked())) await box.click();
