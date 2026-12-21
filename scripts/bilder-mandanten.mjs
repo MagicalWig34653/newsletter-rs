@@ -163,7 +163,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('button', { name: 'Neuer Kunde' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-    await s.getByText(`${neu} ist angelegt.`).waitFor();
+    await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();
     await bild('kunde-angelegt');
     await wechseln(neu);
     await bild('kunde-neu-leer');

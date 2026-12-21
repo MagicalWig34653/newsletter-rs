@@ -1744,7 +1744,7 @@ await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Kunden an.', 'confirm-customer');
-await p.getByText('Beispielverein ist angelegt.').waitFor();
+await p.getByText('Beispielverein ist angelegt und versendet über den Standard-Mailserver.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
