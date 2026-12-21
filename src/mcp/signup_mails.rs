@@ -411,10 +411,9 @@ fn state_text(v: &Value) -> &'static str {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe der einzige oder der Standard-Newsletter"});
+    let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
     let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“; Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
-    let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
-    let target = json!({"newsletter": newsletter, "kind": kind, "kunde": customer});
+    let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();
         if let (Some(p), Some(e)) = (p.as_object_mut(), extra.as_object()) {
@@ -429,7 +428,7 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Je Newsletter Bestätigungs- und Willkommens-Mail, die Systemmail „Neuer Abmelde-Link“ und die \
                             vier Bestätigungsseiten, mit Stand (Standardtext, eigener Text, Änderung offen). Tags haben \
                             keine eigenen Mails.",
-            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletter_liste); ohne Angabe alle"}, "kunde": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe alle"}}},
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Mail oder Seite an Leser lesen",
             "description": "Eine Mail oder Seite: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
@@ -442,8 +441,8 @@ pub(super) fn tools() -> Vec<Value> {
                             {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
                             Programm selbst an. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
             "inputSchema": {"type": "object", "properties": with(json!({
-                "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten die Überschrift"},
-                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{customer}}, {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
+                "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
+                "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
                 "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image); Pflicht für Seiten", "items": {"type": "object"}},
                 "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
@@ -480,7 +479,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_mail_welcome", "title": "Willkommens-Mail an- oder ausschalten",
             "description": "Schaltet die Willkommens-Mail eines Newsletters an oder aus; gilt sofort.",
             "inputSchema": {"type": "object", "properties": {
-                "newsletter": newsletter, "kunde": customer,
+                "newsletter": newsletter,
                 "enabled": {"type": "boolean", "description": "true an, false aus"}
             }, "required": ["enabled"]},
             "annotations": change(false)}),

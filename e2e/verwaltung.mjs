@@ -897,7 +897,7 @@ await ohneKontaktLinks(p);
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/kunden', 'mandanten', 'Newsletter', 'liste'],
+    ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
     ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
     ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
@@ -1108,7 +1108,7 @@ await ohneKontaktLinks(p);
   await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
-  await erneut('/kunden', 'mandanten');
+  await erneut('/newsletter', 'mandanten');
   await erneut('/server', 'installation');
   await erneut('/konto', 'konto/passkeys');
   await erneut('/konto', 'konto/sitzungen');
@@ -1383,12 +1383,12 @@ assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 
 sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
 await p.reload();
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
+await gKarte.getByText('Rechte für alles (nicht auf die Auswahl begrenzt)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
-const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
 assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
 assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
@@ -1730,7 +1730,7 @@ await p.getByText(`Dieser Newsletter versendet jetzt über „${msAlt}“.`, { e
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
-const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
+const umschalter = (s) => s.getByRole('combobox', { name: 'Newsletter', exact: true });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
 await nav(p, 'Newsletter');
 await h1(p, 'Newsletter');
@@ -1956,7 +1956,7 @@ assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getBy
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
-await vp.goto(`${BASE}/verwaltung/kunden`);
+await vp.goto(`${BASE}/verwaltung/newsletter`);
 await h1(vp, 'Nicht freigegeben');
 await vp.context().close();
 
@@ -2072,7 +2072,7 @@ const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
-// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und NEWSLETTER_MCP_HTTP=an), z. B. gegen eine lokale Instanz.
+// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und `e2e-seed --mcp-http`), z. B. gegen eine lokale Instanz.
 if (!process.env.E2E_OHNE_MCP) {
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
 // Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
@@ -2145,7 +2145,7 @@ const mcp = await (
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${tokenAntwort.access_token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: { kunde: 'Standard' } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'campaign_list', arguments: { kunde: 'Standard' } } }),
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));

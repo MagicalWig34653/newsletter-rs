@@ -88,21 +88,21 @@ impl Server {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name des Kunden (siehe kunden)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let switch = |description: &str| json!({"type": "boolean", "description": description});
     vec![
         json!({"name": "signup_protection", "title": "Anmeldeschutz ansehen",
             "description": "Ob der Schutz vor automatischen Anmeldungen an ist, je Weg (Anmeldeseite unter der \
                             Systemadresse, unter der eigenen Domain, Formulare auf der Website) und wie viele \
                             Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden.",
-            "inputSchema": {"type": "object", "properties": {"customer": customer}},
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
         json!({"name": "signup_protection_save", "title": "Anmeldeschutz ändern",
             "description": "Schaltet den Schutz vor automatischen Anmeldungen und seine Wege. Nur genannte Felder \
                             ändern sich. Für Formulare braucht es die Adressen der Website; danach den Code der \
                             Formulare neu einfügen (siehe optin_ways).",
             "inputSchema": {"type": "object", "properties": {
-                "customer": customer,
+                "newsletter": newsletter,
                 "enabled": switch("Anmeldeschutz an oder aus"),
                 "system": switch("Anmeldeseite unter der Systemadresse"),
                 "domain": switch("Anmeldeseite unter der eigenen Domain"),

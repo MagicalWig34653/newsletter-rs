@@ -3,7 +3,7 @@
   import { Tooltip } from 'bits-ui';
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import { abmelden, app, href, kundeWechseln, teilpfad } from './api.svelte';
+  import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
   import { BEREICHE, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
@@ -56,14 +56,21 @@
   const teil = $derived(teilpfad());
   const aktiv = $derived(teil === '/konto' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
-  // Kopf der Seitenleiste: der aktive Kunde. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
+  // Kopf der Seitenleiste: der aktive Newsletter. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
   // kein Name, dann steht dort nur „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
     if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
     return s.mandant.name;
   });
-  // Nur wer mehrere Kunden hat, kann sie verwechseln.
+  // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
+  const ohneGruppe = $derived((app.sitzung?.mandanten ?? []).filter((m) => !m.group));
+  const gruppen = $derived.by(() => {
+    const nach = new Map<string, NewsletterShort[]>();
+    for (const m of app.sitzung?.mandanten ?? []) if (m.group) nach.set(m.group, [...(nach.get(m.group) ?? []), m]);
+    return [...nach].map(([name, newsletters]) => ({ name, newsletters }));
+  });
+  // Nur wer mehrere Newsletter hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
 
   $effect(() => {
@@ -183,20 +190,27 @@
     {#if (app.sitzung?.mandanten.length ?? 0) > 1}
       {#if collapsed}
         {#snippet customer(props: Record<string, unknown>)}
-          <button {...props} type="button" class="{link} w-full" aria-label="Kunde wechseln: {kunde}" onclick={chooseCustomer}>
+          <button {...props} type="button" class="{link} w-full" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
             <ChevronsUpDown size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
         {/snippet}
-        {@render tip(`Kunde: ${kunde}`, customer)}
+        {@render tip(`Newsletter: ${kunde}`, customer)}
       {:else}
         <label class="flex flex-col gap-1 px-2 pb-1 text-xs font-medium text-muted-foreground">
-          Kunde
+          Newsletter
           <select
             class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
             onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
           >
-            {#each app.sitzung?.mandanten ?? [] as m (m.id)}
+            {#each ohneGruppe as m (m.id)}
               <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
+            {/each}
+            {#each gruppen as g (g.name)}
+              <optgroup label={g.name}>
+                {#each g.newsletters as m (m.id)}
+                  <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>
+                {/each}
+              </optgroup>
             {/each}
           </select>
         </label>
@@ -273,7 +287,7 @@
       >
       <div class="min-w-0 leading-tight">
       <!-- Phone and collapsed sidebar: the choice is out of sight, the active customer must still show. -->
-      {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Kunde: </span>{kunde}</strong>{/if}
+      {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
         <img class="mr-1 size-6 shrink-0 rounded-md" src="/verwaltung/icon/kachel.svg" alt="" width="24" height="24" />
         <span class="hidden sm:inline">Newsletter</span>

@@ -6,6 +6,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
+  (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
+  Umbenennen und Löschen. Rechte wie bei „Versand bearbeiten“. Auch über den Assistenten (`template_save`,
+  `template_list`, `template_rename`, `template_delete`, `draft_create_from_template`, `draft_read`).
+- Entwürfe lassen sich mit Bausteinen gestalten („Mit Bausteinen gestalten“); die Bausteine werden mit dem Entwurf
+  gespeichert, auch über den Assistenten (`entwurf_speichern` mit `blocks`).
 - Entwurfsansicht: Ändert man den Entwurf nach der Test-Mail, steht dabei, dass der bisherige Code nicht mehr gilt und
   eine neue Test-Mail nötig ist. Im Kopf steht der Speicherstand nur noch einmal (daneben „Im Protokoll ansehen“).
 - Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
@@ -50,6 +56,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Kunde ebenso. Beim Update verschickt jeder Newsletter weiter über denselben Server mit demselben Absender (ein
   eigener Absender auf einem gemeinsamen Server wird ein eigener Eintrag). Assistent: neu `mail_server_assign`,
   `mail_server_share` entfällt.
+- Empfängerfilter, „keine Treffer“ nennt wieder die Ursache: „Niemand hat „Konzerte“ und „Vorstand“ zugleich.“ bei Tags,
+  die keine Person gemeinsam hat, sonst welche Filter nicht zusammenpassen. Führen zwei Schritte zu denselben Empfängern,
+  steht nur einer da. Ein Schritt ist die Hauptaktion (dunkel), das Zurücksetzen ein ruhiger Link und ohne Suche
+  „Alle Filter zurücksetzen“.
 - Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
   wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
   Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
@@ -80,6 +90,23 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Zugang zurücksetzen“ auf der Seite der Person: Die Person bekommt einen Link per E-Mail. Bis sie ihn benutzt, gilt
   der alte Zugang; danach gelten das alte Passwort und die alten Passkeys nicht mehr. Der Assistent kennt
   `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
+
+### Entfernt
+- **Update nur noch ab v0.12.0.** Ältere Installationen aktualisieren zuerst auf v0.16.0 und dann auf diesen Stand.
+  Der Grund: Die einmalige Übernahme der alten `.env`-Werte (Texte, Farbe, Einwilligungsstand, Rückmeldung,
+  Prüfadressen, Mailserver samt Absender und Grenzen, Website-Schlüssel, Schalter der Installation) gibt es nicht mehr.
+  Diese Werte stehen seit dem ersten Start einer Fassung ab v0.12.0 in der Datenbank und gelten dort, wie sie unter
+  „Einstellungen“ und „Mailserver“ stehen.
+- Die Variablen `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME`,
+  `NEWSLETTER_SEND_PER_MINUTE`/`_HOUR`/`_DAY`, `NEWSLETTER_SIGNUP_HEADING`/`_INTRO`/`_BUTTON`, `NEWSLETTER_TOPIC`,
+  `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_REPORT_TO`, `NEWSLETTER_MCP_TEST_ADDRESSES`,
+  `NEWSLETTER_MCP_HTTP`, `NEWSLETTER_FOTO_QUELLEN`, `NEWSLETTER_TRUSTED_PROXIES`, `NEWSLETTER_WEBSITE_KEY` und
+  `NEWSLETTER_TURNSTILE_SECRET` werden nicht mehr gelesen, auch nicht geprüft oder gewarnt. Wer sie noch in der `.env`
+  hat, kann sie löschen (`settings.sh --unset NAME`); sie schaden nicht.
+- Swarm: die Zusatzdateien `stack.smtp-pass.yaml` und `stack.database-url.yaml` sowie die Secrets für Website-Schlüssel
+  und Turnstile im Stack. Compose und Swarm reichen die entfernten Variablen nicht mehr an das Programm durch.
+- Die Datenbank-Spalten, die die Übernahme als erledigt markierten (`env_uebernommen` und Verwandte), bleiben in dieser
+  Fassung stehen, damit ein Rückweg auf die vorige Fassung funktioniert; eine spätere Fassung entfernt sie.
 
 ### Geändert
 - Auswahlleiste bei Entwürfen und Empfängern: Sie sitzt jetzt am unteren Rand unter der Liste und schiebt beim ersten

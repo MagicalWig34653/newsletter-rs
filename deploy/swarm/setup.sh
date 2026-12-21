@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Erstinstallation des Newsletters auf einem Swarm-Manager: legt .env (Modus 0600) und die Docker-Secrets
-# <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und <STACK>_turnstile_secret an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
+# <STACK>_db_password und <STACK>_encryption_key an, zeigt den Trockenlauf von update.sh und rollt dann mit update.sh aus.
 # Gefragt wird nur die Technik (Datenbank, Port, Adresse, Schlüssel, erster Verwalter). Mailserver und Absender richtet
 # der erste Verwalter danach in der Verwaltung unter \"Mailserver\" ein; bis dahin gehen keine Mails hinaus.
 # Kein vorhandenes Docker-Netz nötig (wie Todolino): der Stack bringt sein Netz mit und veröffentlicht die App auf
@@ -35,10 +35,6 @@
 #   --skip-checks              die Datenbank vor dem Anlegen nicht prüfen
 #   --encryption-key-file DATEI  Schlüssel für die Mailserver-Passwörter (Base64, 32 Byte); Standard: neu erzeugt mit
 #                              openssl rand -base64 32. Nur angeben, um einen vorhandenen Schlüssel zu übernehmen.
-#   --website-key-file DATEI   Schlüssel der Website-Anbindung (PHP-Bibliothek, mind. 32 Zeichen; openssl rand -hex 32)
-#   --turnstile-secret-file DATEI  geheimer Turnstile-Schlüssel der Website (nur zusammen mit --website-key-file;
-#                              ohne beide ist die Website-Anbindung aus). Ohne --website-key-file erzeugt setup.sh den
-#                              Website-Schlüssel selbst und legt ihn in schluessel-sichern.txt (0600) ab
 #   --backup-command BEFEHL    Sicherung vor jedem Update (NEWSLETTER_BACKUP_COMMAND)
 #   --stack NAME               Stackname (Standard newsletter)
 #   --tag TAG                  Stand für update.sh (sha-<kurz> oder 1.2.3; Standard: der Build hinter latest)
@@ -51,7 +47,7 @@
 #   --yes                      nicht nachfragen (für CI und Skripte)
 #   --non-interactive          wie --yes: nie fragen; Angaben aus Optionen, --answers-file, SETUP_<KEY> und Standards
 #   --answers-file DATEI       Zeilen KEY=WERT (Namen wie in .env, dazu DB_PASSWORD bzw. DB_PASSWORD_FILE,
-#                              NEWSLETTER_ENCRYPTION_KEY, NEWSLETTER_WEBSITE_KEY, NEWSLETTER_TURNSTILE_SECRET, ADMIN_EMAIL,
+#                              NEWSLETTER_ENCRYPTION_KEY, ADMIN_EMAIL,
 #                              ADMIN_NAME); wird nur gelesen, nie ausgeführt. Rang: Option, Datei, SETUP_<KEY>, Standard
 #   --reconfigure              vorhandene .env als Ausgangspunkt: genannte Werte ersetzen, Stand und Secrets bleiben,
 #                              danach update.sh --redeploy
@@ -73,10 +69,9 @@ TEMPLATE="$ROOT/.env.example"
 declare -A WERT=()
 ZIEL="$ROOT/.env" STACK_NAME="" TAG="" DRY=0 YES=0 NO_DEPLOY=0 KEEP=0
 DB_HOST="" DB_PORT="" DB_NAME="" DB_USER="" DB_SECRET="" DB_PW_FILE="" SKIP_CHECKS=0 ENC_FILE=""
-WEB_KEY_FILE="" TS_FILE=""
 ADMIN_EMAIL="" ADMIN_NAME=""
 DB_ADMIN="" DB_ADMIN_FILE="" DB_ADMIN_PW="" DB_PASSWORD_GENERATED="" FIREWALL=0 DAILY_BACKUP=0
-ANTWORTEN="" RECONFIGURE=0 SWARM_INIT=0 ANTW_PW="" ANTW_ENC="" ANTW_WEB="" ANTW_TS=""
+ANTWORTEN="" RECONFIGURE=0 SWARM_INIT=0 ANTW_PW="" ANTW_ENC=""
 
 AUFRUF=("$@") # für den Trockenlauf aus der Übersicht
 while [ $# -gt 0 ]; do
@@ -100,8 +95,6 @@ while [ $# -gt 0 ]; do
     --db-password-file) DB_PW_FILE="$wert" ;;
     --db-admin-user) DB_ADMIN="$wert" ;;
     --db-admin-password-file) DB_ADMIN_FILE="$wert" ;;
-    --website-key-file) WEB_KEY_FILE="$wert" ;;
-    --turnstile-secret-file) TS_FILE="$wert" ;;
     --tag) TAG="$wert" ;;
     --admin-email) ADMIN_EMAIL="$wert" ;;
     --admin-name) ADMIN_NAME="$wert" ;;
@@ -142,8 +135,6 @@ antwort() { # KEY WERT QUELLE: setzt nur, was noch nicht gesetzt ist
     DB_PASSWORD) ANTW_PW="${ANTW_PW:-$2}" ;;
     DB_PASSWORD_FILE) DB_PW_FILE="${DB_PW_FILE:-$2}" ;;
     NEWSLETTER_ENCRYPTION_KEY) ANTW_ENC="${ANTW_ENC:-$2}" ;;
-    NEWSLETTER_WEBSITE_KEY) ANTW_WEB="${ANTW_WEB:-$2}" ;;
-    NEWSLETTER_TURNSTILE_SECRET) ANTW_TS="${ANTW_TS:-$2}" ;;
     STACK) STACK_NAME="${STACK_NAME:-$2}" ;;
     NEWSLETTER_IMAGE_TAG) TAG="${TAG:-$2}" ;;
     ADMIN_EMAIL|ADMIN_NAME) [ -n "${!1}" ] || printf -v "$1" '%s' "$2" ;;
@@ -401,28 +392,6 @@ while :; do
   fi
   ! db_pruefung || break
 done
-# Website-Anbindung (PHP-Bibliothek): Schlüssel und Turnstile-Geheimnis nur zusammen; ohne beide aus.
-[ -n "$TS_FILE" ] || [ -z "$WEB_KEY_FILE" ] || fail "--website-key-file braucht auch --turnstile-secret-file (Turnstile der Website)"
-WEB_KEY=$'\n' TS_SECRET=$'\n' # eine Zeile ohne Inhalt: Website-Anbindung aus (Docker nimmt keine leeren Secrets)
-if [ -z "$WEB_KEY_FILE" ] && [ -z "$TS_FILE" ] && [ -n "$ANTW_WEB$ANTW_TS" ]; then
-  [ -n "$ANTW_TS" ] || fail "NEWSLETTER_WEBSITE_KEY braucht auch NEWSLETTER_TURNSTILE_SECRET"
-  TS_FILE="$TMPD/turnstile"; (umask 077; printf '%s' "$ANTW_TS" > "$TS_FILE")
-  if [ -n "$ANTW_WEB" ]; then WEB_KEY_FILE="$TMPD/website"; (umask 077; printf '%s' "$ANTW_WEB" > "$WEB_KEY_FILE"); fi
-fi
-# Nur das Turnstile-Geheimnis kommt von außen (Cloudflare); der Schlüssel für die Website wird selbst erzeugt.
-WEB_NEU=""
-if [ -z "$WEB_KEY_FILE" ] && [ -n "$TS_FILE" ]; then
-  command -v openssl >/dev/null || fail "openssl fehlt (für den Website-Schlüssel)"
-  WEB_KEY_FILE="$TMPD/website" WEB_NEU=1; (umask 077; openssl rand -hex 32 > "$WEB_KEY_FILE")
-fi
-if [ -n "$WEB_KEY_FILE" ]; then
-  [ -r "$WEB_KEY_FILE" ] || fail "Schlüsseldatei $WEB_KEY_FILE nicht lesbar"
-  [ -r "$TS_FILE" ] || fail "Turnstile-Datei $TS_FILE nicht lesbar"
-  WEB_KEY="$(tr -d '\r\n' < "$WEB_KEY_FILE")" TS_SECRET="$(tr -d '\r\n' < "$TS_FILE")"
-  [ "${#WEB_KEY}" -ge 32 ] || fail "--website-key-file: Schlüssel zu kurz (mindestens 32 Zeichen, openssl rand -hex 32)"
-  [ -n "$TS_SECRET" ] || fail "--turnstile-secret-file: Datei ist leer"
-fi
-
 # Schlüssel für die Mailserver-Passwörter: neu erzeugt oder aus einer Datei übernommen (Base64, genau 32 Byte).
 ENC_KEY="" ENC_NEU=""
 if [ -z "$ENC_FILE" ] && [ -n "$ANTW_ENC" ]; then
@@ -454,9 +423,7 @@ if [ "${#CHK_ERR[@]}" -gt 0 ]; then print_check >&2 || true; fail "die Angaben e
 
 # ---------------------------------------------------------------- Secrets
 ENC_SECRET="${ALT[ENCRYPTION_KEY_SECRET]:-${STACK_NAME}_encryption_key}"
-WEB_SECRET="${ALT[WEBSITE_KEY_SECRET]:-${STACK_NAME}_website_key}"
-TS_SECRET_NAME="${ALT[TURNSTILE_SECRET_SECRET]:-${STACK_NAME}_turnstile_secret}"
-ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET" "$WEB_SECRET" "$TS_SECRET_NAME")
+ALLE_SECRETS=("$DB_SECRET" "$ENC_SECRET")
 declare -A ANLEGEN=()
 for s in "${ALLE_SECRETS[@]}"; do
   if docker secret inspect "$s" >/dev/null 2>&1; then
@@ -486,7 +453,6 @@ else
 fi
 secret_zweck() { # Secret -> Erklärung für leere Platzhalter
   case "$1" in
-    "$WEB_SECRET"|"$TS_SECRET_NAME") [ -n "$WEB_KEY_FILE" ] || printf ' (leerer Platzhalter: Website-Anbindung aus, der Stack verlangt das Secret trotzdem)' ;;
     "$ENC_SECRET") printf ' (Schlüssel für die Mailserver-Passwörter, nie löschen)' ;;
   esac
 }
@@ -498,8 +464,6 @@ ignoriert() { # SECRET ANGABE ERSETZEN: ein vorhandenes Secret wird nie übersch
 }
 [ -z "$DB_PW_FILE$ANTW_PW" ] || ignoriert "$DB_SECRET" "Das angegebene DB-Passwort" "deploy/swarm/settings.sh --secret DB_PASSWORD"
 [ -z "$ENC_FILE" ] || ignoriert "$ENC_SECRET" "Der angegebene Schlüssel" "deploy/swarm/settings.sh --secret NEWSLETTER_ENCRYPTION_KEY"
-[ -z "$WEB_KEY_FILE" ] || ignoriert "$WEB_SECRET" "Die Website-Anbindung" "docs/BETRIEB.md (Secrets)"
-if [ -n "$WEB_KEY_FILE" ]; then echo "    Website-Anbindung: an (Schlüssel und Turnstile)"; else echo "    Website-Anbindung: aus (nur nötig, wenn eine Website per PHP-Bibliothek anmeldet; später: docs/BETRIEB.md)"; fi
 echo "    Datenbank:   $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME"
 print_check | grep -v '^Ergebnis' | sed 's/^/    /' || true
 UPDATE=("$BASH" "$SETUP_DIR/update.sh")
@@ -530,17 +494,14 @@ for s in "${ALLE_SECRETS[@]}"; do
   case "$s" in
     "$DB_SECRET") wert="$DB_PW" ;;
     "$ENC_SECRET") wert="$ENC_KEY" ;;
-    "$WEB_SECRET") wert="$WEB_KEY" ;;
-    *) wert="$TS_SECRET" ;;
   esac
   printf '%s' "$wert" | docker secret create "$s" - >/dev/null || fail "Secret $s nicht angelegt"
   echo "    Secret $s angelegt$(secret_zweck "$s")"
   # Selbst erzeugte Werte braucht man außerhalb von Docker (Sicherung, Website): einmal in eine 0600-Datei.
   if [ "$s" = "$ENC_SECRET" ] && [ -n "$ENC_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_ENCRYPTION_KEY "$wert"
-  elif [ "$s" = "$DB_SECRET" ] && [ -n "$DB_PASSWORD_GENERATED" ]; then schluessel_ablegen "$(dirname "$ZIEL")" DB_PASSWORD "$wert"
-  elif [ "$s" = "$WEB_SECRET" ] && [ -n "$WEB_NEU" ]; then schluessel_ablegen "$(dirname "$ZIEL")" NEWSLETTER_WEBSITE_KEY "$wert"; fi
+  elif [ "$s" = "$DB_SECRET" ] && [ -n "$DB_PASSWORD_GENERATED" ]; then schluessel_ablegen "$(dirname "$ZIEL")" DB_PASSWORD "$wert"; fi
 done
-wert="" DB_PW="" ENC_KEY="" WEB_KEY="" TS_SECRET=""
+wert="" DB_PW="" ENC_KEY=""
 if [ "$RECONFIGURE" = 1 ]; then
   sperre_nehmen "$STACK_NAME" "setup.sh" || fail "$SPERRE_MELDUNG"
   trap 'sperre_geben; cleanup_setup' EXIT

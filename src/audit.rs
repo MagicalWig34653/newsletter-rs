@@ -49,7 +49,7 @@ impl Area {
             Area::Website => "website",
             Area::People => "people",
             Area::Settings => "settings",
-            Area::Customers => "customers",
+            Area::Customers => "newsletters",
             Area::Logins => "logins",
         }
     }
@@ -64,7 +64,7 @@ impl Area {
             Area::Website => "Domains und Website",
             Area::People => "Personen und Rechte",
             Area::Settings => "Einstellungen",
-            Area::Customers => "Kunden",
+            Area::Customers => "Newsletter",
             Area::Logins => "Anmeldungen",
         }
     }
@@ -154,6 +154,10 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Drafts,
         "Versand als Entwurf übernommen",
     ),
+    ("template.save", Area::Drafts, "Vorlage gespeichert"),
+    ("template.rename", Area::Drafts, "Vorlage umbenannt"),
+    ("template.delete", Area::Drafts, "Vorlage gelöscht"),
+    ("template.use", Area::Drafts, "Entwurf aus Vorlage angelegt"),
     (
         "versand.mailserver",
         Area::Drafts,
@@ -224,12 +228,12 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "benutzer.kunde_hinzu",
         Area::People,
-        "Zu einem Kunden hinzugefügt",
+        "Newsletter hinzugefügt",
     ),
     (
         "benutzer.kunde_entfernt",
         Area::People,
-        "Von einem Kunden entfernt",
+        "Newsletter entfernt",
     ),
     ("benutzer.gruppen", Area::People, "Gruppen geändert"),
     (
@@ -264,7 +268,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "user.manages_all",
         Area::People,
-        "Recht für alle Kunden geändert",
+        "Recht für alle Newsletter geändert",
     ),
     ("konto.name", Area::People, "Eigenen Namen geändert"),
     (
@@ -332,17 +336,17 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("media.delete", Area::Drafts, "Bild gelöscht"),
     ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
-    ("customer.archive", Area::Settings, "Kunde stillgelegt"),
+    ("customer.archive", Area::Settings, "Newsletter stillgelegt"),
     (
         "customer.restore",
         Area::Settings,
-        "Kunde wieder eingeschaltet",
+        "Newsletter wieder eingeschaltet",
     ),
-    ("customer.delete", Area::Settings, "Kunde gelöscht"),
+    ("customer.delete", Area::Settings, "Newsletter gelöscht"),
     (
         "kunde.angaben",
         Area::Settings,
-        "Angaben zum Kunden geändert",
+        "Angaben zum Newsletter geändert",
     ),
     (
         "signup_protection.save",
@@ -371,17 +375,37 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Logins,
         "Alle anderen Geräte abgemeldet",
     ),
-    ("kunde.anlegen", Area::Customers, "Kunde angelegt"),
-    ("kunde.umbenennen", Area::Customers, "Kunde umbenannt"),
+    ("kunde.anlegen", Area::Customers, "Newsletter angelegt"),
+    ("kunde.umbenennen", Area::Customers, "Newsletter umbenannt"),
+    (
+        "newsletter_group.create",
+        Area::Customers,
+        "Newsletter-Gruppe angelegt",
+    ),
+    (
+        "newsletter_group.rename",
+        Area::Customers,
+        "Newsletter-Gruppe umbenannt",
+    ),
+    (
+        "newsletter_group.delete",
+        Area::Customers,
+        "Newsletter-Gruppe gelöscht",
+    ),
+    (
+        "newsletter_group.assign",
+        Area::Customers,
+        "Gruppe eines Newsletters geändert",
+    ),
     (
         "assigned_in",
         Area::Customers,
-        "Von einem anderen Kunden zugewiesen",
+        "Von einem anderen Newsletter zugewiesen",
     ),
     (
         "assigned_out",
         Area::Customers,
-        "Einem anderen Kunden zugewiesen",
+        "Einem anderen Newsletter zugewiesen",
     ),
 ];
 
@@ -534,7 +558,8 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "contact_group" => "Empfängergruppe",
         "mailserver" => "Mailserver",
         "media" => "Bild",
-        "mandant" => "Kunde",
+        "template" => "Vorlage",
+        "mandant" => "Newsletter",
         "newsletter" => "Newsletter",
         "passkey" => "Passkey",
         _ => "",
@@ -552,6 +577,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'form' THEN (SELECT name FROM optin_ways WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'contact_group' THEN (SELECT name FROM contact_groups WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
+    WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";
@@ -569,6 +595,7 @@ fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
         "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
         "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
         "media" => (format!("/media/{id}"), "versand.lesen"),
+        "template" => ("/templates".into(), "versand.lesen"),
         "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
         _ => return None,
     })
@@ -577,12 +604,15 @@ fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
 /// Sentence and details of one row in words for people.
 pub fn words(action: &str, object_type: &str, details: &str) -> (String, String) {
     // „Entfernen“ hit the last customer of the person: that blocks the access, the membership stays.
-    if let Some(customer) = details.strip_prefix("Letzter Kunde entfernt: ")
+    // Entries written before the rename say "Kunde".
+    if let Some(customer) = details
+        .strip_prefix("Letzter Newsletter entfernt: ")
+        .or_else(|| details.strip_prefix("Letzter Kunde entfernt: ")) // old-wording: stored entries
         && action == "benutzer.sperren"
     {
         return (
-            "Beim letzten Kunden entfernt, Zugang gesperrt".into(),
-            format!("Kunde: {customer}"),
+            "Beim letzten Newsletter entfernt, Zugang gesperrt".into(),
+            format!("Newsletter: {customer}"),
         );
     }
     (
@@ -620,7 +650,7 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
             _ if text.trim() == "system" => "Adresse des Newsletter-Systems".into(),
             _ => String::new(),
         },
-        "form.link_address" => text.replace("customer default", "Standard des Kunden"),
+        "form.link_address" => text.replace("customer default", "Standard des Newsletters"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
         a if a.starts_with("signup_mail.") => {
             // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".

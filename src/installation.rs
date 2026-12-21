@@ -1,8 +1,7 @@
 //! Einstellungen der ganzen Installation (nur Superadmin): öffentlicher Assistenten-Zugang (`/mcp`), erlaubte
-//! Foto-Quellen und zusätzliche Proxys. Sie standen früher in der Umgebung (`NEWSLETTER_MCP_HTTP`,
-//! `NEWSLETTER_FOTO_QUELLEN`, `NEWSLETTER_TRUSTED_PROXIES`); beim ersten Start nach dem Update werden sie einmal
-//! übernommen (`uebernehmen`), danach gilt nur noch die Verwaltung. Eine Änderung wirkt ohne Neustart: in der
-//! Replik, die sie speichert, sofort, in weiteren Repliken nach höchstens `NACHLESEN` (`laufend_lesen`).
+//! Foto-Quellen und zusätzliche Proxys. Sie gelten nur in der Verwaltung (Seite „Server“). Eine Änderung wirkt ohne
+//! Neustart: in der Replik, die sie speichert, sofort, in weiteren Repliken nach höchstens `NACHLESEN`
+//! (`laufend_lesen`).
 
 use crate::benutzer::protokollieren;
 use crate::mailserver::MANDANT;
@@ -16,18 +15,8 @@ const MCP_HTTP: &str = "mcp_http";
 const FOTO_QUELLEN: &str = "foto_quellen";
 const PROXYS: &str = "proxys_zusatz";
 const INTERNE_MAILSERVER: &str = "interne_mailserver";
-const UEBERNOMMEN: &str = "env_uebernommen";
 /// Abstand, in dem jede Replik die Einstellungen neu liest.
 const NACHLESEN: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// Die Werte der Umgebung, die einmalig übernommen werden.
-#[derive(Debug, Clone, Default)]
-pub struct EnvInstallation {
-    pub mcp_http: bool,
-    pub foto_quellen: Vec<String>,
-    /// Kommagetrennte Adressen und Netze (`NEWSLETTER_TRUSTED_PROXIES`).
-    pub proxys: String,
-}
 
 /// Änderung aus der Verwaltung. `None`: bleibt; leerer Text: Liste leeren.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -83,7 +72,7 @@ impl Installation {
         Ok(i)
     }
 
-    /// Liest den Stand aus der Datenbank (nach dem Start und nach der verspäteten Übernahme im Swarm).
+    /// Liest den Stand aus der Datenbank (nach dem Start, im Swarm sobald das Schema steht).
     pub async fn neu_lesen(&self, st: &Store) -> Result<(), StoreError> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT name, wert FROM einstellungen")
             .fetch_all(st.pool())
@@ -309,50 +298,4 @@ pub fn mcp_adresse_pruefen(public_url: &str) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// Übernimmt die Werte der Umgebung einmalig; auch ohne Werte wird der Marker gesetzt. `true`: übernommen.
-pub async fn uebernehmen(
-    st: &Store,
-    env: &EnvInstallation,
-    now: DateTime<Utc>,
-) -> Result<bool, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let schon: Option<String> =
-        sqlx::query_scalar("SELECT wert FROM einstellungen WHERE name = ? FOR UPDATE")
-            .bind(UEBERNOMMEN)
-            .fetch_optional(&mut *tx)
-            .await?;
-    if schon.is_some() {
-        return Ok(false);
-    }
-    let mut werte = vec![(UEBERNOMMEN, now.to_rfc3339())];
-    if env.mcp_http {
-        werte.push((MCP_HTTP, "an".into()));
-    }
-    if !env.foto_quellen.is_empty() {
-        werte.push((FOTO_QUELLEN, env.foto_quellen.join(", ")));
-    }
-    let zusatz = TrustedProxies::parse(&env.proxys)
-        .unwrap_or_default()
-        .ohne_automatische();
-    if !zusatz.0.is_empty() {
-        let text = zusatz
-            .0
-            .iter()
-            .map(|n| n.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        werte.push((PROXYS, text));
-    }
-    for (name, wert) in werte {
-        sqlx::query("INSERT INTO einstellungen (name, wert, geaendert_am) VALUES (?, ?, ?)")
-            .bind(name)
-            .bind(wert)
-            .bind(millis(now))
-            .execute(&mut *tx)
-            .await?;
-    }
-    tx.commit().await?;
-    Ok(true)
 }

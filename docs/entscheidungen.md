@@ -2088,6 +2088,40 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Offen (Nachtrag 20.12. 19:12, eigener Schritt nach dem Release):** „ohne Tag“, Vormerk-Liste als eigener,
   benannter Empfängerkreis.
 
+
+## 2026-12-20 – Aus Kunden werden Newsletter (Konzept, wartet auf Linos Ja)
+
+Vorgabe (Lino, 19:24 und 19:27): getrennt wird nach Newsletter, Newsletter lassen sich gruppieren, Rechte laufen über
+Gruppen; jeder Newsletter hat seine eigene Adressliste, keine globale. Konzept: `docs/konzept/newsletter-list.md`.
+
+- **Vorschlag:** Der Kunden-Datensatz wird eins zu eins der Newsletter (keine Adresse wird kopiert, Links und
+  Schlüssel bleiben). Grund: Die Trennung nach Kunde ist bereits genau die Trennung, die ein Newsletter braucht.
+- **Vorschlag:** Gruppen in einer Ebene nur für Ordnung und Zugriff; Rechte als einmal definierte Rollen je Newsletter
+  oder Gruppe. Verworfen: verschachtelte Gruppen (nicht mehr durchschaubar), gemeinsame Adressliste (Vorgabe).
+- **Löst nach dem Ja ab:** die eigene Mail für Vorgemerkte und die Bestätigung je Liste samt „von allen abmelden“
+  (Einträge vom 10.12. und 17.12.). Bis dahin gelten diese weiter.
+- **Bis zum Ja nicht gebaut:** neue Funktionen rund um „Kunde“; Tags als Empfänger-Filter laufen weiter.
+
+## 2026-12-20 – Formulare und Adressen: Nachtrag zum Newsletter-Konzept (Karte 0192E472)
+
+Vorgabe (Lino, 20:10): Formular auch ohne Tag; je Eintragung sichtbar, über welches Formular sie kam; je Newsletter nur
+eine Bestätigung, nie eine für einen Tag; Notizen je Adresse. Gebaut wird auf Karte 2C527233.
+
+- **Vorschlag:** Keine zweite Mail, solange der Bestätigungslink gilt (7 Tage); nach Ablauf schickt eine neue Anmeldung
+  wieder eine. **Verworfen:** nie wieder eine Mail, weil eine verlorene Mail die Adresse dauerhaft aussperren würde.
+- **Vorschlag:** Anmeldeverlauf behält den Formularnamen, auch wenn das Formular gelöscht wird; Notizen gehören zum
+  Eintrag im Newsletter, nicht zur Adresse über alle Newsletter.
+- **Lino (Review 0FA3476B, 20.12. 20:23):** Das „Vormerken“ war nie in Verwendung. Es entfällt mit dem Umbau, ohne
+  Übergang; `preregister` entfällt. Die Umstellung bricht ab, falls doch jemand nur vorgemerkt ist. Fragen 1–4 und 6–9
+  sind offen.
+- **Lino (Review 6193FF62, 20.12. 20:28):** Mail-Vorlagen angenommen; Bau getrennt, je Newsletter und Tag, ohne
+  Kunden-Ebene und ohne Vormerk-Mail. Frage 8 des Newsletter-Konzepts gilt damit nicht als beantwortet.
+
+## 2026-12-20 – Konzept Newsletter angenommen (Review 3971B71F, Lino 20:36)
+
+Angenommen ohne Kommentar, also alle Empfehlungen (Fragen 1–4 und 6–9; Frage 5: Vormerken war nie in Verwendung).
+Der Umbau wird in Schritten gebaut; Schritt 1 und 2 auf Karte 3BAF0BDA. Die Einträge oben zum Konzept gelten damit.
+
 ## 2026-12-20 – Zustell-Analyse: IMAP zuerst, POP3 nur als Rückfall (Karte FBE7AD78)
 
 - **Entscheidung:** Der Abruf der Rückläufer läuft über IMAP (vorgewählt, Posteingang und Spam-Ordner). POP3 ist die
@@ -2198,6 +2232,25 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-21 – Umbau Schritt 1: Wortwahl, Umschalter, Seite „Newsletter“, Gruppen (Karte 3BAF0BDA)
+- **Entscheidung:** In Oberfläche und MCP heißt es „Newsletter“, nicht „Kunde“. Die Seite liegt unter `/verwaltung/newsletter`
+  (`/verwaltung/kunden` leitet weiter). Alte MCP-Werkzeugnamen und die Parameter `kunde`/`customer` gelten noch eine Version
+  lang und werden beim Aufruf auf die neuen Namen umgelegt. Der Platzhalter `{{newsletter}}` gilt neben `{{kunde}}`. Der Name
+  eines Newsletters und der Name seiner einzigen inneren Liste bleiben gleich.
+- **Gruppen:** Newsletter-Gruppen sind eine Ebene tief und haben nur einen Namen (`newsletter_groups`, `mandanten.newsletter_group_id`,
+  Migration 0060, nur Hinzufügen). Ein Newsletter ist in höchstens einer Gruppe; Löschen einer Gruppe löscht keinen Newsletter.
+  Nur der Betreiber (alle Newsletter verwalten) legt an, benennt um, löscht und ordnet zu, in der Oberfläche und mit den
+  MCP-Werkzeugen `newsletter_groups`, `newsletter_group_save`, `newsletter_group_assign`, `newsletter_group_delete`.
+  Der Umschalter zeigt die Gruppen als Überschriften.
+- **Keine Passkey-Bestätigung** für Gruppen in Schritt 1: Sie ändern keine Rechte und keinen Versand. Ab Schritt 2 (Gruppe
+  als Ziel eines Zugangs) wird neu entschieden. Das Löschen fragt vorher und nennt die betroffenen Newsletter (MCP: Rückfrage mit Code).
+- **Protokoll:** Anlegen, Umbenennen und Löschen einer Gruppe stehen beim ersten Newsletter, das Zuordnen beim betroffenen Newsletter.
+- **Stilllegen und Löschen (Karte 2599BBF6) heißen jetzt** `newsletter_archive`, `newsletter_restore`, `newsletter_delete`,
+  `newsletter_consent_proofs`, `newsletter_create`; die `customer_*`-Namen gelten als Alias. Auch `media_*`,
+  `signup_protection*` und `audit_log` nehmen den Parameter `newsletter` statt `customer`. Ältere Protokollzeilen mit
+  „Letzter Kunde entfernt“ werden weiter gelesen. Die HTTP-Pfade `…/customers/…` und deutsche Feldnamen bleiben bis zum
+  Aufräum-Schritt (Schritt 5).
+
 ## 2026-12-20 – Abrufe je Medium (Karte 18296090)
 
 - **Tabelle `media_fetches`** (Medium, Tag, Anzahl, Zeit des letzten Abrufs), nichts zur Person. Gezählt wird beim
@@ -2264,7 +2317,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Schalter „Bestätigungs-Mail“** betrifft nur Bestätigungs- und Willkommens-Mail; nur diese tragen in der Liste
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
-  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
+  Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -2440,6 +2493,32 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   `ON DELETE CASCADE`); der Test `deleting_a_recipient_leaves_no_personal_trace…` findet jede neue Spalte mit der
   Adresse oder `contact_id`.
 
+## 2026-12-21 – Übergangspfade der .env-Übernahme entfernt, Update nur ab v0.12.0 (Karte 6126F783)
+
+- **Entschieden (Lino, 20.12. 22:41, Frage 2225BCA8):** „Ja, alle sind aktuell – aufräumen.“ Die einmalige Übernahme der
+  alten `.env`-Werte in die Datenbank ist weg: Texte, Farbe, Einwilligungsstand, Rückmeldung, Prüfadressen, Mailserver,
+  Website-Schlüssel und Schalter der Installation. Das Programm liest diese Variablen nicht mehr (keine Warnung, kein
+  Abbruch bei ungültigem Wert). Es gelten nur noch Verwaltung und Datenbank.
+- **Mindestversion belegt:** Der Übernahme-Code steht seit v0.3.0 im Programm (`git log -S`, `git tag --contains`), die Warnung
+  „steht noch in der Umgebung“ seit v0.12.0. Veröffentlicht sind v0.1.0 bis v0.16.0; die Deploy-Stände auf dem Zweig `deploy`
+  (deploy-0.13.0, deploy-0.14.0) liegen darüber. **Unterstützter Ausgangsstand ist v0.12.0**; ältere Installationen gehen
+  zuerst auf v0.16.0. Den Stand der Server selbst konnte der Agent nicht prüfen (kein Zugang), Lino hat ihn bestätigt.
+- **Keine Sperre in `update.sh`:** Die Mindestversion steht in README, Betriebshandbuch, Deploy-Anleitung und
+  CHANGELOG. **Verworfen:** eine Prüfung im Skript, sie würde eine zweite Stelle mit der Versionsnummer pflegen.
+- **Die Marker-Spalten bleiben** (`mandanten.env_uebernommen`, `angaben_uebernommen`, `website_uebernommen`,
+  `newsletters.env_uebernommen`, Zeile `env_uebernommen` in `einstellungen`). **Grund:** Der Rückweg auf die vorige Fassung
+  liest sie noch; eine spätere Fassung entfernt sie mit eigener Migration.
+- **Der Schlüsselwechsel bleibt** (`NEWSLETTER_ENCRYPTION_KEY_OLD`, `stack.schluessel-alt.yaml`): Er ist eine Funktion, kein
+  Übergangspfad. `DATABASE_URL(_FILE)` bleibt für Entwicklung und Tests; nur der Swarm-Rest `DATABASE_URL_SECRET` ist weg.
+- **Frische Installation** braucht die Übernahme nicht: Der Abgleich nach der Migration legt Newsletter 1 an, den
+  Mailserver legt man in der Verwaltung an.
+- **Test-Aufbau:** Tests und Bildskripte, die vorher Umgebungsvariablen setzten, richten die Datenbank jetzt über
+  `newsletter e2e-seed` ein (Modul `e2e_seed`, nur im Bau mit Feature `e2e`, nie im ausgelieferten Programm). Es ruft
+  dieselben Funktionen wie die Verwaltung auf. Der Rust-E2E-Aufbau (`start_with`) übersetzt die alten Namen in der Liste
+  der Zusatzwerte weiter, damit bestehende Tests und offene Zweige unverändert laufen. Smoke und Swarm-Smoke tragen den
+  Mailserver per SQL ein, weil das ausgelieferte Abbild den Unterbefehl nicht hat.
+- **`make update-probe`** startet jetzt beim veröffentlichten Abbild v0.12.0 (vorher dem ältesten Stand mit Übernahme).
+
 ## 2026-12-21 – Empfängerfilter: „keine Treffer“ nach der zweiten Abnahme (57365F12)
 
 - **Entscheidung:** Jeder Vorschlag bei „keine Treffer“ wird vorab gezählt und nur angeboten, wenn er mindestens einen
@@ -2451,5 +2530,39 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Entscheidung:** „Suche und Filter zurücksetzen“ steht nur, wenn mindestens zwei Einschränkungen aktiv sind; bei
   einer gibt es nur deren Knopf. **Grund:** Befund 3: zwei Knöpfe mit gleicher Wirkung. Der Satz unter der Leiste
   und der Chip bleiben beide, weil die Karte beides verlangt (Befund 6, Frage an Lino).
+- **Entscheidung (dritte Abnahme, f-fdc5cc99):** „Keine Treffer“ nennt die Ursache wieder, diesmal aus den gezählten
+  Schritten statt aus einem festen Text: haben die Pflicht-Tags allein 0 Treffer, steht „Niemand hat „A“ und „B“
+  zugleich.“; sonst heißen die Einschränkungen, deren Wegfall wieder Empfänger bringt („Der Filter „Status“ schließt alle
+  aus, die die übrigen Filter durchlassen.“ bzw. „Die Filter „Tags“ und „Status“ passen nicht zusammen.“). Schritte mit
+  gleichen Empfängern erscheinen einmal (der erste bleibt). **Hauptaktion:** bei Tags ohne gemeinsame Person „Ein passender
+  Tag reicht“, sonst der Schritt mit den meisten Empfängern; ohne Schritt das Zurücksetzen. Das Zurücksetzen ist sonst ein
+  ruhiger Link und heißt ohne Suche „Alle Filter zurücksetzen“. **Grund:** Befunde 1–3 der Abnahme f-fdc5cc99.
 - **Entscheidung:** Escape schließt in der Tag-Auswahl erst die offene Vorschlagsliste, ein zweites Escape das Fenster.
   Alte Links mit `deliverable` zeigen „Zustellbarkeit: zustellbar/unzustellbar“.
+
+## 2026-12-21 – Mails an Leser: Nachbesserungen nach der Abnahme (Karte 336C5489)
+
+- **„Text ändern“ (B1):** Der Modus kommt mit #203 (Bau 5) für Entwürfe und wird für Mails und Seiten an Leser
+  angeschlossen, sobald #203 gemergt ist. Bis dahin nennt der Dialog „In HTML umwandeln?“ nur die Wege, die die
+  Seite wirklich bietet; „Text ändern“ steht dort nur, wenn der Editor ihn hat.
+- **Textfassung (B2):** Der Hinweis unter „Textfassung“ sagt je Mail, was wirklich passiert: Bestätigungs-Mail und
+  „Neuer Abmelde-Link“ brauchen ihren Link selbst im Text, nur die Willkommens-Mail bekommt den Abmeldelink unten dazu.
+- **Ein Umschalter (B3):** Handy/Rechner steht nur in der Leiste des Editors und gilt für Fläche und Vorschau der
+  Seite. Die Vorschau ist so hoch wie die Seite (B8), statt eines festen Fensters.
+- **Titel der Seite (B4):** Der Titel steht auf der Fläche dort, wo Leser ihn sehen, und heißt „Titel der Seite“;
+  „Überschrift“ bleibt der Baustein. Liste, Hinweise, Fehlermeldung und MCP sagen ebenfalls „Titel“.
+
+## 2026-12-21 – Entwurf als Vorlage speichern (Karte 40418E4C)
+- **Vorlagen gehören zu einem Newsletter** (`mail_templates`, Name je Newsletter einmalig, Löschen des Newsletters oder
+  Kunden nimmt sie mit). Eine Vorlage hat Bausteine (oder eingefügtes HTML) und Text, einen Betreff als Vorschlag, aber
+  keine Empfänger und keinen Versandstand.
+- **Anlegen nur an einer Stelle:** „Als Vorlage speichern“ im Entwurf; „Aus Vorlage“ nur unter „Entwürfe“. Der Menüpunkt
+  „Vorlagen“ verwaltet (ansehen, umbenennen, löschen), er legt nichts an: kein zweiter Weg.
+- **Rechte:** ansehen mit „Versand ansehen“, alles andere mit „Versand bearbeiten“, je Newsletter im Umfang der Person.
+  Protokoll: `template.save`, `template.rename`, `template.delete`, `template.use`.
+- **Bausteine werden mit dem Entwurf gespeichert** (`campaigns.blocks`, `text_manual`), über Oberfläche und Assistent
+  gleich; „Entwurf kopieren“ nimmt sie mit. Der Entwurf mit Bausteinen zeigt die Vorschau im Editor selbst, nicht in
+  einer zweiten Spalte.
+- **Die Fläche der Bausteine** setzt die `style`-Angaben des Mail-HTML nach dem Einfügen über das CSSOM, weil die
+  Inhaltsrichtlinie der Verwaltung (`style-src 'self'`) sie sonst ignoriert. Die Richtlinie bleibt streng.
+- **Migrationen** 0049 (Bausteine am Entwurf) und 0050 (Vorlagen).

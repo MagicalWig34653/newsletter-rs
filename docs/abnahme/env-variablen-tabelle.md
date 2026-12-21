@@ -1,5 +1,8 @@
 # Variablen der .env: heute, Soll, Umsetzung, Grund (Karte 6F928B30)
 
+> Nachtrag (Karte 6126F783): Die einmalige Übernahme alter `.env`-Werte (Spalte „Umgesetzt“: „Übernahme …“) ist entfernt. Das Programm
+> liest diese Variablen nicht mehr; Update nur ab v0.12.0, ältere Stände zuerst auf v0.16.0. Die Tabelle zeigt den Stand der Karte 6F928B30.
+
 Quelle der Spalten „heute“ und „Soll“: Konzept §8.2 (angenommen 10.12.). Spalte „Umgesetzt“: Stand dieses Branches.
 
 | Variable | Heute | Soll | Umgesetzt | Grund |
