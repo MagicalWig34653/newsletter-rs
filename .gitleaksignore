@@ -12,3 +12,5 @@ f9149a99bd057a555c287a665e93e5f52a322ad1:docs/bilder/deploy/setup-swarm-mitschni
 7b576e5d66aad54483ffa61629598f57d50c85b3:docs/bilder/deploy/setup-compose-mitschnitt.txt:generic-api-key:66
 # Erfundener Testschlüssel („0123456789abcdef“ ×2) im Test der festen Werte, kein Geheimnis.
 5029287808321bea24c5af530f4f9812ce08ce0c:src/config.rs:generic-api-key:757
+# Erfundenes Medien-Token („k3x9wartezimmer“) im Test der Mail-Umwandlung, kein Geheimnis.
+59c1cf456b712037b0a50a733587ee2605c23b64:src/mail_convert.rs:generic-api-key:573
