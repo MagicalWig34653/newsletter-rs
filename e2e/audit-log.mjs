@@ -190,6 +190,27 @@ await p.getByRole('link', { name: 'Herbstfest', exact: true }).first().click();
 await h1('Herbstfest');
 assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
 
+// ---------------------------------------------------------------- Logins: wrong password of a known person, success, never an address
+const attempt = (email) => p.request.post(`${BASE}/verwaltung/api/anmelden/passwort`, {
+  headers: { origin: BASE, 'x-forwarded-for': '198.51.100.77' },
+  data: { email, passwort: 'falsch' },
+});
+assert.equal((await attempt('chef@example.test')).status(), 401);
+assert.equal((await attempt('nobody@example.test')).status(), 401); // an unknown address leaves no trace
+// A successful sign-in is written by the program itself (rule test in tests/verwaltung.rs); for the image one is seeded here.
+sql(`INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details)
+  SELECT 1, NOW(3) - INTERVAL 5 MINUTE, id, 'web', 'anmeldung.erfolg', 'user', id, 'Gerät: Mac' FROM users WHERE email = 'chef@example.test'`);
+await p.goto(`${BASE}/verwaltung/audit-log?area=logins`);
+await h1('Protokoll');
+await row('Anmeldung fehlgeschlagen').waitFor();
+await row('Angemeldet').waitFor();
+assert.match(await row('Angemeldet').innerText(), /Clara Chef: Angemeldet\s+·\s+Clara Chef\s+Gerät: Mac/);
+assert.match(await row('Anmeldung fehlgeschlagen').innerText(), /Nicht angemeldet: Anmeldung fehlgeschlagen\s+·\s+Clara Chef\s+Passwort/);
+await count(2);
+const loginText = await p.locator('main').innerText();
+assert.ok(!loginText.includes('198.51.100.77') && !loginText.includes('127.0.0.1'), 'an address in the log');
+await images('logins');
+
 // ---------------------------------------------------------------- Loading and error
 let release;
 const gate = new Promise((done) => (release = done));
