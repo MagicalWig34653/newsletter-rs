@@ -6602,7 +6602,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
     assert!(!err, "{text}");
     assert_eq!(d["anzahl"], 1, "{text}");
-    assert_eq!(app.contact(&email).await.status, "ohne");
+    assert_eq!(app.contact(&email).await.status, "subscribed");
     let (err, text, data) = mcp.werkzeug("optin_way_publish", json!({"way": "Shop"}));
     assert!(!err, "{text}");
     assert_eq!(data["status"], "published");
@@ -6710,7 +6710,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
     assert!(!err, "{text}");
     assert_eq!(data["status"], "published");
     let contact = app.contact(&email).await;
-    assert_eq!(contact.status, "ohne");
+    assert_eq!(contact.status, "subscribed");
     assert_eq!(contact.signup_ip.as_deref(), Some("198.51.100.27"));
     let (err, text, data) = mcp.werkzeug("interessenten", json!({"tag": "Werkstatt"}));
     assert!(!err, "{text}");
