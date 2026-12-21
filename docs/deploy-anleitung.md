@@ -102,14 +102,7 @@ C() { docker compose --env-file .env -f deploy/compose/compose.yaml "$@"; }
 | `MARIADB_PASSWORD`, `MARIADB_ROOT_PASSWORD` | ja | nur Buchstaben und Ziffern |
 | `NEWSLETTER_PUBLIC_URL` | ja | öffentliche Adresse mit `https://`; nur Anfragen von diesem Ursprung werden angenommen |
 | `NEWSLETTER_ENCRYPTION_KEY` | ja | Schlüssel für die Mailserver-Passwörter in der Datenbank; neben die Sicherung legen (ohne ihn müssen die Passwörter neu eingegeben werden) |
-| `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_TOPIC`, `NEWSLETTER_CONSENT_VERSION` | | Farbe, Texte, Stand des Einwilligungstexts |
-| `NEWSLETTER_TRUSTED_PROXIES` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Server“ (Schritt 4) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME` | | Nur für den Probelauf: `mailpit`, `1025`, `none`, eine Absenderadresse unter `example.test` und ein Name. Beim ersten Start entsteht daraus einmalig der Mailserver „mailpit“ (Gruppe „Einmalige Übernahme“ in `.env.example`); danach gelten die Werte nicht mehr. Leer lassen = Mailserver gleich in der Verwaltung anlegen |
-| `NEWSLETTER_REPORT_TO` | | Nur Übernahme beim ersten Start; gepflegt in der Verwaltung unter „Einstellungen“ („Bericht nach dem Versand an“) |
-| `NEWSLETTER_MCP_TEST_ADDRESSES` | | Nur Übernahme beim ersten Start; gepflegt unter „Einstellungen“ („Test-Mails des Assistenten an“). Ohne Eintrag keine Test-Mail und damit keine Freigabe |
 | `NEWSLETTER_MCP_IMPORT_DIR` | | Import-Ordner im Container; leer = Import über den Assistenten aus |
-| `NEWSLETTER_FOTO_QUELLEN` | | Ursprung der Download-Links von Chat-Anhängen (z. B. `https://chat.example.test`); leer = Fotos aus dem Chat aus |
-| `NEWSLETTER_MCP_HTTP` | | Nur Übernahme beim ersten Start; danach in der Verwaltung unter „Server“ („Assistenten-Zugang“, Schritt 6) |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | | Nur nötig, wenn die Verwaltung nicht unter `NEWSLETTER_PUBLIC_URL` läuft. Passkeys brauchen `https://` und einen Namen (keine IP-Adresse) |
 
 ## 3. Starten und prüfen (Probelauf mit Mailpit)
@@ -121,9 +114,12 @@ C logs app                                       # keine Fehler
 curl -i http://127.0.0.1:<NEWSLETTER_PORT>/ready     # 200
 ```
 
-Beim Start legt das Programm seine Tabellen selbst an und übernimmt einmalig den Mailserver aus `SMTP_*` (im
-Protokoll: „Mailserver aus der Umgebung übernommen“). Die Oberfläche von Mailpit ist nur lokal erreichbar:
-vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann `http://127.0.0.1:8025`.
+Beim Start legt das Programm seine Tabellen selbst an. Postausgang, Absender, Adressen und Texte stehen nicht in `.env`,
+sondern in der Verwaltung (Schritt 5 und 7). Für den Probelauf dort unter „Mailserver“ einen Server `mailpit`, Port
+`1025`, Verschlüsselung „Keine“, ohne Benutzer anlegen, eine Absenderadresse unter `example.test` eintragen und vorher
+unter „Server“ „Mailserver mit privater Adresse erlauben“ einschalten (Mailpit liegt im Compose-Netz). Die Oberfläche
+von Mailpit ist nur lokal erreichbar: vom eigenen Rechner `ssh -L 8025:127.0.0.1:8025 <server>`, dann
+`http://127.0.0.1:8025`.
 
 ## 4. Reverse-Proxy
 
@@ -221,8 +217,7 @@ E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey�
 
 1. Probedaten verwerfen, solange noch keine echten Kontakte da sind. **Löscht die ganze Datenbank:**
    `C down -v`
-2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`. Die `SMTP_*`-Werte und
-   `NEWSLETTER_SENDER_NAME` aus `.env` entfernen; sie gelten ohnehin nicht mehr.
+2. Nur Programm und Datenbank starten (ohne Mailpit): `C up -d app db`.
 3. In der Verwaltung unter „Mailserver“ den echten Postausgang anlegen (Server, Port, Verschlüsselung STARTTLS
    oder TLS mit Port 465, Benutzer, Passwort, Absendername und -adresse, Grenzen), als Standard markieren und
    „Test-Mail an mich“ schicken. Danach den Mailserver „mailpit“ löschen.
@@ -335,17 +330,17 @@ C up -d app
 
 Kürzer geht es mit `deploy/compose/update.sh` (sichert vorher, fragt einmal).
 
-**Einmalig beim Update auf die Mailserver-Verwaltung** (Installationen von vorher): `deploy/compose/update.sh` legt den
-Schlüssel für die Mailserver-Passwörter selbst in `.env` an. Von Hand vor `C up` (ohne ihn bricht Compose ab, bevor
-etwas geändert wird):
+**Welche Stände sich aktualisieren lassen:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft
+die Übernahme alter `.env`-Werte: `SMTP_*`, Absender, Grenzen, Adressen, Texte, Farbe, Website-Schlüssel). Ab v0.12.0
+stehen diese Werte in der Datenbank und werden in der Verwaltung gepflegt; Zeilen dazu in der `.env` liest das Programm
+nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh --unset NAME`. `deploy/compose/update.sh` legt
+einen fehlenden Schlüssel für die Mailserver-Passwörter selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
 
 ```sh
 echo "NEWSLETTER_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> .env
 ```
 
-Der Schlüssel gehört zur Sicherung und wird nie geändert. Der erste Start übernimmt `SMTP_*` samt `SMTP_PASS`,
-Absender und Grenzen als Standard-Mailserver; danach in der Verwaltung unter „Mailserver“ „Test-Mail an mich“
-schicken. Die `SMTP_*`-Werte bleiben bis nach dem ersten Versand in `.env` (Rückweg).
+Der Schlüssel gehört zur Sicherung und wird nie geändert.
 
 ## Schlüssel wechseln
 
@@ -385,8 +380,7 @@ ersten (dann einzigen) Kunden.
 **Erste Einrichtung geht schief:** `C stop` (Daten bleiben erhalten) und im Proxy den Eintrag entfernen. Das
 bisherige Verfahren läuft unverändert weiter.
 
-**Assistenten-Zugang abschalten:** in der Verwaltung unter „Server“ ausschalten (`NEWSLETTER_MCP_HTTP` in `.env`
-wirkt nach dem ersten Start nicht mehr). `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
+**Assistenten-Zugang abschalten:** in der Verwaltung unter „Server“ ausschalten. `/mcp`, `/oauth/…` und die Metadaten antworten danach mit 404, bestehende Anmeldungen gelten
 nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht (Datenbankänderungen siehe unten).
 
 **Laufender Versand mit Fehler:** im Chat „anhalten“, oder
@@ -396,7 +390,7 @@ nicht mehr. Die OAuth-Tabellen bleiben stehen und stören ältere Abbilder nicht
 Das Skript setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus` in `.env` (sonst startet das ältere Abbild nicht
 gegen die neuere Datenbank), das nächste Update schaltet die Migrationen wieder ein. Bei mehreren Kunden siehe
 [Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden). Was dabei sonst gilt, steht unter
-[Rückweg hinter die Mailserver-Verwaltung](#rückweg-hinter-die-mailserver-verwaltung).
+[Rückweg auf einen älteren Stand](#rückweg-auf-einen-älteren-stand).
 
 **Daten kaputt:** Sicherung zurückspielen (entsteht vor jedem Update, Schritt 9):
 
@@ -453,10 +447,8 @@ Anmeldefehler ab. `--skip-checks` überspringt die Prüfung. Ein vorhandenes Dat
 unverändert. Daraus entstehen die
 `.env` im Projektordner (auch `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`) und die Secrets `newsletter_db_password`
 (nur das Passwort; die Verbindung ist ohne TLS), `newsletter_encryption_key` (Schlüssel der Mailserver-Passwörter, neu erzeugt oder aus
-`--encryption-key-file`; nie löschen) sowie `newsletter_website_key` und `newsletter_turnstile_secret`
-(Website-Anbindung über die PHP-Bibliothek: Schlüssel aus `--website-key-file`, z. B. `openssl rand -hex 32`, und
-der geheime Turnstile-Schlüssel der Website aus `--turnstile-secret-file`; ohne beide eine leere Zeile, die
-Anbindung ist dann aus). Passwörter stehen nie in der `.env`. Danach zeigt es den
+`--encryption-key-file`; nie löschen). Schlüssel und Turnstile-Geheimnis der Website-Anbindung stehen nicht in Secrets,
+sondern in der Verwaltung (Einstellungen). Passwörter stehen nie in der `.env`. Danach zeigt es den
 Trockenlauf von `update.sh` und rollt nach Rückfrage aus. Eine vorhandene `.env` oder vorhandene Secrets
 überschreibt es nie; bricht ein Lauf nach dem Anlegen der Secrets ab, geht es mit `--keep-secrets` weiter.
 
@@ -469,7 +461,6 @@ Ohne Rückfrage (alle Angaben als Optionen, Passwörter aus Dateien mit Modus 60
 deploy/swarm/setup.sh --yes --tag sha-<kurz> \
   --public-url https://newsletter.example.test --port 38090 \
   --db-host db.example.test --db-password-file /root/newsletter-db-pw \
-  --website-key-file /root/newsletter-website-key --turnstile-secret-file /root/newsletter-turnstile \
   --admin-email verwaltung@example.test --admin-name "Verwaltung"
 ```
 
@@ -482,18 +473,17 @@ Für den Probelauf ohne echten Versand in der Verwaltung zuerst einen Mailserver
 des Mailpits, Port 1025, Verschlüsselung „Keine“, ohne Benutzer) und erst nach Schritt 5 („Durchklicken“) den
 echten Postausgang als weiteren Mailserver anlegen, zum Standard machen und den Mailpit löschen (Schritt 7).
 
-**Bestehende Installation (vor den Mailservern):** Keine Handarbeit. Das nächste `update.sh` legt den fehlenden
-Schlüssel `newsletter_encryption_key` an (scheitert das, bricht es vor jeder Änderung ab) und bindet das alte Secret
-`newsletter_smtp_pass` über `stack.smtp-pass.yaml` weiter ein. Der erste Start übernimmt `SMTP_*` samt Passwort,
-Absender und Grenzen aus `.env` einmalig als Standard-Mailserver. Danach in der Verwaltung unter „Mailserver“
-„Test-Mail an mich“ schicken.
-
-Aufräumen erst **nach dem ersten erfolgreichen Versand** (bis dahin braucht der Rückweg Secret und `SMTP_*`):
+**Bestehende Installation:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme
+alter `.env`-Werte und die Umstellung von `newsletter_database_url` auf `newsletter_db_password`). Ab v0.12.0 braucht
+das nächste `update.sh` keine Handarbeit. Postausgang, Absender, Adressen und Website-Anbindung stehen in der
+Datenbank; alte Zeilen dazu in der `.env` (`SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`,
+`NEWSLETTER_REPORT_TO` und Ähnliches) liest das Programm nicht mehr. Sie schaden nicht, `settings.sh --check` nennt sie
+als unbekannt, und so räumt man auf:
 
 ```sh
-docker service update --secret-rm newsletter_smtp_pass --env-rm SMTP_PASS_FILE newsletter_app
-docker secret rm newsletter_smtp_pass
-# danach SMTP_* aus .env nehmen (settings.sh --unset SMTP_HOST --unset SMTP_FROM …)
+deploy/swarm/settings.sh --unset SMTP_HOST --unset SMTP_FROM        # alle alten Zeilen der .env, mehrfach möglich
+docker secret rm newsletter_smtp_pass                               # falls vorhanden; der Stack bindet es nicht mehr ein
+docker secret rm newsletter_database_url newsletter_database_url_ohne_tls   # falls vorhanden
 ```
 
 Der Tag ist immer fest: `sha-<kurz>` (jeder Stand von `main`) oder ein Release `1.2.3`. Ohne `--tag` nimmt
@@ -592,29 +582,28 @@ gilt das ebenso; startet dort der neue Container und wird nicht bereit, steht er
 
 - **Update zurücknehmen:** `deploy/swarm/update.sh --rollback` setzt auf `NEWSLETTER_IMAGE_TAG_PREVIOUS` zurück,
   ohne Migration. Das geht, weil Migrationen expand/contract sind und `/ready` neuere Migrationen duldet.
-- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (vor der Mailserver-Verwaltung:
-  `sha-df20f23`). Bei mehr als einem Kunden bricht ein Rückweg vor die Kundentrennung ab
+- **Auf einen bestimmten Stand:** `deploy/swarm/update.sh --rollback --tag sha-<kurz>` (frühestens v0.12.0). Bei mehr als
+  einem Kunden bricht ein Rückweg vor die Kundentrennung ab
   ([Rückweg bei mehreren Kunden](#rückweg-bei-mehreren-kunden)).
 - **Daten kaputt:** `scripts/restore-db.sh backups/newsletter-<Zeit>` (siehe [Sicherung](#sicherung)), danach bei
   Bedarf `update.sh --rollback --tag <Stand der Sicherung>`.
-- **Hinter die Mailserver-Verwaltung zurück:** derselbe Befehl, siehe nächster Abschnitt.
+- **Auf einen älteren Stand mit migrierter Datenbank:** derselbe Befehl, siehe nächster Abschnitt.
 - **Swarm-Weg ganz zurücknehmen:** `docker stack rm newsletter` (die Datenbank bleibt), im Proxy den Eintrag
   entfernen; das bisherige Verfahren läuft unverändert weiter.
 
-### Rückweg hinter die Mailserver-Verwaltung
+### Rückweg auf einen älteren Stand
 
 Gilt für Swarm (`update.sh --rollback`) und Compose (siehe „Rückweg“ oben). Die migrierte Datenbank bleibt, wie sie
 ist; Empfänger, Versände und Anmeldungen bleiben erhalten. Auf dem alten Abbild:
 
 - läuft der Server: öffentliche Seiten, Verwaltung, Assistent über `/mcp`, laufende Versände;
-- laufen die Befehle `newsletter campaign`, `benutzer`, `import` und `mcp` **nicht** („migration 14 was previously
+- laufen die Befehle `newsletter campaign`, `benutzer`, `import` und `mcp` **nicht** („migration N was previously
   applied but is missing“). Versenden und importieren dann über die Verwaltung oder den Assistenten;
-- gelten wieder die Werte aus `.env` (`SMTP_*`, Absender, `NEWSLETTER_SEND_PER_*`) und im Swarm das Secret
-  `newsletter_smtp_pass`. Was inzwischen unter „Mailserver“ geändert wurde, sieht das alte Abbild nicht; darum beides
-  bis nach dem ersten Versand stehen lassen. Die heutigen Sendungen zählen für die Grenzen mit.
+- gelten Mailserver, Absender, Grenzen und Adressen aus der Datenbank, also so, wie sie zuletzt in der Verwaltung
+  standen; die `.env` spielt dafür keine Rolle.
 
 Das erneute Update nimmt die Mailserver unverändert wieder auf; Entwürfe aus der Zwischenzeit gehen über den Standard.
-Durchgespielt mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`).
+Durchgespielt vom Stand v0.12.0 mit `make update-probe` (Protokoll: `docs/abnahme/update-probe.md`).
 
 ### Sicherung
 
@@ -669,8 +658,7 @@ deploy/swarm/healthcheck.sh                                               # beid
   kehrt er zurück, ruft nginx wieder den bevorzugten Port. Beide Ports von außen sperren.
 - Beim Wechsel auf den Ersatz beginnen die Zähler der Anmeldesperre (und die anderen je Replika geführten Zähler) neu;
   das Ratelimit am Proxy gilt weiter.
-- Es gibt keinen Wächter und keinen Docker-Socket im Stack. Reste der ersten Fassung (Dienst `newsletter_node-waechter`,
-  Kennzeichen `newsletter.bevorzugt` am Node) räumt `update.sh` einmal von selbst ab.
+- Es gibt keinen Wächter und keinen Docker-Socket im Stack.
 - Die Datenbank muss von allen Nodes erreichbar sein. `admin.sh anlegen` geht von jedem Manager aus, auch wenn die App
   auf einem anderen Node läuft.
 - Zurück zu freier Verteilung: `settings.sh --unset NEWSLETTER_BEVORZUGTER_NODE`, dann `update.sh --redeploy`. Das Skript

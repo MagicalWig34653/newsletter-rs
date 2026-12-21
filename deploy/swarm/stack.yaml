@@ -1,11 +1,9 @@
 # Swarm-Stack des Newsletters (Regelwerk für Server-Projekte; Vorbild Todolino/Timetrack).
 # Nur über deploy/swarm/update.sh ausrollen: Backup -> migrate (Einmal-Job, hält die Sperre) -> app rollierend -> /ready.
 # Zustandslos: Daten nur in der externen MariaDB, kein Volume am App-Dienst. Variablen aus .env im Projektordner,
-# Geheimnisse als Swarm-Secrets <STACK>_db_password, <STACK>_encryption_key, <STACK>_website_key und
-# <STACK>_turnstile_secret (Deploy-Anleitung, Abschnitt Swarm; die letzten beiden leer = Website-Anbindung aus).
+# Geheimnisse als Swarm-Secrets <STACK>_db_password und <STACK>_encryption_key (Deploy-Anleitung, Abschnitt Swarm).
 # Welches Secret gerade gilt, steht in .env (*_SECRET); settings.sh --secret-file legt ein neues an und trägt es ein.
-# Mailserver und Absender stehen in der Datenbank (Verwaltung, „Mailserver“); SMTP_FROM, SMTP_HOST usw. und NEWSLETTER_SENDER_NAME
-# liest das Programm nur beim allerersten Start dieser Fassung, um den alten Postausgang zu übernehmen.
+# Mailserver, Absender, Website-Anbindung und alle Inhalte stehen in der Datenbank (Verwaltung); die .env enthält sie nicht.
 # Abweichung VORLAGE-STACK[configs]: kein Prüfskript als Config nötig, die Bereitschaftsprüfung steckt im Programm.
 # Abweichung VORLAGE-SECRET[bootstrap_token]: die erste Person entsteht per admin.sh (Passkey-Link), ohne Start-Geheimnis.
 x-umgebung: &umgebung
@@ -23,39 +21,13 @@ services:
       <<: *umgebung
       NEWSLETTER_MIGRATE_ON_START: "aus"
       NEWSLETTER_PUBLIC_URL: ${NEWSLETTER_PUBLIC_URL:?in .env setzen}
-      NEWSLETTER_ACCENT_COLOR: ${NEWSLETTER_ACCENT_COLOR:-}
-      NEWSLETTER_CONSENT_VERSION: ${NEWSLETTER_CONSENT_VERSION:-}
-      NEWSLETTER_TRUSTED_PROXIES: ${NEWSLETTER_TRUSTED_PROXIES:-}
-      NEWSLETTER_TOPIC: ${NEWSLETTER_TOPIC:-}
-      NEWSLETTER_SIGNUP_HEADING: ${NEWSLETTER_SIGNUP_HEADING:-}
-      NEWSLETTER_SIGNUP_INTRO: ${NEWSLETTER_SIGNUP_INTRO:-}
-      NEWSLETTER_SIGNUP_BUTTON: ${NEWSLETTER_SIGNUP_BUTTON:-}
       NEWSLETTER_ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
-      # Einmalige Übernahme des alten Postausgangs (das Passwort bringt stack.smtp-pass.yaml mit, siehe update.sh)
-      NEWSLETTER_SENDER_NAME: ${NEWSLETTER_SENDER_NAME:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-}
-      SMTP_TLS: ${SMTP_TLS:-}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      NEWSLETTER_SEND_PER_MINUTE: ${NEWSLETTER_SEND_PER_MINUTE:-}
-      NEWSLETTER_SEND_PER_HOUR: ${NEWSLETTER_SEND_PER_HOUR:-}
-      NEWSLETTER_SEND_PER_DAY: ${NEWSLETTER_SEND_PER_DAY:-}
-      NEWSLETTER_REPORT_TO: ${NEWSLETTER_REPORT_TO:-}
-      NEWSLETTER_MCP_TEST_ADDRESSES: ${NEWSLETTER_MCP_TEST_ADDRESSES:-}
       NEWSLETTER_MCP_IMPORT_DIR: ${NEWSLETTER_MCP_IMPORT_DIR:-}
-      NEWSLETTER_FOTO_QUELLEN: ${NEWSLETTER_FOTO_QUELLEN:-}
-      NEWSLETTER_MCP_HTTP: ${NEWSLETTER_MCP_HTTP:-}
       NEWSLETTER_PASSKEY_RP_ID: ${NEWSLETTER_PASSKEY_RP_ID:-}
       NEWSLETTER_PASSKEY_ORIGIN: ${NEWSLETTER_PASSKEY_ORIGIN:-}
-      # Anmeldung über den Server der Website (PHP-Bibliothek sdk/php): Schlüssel und Turnstile als Secrets
-      NEWSLETTER_WEBSITE_KEY_FILE: /run/secrets/website_key
-      NEWSLETTER_TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
     secrets:
       - { source: db_password, target: db_password }
       - { source: encryption_key, target: encryption_key }
-      - { source: website_key, target: website_key }
-      - { source: turnstile_secret, target: turnstile_secret }
     networks: [intern]
     # Wie Todolino: kein fremdes Netz. Der TLS-Proxy auf dem Host leitet auf 127.0.0.1:NEWSLETTER_SWARM_PORT
     # (Routing Mesh). Swarm veröffentlicht auf allen Schnittstellen: den Port nach außen sperren (BETRIEB.md).
@@ -107,5 +79,3 @@ networks:
 secrets:
   db_password: { external: true, name: "${DB_PASSWORD_SECRET:?von update.sh gesetzt}" }
   encryption_key: { external: true, name: "${ENCRYPTION_KEY_SECRET:?von update.sh gesetzt}" }
-  website_key: { external: true, name: "${WEBSITE_KEY_SECRET:?von update.sh gesetzt}" }
-  turnstile_secret: { external: true, name: "${TURNSTILE_SECRET_SECRET:?von update.sh gesetzt}" }

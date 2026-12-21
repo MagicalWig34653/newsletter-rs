@@ -69,14 +69,9 @@ fn settings() -> Settings {
 async fn mailserver(st: &Store, bezeichnung: &str, adresse: &str, standard: bool) -> u64 {
     let mut e = newsletter::mailserver::test_eingabe(bezeichnung, "127.0.0.1", 1025, adresse);
     e.standard = standard;
-    st.mailserver_anlegen(
-        newsletter::mailserver::MANDANT,
-        &e,
-        &newsletter::schluessel::test_schluessel(),
-        t0(),
-    )
-    .await
-    .unwrap()
+    st.mailserver_anlegen(&e, &newsletter::schluessel::test_schluessel(), t0())
+        .await
+        .unwrap()
 }
 
 /// Leere Datenbank mit einem Standard-Mailserver.
@@ -930,38 +925,37 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
 }
 
 #[tokio::test]
-async fn zwei_mailserver_der_gewaehlte_wird_genutzt() {
+async fn zwei_mailserver_der_zugewiesene_wird_genutzt() {
     let st = frisch().await;
     let standard = standard_id(&st).await;
     let zweiter = mailserver(&st, "Verein", "verein@example.test", false).await;
     kontakte(&st, 2).await;
-    // Ohne Wahl: der Standard.
+    // Ohne Zuweisung: der Standard; die Freigabe hält ihn fest.
     let a = neuer_newsletter(&st).await;
     assert_eq!(st.campaign(a).await.unwrap().mailserver_id, Some(standard));
-    // Gewählt: der zweite.
+    st.approve_campaign(a, t0()).await.unwrap();
+    // Zugewiesen: der zweite, auch für danach angelegte Entwürfe.
+    st.assign_mail_server(1, Some(zweiter)).await.unwrap();
     let b = neuer_newsletter(&st).await;
-    st.campaign_mailserver_setzen(b, zweiter).await.unwrap();
     assert_eq!(st.campaign(b).await.unwrap().mailserver_id, Some(zweiter));
     st.approve_campaign(b, t0()).await.unwrap();
     let m = MemMailer::default();
     assert_eq!(
         versand::run_once(&st, &m, &settings(), t0()).await.unwrap(),
-        2
+        4
     );
-    let ueber = m.ueber.lock().unwrap().clone();
-    assert_eq!(
-        ueber,
-        vec![(zweiter, "verein@example.test".to_string()); 2],
-        "alle Mails über den gewählten Mailserver"
-    );
-    // Nach der Freigabe lässt sich der Mailserver nicht mehr ändern.
-    let e = st
-        .campaign_mailserver_setzen(b, standard)
-        .await
-        .unwrap_err();
-    assert!(e.to_string().contains("nur im Entwurf"), "{e}");
+    let mut ueber = m.ueber.lock().unwrap().clone();
+    ueber.sort();
+    let mut erwartet = vec![
+        (standard, "newsletter@example.test".to_string()),
+        (standard, "newsletter@example.test".to_string()),
+        (zweiter, "verein@example.test".to_string()),
+        (zweiter, "verein@example.test".to_string()),
+    ];
+    erwartet.sort();
+    assert_eq!(ueber, erwartet, "the approved send keeps its server");
     // Unbekannter Mailserver.
-    assert!(st.campaign_mailserver_setzen(a, 999_999).await.is_err());
+    assert!(st.assign_mail_server(1, Some(999_999)).await.is_err());
 }
 
 #[tokio::test]
@@ -973,9 +967,9 @@ async fn grenzen_gelten_je_mailserver() {
     grenzen(&st, zweiter, 2, 0, 0).await;
     kontakte(&st, 3).await;
     let a = neuer_newsletter(&st).await;
-    let b = neuer_newsletter(&st).await;
-    st.campaign_mailserver_setzen(b, zweiter).await.unwrap();
     st.approve_campaign(a, t0()).await.unwrap();
+    st.assign_mail_server(1, Some(zweiter)).await.unwrap();
+    let b = neuer_newsletter(&st).await;
     st.approve_campaign(b, t0()).await.unwrap();
     let m = MemMailer::default();
     // Eine Minute: 1 über den Standard, 2 über den zweiten – keiner bremst den anderen.

@@ -163,3 +163,105 @@ async fn contact_delete_by_the_assistant_waits_for_confirmation() {
             .unwrap()
     );
 }
+
+#[tokio::test]
+async fn a_blocked_address_does_not_come_back_by_changing_an_address() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let blocked = unique("delchblocked");
+    let other = unique("delchother");
+    app.kontakt(&blocked, "subscribed").await;
+    app.kontakt(&other, "subscribed").await;
+    let blocked_id = app.contact(&blocked).await.id;
+    let other_id = app.contact(&other).await.id;
+    app.ok_post(
+        &w,
+        "contacts/delete",
+        json!({"contacts": [blocked_id], "block": true, "confirm": true}),
+    )
+    .await;
+
+    // Giving another recipient the blocked address: a notice, no mail, nothing changes.
+    let path = format!("empfaenger/{other_id}/adresse");
+    let (s, v) = app.v_post(&w, &path, json!({"email": blocked})).await;
+    assert_eq!(s, 409, "{v}");
+    assert_eq!(v["gesperrt"], true, "{v}");
+    assert_eq!(v["darf_aufheben"], true, "{v}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        app.mail_anzahl(&blocked).await,
+        0,
+        "no mail to a blocked address"
+    );
+    let (_, detail) = app.v_get(&w, &format!("empfaenger/{other_id}")).await;
+    assert!(!detail.to_string().contains(&blocked), "{detail}");
+
+    // Someone who may change addresses but not delete cannot lift the block.
+    let care = app.verwalter(&["Adresspflege"]).await;
+    let (s, v) = app.v_post(&care, &path, json!({"email": blocked})).await;
+    assert_eq!(s, 409, "{v}");
+    assert_eq!(v["darf_aufheben"], false, "{v}");
+    let (s, v) = app
+        .v_post(&care, &path, json!({"email": blocked, "unblock": true}))
+        .await;
+    assert_eq!(s, 403, "{v}");
+    assert_eq!(app.mail_anzahl(&blocked).await, 0);
+
+    // Lifting the block on purpose: then the confirmation mail goes out as usual.
+    let (s, v) = app
+        .v_post(&w, &path, json!({"email": blocked, "unblock": true}))
+        .await;
+    assert_eq!(s, 200, "{v}");
+    app.mail_id(&blocked, "Bitte bestätigen").await;
+}
+
+/// Recipients whose address starts with `prefix`.
+async fn hits(app: &App, prefix: &str) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE email LIKE ?")
+        .bind(format!("{prefix}%"))
+        .fetch_one(app.store.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn deleting_every_hit_of_a_filter_deletes_no_more_than_confirmed() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let tag = unique("delfilter");
+    for i in 0..3 {
+        app.kontakt(&format!("{tag}-{i}@example.test"), "subscribed")
+            .await;
+    }
+    let filter = json!({"search": tag});
+    // The dialog said 2, but by now 3 match: nothing is deleted.
+    let (s, v) = app
+        .v_post(
+            &w,
+            "contacts/delete",
+            json!({"filter": filter, "count": 2, "confirm": true}),
+        )
+        .await;
+    assert_eq!(s, 409, "{v}");
+    assert_eq!(hits(&app, &tag).await, 3);
+    // Without the confirmed number nothing is deleted either.
+    let (s, v) = app
+        .v_post(
+            &w,
+            "contacts/delete",
+            json!({"filter": filter, "confirm": true}),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(hits(&app, &tag).await, 3);
+    // The number the dialog showed matches: all of them go.
+    let v = app
+        .ok_post(
+            &w,
+            "contacts/delete",
+            json!({"filter": filter, "count": 3, "confirm": true}),
+        )
+        .await;
+    assert_eq!(v["deleted"], 3, "{v}");
+    assert_eq!(hits(&app, &tag).await, 0);
+}

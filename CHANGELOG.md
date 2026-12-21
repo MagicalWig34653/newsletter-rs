@@ -6,6 +6,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Neu
+- Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
+  (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
+  Umbenennen und Löschen. Rechte wie bei „Versand bearbeiten“. Auch über den Assistenten (`template_save`,
+  `template_list`, `template_rename`, `template_delete`, `draft_create_from_template`, `draft_read`).
+- Entwürfe lassen sich mit Bausteinen gestalten („Mit Bausteinen gestalten“); die Bausteine werden mit dem Entwurf
+  gespeichert, auch über den Assistenten (`entwurf_speichern` mit `blocks`).
+- Entwurfsansicht: Ändert man den Entwurf nach der Test-Mail, steht dabei, dass der bisherige Code nicht mehr gilt und
+  eine neue Test-Mail nötig ist. Im Kopf steht der Speicherstand nur noch einmal (daneben „Im Protokoll ansehen“).
 - Empfänger löschen: in der Liste mehrere ankreuzen und „Löschen“ wählen, oder auf der Seite eines Empfängers. Der
   Dialog nennt die Anzahl und die Adressen und erklärt den Unterschied zum Abmelden. Gelöscht werden die Adresse mit
   Abos, Tags, Verlauf, Einwilligungsnachweis, offenen Bestätigungen und Vormerkungen; Berichte behalten nur Zahlen,
@@ -14,6 +22,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   nur auf, wer sie beim „Empfänger hinzufügen“ ausdrücklich aufhebt. Neues Recht „Empfänger endgültig löschen“ (bei
   bestehenden Kunden für die Gruppen, die Gruppen verwalten dürfen). Der Assistent kann dasselbe mit
   `contact_delete`. Neue Tabelle `blocked_addresses`; ein älteres Abbild ignoriert sie und die Sperre.
+- Empfänger löschen, nach der Abnahme: Die Sperre gilt auch für „Adresse ändern“ (Hinweis statt Mail, Aufheben nur
+  bewusst durch wer löschen darf), und ein Bestätigungs-Link für eine inzwischen gesperrte Adresse gilt nicht mehr. Beim
+  Löschen aller Treffer eines Filters wird nichts gelöscht, wenn inzwischen mehr Empfänger passen als bestätigt. Auf der
+  Seite eines Empfängers ist „Löschen“ jetzt hervorgehoben und „Empfänger abmelden“ zurückgenommen.
 - Protokoll: Auf Entwurf, Empfänger, Person, Tag, Formular und Mailserver steht „Zuletzt geändert von … · Verlauf
   ansehen“ (für wer das Protokoll sehen darf); der Link öffnet das Protokoll für genau dieses Objekt, mit „Zurück“.
   Das gefilterte Protokoll lässt sich als Tabelle herunterladen (ohne Empfänger-Adressen). Einträge, die älter als
@@ -26,6 +38,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Ablegen aufnehmen. Die Seite eines Bildes nennt immer, wie es hochgeladen wurde.
 - „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
   Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
+- Intern: Die Bytes der Medien laufen über eine Speicherschicht (Schnittstelle mit der Umsetzung „Datenbank“, Migration
+  0056). Für Nutzer ändert sich nichts; eine zweite Umsetzung (Datei-Ablage, S3) ist nicht gebaut.
 
 - Empfänger im Entwurf in drei Fächern: „Muss alle haben“, „Muss mindestens einen haben“ und „Darf keinen haben“, zum
   Beispiel „A und (B oder C), aber nicht D“. Die Zahl im Entwurf, die Liste und der Versand nutzen dieselbe Regel.
@@ -37,6 +51,21 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Geändert
 - Große Importe werden deutlich schneller gelesen. Ein Import nimmt höchstens 400.000 Zeilen und ein ZIP entpackt
   zusammen höchstens 50 MB; was größer ist, wird mit einem Hinweis abgelehnt.
+- Mailserver: Es gibt genau einen Standard für alle Newsletter. Einem Newsletter lässt sich unter „Mailserver“ mit
+  „Dieser Newsletter versendet über“ ein anderer zuweisen; ohne Zuweisung gilt der Standard. Anlegen, Ändern, Löschen
+  und den Standard wählen darf nur, wer alle Newsletter verwaltet. Die Auswahl „Versenden über“ im Entwurf und
+  „Mailserver einem anderen Kunden zuweisen“ entfallen; „Für mehrere Kunden“ samt Freigabe und eigenem Absender je
+  Kunde ebenso. Beim Update verschickt jeder Newsletter weiter über denselben Server mit demselben Absender (ein
+  eigener Absender auf einem gemeinsamen Server wird ein eigener Eintrag). Assistent: neu `mail_server_assign`,
+  `mail_server_share` entfällt.
+- Empfängerfilter, „keine Treffer“ nennt wieder die Ursache: „Niemand hat „Konzerte“ und „Vorstand“ zugleich.“ bei Tags,
+  die keine Person gemeinsam hat, sonst welche Filter nicht zusammenpassen. Führen zwei Schritte zu denselben Empfängern,
+  steht nur einer da. Ein Schritt ist die Hauptaktion (dunkel), das Zurücksetzen ein ruhiger Link und ohne Suche
+  „Alle Filter zurücksetzen“.
+- Empfängerfilter, „keine Treffer“: Jeder Vorschlag nennt, wie viele Empfänger es dann wären, und wird nur gezeigt,
+  wenn es mindestens einen gibt („Ein passender Tag reicht“ wirft das Fach „mindestens einen“ nicht mehr mit den
+  Pflicht-Tags zusammen). Bei nur einem Filter gibt es eine Hauptaktion statt zwei gleich wirkender Knöpfe. In der
+  Tag-Auswahl schließt Escape zuerst die Vorschlagsliste. Alte Links mit „zustellbar“ zeigen „Zustellbarkeit: …“.
 - Fotos aus dem Chat landen in „Medien“ und werden nicht mehr nach 7 Tagen gelöscht. Vorhandene Fotos und ihre
   Links bleiben. `foto_uebernehmen` heißt jetzt `media_upload` (der alte Name geht weiter).
 - Bilder werden höchstens einen Tag zwischengespeichert, damit ein ersetztes Bild bei den Lesenden ankommt.
@@ -63,6 +92,23 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Zugang zurücksetzen“ auf der Seite der Person: Die Person bekommt einen Link per E-Mail. Bis sie ihn benutzt, gilt
   der alte Zugang; danach gelten das alte Passwort und die alten Passkeys nicht mehr. Der Assistent kennt
   `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
+
+### Entfernt
+- **Update nur noch ab v0.12.0.** Ältere Installationen aktualisieren zuerst auf v0.16.0 und dann auf diesen Stand.
+  Der Grund: Die einmalige Übernahme der alten `.env`-Werte (Texte, Farbe, Einwilligungsstand, Rückmeldung,
+  Prüfadressen, Mailserver samt Absender und Grenzen, Website-Schlüssel, Schalter der Installation) gibt es nicht mehr.
+  Diese Werte stehen seit dem ersten Start einer Fassung ab v0.12.0 in der Datenbank und gelten dort, wie sie unter
+  „Einstellungen“ und „Mailserver“ stehen.
+- Die Variablen `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `NEWSLETTER_SENDER_NAME`,
+  `NEWSLETTER_SEND_PER_MINUTE`/`_HOUR`/`_DAY`, `NEWSLETTER_SIGNUP_HEADING`/`_INTRO`/`_BUTTON`, `NEWSLETTER_TOPIC`,
+  `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_REPORT_TO`, `NEWSLETTER_MCP_TEST_ADDRESSES`,
+  `NEWSLETTER_MCP_HTTP`, `NEWSLETTER_FOTO_QUELLEN`, `NEWSLETTER_TRUSTED_PROXIES`, `NEWSLETTER_WEBSITE_KEY` und
+  `NEWSLETTER_TURNSTILE_SECRET` werden nicht mehr gelesen, auch nicht geprüft oder gewarnt. Wer sie noch in der `.env`
+  hat, kann sie löschen (`settings.sh --unset NAME`); sie schaden nicht.
+- Swarm: die Zusatzdateien `stack.smtp-pass.yaml` und `stack.database-url.yaml` sowie die Secrets für Website-Schlüssel
+  und Turnstile im Stack. Compose und Swarm reichen die entfernten Variablen nicht mehr an das Programm durch.
+- Die Datenbank-Spalten, die die Übernahme als erledigt markierten (`env_uebernommen` und Verwandte), bleiben in dieser
+  Fassung stehen, damit ein Rückweg auf die vorige Fassung funktioniert; eine spätere Fassung entfernt sie.
 
 ### Geändert
 - Auswahlleiste bei Entwürfen und Empfängern: Sie sitzt jetzt am unteren Rand unter der Liste und schiebt beim ersten

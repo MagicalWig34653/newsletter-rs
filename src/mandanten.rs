@@ -1,13 +1,8 @@
 //! Kunden (Mandanten, Konzept Mandanten Stufe 2): anlegen, umbenennen, eigene Angaben (Farbe, Texte,
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
-//!
-//! Die Werte der Umgebung (Texte, Farbe, Adressen) gelten nur beim ersten Start nach dem Update: dann gehen sie
-//! einmal in den ersten Kunden (`newsletter::env_uebernehmen`). Danach gilt, was in der Verwaltung steht, sonst
-//! die Standardtexte; bei keinem Kunden ändert sich etwas durch einen Neustart.
 
 use crate::benutzer::protokollieren;
 use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
-use crate::mailserver::MANDANT;
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
@@ -526,39 +521,6 @@ pub async fn angaben_setzen_via(
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// Übernimmt Website-Schlüssel und Turnstile-Geheimnis der Server-Konfiguration einmal zum ersten Kunden
-/// (wie die Mailserver-Übernahme). Danach gilt nur noch, was in der Verwaltung steht. `true`: übernommen.
-pub async fn website_uebernehmen(
-    st: &Store,
-    zugang: Option<(&str, &str)>,
-    s: &Schluessel,
-    now: DateTime<Utc>,
-) -> Result<bool, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let schon: Option<chrono::NaiveDateTime> =
-        sqlx::query_scalar("SELECT website_uebernommen FROM mandanten WHERE id = ? FOR UPDATE")
-            .bind(MANDANT)
-            .fetch_one(&mut *tx)
-            .await?;
-    let Some((schluessel, turnstile)) = zugang else {
-        return Ok(false);
-    };
-    if schon.is_some() {
-        return Ok(false);
-    }
-    sqlx::query(
-        "UPDATE mandanten SET website_schluessel = ?, turnstile_secret = ?, website_uebernommen = ? WHERE id = ?",
-    )
-    .bind(s.verschluesseln(schluessel))
-    .bind(s.verschluesseln(turnstile))
-    .bind(millis(now))
-    .bind(MANDANT)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(true)
 }
 
 /// Verschlüsselt alle Geheimnisse der Datenbank vom alten auf den neuen Schlüssel um, in einer Transaktion.

@@ -61,11 +61,10 @@ Eine Instanz verwaltet beliebig viele Kunden. Jeder hat eigene Empfänger, Newsl
 Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/k/<kennung>/anmelden` und eine eigene
 Website-Anbindung. Wer alle Kunden verwaltet (die erste Person aus der Einrichtung), legt Kunden unter „Kunden“ an,
 wechselt in der Leiste zwischen ihnen und lädt je Kunde die Verwalter ein. Der erste Kunde ist der bisherige: seine
-Seiten bleiben unter `/anmelden`, und solange dort nichts eingetragen ist, gelten für ihn die Werte der Umgebung.
+Seiten bleiben unter `/anmelden`.
 Der Assistent nimmt bei jedem Werkzeug den Kunden (`kunde`) und nennt mit `kunden` die erlaubten.
 
-`NEWSLETTER_WEBSITE_KEY` und `NEWSLETTER_TURNSTILE_SECRET` übernimmt der erste Start einmalig für den ersten Kunden;
-danach werden sie unter „Einstellungen“ geändert.
+Schlüssel und Turnstile-Geheimnis der Website-Anbindung gehören zum Kunden und werden unter „Einstellungen“ gepflegt.
 
 ## Einwilligungsnachweis
 
@@ -126,18 +125,11 @@ Bilder und Browser-Test: `make protection-images`.
 | `NEWSLETTER_LISTEN` | `0.0.0.0:8080` | Adresse und Port |
 | `NEWSLETTER_PUBLIC_URL` | – (Pflicht) | Öffentliche Adresse für Links in Mails; ohne sie startet das Programm nicht |
 | `NEWSLETTER_PASSKEY_RP_ID` / `NEWSLETTER_PASSKEY_ORIGIN` | aus `NEWSLETTER_PUBLIC_URL` | Nur falls die Verwaltung unter einer anderen Adresse läuft: Domain bzw. Ursprung der Passkeys. Passkeys gehen nur mit `https://` und einem Namen (lokal `http://localhost`), nicht mit einer IP-Adresse; sonst sind Verwaltung und Assistenten-Anmeldung aus. |
-| `NEWSLETTER_ACCENT_COLOR` | `#0054a3` | Akzentfarbe (`#rrggbb`) |
-| `NEWSLETTER_CONSENT_VERSION` | `2026-12` | Version des Einwilligungstexts, wird je Anmeldung gespeichert |
-| `NEWSLETTER_TRUSTED_PROXIES` | leer | Kommagetrennte Adressen/Netze der eigenen Proxys (z. B. `10.0.0.0/8, ::1`); siehe unten |
-| `NEWSLETTER_SIGNUP_HEADING` | `Newsletter` | Überschrift der Anmeldeseite (höchstens 200 Zeichen) |
-| `NEWSLETTER_SIGNUP_INTRO` | `Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.` | Einleitungssatz der Anmeldeseite (höchstens 200 Zeichen) |
-| `NEWSLETTER_SIGNUP_BUTTON` | `Anmelden` | Beschriftung des Anmeldeknopfs (höchstens 40 Zeichen) |
-| `NEWSLETTER_WEBSITE_KEY` | leer (aus) | Gemeinsamer Schlüssel mit dem Server der Website (mindestens 32 Zeichen, z. B. `openssl rand -hex 32`); schaltet `/api/website/subscribe` ein, nur zusammen mit `NEWSLETTER_TURNSTILE_SECRET` |
-| `NEWSLETTER_TURNSTILE_SECRET` | leer (aus) | Geheimer Schlüssel des Turnstile-Widgets der Website; das Programm prüft damit jede weitergereichte Anmeldung |
-| `NEWSLETTER_TOPIC` | leer | Worüber der Newsletter informiert, für „Ab jetzt erhalten Sie unseren Newsletter mit …“ auf der Seite nach der Bestätigung und in der Willkommens-Mail; leer: Satz ohne Zusatz (höchstens 200 Zeichen) |
 
-Die Texte erscheinen als reiner Text (kein HTML); Zeilenumbrüche und andere Steuerzeichen lehnt das Programm
-beim Start ab. Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
+Alles Weitere steht in der Datenbank und wird in der Verwaltung gepflegt: Farbe, Texte und Einwilligungsstand der
+Anmeldeseite, Absender und Postausgang, Adressen für Rückmeldung und Test-Mails, Proxys, Assistenten-Zugang,
+Foto-Quellen sowie Schlüssel und Turnstile-Geheimnis der Website-Anbindung. Die Texte erscheinen als reiner Text (kein HTML).
+Eine nicht gesetzte oder leere Variable ergibt den Standardwert.
 
 Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (4), Abstand der Versanddurchläufe
 (5 s), Prüfadresse von Turnstile, Abbild und die Obergrenzen je Instanz (1 CPU, 256 MB). Nur im Swarm einstellbar:
@@ -145,46 +137,34 @@ Fest sind Protokollstufe (`info`, Ausgabe nach stderr), Versuche je Empfänger (
 eigenem Port, der allgemeine Dienst bleibt als Ersatz; leer: der Swarm verteilt frei), dazu `NEWSLETTER_BEVORZUGT_REPLICAS`
 (Zahl der Instanzen auf diesem Node, Standard 1) und `NEWSLETTER_BEVORZUGT_PORT` (eigener Port, Standard 38091), siehe [Deploy-Anleitung](docs/deploy-anleitung.md#repliken-und-bevorzugter-node).
 
-Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos,
-z. B. in einer Umgebungsdatei auf dem Server; hier stehen nur neutrale Beispielwerte.
+Die Konfiguration eines Einsatzes (Name, Farbe, Texte, Adressen, Zugangsdaten) liegt außerhalb dieses Repos
+(Umgebungsdatei auf dem Server und Datenbank); hier stehen nur neutrale Beispielwerte.
 
 Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 ### Mailserver und Absender
 
 Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt (Recht `mailserver.verwalten`): mehrere Mailserver, genau
-einer ist Standard, jeder Newsletter wählt seinen (Vorgabe: der Standard). Bestätigungs-, Willkommens- und
-Abmelde-Mails gehen über den Standard. Das Passwort steht nur verschlüsselt in der Datenbank
+und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
+Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
+Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
+Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
+ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
+Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person. Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
-
-**Gemeinsame Mailserver:** Wer alle Kunden verwaltet, kann beim Anlegen „Für mehrere Kunden“ wählen und den Server
-für alle oder einzelne Kunden freigeben, je Kunde auf Wunsch mit eigenem Absender. Freigegebene Kunden sehen Name,
-Absender und Grenzen, aber keine Zugangsdaten, und wählen ihn selbst als Standard. Die Grenzen gelten für alle Kunden
-zusammen. Im Assistenten: `mail_servers`, `mail_server_default`, `mail_server_test`, `mail_server_save`,
-`mail_server_share`, `mail_server_delete` (Passwörter nur in der Verwaltung).
-
-**Einmalige Übernahme:** Beim ersten Start mit dieser Fassung legt das Programm aus den bisherigen Variablen den
-ersten Mailserver an (Standard) und merkt sich das; danach gelten sie nicht mehr (ein Hinweis im Protokoll erinnert
-daran, sie zu entfernen). Ohne `SMTP_FROM` entsteht nichts, dann den Mailserver in der Verwaltung anlegen.
-
-| Variable | Standard | Bedeutung (nur für die Übernahme) |
-|---|---|---|
-| `SMTP_FROM` | leer | Absenderadresse; ohne sie keine Übernahme |
-| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `25` | SMTP-Server |
-| `SMTP_TLS` | `required` (Port 465: `wrapper`) | `required`: STARTTLS ist Pflicht; `wrapper`: TLS von Anfang an (Port 465); `none`: Klartext, nur ohne `SMTP_USER` (z. B. Mailpit), sonst startet das Programm nicht |
-| `SMTP_USER` / `SMTP_PASS` | leer | Anmeldung am SMTP-Server; das Passwort wird verschlüsselt übernommen |
-| `NEWSLETTER_SENDER_NAME` | `Newsletter` | Absendername (nur der Name, ohne E-Mail-Adresse und `<` `>`) |
-| `NEWSLETTER_SEND_PER_MINUTE` / `NEWSLETTER_SEND_PER_HOUR` / `NEWSLETTER_SEND_PER_DAY` | `10` / `60` / `500` | Versandgrenzen; `0` = keine Grenze |
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
+Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
+`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
 
 ## Leser-IP hinter Proxys
 
 Drosselung und Einwilligungsnachweis brauchen die IP-Adresse des Lesers. Steht das Programm hinter eigenen
-Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren Adressen oder Netze
-(CIDR, IPv4 und IPv6, kommagetrennt):
+Proxys (Reverse-Proxy, Load-Balancer), nennt die Verwaltung unter „Server“ bei „Zusätzliche Proxys“ deren Adressen
+oder Netze (CIDR, IPv4 und IPv6, kommagetrennt). Verbindungen aus privaten Netzen (Docker, Firmennetz) gelten ohnehin
+als eigener Proxy:
 
-- **Leer (Standard):** keinem Header trauen; es gilt die Adresse der Verbindung.
+- **Kein Proxy eingetragen und keine Verbindung aus einem privaten Netz:** keinem Header trauen; es gilt die Adresse der Verbindung.
 - **Verbindung von einem eingetragenen Proxy:** `X-Forwarded-For` wird von rechts nach links gelesen; es
   zählt der erste Eintrag, der kein eingetragener Proxy ist. Ist die Kette leer oder enthält sie einen
   ungültigen Eintrag, gilt die Adresse der Verbindung; besteht sie nur aus eingetragenen Proxys, der äußerste
@@ -193,23 +173,22 @@ Proxys (Reverse-Proxy, Load-Balancer), nennt `NEWSLETTER_TRUSTED_PROXIES` deren 
   vortäuschen.
 
 **Nur die eigenen Proxys eintragen**, nie ganze fremde Netze oder `0.0.0.0/0`: Jede eingetragene Adresse
-darf die Leser-IP bestimmen. Ein ungültiger Eintrag verhindert den Start. Die frühere Variable
-`NEWSLETTER_TRUST_PROXY` gibt es nicht mehr; ist sie noch gesetzt, bricht der Start mit einem Hinweis ab.
+darf die Leser-IP bestimmen. Ein ungültiger Eintrag wird beim Speichern abgelehnt.
 
 ### Anmeldung über den Server der Website (PHP-Bibliothek)
 
 Damit die Adresse des Newsletter-Systems verborgen bleibt, nimmt der Server der Website das Formular entgegen
 und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /api/website/subscribe` weiter:
 
-- **Schlüssel:** Jede Anfrage ist mit `NEWSLETTER_WEBSITE_KEY` signiert (HMAC-SHA256 über Zeit und Inhalt,
+- **Schlüssel:** Jede Anfrage ist mit dem Schlüssel des Kunden signiert (Schlüsseldatei unter „Einstellungen“, „Adresse in E-Mails“) (HMAC-SHA256 über Zeit und Inhalt,
   Kopfzeilen `X-Newsletter-Time` und `X-Newsletter-Signature`, höchstens 5 Minuten Abweichung). Ohne gültige
   Signatur: `401`, es passiert nichts. Ohne Schlüssel ist der Weg aus (`404`).
 - **Leser-IP:** Die Bibliothek schickt die IP des Lesers als `reader_ip` mit (aus `REMOTE_ADDR`, hinter eigenen
   Proxys der Website aus deren Kopfzeile). Gedrosselt, an Turnstile übergeben und als Einwilligungsnachweis
   gespeichert wird diese IP, nicht die des Website-Servers. Der Website-Server gehört deshalb **nicht** in
-  `NEWSLETTER_TRUSTED_PROXIES`.
+  den Proxys.
 - **Turnstile:** Das Formular der Website zeigt das Turnstile-Widget; dessen Antwort geht als `turnstile` mit.
-  Das Programm prüft sie mit `NEWSLETTER_TURNSTILE_SECRET` und der Leser-IP bei Cloudflare. Nicht bestanden:
+  Das Programm prüft sie mit dem Turnstile-Geheimnis des Kunden und der Leser-IP bei Cloudflare. Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
 - Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
@@ -245,7 +224,7 @@ ab und der Newsletter bleibt Entwurf. Der Abmelde-Link der Test-Mail ist durch e
 nur im echten Newsletter“), es gibt dort also keinen Link ins Leere.
 
 **Rückmeldung:** Ist ein Newsletter fertig verschickt, geht genau eine Mail „Versand abgeschlossen: Betreff“
-an die Adressen in `NEWSLETTER_REPORT_TO` – mit gesendet, übersprungen und den nicht erreichbaren Adressen
+an die Adressen unter „Einstellungen“ bei „Bericht nach dem Versand an“ – mit gesendet, übersprungen und den nicht erreichbaren Adressen
 samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach ist voll“), ohne Codes des
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
@@ -258,9 +237,7 @@ Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung
 Das System hängt eine Fußzeile mit dem persönlichen Abmelde-Link an und setzt `List-Unsubscribe` und
 `List-Unsubscribe-Post`. Wer sich nach der Freigabe abmeldet oder bereinigt wird, wird übersprungen (Status `skipped`).
 
-| Variable | Standard | Bedeutung |
-|---|---|---|
-| `NEWSLETTER_REPORT_TO` | leer | Empfänger der Rückmeldung nach dem Versand, durch Komma getrennt; leer = keine Rückmeldung |
+Ohne Adresse unter „Bericht nach dem Versand an“ gibt es keine Rückmeldung.
 
 - **Drosselung:** Höchstens so viele Mails je Minute, Stunde und Tag, wie der Mailserver erlaubt (in der Verwaltung je
   Mailserver; `0` = keine Grenze). Die Grenzen werden aus den Sendezeiten in der Datenbank berechnet (gleitende
@@ -354,11 +331,18 @@ Tests. Die Konfiguration ist dieselbe wie beim Unterkommando `campaign` (Datenba
 
 | Variable | Bedeutung |
 |---|---|
-| `NEWSLETTER_MCP_TEST_ADDRESSES` | Prüfadressen, durch Komma getrennt. Test-Mails gehen nur an diese Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe. |
-| `NEWSLETTER_REPORT_TO` | Adressen für die Rückmeldung nach dem Versand, durch Komma getrennt (gilt auch ohne Assistent). |
 | `NEWSLETTER_MCP_IMPORT_DIR` | Ordner mit den Mailchimp-Exportdateien. Importiert wird nur aus diesem Ordner (keine absoluten Pfade, kein `..`); ohne Eintrag ist der Import über den Assistenten aus. |
-| `NEWSLETTER_FOTO_QUELLEN` | Ursprünge, von denen `foto_uebernehmen` Fotos laden darf (z. B. `https://chat.example.test`), durch Komma getrennt. Nur die Download-Links der Chat-Anhänge; ohne Eintrag ist die Übernahme von Fotos aus dem Chat aus. |
-| `NEWSLETTER_MCP_HTTP` | `an` schaltet `/mcp` mit OAuth ein; ohne Eintrag oder `aus` gibt es keinen Netzzugang. Verlangt `https://` in `NEWSLETTER_PUBLIC_URL` (außer `localhost`) und eine Adresse ohne Pfad. |
+
+Der Rest steht in der Datenbank und wird in der Verwaltung gepflegt:
+
+- **Prüfadressen** („Einstellungen“, „Test-Mails des Assistenten an“, durch Komma getrennt): Test-Mails gehen nur an diese
+  Adressen; ohne Eintrag gibt es keine Test-Mail und damit auch keine Freigabe.
+- **Rückmeldung** („Einstellungen“, „Bericht nach dem Versand an“): gilt auch ohne Assistent.
+- **Fotos aus dem Chat** („Server“, „Erlaubte Quellen“): Ursprünge, von denen `foto_uebernehmen` Fotos laden darf
+  (z. B. `https://chat.example.test`). Nur die Download-Links der Chat-Anhänge; ohne Eintrag ist die Übernahme von Fotos
+  aus dem Chat aus.
+- **Assistenten-Zugang** („Server“): schaltet `/mcp` mit OAuth ein; sonst gibt es keinen Netzzugang. Verlangt `https://`
+  in `NEWSLETTER_PUBLIC_URL` (außer `localhost`) und eine Adresse ohne Pfad.
 
 Werkzeuge:
 
@@ -388,7 +372,7 @@ Jede Antwort kommt als Text und strukturiert; die strukturierte Fassung enthält
 **Ablauf im Chat:** Die Person schickt Text, der Assistent speichert den Entwurf und schickt eine Test-Mail
 an ihre Prüfadresse. Er sagt ihr, an wie viele Empfänger der Newsletter ginge. Sie liest die Test-Mail, nennt
 den Freigabe-Code aus dem Hinweiskasten und sagt „an alle senden“. Merkt sie während des Versands einen Fehler,
-hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail an `NEWSLETTER_REPORT_TO` (ohne Eintrag keine Mail; `freigeben` sagt das dann). Test-Mails gibt es nur für Entwürfe.
+hält der Assistent an. Ist alles verschickt, kommt die Rückmeldung per Mail an die Adressen unter „Bericht nach dem Versand an“ (ohne Eintrag keine Mail; `freigeben` sagt das dann). Test-Mails gibt es nur für Entwürfe.
 
 **Schutz vor ungewolltem Versand:** Freigeben kann nur, wer die Test-Mail gelesen hat: Der Code ist zufällig
 und steht nur dort, nicht in der Antwort an den Assistenten. Er gilt nur für die getestete Fassung
@@ -411,7 +395,7 @@ Dateiname im Link geändert hat; Bilder lassen sich auch in den Dialog ziehen. D
 einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen Tag zwischenspeichern.
 
 Schickt die Person im Chat ein Foto, gibt der Assistent `media_upload` den Download-Link des Anhangs. Das Programm
-lädt nur von Ursprüngen aus `NEWSLETTER_FOTO_QUELLEN` (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
+lädt nur von den erlaubten Quellen („Server“, „Erlaubte Quellen“) (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
 vor den Medien (Tabelle `fotos`, Links `/fotos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
 funktionieren weiter. Wer die PHP-Bibliothek auf der eigenen Website nutzt: Die Bibliothek und `newsletter.php` neu
 herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp ankommen.
@@ -469,20 +453,18 @@ in `env`.
 Stack [`deploy/swarm/stack.yaml`](deploy/swarm/stack.yaml), Updates nur über
 [`deploy/swarm/update.sh`](deploy/swarm/update.sh) (Trockenlauf, Backup, Migrationsjob `newsletter migrate`,
 rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd64 und linux/arm64, Tags
-`sha-<kurz>` und `latest`). Datenbank über `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`; Geheimnisse als Swarm-Secrets über `DB_PASSWORD_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE`, `NEWSLETTER_WEBSITE_KEY_FILE` und
-`NEWSLETTER_TURNSTILE_SECRET_FILE`.
+`sha-<kurz>` und `latest`). Datenbank über `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`; Geheimnisse als Swarm-Secrets über `DB_PASSWORD_FILE` und `NEWSLETTER_ENCRYPTION_KEY_FILE`.
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
+Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme alter `.env`-Werte). Zeilen, die das
+Programm nicht mehr liest, nennt `settings.sh --check`; `settings.sh --unset NAME` entfernt sie.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `NEWSLETTER_ENCRYPTION_KEY_OLD`, `NEWSLETTER_ENCRYPTION_KEY_OLD_FILE` | – | Nur beim Schlüsselwechsel: der bisherige Schlüssel ([Deploy-Anleitung](docs/deploy-anleitung.md#schlüssel-wechseln)) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD_FILE` | –, `3306`, `newsletter`, `newsletter` | Datenbank in Einzelteilen (Swarm); mit `DB_HOST` bleibt `DATABASE_URL` unbeachtet. Ohne TLS |
-| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `WEBSITE_KEY_SECRET`, `TURNSTILE_SECRET_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
-| `DATABASE_URL_SECRET` | – | Nur Bestand: alte Datenbank-Adresse für den Rückweg, setzt `update.sh` |
+| `DB_PASSWORD_SECRET`, `ENCRYPTION_KEY_SECRET`, `ENCRYPTION_KEY_OLD_SECRET` | `<STACK>_<Zweck>` | Namen der Swarm-Secrets in `.env`; `settings.sh --secret-file` trägt ein neues für Datenbank-Passwort und Schlüssel ein, `--rotate` hält den bisherigen Schlüssel bis zum Ausrollen in `ENCRYPTION_KEY_OLD_SECRET` |
 | `DATABASE_URL_FILE`, `NEWSLETTER_ENCRYPTION_KEY_FILE` | – | `DATABASE_URL` bzw. der Schlüssel der Mailserver-Passwörter aus einer Datei (Swarm-Secret); nie beides zugleich |
-| `SMTP_PASS_FILE` | – | `SMTP_PASS` aus einer Datei, nur für die einmalige Übernahme; der Swarm-Stack nutzt es nicht mehr |
-| `NEWSLETTER_WEBSITE_KEY_FILE`, `NEWSLETTER_TURNSTILE_SECRET_FILE` | – | Schlüssel der Website-Anbindung bzw. Turnstile-Geheimnis aus einer Datei (Swarm-Secret); leere Datei = Website-Anbindung aus |
 | `NEWSLETTER_SWARM_PORT` | `38090` | Host-Port der App (Routing Mesh, wie Todolino 38080); der TLS-Proxy des Servers leitet auf `127.0.0.1:38090`. Kein fremdes Docker-Netz nötig; Port von außen sperren |
 | `NEWSLETTER_RELEASE_CHANNEL` | Erstinstallation `stable`, Bestand ohne Zeile `rolling` | Woher `update.sh` den Stand holt: `stable` = neuestes GitHub-Release, `rolling` = letzter Stand von main |
 | `NEWSLETTER_MIGRATE_ON_START` | `an` | `aus`: keine Migration beim Start, `/ready` meldet 503 bis `newsletter migrate` lief (im Stack gesetzt) |
@@ -530,8 +512,8 @@ die des Proxys. Damit Drosselung und Einwilligungsnachweis die echte Adresse des
 
 1. Der Proxy setzt `X-Forwarded-For` (Caddy tut das von selbst; nginx:
    `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
-2. `NEWSLETTER_TRUSTED_PROXIES` nennt genau die Adresse, von der die Verbindungen des Proxys beim Programm
-   ankommen. Läuft der Proxy auf dem Server selbst und verbindet sich mit `127.0.0.1:${NEWSLETTER_PORT}`,
+2. Die Verwaltung nennt unter „Server“ bei „Zusätzliche Proxys“ genau die Adresse, von der die Verbindungen des Proxys
+   beim Programm ankommen (private Netze gelten ohnehin als eigener Proxy, dann ist nichts einzutragen). Läuft der Proxy auf dem Server selbst und verbindet sich mit `127.0.0.1:${NEWSLETTER_PORT}`,
    ist das meist das Gateway des Compose-Netzes, z. B. `172.18.0.1`:
    `docker network inspect <projekt>_default --format '{{(index .IPAM.Config 0).Gateway}}'`.
    Läuft der Proxy als Container im selben Netz, dessen Adresse in diesem Netz. Im Swarm (Proxy auf
@@ -580,7 +562,7 @@ Die Wiederherstellung regelmäßig probehalber in einen Test-Stack einspielen.
 Rückweg: Migrationen gehen nur vorwärts, sie nehmen aber nichts weg, was das vorige Abbild braucht. Also
 `deploy/compose/update.sh --rollback` (setzt den alten Tag und `NEWSLETTER_MIGRATE_ON_START=aus`); die Befehle
 `campaign`, `benutzer` und `import` laufen dann nicht
-([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-hinter-die-mailserver-verwaltung)). Bei mehr als einem Kunden
+([Deploy-Anleitung](docs/deploy-anleitung.md#rückweg-auf-einen-älteren-stand)). Bei mehr als einem Kunden
 sperrt das Skript den Rückweg vor die Kundentrennung
 ([Rückweg bei mehreren Kunden](docs/deploy-anleitung.md#rückweg-bei-mehreren-kunden)).
 Die Sicherung aus Schritt 1 zurückspielen muss man nur, wenn Daten beschädigt sind.
