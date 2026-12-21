@@ -21,6 +21,8 @@ mod assign;
 mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
+#[path = "e2e_teile/contact_delete.rs"]
+mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
 mod customer_domains;
 #[path = "e2e_teile/customer_lifecycle.rs"]

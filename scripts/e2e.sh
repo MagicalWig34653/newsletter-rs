@@ -40,7 +40,8 @@ fi
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts.
 # E2E_ONLY_OVERVIEW=1: only the overview charts. E2E_NUR_EDITOR=1: only the draft view. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_SIGNUP_MAILS=1: only the page "Anmelde-Mails".
-NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_OVERVIEW:-}"
+# E2E_ONLY_CONTACT_DELETE=1: only deleting recipients.
+NUR="${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_OVERVIEW:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -121,6 +122,19 @@ selection_browser() {
     { tail -40 "$TMP/selection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SELECTION:-}" ]]; then selection_browser; echo "E2E (draft selection only) green."; exit 0; fi
+contact_delete_browser() {
+  echo "Browser E2E: deleting recipients …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_CONTACT_DELETE:-browser_contact_delete}"
+  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/contact-delete.log"
+  DELETE_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  # The browser test puts this person into "Adresspflege" (may tag, may not delete) before they use the link.
+  DELETE_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster")
+  BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$DELETE_ADMIN MEMBER_LINK=$DELETE_MEMBER \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_CONTACT_DELETE:-browser_contact_delete} node "$ROOT/e2e/contact-delete.mjs" ||
+    { tail -40 "$TMP/contact-delete.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_CONTACT_DELETE:-}" ]]; then contact_delete_browser; echo "E2E (deleting recipients only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -331,4 +345,5 @@ audit_browser
 media_browser
 selection_browser
 overview_browser
+contact_delete_browser
 echo "E2E grün."

@@ -556,6 +556,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/empfaenger/{id}", k, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/empfaenger", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/abmelden", k, "kontakte.abmelden", leer.clone(), OK),
+        // A number nobody has: the right is checked, nothing is deleted.
+        ("POST", "/verwaltung/api/contacts/delete", 0, "kontakte.loeschen", json!({"contacts": [999_999], "confirm": true}), OK),
         ("POST", "/verwaltung/api/empfaenger/{id}/adresse", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
         ("GET", "/verwaltung/api/empfaenger.csv", 0, "kontakte.export", leer.clone(), OK),
         ("GET", "/verwaltung/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
@@ -955,6 +957,10 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/contacts/delete",
+        "contact_delete_over_http_one_and_several_with_block",
+    ),
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
