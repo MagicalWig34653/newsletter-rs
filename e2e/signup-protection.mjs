@@ -5,7 +5,11 @@
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, ADMIN_LINK, PROTECTION_IMAGES: IMAGES } = process.env;
@@ -28,7 +32,7 @@ async function newPage() {
 
 /** The current state in four versions, `at` scrolled into view; nothing may scroll sideways.
  *  The public signup page follows the media query directly, only the admin area switches a class. */
-async function images(page, name, at, publicPage = false) {
+async function images(page, name, at, publicPage = false, { caption, prepare } = {}) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -37,7 +41,8 @@ async function images(page, name, at, publicPage = false) {
       if (publicPage) await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
       else await setScreenshotColorScheme(page, mode);
       if (at) await at.evaluate((e) => e.scrollIntoView({ block: 'start' }));
-      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !at, handy: device === 'phone' });
+      if (prepare) await prepare();
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !at, handy: device === 'phone', caption });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -88,13 +93,60 @@ await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
 assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup"><\/div>/, 'the widget of the protection');
 assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
-assert.doesNotMatch(protectedCode, /nl-turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
+// Lino: "mit Torwache nur Torwache-Teile" – nothing named after Turnstile or Cloudflare.
+assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
+assert.match(protectedCode, /window\.nlProtection/);
+assert.match(protectedCode, /check: await getToken\(\)/);
 const instructions = await editor.innerText();
 assert.match(instructions, /nl-check \(Sicherheitsprüfung\)/);
 assert.doesNotMatch(instructions, /turnstile|cloudflare/i);
-await images(admin, 'form-code-protected', editor.getByLabel('Code für die Website'));
+// The picture shows the lines of the widget, where Turnstile used to be.
+await images(admin, 'form-code-protected', editor.getByRole('heading', { name: 'Code für „Fußzeile“' }), false, {
+  caption: 'Hier prüfen: Mit Schutz vor automatischen Anmeldungen steht nur dessen Teil im Code (Feld nl-check mit eigenem Schlüssel), nichts von Turnstile oder Cloudflare.',
+  prepare: () => editor.getByLabel('Code für die Website').evaluate((el, m) => {
+      // Measures the text before the marker in a hidden copy of the box, then scrolls so the lines above it are in view.
+      const at = el.value.indexOf(m);
+      const cs = getComputedStyle(el);
+      const copy = document.createElement('div');
+      for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingLeft', 'paddingRight',
+        'paddingTop', 'tabSize', 'wordBreak', 'overflowWrap']) copy.style[k] = cs[k];
+      Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap', boxSizing: 'border-box',
+        width: `${el.clientWidth}px` });
+      copy.textContent = el.value.slice(0, at);
+      document.body.append(copy);
+      const height = copy.scrollHeight;
+      copy.remove();
+      el.scrollTop = Math.max(0, height - el.clientHeight + 2 * parseFloat(cs.lineHeight));
+    }, 'class="nl-submit"'),
+});
 await admin.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
+
+// The code works on the customer's website: a real browser solves the task and the entry arrives.
+{
+  // The customer's page comes from a small local server as https://www.example.test (throwaway certificate): page and
+  // program both run on this machine, so Chrome does not block the requests into the private network, and the page is
+  // a secure context like a real site (the task is solved with the browser's crypto functions).
+  const dir = mkdtempSync(join(tmpdir(), 'newsletter-rs-site-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=www.example.test'], { stdio: 'ignore' });
+  const page = `<!doctype html><html lang="de"><title>Beispielpraxis</title><body>${protectedCode}</body></html>`;
+  const server = createHttpsServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
+    (_, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const siteBrowser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
+  const site = await (await siteBrowser.newContext({ locale: 'de-DE', viewport: DESKTOP, ignoreHTTPSErrors: true })).newPage();
+  site.on('pageerror', (e) => errors.push(String(e)));
+  await site.goto(`https://www.example.test:${server.address().port}/newsletter`);
+  assert.ok(await site.evaluate(() => window.isSecureContext), 'the customer page is a secure context');
+  await site.getByLabel('E-Mail-Adresse').fill('fusszeile@example.test');
+  await site.getByRole('checkbox').check();
+  await site.getByRole('button', { name: 'Eintragen' }).click();
+  await site.getByRole('status').filter({ hasText: 'Danke! Bitte schauen Sie in Ihr Postfach.' }).waitFor({ timeout: 30000 });
+  await siteBrowser.close();
+  rmSync(dir, { recursive: true, force: true });
+  server.close();
+}
 await admin.goto(`${BASE}/verwaltung/einstellungen`);
 await card.waitFor();
 

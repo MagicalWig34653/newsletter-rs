@@ -71,7 +71,7 @@ impl Server {
             .address_ids(&json!({"email": args["email"]}), &scope)
             .await?;
         self.store.set_note(ids[0], note).await.map_err(tag_error)?;
-        self.protokoll(user, "kontakt.notiz", ("contact", ids[0]), "")
+        self.protokoll(user, "contact.note", ("contact", ids[0]), "")
             .await;
         Ok((
             if note.trim().is_empty() {

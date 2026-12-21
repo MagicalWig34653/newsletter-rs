@@ -247,7 +247,7 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
         "{list}"
     );
 
-    // An opt-in way of this tag still sends the standard mail with the fixed footer.
+    // An opt-in way of this tag sends the newsletter's confirmation with the fixed footer; the tag has no mail.
     let way = app
         .ok_post(
             &chef,
@@ -274,12 +274,15 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
         .await;
     assert_eq!(r.status(), 200);
     let mail = app
-        .mail_text(&app.mail_id(&reader, "Bitte bestätigen: Herbstkurs").await)
+        .mail_text(
+            &app.mail_id(&reader, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+                .await,
+        )
         .await
         .replace("\r\n", "\n");
-    assert!(mail.contains("„Herbstkurs“"), "{mail}");
     assert!(mail.contains("\n-- \nSie erhalten diese E-Mail"), "{mail}");
-    assert!(!link(&mail, "/vormerkung/abmelden").is_empty(), "{mail}");
+    assert!(!link(&mail, "/bestaetigen").is_empty(), "{mail}");
+    assert!(!mail.contains("/vormerkung/"), "{mail}");
 }
 
 #[tokio::test]
