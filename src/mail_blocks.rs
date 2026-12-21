@@ -1197,7 +1197,10 @@ mod tests {
                 .into(),
         }];
         let html = render_page(&blocks, &Context::new("#0054a3"));
-        assert!(html.contains("<p class=\"page-text\">Hallo Welt &amp; Co</p>"), "{html}");
+        assert!(
+            html.contains("<p class=\"page-text\">Hallo Welt &amp; Co</p>"),
+            "{html}"
+        );
         for bad in ["style=", "<table", "<script", "alert"] {
             assert!(!html.contains(bad), "{bad}: {html}");
         }
