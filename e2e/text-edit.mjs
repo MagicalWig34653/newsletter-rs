@@ -156,8 +156,8 @@ assert.equal(
   await changes.getByRole('listitem').filter({ hasText: 'Link' }).locator('span').first().evaluate((e) => getComputedStyle(e).wordBreak),
   'normal',
 );
-// The whole list with its hint about the text version in view.
-await image('text-aendern-geaendert', undefined, changes, 'end');
+// The list with its whole hint about the text version in view.
+await image('text-aendern-geaendert', undefined, editRegion.getByRole('button', { name: 'Zur Textfassung' }));
 await p.getByRole('button', { name: 'Fertig' }).click();
 
 // ---------------------------------------------------------------- The test mail shows the new text, the rest unchanged

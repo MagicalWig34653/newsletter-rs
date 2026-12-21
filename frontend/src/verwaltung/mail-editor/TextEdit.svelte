@@ -41,9 +41,13 @@
     const root = doc?.documentElement;
     if (!root || !frame) return;
     // Measured at the smallest height, so the frame also gets smaller again (e.g. from phone to desktop width).
+    // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
+    const box = frame.parentElement;
+    if (box) box.style.minHeight = `${box.offsetHeight}px`;
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
+    if (box) box.style.minHeight = '';
   }
   // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
   $effect(() => {
