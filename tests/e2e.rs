@@ -7212,6 +7212,88 @@ async fn z_rights_limits_for_granting_and_removing() {
     assert!(v.to_string().contains("wurde entfernt"), "{v}");
 }
 
+/// The three chart series are the same over HTTP and MCP, and the last subscriber point is the "Angemeldet" tile.
+#[tokio::test]
+async fn overview_series_match_http_and_mcp() {
+    let app = start().await;
+    let admin = app.verwalter(&["Verwaltung"]).await;
+    let mut mcp = app.mcp(&[]);
+    let now = chrono::Utc::now().naive_utc();
+    let days_ago = |days: i64| now - chrono::Duration::days(days);
+    let mut ids = vec![];
+    for (email, status, confirmed, left) in [
+        ("a@example.test", "subscribed", days_ago(200), None),
+        ("b@example.test", "subscribed", days_ago(20), None),
+        (
+            "c@example.test",
+            "unsubscribed",
+            days_ago(15),
+            Some(days_ago(3)),
+        ),
+        ("d@example.test", "subscribed", days_ago(1), None),
+        ("e@example.test", "pending", days_ago(1), None),
+    ] {
+        app.kontakt(email, status).await;
+        let id: u64 = sqlx::query_scalar("SELECT id FROM contacts WHERE email = ?")
+            .bind(email)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+        let confirmed = (status != "pending").then_some(confirmed);
+        sqlx::query("UPDATE contacts SET confirmed_at = ?, unsubscribed_at = ? WHERE id = ?")
+            .bind(confirmed)
+            .bind(left)
+            .bind(id)
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    let campaign = app
+        .store
+        .create_campaign("Herbst", "Text", None, chrono::Utc::now())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done', approved_at = ? WHERE id = ?")
+        .bind(days_ago(2))
+        .bind(campaign)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    for (contact, status) in [(ids[0], "sent"), (ids[1], "sent"), (ids[3], "failed")] {
+        sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(campaign)
+            .bind(contact)
+            .bind(status)
+            .bind(days_ago(2))
+            .bind(days_ago(2))
+            .execute(app.store.pool())
+            .await
+            .unwrap();
+    }
+    let (code, overview) = app.v_get(&admin, "uebersicht").await;
+    assert_eq!(code, 200, "{overview}");
+    for range in ["30d", "12m", "all"] {
+        let (code, http) = app
+            .v_get(&admin, &format!("overview/series?range={range}"))
+            .await;
+        assert_eq!(code, 200, "{http}");
+        let (error, message, data) = mcp.werkzeug("overview", json!({"range": range}));
+        assert!(!error, "{message}");
+        assert_eq!(data["series"], http, "{range}");
+        assert_eq!(data["counts"]["subscribed"], overview["angemeldet"]);
+        assert_eq!(data["counts"]["unsubscribed"], overview["abgemeldet"]);
+        assert_eq!(data["counts"]["pending"], overview["unbestaetigt"]);
+        let last = http["subscribers"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["value"], overview["angemeldet"], "{range}");
+        assert_eq!(http["sends"][0]["delivered"], 2, "{range}");
+        assert_eq!(http["sends"][0]["failed"], 1, "{range}");
+        assert!(message.contains("angemeldet"), "{message}");
+    }
+    let (error, _, _) = mcp.werkzeug("overview", json!({"range": "7d"}));
+    assert!(error);
+}
+
 #[tokio::test]
 async fn contact_filter_matches_http_and_mcp() {
     let app = start().await;

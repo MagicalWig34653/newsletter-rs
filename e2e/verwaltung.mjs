@@ -256,6 +256,7 @@ assert.equal(await setup.count(), 0);
 await p.unroute(overviewApi);
 await p.reload();
 await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000 });
+await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
 const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
@@ -1476,6 +1477,8 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
+  // The warnings are one line on top; the list opens with "Ansehen".
+  await warnung.getByRole('button', { name: 'Ansehen' }).click();
   await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
   await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
   await h1(p, 'Mailserver');

@@ -175,6 +175,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "tags"
         | "groups"
         | "contacts"
+        | "overview"
         | "contact"
         | "people"
         | "person"
@@ -267,9 +268,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
         | "draft_versions" | "template_list" => Some("versand.lesen"),
-        "contacts" | "contact" | "tags" | "groups" | "interessenten" | "optin_ways" => {
-            Some("kontakte.lesen")
-        }
+        "contacts" | "contact" | "overview" | "tags" | "groups" | "interessenten"
+        | "optin_ways" => Some("kontakte.lesen"),
         "newsletter_link_check" | "newsletter_settings" | "signup_protection" => {
             Some("einstellungen.lesen")
         }
@@ -343,6 +343,7 @@ mod groups;
 mod mail_servers;
 mod media;
 mod newsletter_groups;
+mod overview;
 mod people;
 mod signup_mails;
 mod signup_protection;
@@ -786,6 +787,7 @@ impl Server {
             "tags" => s.tags_liste(&z).await,
             "tag_setzen" => s.tag_setzen(args, &z, user).await,
             "contacts" => s.contacts(args, &u, &tool_scope(&z, "check_draft")).await,
+            "overview" => s.overview(args, &u, &z).await,
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
@@ -1883,6 +1885,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(overview::tool());
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(audit::tool());
