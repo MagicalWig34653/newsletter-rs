@@ -3053,8 +3053,13 @@ async fn vorschau_seite(State(a): St, h: HeaderMap, Path(token): Path<String>) -
 
 /// Preview of a reader page (card 336C5489): the reader app itself, so it runs under the normal policy of the
 /// program's pages (its own scripts, no inline styles).
+/// Policy of the reader pages, except that the admin may show the preview in a frame next to the editor.
+const PAGE_PREVIEW_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+                                connect-src 'self'; frame-src 'self'; manifest-src 'self'; form-action 'self'; \
+                                base-uri 'none'; frame-ancestors 'self'";
+
 async fn page_preview_document(State(a): St, h: HeaderMap, Path(token): Path<String>) -> Response {
-    stored_preview(&a, &h, &token, None).await
+    stored_preview(&a, &h, &token, Some(PAGE_PREVIEW_CSP)).await
 }
 
 async fn stored_preview(

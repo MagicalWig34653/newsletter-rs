@@ -14,7 +14,6 @@
   import LoadError from '../Ladefehler.svelte';
   import Loading from '../Laden.svelte';
   import Alert from '../Meldung.svelte';
-  import Columns from '../Spalten.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
   import MailEditor from '../mail-editor/MailEditor.svelte';
@@ -79,6 +78,16 @@
     else loadError = r.error ?? 'Die Mail konnte nicht geladen werden.';
   }
   onMount(load);
+
+  // From 1280 px the preview stands next to the editor; below, the editor's own "Vorschau" switch shows it (once).
+  let wide = $state(false);
+  onMount(() => {
+    const mq = window.matchMedia('(min-width: 1280px)');
+    wide = mq.matches;
+    const on = (e: MediaQueryListEvent) => (wide = e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  });
 
   /** Sends an action; on success the answer is the new state. */
   async function act(path: string, payload?: unknown): Promise<MailDetail | null> {
@@ -209,8 +218,15 @@
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
 
-  <Columns linksTitel="Bearbeiten">
-    {#snippet links()}
+  {#snippet editorPreview()}
+    {#if isPage}
+      <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} />
+    {:else}
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
+    {/if}
+  {/snippet}
+  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
+    <div class="flex min-w-0 flex-col gap-6">
       {#if mail!.kind === 'welcome'}
         <section class="flex flex-col gap-1.5 rounded-xl border p-5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -244,13 +260,6 @@
           <Input id="signup-subject" bind:value={subject} maxlength={200} aria-invalid={fieldErrors.subject ? 'true' : undefined} aria-describedby={fieldErrors.subject ? 'signup-subject-fehler' : undefined} />
         </Field>
         {#key version}
-          {#snippet editorPreview()}
-            {#if isPage}
-              <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} />
-            {:else}
-              <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
-            {/if}
-          {/snippet}
           <MailEditor bind:blocks bind:html bind:text bind:textManual preview={editorPreview} {footerNote} allowHtml={!isPage} htmlError={fieldErrors.html ?? null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
@@ -302,22 +311,11 @@
           <div><Button type="button" variant="ghost" class="px-0 underline underline-offset-2" disabled={busy} onclick={() => (resetOpen = true)}>Zurück auf Standard</Button></div>
         {/if}
       </section>
-    {/snippet}
-    {#snippet rechts()}
-      {#if isPage}
-        <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} />
-      {:else}
-        <Preview
-          pfad="signup-mails/{mailKey}/preview"
-          betreff={subject}
-          {text}
-          {html}
-          ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung."
-          fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand."
-        />
-      {/if}
-    {/snippet}
-  </Columns>
+    </div>
+    {#if wide}
+      <div class="min-w-0 xl:sticky xl:top-[76px] xl:max-h-[calc(100vh-92px)] xl:overflow-y-auto">{@render editorPreview()}</div>
+    {/if}
+  </div>
 
   <Dialog.Root bind:open={resetOpen}>
     <Dialog.Content>

@@ -142,6 +142,27 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
     let url = v["url"].as_str().unwrap();
     assert!(url.starts_with("/verwaltung/page-preview/"), "{v}");
     assert_eq!(app.get(url).await.status(), 401, "preview without session");
+    // The admin shows it in a frame next to the editor: the page may be framed by its own site only.
+    let r = app
+        .http
+        .get(format!("{}{url}", app.base))
+        .header("cookie", format!("nl_verwaltung={}", chef.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let csp = r.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(csp.contains("frame-ancestors 'self'"), "{csp}");
+    assert!(!csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(
+        csp.contains("script-src 'self'") && !csp.contains("unsafe-inline"),
+        "{csp}"
+    );
+    let doc = r.text().await.unwrap();
+    assert!(doc.contains("newsletter-page-preview"), "{doc}");
     let (status, v) = app
         .v_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
         .await;
