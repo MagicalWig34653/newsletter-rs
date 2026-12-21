@@ -634,9 +634,9 @@ async fn mail_tags(
     const OF_MAIL: &str = "SELECT COALESCE(m.new_tag_id, s.tag_id) FROM campaign_tags s \
          JOIN campaigns k ON k.id = s.campaign_id LEFT JOIN moved_tags m ON m.old_tag_id = s.tag_id \
          JOIN mandanten km ON km.id = k.mandant_id JOIN mandanten am ON am.id = ? \
-         WHERE k.id = ? AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
+         WHERE k.id = ? AND s.bucket <> 'none' AND COALESCE(km.link_group, km.id) = COALESCE(am.link_group, am.id) \
          UNION SELECT s.tag_id FROM campaign_tags s JOIN campaigns k ON k.id = s.campaign_id \
-         WHERE k.id = ? AND k.mandant_id = ?";
+         WHERE k.id = ? AND s.bucket <> 'none' AND k.mandant_id = ?";
     // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): the person's own entries and tags for this mail only
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.tag_id, COALESCE(t.name, e.tag_name) AS name FROM tag_anmeldungen e \

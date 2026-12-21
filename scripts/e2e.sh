@@ -276,7 +276,8 @@ if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID
 neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_REMOVE:-browser_remove}"
 app_start "$ROOT/target/debug/newsletter" "$TMP/remove.log"
 REMOVE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$REMOVE_LINK node "$ROOT/e2e/newsletter-remove.mjs" ||
+BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$REMOVE_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_REMOVE:-browser_remove} \
+  node "$ROOT/e2e/newsletter-remove.mjs" ||
   { cat "$TMP/remove.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_REMOVE:-}" ]]; then echo "E2E (deactivate and delete only) grün."; exit 0; fi

@@ -66,7 +66,10 @@ async fn selected(st: &Store, s: &Sitzung, b: &Body) -> Result<Vec<u64>, Respons
             .await
             .map_err(|e| store_fehler("Empfänger lesen", e));
     };
-    let (wo, pattern) = filter_sql(filter, s.mandant, &scope)?;
+    let filter = filter
+        .with_campaign(st, &s.zugriff.umfang("versand.lesen"))
+        .await?;
+    let (wo, pattern) = filter_sql(&filter, s.mandant, &scope)?;
     let q = format!("SELECT c.id FROM contacts c WHERE {wo}");
     let mut query = sqlx::query_scalar::<_, u64>(sqlx::AssertSqlSafe(q));
     if let Some(p) = pattern {

@@ -1995,7 +1995,10 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
   übernommen, die in `media` fehlen (auch solche, die ein altes Abbild nach einem Rückweg angelegt hat). Löschen
   entfernt beide Zeilen. Grenze: Was im neuen Stand hochgeladen wird, kennt ein altes Abbild nicht.
-- **Kein Speicher-Trait,** nur die Spalte `storage`: S3 kommt später, die Links hängen nicht vom Speicherort ab.
+- **Kein Speicher-Trait, nur die Spalte `storage`: Rückfrage an Lino (21.12.).** Die Karte nennt eine Speicherschicht
+  mit zwei Umsetzungen; die Session hatte sie ohne Freigabe weggelassen. Vorschlag: erst mit S3 bauen (ohne Bucket ist
+  die zweite Umsetzung nicht benutzbar; sie berührt Ausliefern, Ersetzen, Löschen, Übergabe an einen anderen Kunden und
+  die Kundenlöschung). Die Links hängen schon jetzt nicht vom Speicherort ab. Gilt, bis Lino anders entscheidet.
 - **Website-Seite (PHP-Bibliothek): Links behalten `?action=photo`,** damit ältere Kopien der Bibliothek Bilder weiter
   zeigen. `action=media` kann die neue Bibliothek zusätzlich.
 - **Ersetzen und Zurückholen verwerfen die Test-Mail** der Entwürfe mit diesem Bild: Freigegeben wird nur, was man
@@ -2181,6 +2184,40 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
   Satz „Zur Begrüßung haben wir Ihnen eine E-Mail geschickt“ wäre dann falsch. Wer ihn will, schreibt ihn in die Seite.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
   Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0052, Speichern, Test) kommen mit #189.
+## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
+
+- **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
+  Vorschau („Geht an N“, „Nicht dabei“), Empfängerliste (`campaign=<Nr>`), Assistent (`check_draft`, `contacts`) und
+  Freigabe (`recipient_condition`) bauen darauf auf. Die Zahl im Entwurf ist die Zahl der Sendungen, kein zweiter Weg.
+- **Gründe für „Nicht dabei“** (je Person genau einer, in dieser Reihenfolge): dauerhaft unzustellbar, abgemeldet
+  (Person oder dieser Newsletter), Anmeldung unbestätigt, sonst „Newsletter nicht abonniert“ (mit Tags: „Tag nur von
+  Hand gesetzt“). Bei Tags zählen nur Personen mit den Tags; ohne Tag alle Personen des Kunden. **Grund:** ein
+  Grund je Person, damit die Zahlen zusammen die Menge der Nicht-Dabei ergeben.
+- **Liste:** Filter `campaign` und `campaign_part=included|excluded` gelten in Liste, CSV, Sammelaktionen und
+  Assistent. Ein schon freigegebener Versand zeigt, wer eine Mail bekam (Sendungen), nicht die heutige Auswahl.
+  Wer Entwürfe, aber keine Empfänger lesen darf, sieht Zahl und Gründe, aber keinen Link und keine Liste.
+- **„Liste ansehen“ speichert zuerst** (`autosave.flush`), damit die Liste zur Auswahl auf dem Bildschirm passt.
+- **`check_draft`** nennt zusätzlich Zahl, Gründe und eine Stichprobe von fünf Adressen (nur mit Leserecht für
+  Empfänger); die Spam-Einschätzung bleibt unverändert im selben Ergebnis.
+
+## 2026-12-21 – Drei Fächer für die Tags im Entwurf (Karte 120147AB)
+
+- **Fächer wie auf „Empfänger“:** „Muss alle haben“ (`all`), „Muss mindestens einen haben“ (`any`), „Darf keinen
+  haben“ (`none`). `campaign_tags.bucket` (Migration 0054) hält das Fach; oder wird „mindestens einer“, und wird
+  „alle“, ohne Bedeutungsänderung. **Grund:** Konzept 8, Frage 2; die Regel steht einmal in `versand::audience_condition`.
+- **Alte Speicherung bleibt gültig:** Ein Tag im Fach „mindestens einer“ steht weiter nur in `campaigns.tag_id`, mehrere
+  oder andere Fächer in `campaign_tags` mit `tag_id = 0`. Der Fingerabdruck der Entwurfs (`fingerprint`) schreibt Wahlen,
+  die die alten Spalten ausdrücken konnten, wie bisher; schon getestete Entwürfe bleiben getestet. **Rückweg:** Ein
+  älteres Abbild liest „keiner davon“ als „oder“; Entwürfe mit diesem Fach vor einem Rückschritt prüfen.
+- **Nur „keiner davon“:** alle Abonnenten, außer wer einen dieser Tags trägt. Wer ihn trägt, gehört nicht zur Auswahl
+  und taucht deshalb auch nicht unter „Nicht dabei“ auf.
+- **Schnittstellen:** `tags_all`, `tags_any`, `tags_none` (Verwaltung und Assistent); `tags` mit `tag_match` gilt weiter
+  und wird „mindestens einer“ oder „alle“. Beides zusammen wird abgewiesen. Die Sätze („mit dem Tag …, ohne den Tag …“)
+  kommen vom Server (`audience_sentence`, `tags_label`), die Oberfläche baut keine eigenen.
+- **„Austragen“** nimmt nur Tags aus den ersten beiden Fächern (`campaign_tags.bucket <> 'none'`); wer einen
+  ausgeschlossenen Tag trägt, bekommt die Mail nicht und hat dort nichts zum Austragen.
+- **Auswahl im Entwurf:** Haken je Tag wie bisher; ein ausgewählter Tag hat darunter ein Auswahlfeld mit dem Fach
+  (Start: „Muss mindestens einen haben“). Ein Tag steht in genau einem Fach.
 
 ## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
 
@@ -2195,6 +2232,18 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Fehlversuche** laufen unter dem Handelnden „Nicht angemeldet“ (`actor = visitor`), mit der Person als Objekt, nicht
   als Handelnde: sie hat sich nicht angemeldet.
 - **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
+
+## 2026-12-21 – Nachtrag aus der Abnahme: Newsletter stilllegen/löschen (Karte 2599BBF6)
+
+- **Entscheidung:** Auf der Seite, in ihren Meldungen und in den Titeln der Werkzeuge zum Anlegen, Umbenennen,
+  Stilllegen und Löschen steht nur noch „Newsletter“. Die Namen `customer_*`, `/customers/…` und die Tabelle
+  `mandanten` bleiben (Umbenennung der Namen im Code gehört zur Karte der Umbenennung). Beim schon stillgelegten
+  Newsletter entfällt „Stilllegen“ im Löschfenster. „Endgültig löschen“ bleibt gesperrt, solange Mails unterwegs sind
+  (Browser-Test mit einer Auslieferung im Zustand „sending“). Das Konzept `docs/konzept/customers-users.md` liegt
+  jetzt auf `main`, die PDF nur an der Karte (8,5 MB). „Von allen Geräten abmelden“ bleibt bei Personen „noch nicht
+  eingerichtet“ sichtbar (Nit der Abnahme, nicht umgesetzt): Die Meldung danach ist harmlos, ein Ausblenden hätte
+  den Ablauf in `e2e/assign.mjs` und die Regeln je Zustand der Person berührt.
+- **Grund:** Abnahme f-d6236b55 (Befunde 1–4, 7).
 
 ## 2026-12-21 – Verlauf am Objekt, Tabelle, Aufbewahrung (Karte 2B753129)
 

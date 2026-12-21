@@ -17,6 +17,8 @@ mod access;
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
 mod assign;
+#[path = "e2e_teile/audience_preview.rs"]
+mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
 #[path = "e2e_teile/customer_domains.rs"]
@@ -39,6 +41,8 @@ mod people;
 mod reader_pages;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
+#[path = "e2e_teile/tag_buckets.rs"]
+mod tag_buckets;
 
 /// Beendet den eigenen Kindprozess, auch wenn ein Test vorher abbricht.
 struct Proc(Child);

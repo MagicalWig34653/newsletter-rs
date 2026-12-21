@@ -19,7 +19,7 @@
   let laeuft = $state(false);
   let aktionFehler = $state<string | null>(null);
 
-  // Ein Dialog für „Neuer Kunde“ (kunde = null) und „Umbenennen“.
+  // Ein Dialog für „Neuer Newsletter“ (kunde = null) und „Umbenennen“.
   let offen = $state(false);
   let kunde = $state<Kunde | null>(null);
   let name = $state('');
@@ -97,15 +97,15 @@
     offen = false;
     meldung = kunde
       ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt. Als Nächstes zu diesem Kunden wechseln und unter „Mailserver“ den Postausgang eintragen.`;
+      : `${neu} ist angelegt. Als Nächstes zu diesem Newsletter wechseln und unter „Mailserver“ den Postausgang eintragen.`;
     // Der Umschalter in der Leiste zeigt den neuen Stand.
     await Promise.all([laden(), sitzungLaden()]);
   }
 </script>
 
-<Kopf titel="Kunden" text="Jeder Kunde hat eigene Empfänger, Newsletter, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.">
+<Kopf titel="Newsletter" text="Jeder Newsletter hat eigene Empfänger, Entwürfe, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.">
   {#snippet aktionen()}
-    <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Kunde</Button>
+    <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Newsletter</Button>
   {/snippet}
 </Kopf>
 
@@ -154,7 +154,7 @@
   <Dialog.Content class="sm:max-w-md">
     <form class="grid gap-4" onsubmit={speichern} novalidate>
       <Dialog.Header>
-        <Dialog.Title>{kunde ? 'Kunde umbenennen' : 'Neuer Kunde'}</Dialog.Title>
+        <Dialog.Title>{kunde ? 'Newsletter umbenennen' : 'Neuer Newsletter'}</Dialog.Title>
         <Dialog.Description>
           {kunde
             ? 'Die Adresse der Anmeldeseite bleibt gleich, damit Links in verschickten Mails weiter gelten.'
