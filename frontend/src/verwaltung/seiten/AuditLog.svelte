@@ -248,7 +248,7 @@
                       {e.object.type === 'contact' ? 'Empfänger' : e.object.label}
                     {/if}
                   {/if}
-                  {#if (!e.object || e.object.deleted || e.object.type === 'contact') && e.details}<span class="block text-muted-foreground">{e.details}</span>{/if}
+                  {#if (!e.object || e.object.deleted || e.object.type === 'contact' || e.area === 'Anmeldungen') && e.details}<span class="block text-muted-foreground">{e.details}</span>{/if}
                   <time class="block text-xs tabular-nums text-muted-foreground sm:hidden" datetime={e.at}>{uhrzeit(new Date(e.at))} Uhr</time>
                 </p>
                 <button

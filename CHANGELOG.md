@@ -19,6 +19,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Menüpunkt „Medien“: Bilder hochladen, festen Link kopieren, Beschreibung eintragen, ersetzen (mit Rückweg für
   30 Tage) und löschen. Wer nicht alle Newsletter bearbeiten darf, in denen ein Bild steckt, kann es nur ansehen
   und die Beschreibung ändern. Auch über den Assistenten.
+- „Medien“ zeigt Abrufe je Bild: gesamt, je Tag der letzten 30 Tage und zuletzt abgerufen, ohne Bezug zu einer Person.
+  Ein Abruf ist kein Öffnen. Auch über den Assistenten (`media_list`, `media_get`).
 
 ### Geändert
 - Cloudflare Turnstile: Site Key und Secret Key gehören zum Formular und stehen im Formular-Dialog untereinander,
@@ -53,8 +55,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `reset_access`. Geht die E-Mail nicht raus, sagt die Seite das jetzt, statt Erfolg zu melden.
 
 ### Geändert
+- Auswahlleiste bei Entwürfen und Empfängern: Sie sitzt jetzt am unteren Rand unter der Liste und schiebt beim ersten
+  Haken keine Zeile mehr weg; am Handy ist sie nur noch etwa halb so hoch. Nach dem Löschen springt der Tastaturfokus
+  auf die Meldung, und ein Hinweis zu einer früheren Aktion verschwindet, sobald man weiterarbeitet.
 - Statt „Einladung offen“ steht bei Personen, die noch keinen Zugang eingerichtet haben, „noch nicht eingerichtet“.
   Neue Datenbank-Spalte `setup_links.replaces_access`; ein älteres Abbild ignoriert sie.
+- „Gruppen und Rechte“: Der Knopf heißt „Ändern“ (das Fenster ändert Name und Beschreibung), der Fenstertitel
+  „Gruppe ändern“.
 
 ## [0.16.0] – 2026-12-20
 
@@ -63,6 +70,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   leitet weiter): wer wann was getan hat, in Worten, mit Verweis zum Objekt, nach Tagen gruppiert. Filtern nach
   Person, Bereich, Aktion, Zeitraum und Objekt, ältere Einträge über „Mehr laden“. Auch über den Assistenten
   (`audit_log`). Empfänger-Adressen erscheinen dort nicht.
+- Das Protokoll zeigt auch Anmeldungen: wer sich wann von welchem Gerät angemeldet oder abgemeldet hat, abgemeldete
+  Geräte und fehlgeschlagene Versuche (mit Weg, nie mit der Adresse des Besuchers). Unbekannte Adressen hinterlassen
+  keine Spur. Filter „Anmeldungen“ unter „Bereich“.
 
 - Die Seitenleiste lässt sich am Laptop auf Symbole einklappen (Knopf oben links oder ⌘B bzw. Strg+B). Die Namen
   erscheinen beim Zeigen und mit der Tastatur, der Zustand bleibt gemerkt. Am Handy bleibt das Menü wie bisher.
@@ -99,6 +109,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf „Empfänger“ lassen sich Tags in drei Fächern kombinieren und mit Status, Gruppe, Herkunft, Zeitraum und
   Zustellbarkeit eingrenzen. Die Vorschau zeigt die Regel und die Trefferzahl. Der Link behält die Auswahl.
   Der Assistent nutzt dieselben Filter über `contacts`.
+- Empfängerfilter: Der Chip in der Leiste liest sich als Satz, „keine Treffer“ nennt, welche Einschränkung alle ausschließt,
+  „Unzustellbar“ wählt man nur noch unter „Status“, und der Fokus bleibt im gewählten Fach.
 - Mailchimp-Import: übernimmt die Spalte `TAGS` (fehlende Tags werden angelegt) und ergänzt bei erneutem Import
   fehlende Nachweise. Der Probelauf zeigt Tags mit Personenzahl, übernommene Angaben und nicht übernommene Spalten.
   Auch über den Assistenten.

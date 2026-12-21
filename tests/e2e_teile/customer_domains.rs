@@ -963,6 +963,15 @@ async fn cd_way_a_page_serves_photos_of_its_customer() {
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["content-type"], "image/jpeg");
     assert_eq!(r.bytes().await.unwrap().to_vec(), jpeg);
+    // The page of the website counts as a fetch of the medium.
+    let fetched: i64 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(SUM(f.fetches), 0) AS SIGNED) FROM media_fetches f JOIN media m ON m.id = f.media_id WHERE m.token = ?",
+    )
+    .bind(&token)
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(fetched, 1);
     for id in ["C".repeat(43), "kurz".to_string()] {
         let r = app
             .http

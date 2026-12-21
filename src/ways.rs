@@ -417,16 +417,17 @@ fn form_fields(widget: &str, consent_text: &str) -> String {
 /// Turnstile runs only once someone uses the form (focus), and `api.js` is loaded once per page however many forms
 /// the page has: the loader is shared through `window.nlTurnstile`. Explicit rendering keeps Cloudflare's script
 /// from starting a widget for every form while the page loads.
-const TURNSTILE_LOADER: &str = r#"  const loadTurnstile = () => (window.nlTurnstile ??= new Promise((resolve, reject) => {
+const LOADER_TEMPLATE: &str = r#"  const loadTurnstile = () => (window.nlTurnstile ??= new Promise((resolve, reject) => {
     let tries = 0;
     const done = () => {
       if (window.turnstile) return resolve(window.turnstile);
       if (++tries > 200) { window.nlTurnstile = null; return reject(new Error("turnstile")); }
       setTimeout(done, 50);
     };
-    if (window.turnstile || document.querySelector('script[src*="turnstile/v0/api.js"]')) return done();
+    if (window.turnstile || [...document.scripts].some((s) => s.src.startsWith(__SRC_BASE__))) return done();
     const script = document.createElement("script");
-    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.src = __SRC__;
+    if (__API_BASE__) script.dataset.apiBase = __API_BASE__;
     script.async = true;
     script.onload = done;
     script.onerror = () => { window.nlTurnstile = null; reject(new Error("turnstile")); };
@@ -440,6 +441,7 @@ const TURNSTILE_LOADER: &str = r#"  const loadTurnstile = () => (window.nlTurnst
     ts,
     id: ts.render(box, {
       sitekey: box.dataset.sitekey,
+      action: box.dataset.action,
       appearance: "interaction-only",
       callback: (value) => { token = value; waiting?.(); },
       "expired-callback": () => { token = ""; },
@@ -458,21 +460,72 @@ const TURNSTILE_LOADER: &str = r#"  const loadTurnstile = () => (window.nlTurnst
   };
 "#;
 
-pub fn snippet(public_url: &str, way: &Way) -> String {
-    let widget = match (&way.turnstile, &way.turnstile_site_key) {
-        (true, Some(key)) => Some(format!(
-            "\n  <div class=\"nl-turnstile\" data-sitekey=\"{}\"></div>",
-            html_escape(key)
-        )),
-        _ => None,
-    };
-    match way.integration {
-        Integration::Domain => domain_snippet(public_url, way, widget.as_deref()),
-        Integration::Php => php_snippet(public_url, way, widget.as_deref()),
+/// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation
+/// (it speaks the same `turnstile` interface).
+struct CheckScript {
+    src: String,
+    api_base: Option<String>,
+}
+
+fn js_string(value: &str) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_default()
+        .replace('<', "\\u003c")
+}
+
+impl CheckScript {
+    /// The loader code of a form; every form of a page shares one script through `window.nlTurnstile`.
+    fn loader(&self) -> String {
+        let base = self.src.split('?').next().unwrap_or_default();
+        LOADER_TEMPLATE
+            .replace("__SRC_BASE__", &js_string(base))
+            .replace("__SRC__", &js_string(&self.src))
+            .replace(
+                "__API_BASE__",
+                &self.api_base.as_deref().map_or("null".into(), js_string),
+            )
     }
 }
 
-fn domain_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
+/// `protection`: sitekey of the signup protection for forms; it replaces Cloudflare Turnstile in the embed code.
+pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String {
+    let base = public_url.trim_end_matches('/');
+    let widget = |key: &str, action: Option<&str>| {
+        let action = action.map_or(String::new(), |a| format!(" data-action=\"{a}\""));
+        format!(
+            "\n  <div class=\"nl-turnstile\" data-sitekey=\"{}\"{action}></div>",
+            html_escape(key)
+        )
+    };
+    let (widget, check) = match (protection, way.turnstile, way.turnstile_site_key.as_deref()) {
+        (Some(key), _, _) => (
+            Some(widget(key, Some(crate::signup_guard::ACTION))),
+            Some(CheckScript {
+                src: format!("{base}{}?render=explicit", crate::signup_guard::SCRIPT_PATH),
+                api_base: Some(format!("{base}{}", crate::signup_guard::API_PATH)),
+            }),
+        ),
+        (None, true, Some(key)) => (
+            Some(widget(key, None)),
+            Some(CheckScript {
+                src: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit".into(),
+                api_base: None,
+            }),
+        ),
+        _ => (None, None),
+    };
+    match way.integration {
+        Integration::Domain => domain_snippet(public_url, way, widget.as_deref(), check.as_ref()),
+        Integration::Php => php_snippet(public_url, way, widget.as_deref(), check.as_ref()),
+    }
+}
+
+fn domain_snippet(
+    public_url: &str,
+    way: &Way,
+    widget: Option<&str>,
+    check: Option<&CheckScript>,
+) -> String {
     let action = format!(
         "{}/api/ways/{}",
         public_url.trim_end_matches('/'),
@@ -481,13 +534,13 @@ fn domain_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
     let fields = form_fields(widget.unwrap_or_default(), consent_text(way));
-    let (loader, token, reset) = match widget {
-        Some(_) => (
-            TURNSTILE_LOADER,
+    let (loader, token, reset) = match check {
+        Some(check) => (
+            check.loader(),
             "await getToken()",
             "await resetToken().catch(() => {});",
         ),
-        None => ("", "\"\"", ""),
+        None => (String::new(), "\"\"", ""),
     };
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
@@ -535,7 +588,12 @@ fn domain_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
     )
 }
 
-fn php_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
+fn php_snippet(
+    public_url: &str,
+    way: &Way,
+    widget: Option<&str>,
+    check: Option<&CheckScript>,
+) -> String {
     let base_url = public_url.replace('\\', "\\\\").replace('\'', "\\'");
     let form_id = &way.public_id;
     let fields = form_fields(
@@ -544,9 +602,10 @@ fn php_snippet(public_url: &str, way: &Way, widget: Option<&str>) -> String {
     );
     let consent = consent_text(way);
     // The form posts as usual; with Turnstile a short script waits for the answer before it sends.
-    let script = match widget {
-        Some(_) => format!(
-            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{TURNSTILE_LOADER}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>"
+    let script = match check {
+        Some(check) => format!(
+            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>",
+            check.loader()
         ),
         None => String::new(),
     };
@@ -600,4 +659,61 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 </body>
 </html>"#
     )
+}
+
+#[cfg(test)]
+mod protection_tests {
+    use super::*;
+
+    fn way(integration: Integration, turnstile: bool) -> Way {
+        Way {
+            id: 1,
+            public_id: "abcdefghijklmnopqrstuv".into(),
+            name: "Website".into(),
+            tag_id: Some(1),
+            tag_name: Some("Info".into()),
+            turnstile,
+            turnstile_site_key: turnstile.then(|| "cf-key".into()),
+            turnstile_secret_enc: None,
+            turnstile_secret_set: turnstile,
+            confirmation_mail: true,
+            integration,
+            published: true,
+            test_email: None,
+            tested: true,
+            link_host: None,
+            link_page: None,
+        }
+    }
+
+    #[test]
+    fn the_signup_protection_replaces_turnstile_in_the_embed_code() {
+        let url = "https://news.example.test";
+        let protected = snippet(url, &way(Integration::Domain, true), Some("c1-forms"));
+        assert!(
+            protected.contains("data-sitekey=\"c1-forms\""),
+            "{protected}"
+        );
+        // one shared loader per page brings the script of the protection, not a script tag of its own
+        assert!(
+            protected.contains("\"https://news.example.test/protection/api.js?render=explicit\"")
+        );
+        assert!(protected.contains("\"https://news.example.test/protection/v1/\""));
+        assert!(protected.contains("data-action=\"signup\""), "{protected}");
+        assert!(
+            !protected.contains("challenges.cloudflare.com"),
+            "{protected}"
+        );
+        // without the protection Turnstile stays as configured
+        let plain = snippet(url, &way(Integration::Domain, true), None);
+        assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
+        // the PHP page runs in the reader's browser too; the website's server only hands the answer on
+        let php = snippet(url, &way(Integration::Php, true), Some("c1-forms"));
+        assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
+        assert!(
+            php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
+            "{php}"
+        );
+        assert!(php.contains("$field('cf-turnstile-response')"), "{php}");
+    }
 }

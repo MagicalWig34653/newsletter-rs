@@ -239,10 +239,16 @@ impl Server {
     pub(super) async fn media_list(&self) -> Ergebnis {
         let list = self.store.media().await.map_err(|e| e.to_string())?;
         let used = self.store.media_bytes().await.map_err(|e| e.to_string())?;
+        let fetches = self
+            .store
+            .media_fetch_totals()
+            .await
+            .map_err(|e| e.to_string())?;
         let mut data = vec![];
         for m in &list {
             let mut v = self.medium_data(m).await?;
             v.as_object_mut().map(|o| o.remove("html"));
+            v["fetches_total"] = json!(fetches.get(&m.id).copied().unwrap_or(0));
             data.push(v);
         }
         let mut lines: Vec<String> = data.iter().map(line).collect();
@@ -267,7 +273,17 @@ impl Server {
         };
         data["used_in"] = json!(uses.used_in);
         data["hidden"] = json!(uses.hidden);
-        Ok((format!("{} {used}", line(&data)), data))
+        let fetches = self
+            .store
+            .media_fetches(m.id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let fetched = match (fetches.total, fetches.last_at) {
+            (0, _) | (_, None) => "Noch nie abgerufen.".to_string(),
+            (n, Some(at)) => format!("{n} Abrufe, zuletzt {}.", at.format("%d.%m.%Y")),
+        };
+        data["fetches"] = fetches.json();
+        Ok((format!("{} {used} {fetched}", line(&data)), data))
     }
 
     fn id_of(a: &Value) -> Result<u64, String> {

@@ -18,7 +18,7 @@ export type Medium = {
   previous: { bytes: number; width: number; height: number; replaced_at: string; expires_at: string } | null;
 };
 
-export type ListedMedium = Medium & { uses: number };
+export type ListedMedium = Medium & { uses: number; fetches_total: number };
 
 export type MediumDetail = Medium & {
   used_in: MediaUse[];
@@ -28,7 +28,11 @@ export type MediumDetail = Medium & {
   can_edit: boolean;
   /** Part of a newsletter the person may not edit: the file stays as it is for them. */
   locked: boolean;
+  fetches: Fetches;
 };
+
+/** Fetches of a link: all in all and the last 30 days, oldest first. Nothing says who fetched. */
+export type Fetches = { total: number; last_at: string | null; per_day: { day: string; count: number }[] };
 
 export const MAX_UPLOAD = 15 * 1024 * 1024;
 export const MAX_DESCRIPTION = 300;

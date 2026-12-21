@@ -1965,6 +1965,31 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Der Verlauf nennt Kunde und Inhalt** und zeigt vier Einträge, auf Knopfdruck alle (höchstens 200).
 
 
+## 2026-12-20 – Entwurfs-Ansicht: ein Entwurf speichert von selbst (Karte 75584588)
+
+- **Ein Entwurf speichert von selbst,** eine Sekunde nach der letzten Eingabe, eine Anfrage nach der anderen. Der Kopf
+  sagt „Gespeichert vor 2 Minuten von Anna“ bzw. „Nicht gespeichert“; schlägt es fehl, wird alle zehn Sekunden erneut
+  versucht, und Test-Mail und Freigabe bleiben gesperrt, bis gespeichert ist. Grund: Wer eine Änderung nicht gespeichert
+  hat, gibt sonst eine andere Fassung frei, als er sieht.
+- **„Entwurf anlegen“ bleibt ein Klick** (sonst entstehen halbe Entwürfe aus jedem Antippen). **Ein angehaltener Versand**
+  behält „Speichern“: jede gespeicherte Fassung sperrt die Freigabe bis zur nächsten Test-Mail, das soll eine
+  Entscheidung bleiben.
+- **Veraltetes Speichern wird abgelehnt (409):** Jeder Speichervorgang nennt die Fassung, auf der er beruht (`base`,
+  der Fingerabdruck des Entwurfs). Hat inzwischen jemand anders oder der Assistent geändert, steht da, wer, und die Person
+  wählt „Neu laden“ oder „Meine Fassung speichern“. Es wird nie still überschrieben.
+- **Wer zuletzt gespeichert hat,** steht am Entwurf (`edited_at`, `edited_by`). Das Protokoll fasst die Änderungen
+  einer Person am selben Entwurf innerhalb von 30 Minuten zu einem Eintrag zusammen, sonst stünde dort jeder
+  Tastendruck.
+- **Die Empfänger gehen nur mit, wenn sie geändert wurden:** Ein gelöschter Tag im Entwurf darf das Speichern des Textes
+  nicht blockieren.
+- **Test-Mail-Schutz gegen Doppelklick** gilt je Fassung (Fingerabdruck), nicht je Entwurf: Dieselbe Fassung zweimal
+  innerhalb von drei Sekunden schickt eine Mail, eine geänderte Fassung sofort wieder.
+- **Aufbau:** Inhalt | Vorschau | Versand (Empfänger, Absender, Spam-Einschätzung, darunter immer sichtbar Test-Mail,
+  Code und Freigabe) bei mindestens 1280 px. Darunter steht „Versand“ oben, dann der Umschalter Inhalt/Vorschau; ein
+  Tipp darauf bringt die gewählte Ansicht nach oben. Vollbild gibt es nur ab 1280 px; auf dem Handy ersetzt es der
+  Reiter „Vorschau“. **Der Schrittbalken steht in der Spalte „Versand“,** wie auf der Karte beschrieben, nicht im Kopf
+  wie auf dem Konzeptbild: Der Kartentext gilt.
+
 ## 2026-12-20 – Medien ersetzen die Foto-Ablage (Karte C239C2E6)
 
 - **Tabelle `media`, `fotos` bleibt stehen.** Die Migration fügt nur hinzu; beim Start und stündlich werden Fotos
@@ -2023,6 +2048,24 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Entscheidung:** Die Anmeldung am Abruf-Postfach wird ein Schritt in „Verbindung testen“ (Karte 535C313E); nur die
   Probe, die eine Mail schickt, bekommt einen eigenen Knopf. **Grund:** kein zweiter Prüfknopf für dieselbe Anmeldung.
 
+## 2026-12-20 – Schutz vor automatischen Anmeldungen mit dem Torwache-Kern (Karte C613767C)
+
+- **Entscheidung:** Der Schutz ist ein Modul aus dem Kern von Torwache (Crate `verification`, fester Git-Stand), kein
+  eigener Dienst. Je Kunde unter „Einstellungen“ einschaltbar, dann je Eingangsweg: Anmeldeseite unter der
+  Systemadresse, Anmeldeseite unter der eigenen Domain, Formulare auf der Website. Jeder Weg eines Kunden ist eine
+  Einbindung des Kerns (`c<id>-<weg>`); dieselben Schalter und Zahlen per MCP (`signup_protection`,
+  `signup_protection_save`). **Grund:** Lino 20.12. 21:33/21:39 („Torwache als Modul im Newsletter System“); der Kern
+  entscheidet, zählt und summiert, das Programm hält nur Zeilen (keine zweite Rechnung).
+- **Entscheidung:** Schlüssel der Aufgaben zufällig je Installation (Tabelle `einstellungen`), die Prüf-Geheimnisse je
+  Weg daraus abgeleitet; benutzte Aufgaben, Zahlen und Schalter in eigenen Tabellen (Migration 0042). **Grund:** Mehrere
+  Repliken teilen die Datenbank; nichts davon verlässt das Programm.
+- **Entscheidung:** Ist der Schutz für Formulare an, ersetzt er im Formular-Code Cloudflare Turnstile; der Code muss dann
+  neu eingefügt werden (Hinweis in der Karte). Die PHP-Bibliothek (Server der Website) bleibt bei Turnstile: dort
+  rechnet kein Browser des Lesers für uns. **Grund:** Zwei Prüfungen im selben Formular wären zwei Lösungen für ein
+  Problem. Ob Turnstile ganz entfällt, entscheidet Lino (Review an der Karte).
+- **Entscheidung:** Ein Weg, der aus ist, verlangt keine Aufgabe und zählt jede Anmeldung als angenommen; ohne eigene
+  Domain bzw. ohne eingetragene Website heißt der Weg „noch nicht eingerichtet“. **Grund:** Torwache-Entscheidung
+  „ausgeschaltete Einbindung“: niemand bleibt an einem ausgeschalteten Weg hängen, die Statistik zeigt ihn trotzdem.
 ## 2026-12-20 – Person ohne Einladungsmail, Zugang zurücksetzen (Karte A47DE3A2)
 
 - **Anlegen ohne Mail:** Wer Personen verwalten darf, wählt beim Anlegen „Per E-Mail schicken“ ab und bekommt den
@@ -2075,6 +2118,16 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Grund:** Auf breiten Bildschirmen lagen Name, Zahl und „Bearbeiten“ weit auseinander; ein Link auf eine leere Liste
   führt ins Leere. Lino hat den Vorschlag am 20.12. angenommen.
 
+## 2026-12-20 – Abrufe je Medium (Karte 18296090)
+
+- **Tabelle `media_fetches`** (Medium, Tag, Anzahl, Zeit des letzten Abrufs), nichts zur Person. Gezählt wird beim
+  Ausliefern über `/media/…`, `/fotos/…` und die Website-Anbindung; die Vorschau der Verwaltung (`?v=`) und
+  unbekannte Links zählen nicht. Der Tag ist der Berliner Tag. **Grund:** Der Link ist für alle gleich, es soll keine
+  Öffnungsmessung werden (Konzept Medien, Frage 6).
+- **Zählen bremst die Auslieferung nicht aus:** ein Fehler beim Zählen wird nur protokolliert.
+- **Speicheranzeige und Speichergrenze bleiben aus Medien 2 draußen,** bis der Umbau „Aus Kunden werden Newsletter“
+  gemergt ist (Lino 20.12. 20:36); sie werden dann je Newsletter gebaut, nicht je Kunde.
+
 ## 2026-12-20 – Newsletter stilllegen und endgültig löschen (Karte 2599BBF6)
 
 - **Entscheidung:** Zwei Wege, beide nur für Betreiber: „Stilllegen“ (umkehrbar, nichts geht verloren) und „Endgültig
@@ -2088,9 +2141,45 @@ Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfän
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
+## 2026-12-20 – Regeltest für ändernde Aktionen, Anmeldungen im Protokoll (Karte 5F5BE8B7)
+
+- **Regel:** Der Routen-Test (`jede_route_genau_ein_recht`) zählt bei jeder ändernden Kundenroute die Protokollzeilen:
+  eine Zeile, außer die Route ändert nichts (Vorschau) oder ihre Aktion hängt an einem eigenen Test, der sie benennt
+  (`OHNE_AENDERUNG_HIER`). Eine neue ändernde Route ohne Zeile fällt damit sofort auf.
+- **Anmeldungen** sind ein eigener Bereich „Anmeldungen“ im Katalog: angemeldet (mit Gerät), abgemeldet, Gerät
+  abgemeldet, alle anderen abgemeldet, Anmeldung fehlgeschlagen (mit Weg: Passkey, Passwort, Code, Bestätigung).
+  Je Kunde der Person eine Zeile.
+- **Keine Adresse des Besuchers** im Protokoll, auch nicht in den Einzelheiten. **Unbekannte Adressen** und unbekannte
+  Passkeys schreiben nichts: sie gehören keinem Kunden, und ein Angreifer könnte sonst das Protokoll füllen.
+- **Fehlversuche** laufen unter dem Handelnden „Nicht angemeldet“ (`actor = visitor`), mit der Person als Objekt, nicht
+  als Handelnde: sie hat sich nicht angemeldet.
+- **Offen:** Anmeldungen des Assistenten (OAuth-Weg) und erneute Bestätigung schreiben noch keine Zeile.
+
+## 2026-12-20 – Empfängerfilter nach der Abnahme (57365F12)
+
+- **Entscheidung:** „Unzustellbar“ wählt man nur unter „Status“. Die Art „Zustellbarkeit“ steht nicht mehr in der Auswahl;
+  `deliverable` bleibt für alte Links und den Assistenten, ein Chip mit „×“ zeigt es weiter an. **Grund:** Zwei Stellen
+  für dasselbe Wort; die Nutzer sahen nicht, ob sie dasselbe bedeuten.
+- **Entscheidung:** Der Chip in der Leiste liest sich wie der Satz („Tags: A und (B oder C), ohne D“). Bei „keine
+  Treffer“ steht je Einschränkung, wie viele es ohne sie wären, mit Knopf zum Entfernen. **Grund:** Konzept 8
+  (Bilder 8.1 und 8.3).
+- **Entscheidung:** Nach Wahl oder Entfernen eines Tags bleibt der Fokus im selben Fach; das Fenster sitzt am Rechner oben
+  und springt nicht mehr, wenn die Vorschlagsliste aufgeht. **Grund:** Sonst landete der nächste Tag still im Fach
+  „Muss alle haben“.
+
+## 2026-12-20 – Später bearbeiten: Nachbesserungen nach der Abnahme (Karte D3F4F627)
+
+- **Entscheidung:** Der Knopf an einer Rechtegruppe heißt „Ändern“, das Fenster „Gruppe ändern“. **Grund:** Das Fenster
+  ändert Name und Beschreibung; „Umbenennen“ versprach weniger, als der Knopf tut. Für den Namen des Newsletters
+  bleibt „Umbenennen“, dort geht es nur um den Namen.
+- **Entscheidung:** Der Assistent bekommt keine neuen Werkzeuge; `entwurf_speichern`, `test_mail_senden`, `fortsetzen`
+  mit `release_code` und `draft_copy` sind jetzt durch End-zu-Ende-Tests belegt (`tests/e2e_teile/editability.rs`).
+- **Offen, nicht in dieser Karte:** Kontaktgruppen lassen sich nur über den Assistenten ändern, nicht in der
+  Oberfläche (Karte BD23868F).
+
 ## 2026-12-20 – Formular ohne Tag, Herkunft je Eintragung, eine Bestätigung je Newsletter, Notizen (Karte 2C527233)
 
-Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0046–0048), nichts vom Konzept „Kunden zu Newslettern“ vorweggenommen.
+Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0050–0052), nichts vom Konzept „Kunden zu Newslettern“ vorweggenommen.
 
 - **Formular ohne Tag:** `optin_ways.tag_id` darf leer sein. Ein solches Formular meldet zum Newsletter an (Standard-Newsletter
   des Kunden, mit Bestätigungs-Mail und Einwilligungstext „weg-…“ wie bisher). Auswahl im Dialog: „Kein Tag – nur zum
@@ -2115,7 +2204,7 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0046–0048), nic
 Lino 20.12.: „Warum ist das nicht pro Formular? Der Sitekey ist doch auch pro Formular. Und die Benamung soll an die von
 Cloudflare angepasst werden.“
 
-- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0049, verschlüsselt, nie angezeigt; leer
+- **Secret Key je Formular** (`optin_ways.turnstile_secret`, Migration 0053, verschlüsselt, nie angezeigt; leer
   lassen = unverändert). Er steht im Formular-Dialog direkt unter dem Site Key. Das Feld „Turnstile-Geheimnis“ in den
   Einstellungen entfällt. **Grund:** Ein Widget in Cloudflare hat genau ein Paar aus Site Key und Secret Key; jede Funktion
   gibt es nur einmal.

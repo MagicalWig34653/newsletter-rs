@@ -117,6 +117,113 @@ async fn editability_sent_campaign_becomes_a_new_draft() {
     assert_eq!(sent["versand"]["betreff"], "Sommerpause", "{sent}");
 }
 
+/// The same as above through the assistant: change the text of a paused send, send the test mail, resume with its code.
+#[tokio::test]
+async fn editability_paused_campaign_is_corrected_and_resumed_through_the_assistant() {
+    let app = start_with(None, None, &[("NEWSLETTER_SEND_PER_MINUTE", "1")]).await;
+    let all = subscribers(&app, "mcppaused", 3).await;
+    let tester = unique("mcptester");
+    app.pruefadressen(&tester).await;
+    let id = app.newsletter("Herbstangebot");
+    app.freigeben(&id).await;
+    app.warte_auf_bericht(&id, |b| b["sent"] == 1).await;
+    let n: u64 = id.parse().unwrap();
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("anhalten", json!({"id": n}));
+    assert!(!err, "{text}");
+    lift_limit(&app).await;
+
+    let change =
+        json!({"id": n, "betreff": "Herbstangebot, korrigiert", "text": "Neuer Termin: Freitag."});
+    let (err, text, _) = mcp.werkzeug("entwurf_speichern", change);
+    assert!(!err && text.contains("Angehaltener Newsletter"), "{text}");
+    // The report names the change and says that the resume needs the code of a new test mail.
+    let (err, text, d) = mcp.werkzeug("bericht", json!({"id": n}));
+    assert!(!err && d["status"] == "paused", "{text}");
+    assert!(text.contains("1 hatten die Mail schon davor"), "{text}");
+    assert!(text.contains("release_code"), "{text}");
+    // The new version was never tested: it must not go out.
+    let (err, text, _) = mcp.werkzeug("fortsetzen", json!({"id": n}));
+    assert!(err, "{text}");
+
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": n}));
+    assert!(!err, "{text}");
+    let mail = app
+        .mail_id(&tester, "[Test] Herbstangebot, korrigiert")
+        .await;
+    let code = code_aus(&app.mail_text(&mail).await);
+    let wrong = if code == "000000" { "000001" } else { "000000" };
+    let (err, text, _) = mcp.werkzeug("fortsetzen", json!({"id": n, "release_code": wrong}));
+    assert!(err, "{text}");
+    let (_, _, d) = mcp.werkzeug("bericht", json!({"id": n}));
+    assert_eq!(d["status"], "paused", "{d}");
+    let (err, text, _) = mcp.werkzeug("fortsetzen", json!({"id": n, "release_code": code}));
+    assert!(!err && text.contains("läuft weiter"), "{text}");
+    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+
+    let mut old = 0;
+    let mut new = 0;
+    for email in &all {
+        match subjects(&app, email).await.as_slice() {
+            [s] if s == "Herbstangebot" => old += 1,
+            [s] if s == "Herbstangebot, korrigiert" => new += 1,
+            other => panic!("{email}: {other:?}"),
+        }
+    }
+    assert_eq!((old, new), (1, 2));
+}
+
+/// A sent campaign stays as it was; the assistant takes it over as a new draft, changes it, tests it and sends it.
+#[tokio::test]
+async fn editability_sent_campaign_becomes_a_new_draft_through_the_assistant() {
+    let app = start().await;
+    let reader = subscribers(&app, "mcpsent", 1).await.remove(0);
+    let tester = unique("mcpcopytester");
+    app.pruefadressen(&tester).await;
+    let id = app.newsletter("Sommerpause");
+    app.freigeben(&id).await;
+    app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
+    let n: u64 = id.parse().unwrap();
+    let mut mcp = app.mcp(&[]);
+
+    let (err, text, d) = mcp.werkzeug("draft_copy", json!({"id": n}));
+    assert!(!err, "{text}");
+    let copy = d["id"].as_u64().unwrap_or_else(|| panic!("{d}"));
+    assert_ne!(copy, n);
+    let (err, text, _) = mcp.werkzeug(
+        "entwurf_speichern",
+        json!({"id": copy, "betreff": "Winterpause", "text": "Bis bald."}),
+    );
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("bericht", json!({"id": copy}));
+    assert!(!err && d["status"] == "draft", "{text}");
+    assert!(text.contains("1 angemeldeten Empfänger"), "{text}");
+    // The sent one is what it was.
+    let sent = app.store.campaign(n).await.unwrap();
+    assert_eq!(
+        (sent.status.as_str(), sent.subject.as_str()),
+        ("done", "Sommerpause")
+    );
+    let draft = app.store.campaign(copy).await.unwrap();
+    assert_eq!(
+        (draft.status.as_str(), draft.subject.as_str()),
+        ("draft", "Winterpause")
+    );
+
+    // The new draft goes out like any other: test mail, code, release.
+    let (err, text, _) = mcp.werkzeug("test_mail_senden", json!({"id": copy}));
+    assert!(!err, "{text}");
+    let mail = app.mail_id(&tester, "[Test] Winterpause").await;
+    let code = code_aus(&app.mail_text(&mail).await);
+    let (err, text, _) = mcp.werkzeug("freigeben", json!({"id": copy, "freigabe_code": code}));
+    assert!(!err, "{text}");
+    app.warte_auf_bericht(&copy.to_string(), |b| b["status"] == "done")
+        .await;
+    let mut got = subjects(&app, &reader).await;
+    got.sort();
+    assert_eq!(got, ["Sommerpause", "Winterpause"]);
+}
+
 #[tokio::test]
 async fn editability_rights_group_with_members_is_renamed() {
     let app = start().await;

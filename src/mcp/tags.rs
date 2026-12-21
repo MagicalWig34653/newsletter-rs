@@ -399,6 +399,8 @@ impl Server {
         umfang(z, "assistent.lesen", "kontakte.lesen")?;
         let l = self.store.ways().await.map_err(|e| e.to_string())?;
         let url = &self.settings.public_url;
+        let protection =
+            crate::signup_guard::forms_sitekey(&self.store, url, self.store.mandant()).await;
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
@@ -425,7 +427,7 @@ impl Server {
             .collect();
         let data: Vec<Value> = l
             .iter()
-            .map(|w| crate::verwaltung::way_with_snippet(url, w))
+            .map(|w| crate::verwaltung::way_with_snippet(url, w, protection.as_deref()))
             .collect();
         let msg = if lines.is_empty() {
             "Noch keine Formulare.".into()
@@ -500,7 +502,17 @@ impl Server {
             .into_iter()
             .find(|w| w.id == id)
             .ok_or("Formular nicht gefunden")?;
-        let data = crate::verwaltung::way_with_snippet(&self.settings.public_url, &w);
+        let protection = crate::signup_guard::forms_sitekey(
+            &self.store,
+            &self.settings.public_url,
+            self.store.mandant(),
+        )
+        .await;
+        let data = crate::verwaltung::way_with_snippet(
+            &self.settings.public_url,
+            &w,
+            protection.as_deref(),
+        );
         Ok((
             format!(
                 "Formular „{}“ gespeichert. {} {}\n\n{}",

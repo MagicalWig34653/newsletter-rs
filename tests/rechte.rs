@@ -1282,6 +1282,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
                 | "contact" | "contact_note_save"
                 // Belong to the customer, not to one newsletter.
                 | "customer_rename" | "customer_settings" | "customer_settings_save"
+                | "signup_protection" | "signup_protection_save"
                 | "customer_create" | "customer_archive" | "customer_restore"
                 | "customer_delete" | "customer_consent_proofs"
                 | "rights_groups" | "rights_group_edit" | "audit_log"
@@ -2620,6 +2621,16 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "customer_settings_save",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+    (
+        "signup_protection",
+        "assistent.lesen",
+        Some("einstellungen.lesen"),
+    ),
+    (
+        "signup_protection_save",
         "assistent.versenden",
         Some("kunde.verwalten"),
     ),
