@@ -13,6 +13,7 @@
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
   import NewsletterNames from '../NewsletterNames.svelte';
+  import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
@@ -142,7 +143,7 @@
 {/snippet}
 
 <!-- Der Text hängt nicht von den geladenen Daten ab: Sonst würde er nach dem Laden länger und der Inhalt spränge nach unten. -->
-<Kopf titel="Einstellungen" text="Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie." />
+<Kopf titel="Einstellungen" text="Anmeldeseite, Versand und Schutz vor automatischen Anmeldungen. Zugangsdaten erscheinen hier nie." />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -250,6 +251,7 @@
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
+    <SignupProtectionCard systemUrl={d.kunde.anmeldeseite} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>
