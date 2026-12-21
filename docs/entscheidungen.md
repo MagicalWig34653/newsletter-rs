@@ -57,6 +57,10 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   einmal, an Zweck und Person bzw. Link gebunden; zurückfallender Zähler wird abgelehnt; nach außen gleiche
   Antwort für jeden Fehler, der Grund steht nur im Log. Grund: übliche Mindestanforderungen; die gleiche
   Antwort verrät nicht, ob es eine Adresse oder einen Schlüssel gibt.
+- **Passkey im Autofill (21.12.2026):** Die Anmeldeseite bietet den Passkey zusätzlich im E-Mail-Feld an
+  (Conditional UI); der Knopf bleibt. Das Angebot holt seine Challenge mit eigener Mengenbegrenzung
+  (`passkey/optionen?autofill=true`) und erneuert sie kurz vor Ablauf. Grund: Es läuft bei jedem Seitenaufruf und
+  darf die Versuche des Knopfs nicht aufbrauchen.
 - **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.

@@ -19,6 +19,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 
 ### Neu
+- Anmeldung: Der Browser bietet den Passkey jetzt direkt im E-Mail-Feld zum Ausfüllen an (etwa in Safari). Der Knopf
+  „Mit Passkey anmelden“ bleibt.
 - Vorlagen: Im Entwurf „Als Vorlage speichern“, unter „Entwürfe“ „Aus Vorlage“ legt daraus einen neuen Entwurf an
   (Bausteine und Text, ohne Empfänger; Betreff aus der Vorlage, frei änderbar). Menüpunkt „Vorlagen“ mit Vorschau,
   Umbenennen und Löschen. Rechte wie bei „Versand bearbeiten“. Auch über den Assistenten (`template_save`,

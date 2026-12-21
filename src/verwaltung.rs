@@ -1017,9 +1017,15 @@ fn anmeldetor(a: &App, peer: SocketAddr, h: &HeaderMap, wofuer: &str) -> Result<
     json_vom_eigenen_ursprung(a, h)?;
     let now = (a.o.clock)();
     let ip = client_ip(h, peer, &a.o.installation.proxys());
+    // The passkey offer runs on every page load, shared by everyone behind one connection.
+    let limit = if wofuer == "anmelden-autofill" {
+        60
+    } else {
+        10
+    };
     if !a.allow_n(
         &format!("{wofuer}:{}", limit_key(&ip)),
-        10,
+        limit,
         chrono::Duration::minutes(1),
         now,
     ) {
@@ -1078,13 +1084,26 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     r
 }
 
+#[derive(serde::Deserialize)]
+struct PasskeyOptionsQuery {
+    #[serde(default)]
+    autofill: bool,
+}
+
 async fn passkey_optionen(
     State(a): St,
+    Query(query): Query<PasskeyOptionsQuery>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     h: HeaderMap,
 ) -> Response {
     let rp = rp!(a);
-    let ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    // Its own budget: the offer is requested on every page load and must not use up the button's attempts.
+    let bucket = if query.autofill {
+        "anmelden-autofill"
+    } else {
+        "anmelden-optionen"
+    };
+    let ip = anmeldetor!(a, peer, h, bucket);
     if let Some(bis) = a
         .sperren
         .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
