@@ -588,7 +588,7 @@ pub async fn set_manages_all(
     superadmin_gate(st, by).await?;
     if by == Some(id) {
         return Err(StoreError::State(
-            "Das Recht, alle Kunden zu verwalten, ändert jemand anderes für Sie.".into(),
+            "Das Recht, alle Newsletter zu verwalten, ändert jemand anderes für Sie.".into(),
         ));
     }
     let (account, person, mut tx) = account_change(st, id, by).await?;
@@ -601,13 +601,13 @@ pub async fn set_manages_all(
     .await?;
     if on && password && !second_step && passkeys == 0 {
         return Err(StoreError::State(format!(
-            "Wer alle Kunden verwaltet, braucht zum Passwort eine zweite Stufe. {} richtet sie zuerst unter „Mein Konto“ ein oder legt einen Passkey an.",
+            "Wer alle Newsletter verwaltet, braucht zum Passwort eine zweite Stufe. {} richtet sie zuerst unter „Mein Konto“ ein oder legt einen Passkey an.",
             person.name
         )));
     }
     if !on && person.kunden == 0 {
         return Err(StoreError::State(format!(
-            "Bitte {} zuerst einem Kunden zuordnen, sonst bliebe kein Zugang.",
+            "Bitte {} zuerst einem Newsletter zuordnen, sonst bliebe kein Zugang.",
             person.name
         )));
     }
@@ -712,7 +712,7 @@ pub async fn change(
             }
             if groups.is_empty() {
                 return Err(StoreError::State(
-                    "Bitte mindestens eine Gruppe wählen oder den Kunden entfernen.".into(),
+                    "Bitte mindestens eine Gruppe wählen oder den Newsletter entfernen.".into(),
                 ));
             }
             let g: Vec<&str> = groups.iter().map(String::as_str).collect();
@@ -730,11 +730,11 @@ pub async fn change(
             if !person.superadmin {
                 if !block {
                     return Ok(Outcome::LastCustomer(format!(
-                        "Das ist der letzte Kunde von {}. Ihn zu entfernen sperrt den Zugang.",
+                        "Das ist der letzte Newsletter von {}. Ihn zu entfernen sperrt den Zugang.",
                         person.name
                     )));
                 }
-                let reason = format!("Letzter Kunde entfernt: {name}");
+                let reason = format!("Letzter Newsletter entfernt: {name}");
                 sperren_als(&st.fuer(*customer), id, by, (way, &reason), now).await?;
                 return Ok(Outcome::Blocked);
             }
@@ -752,7 +752,7 @@ pub async fn change(
             }
             let g: Vec<&str> = groups.iter().map(String::as_str).collect();
             mitgliedschaft(&mut tx, *customer, id, &g).await?;
-            let mut details = format!("Kunde: {name}");
+            let mut details = format!("Newsletter: {name}");
             if !g.is_empty() {
                 details.push_str(&format!("; Gruppen: {}", g.join(", ")));
             }
@@ -808,7 +808,7 @@ pub(crate) async fn remove(
         way,
         "benutzer.kunde_entfernt",
         ("user", Some(user_id)),
-        &format!("Kunde: {name}"),
+        &format!("Newsletter: {name}"),
         now,
     )
     .await?;

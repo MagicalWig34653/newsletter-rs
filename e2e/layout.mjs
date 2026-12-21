@@ -102,7 +102,7 @@ const ROUTES = [
   ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
-  ['customers', 'kunden'],
+  ['newsletters', 'newsletter'],
   ['server', 'server'],
   ['settings', 'einstellungen'],
   ['account', 'konto'],
@@ -253,7 +253,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.reload();
   await settle();
   await sidebarIs(64);
-  await sidebar.getByRole('button', { name: /^Kunde wechseln/ }).click();
+  await sidebar.getByRole('button', { name: /^Newsletter wechseln/ }).click();
   await sidebarIs(256);
   await p.waitForFunction(() => document.activeElement === document.querySelector('#leiste select'), null, { timeout: 5000 });
   // Keyboard shortcut, both ways.
@@ -289,7 +289,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0, null, { timeout: 5000 }); // slid in
   await sidebarIs(256);
   await onScreen(sidebar.getByText('Empfänger', { exact: true }), 'entry name in the phone drawer');
-  await onScreen(sidebar.getByLabel('Kunde'), 'customer choice in the phone drawer');
+  await onScreen(sidebar.getByRole('combobox', { name: 'Newsletter', exact: true }), 'customer choice in the phone drawer');
   await p.keyboard.press('Escape');
   await p.setViewportSize(SIZES[1]);
   await p.goto(`${BASE}/verwaltung/`);

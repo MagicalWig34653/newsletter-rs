@@ -186,7 +186,7 @@ try {
   protokoll.push('', '*(Nach dem Versand kommt von selbst diese Mail:)*', '', ...r.Text.trimEnd().split(/\r?\n/).map((z) => `> ${z}`));
 
   sagt('Wie lief der Versand? (neues Gespräch, ohne Nummer)');
-  await werkzeug('newsletter_liste', {});
+  await werkzeug('campaign_list', {});
   await werkzeug('bericht', { id });
 
   // Stufe 2: Foto aus dem Chat in den nächsten Newsletter.

@@ -28,7 +28,7 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     };
     let accent = match a.o.store.fuer(s.mandant).kunde().await {
         Ok(k) => k.farbe().to_string(),
-        Err(e) => return store_fehler("Kunde lesen", e),
+        Err(e) => return store_fehler("read newsletter", e),
     };
     ok(rendered(&blocks, &Context::new(&accent)))
 }
