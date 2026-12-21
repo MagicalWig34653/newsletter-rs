@@ -1,0 +1,97 @@
+<script lang="ts">
+  // Image block (concept view M.4): pick from "Medien", the description is the medium's own (it is written there),
+  // load over the link (default) or send inside the mail.
+  import { AlignCenter, AlignLeft } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import { Input } from '$lib/components/ui/input';
+  import { anfrage } from '../api.svelte';
+  import Feld from '../Feld.svelte';
+  import { MAX_DESCRIPTION, size, type MediumDetail } from '../media';
+  import MediaPicker from './MediaPicker.svelte';
+  import type { Block } from './blocks';
+
+  type Image = Extract<Block, { type: 'image' }>;
+  let { block, error, onchange, ondescribed, target = 'mail' }: { block: Image; error: string | null; onchange: (b: Block) => void; ondescribed: () => void; target?: 'mail' | 'page' } = $props();
+
+  let picking = $state(false);
+  let medium = $state<MediumDetail | null>(null);
+  let description = $state('');
+  let saved = $state('');
+  let saveError = $state<string | null>(null);
+
+  $effect(() => {
+    const id = block.media;
+    if (!id) {
+      medium = null;
+      return;
+    }
+    void anfrage<MediumDetail>('GET', `media/${id}`).then((r) => {
+      if (r.status !== 200 || block.media !== id) return;
+      medium = r.daten;
+      description = saved = r.daten.alt_text;
+    });
+  });
+
+  async function describe() {
+    if (!medium || description.trim() === saved.trim()) return;
+    saveError = null;
+    const r = await anfrage<MediumDetail>('POST', `media/${medium.id}/alt-text`, { alt_text: description.trim() });
+    if (r.status === 200) {
+      saved = r.daten.alt_text;
+      ondescribed();
+    } else saveError = r.fehler ?? 'Die Beschreibung ließ sich nicht speichern.';
+  }
+
+  const set = (patch: Partial<Image>) => onchange({ ...block, ...patch });
+  const tool = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted aria-pressed:bg-muted';
+  const choice = 'flex cursor-pointer gap-2 rounded-lg border p-3 has-[:checked]:border-foreground/50 has-[:checked]:bg-muted';
+</script>
+
+<section class="flex flex-col gap-3" aria-labelledby="image-settings-title" data-testid="image-settings">
+  <h3 id="image-settings-title" class="m-0 text-sm font-semibold">Bild einstellen</h3>
+  {#if medium}
+    <div class="flex items-center gap-3">
+      <img src={medium.preview} alt="" class="size-16 rounded border object-cover" />
+      <div class="min-w-0 text-sm">
+        <p class="m-0 truncate font-medium" title={medium.filename}>{medium.filename}</p>
+        <p class="m-0 text-xs text-muted-foreground">{medium.width} × {medium.height} · {size(medium.bytes)}</p>
+      </div>
+    </div>
+    <Button type="button" variant="outline" size="sm" onclick={() => (picking = true)}>Anderes Bild wählen</Button>
+    <Feld id="image-description" titel="Beschreibung" hinweis="Für Bildschirmleser und wenn Bilder nicht geladen werden. Gilt für das Bild in „Medien“." fehler={saveError ?? (!saved.trim() ? 'Die Test-Mail geht erst raus, wenn das Bild eine Beschreibung hat.' : null)}>
+      <Input id="image-description" maxlength={MAX_DESCRIPTION} placeholder="z. B. Das Team vor der Praxis" bind:value={description} onblur={() => void describe()} onkeydown={(e) => e.key === 'Enter' && void describe()} aria-invalid={!saved.trim() ? 'true' : undefined} />
+    </Feld>
+  {:else if !block.media}
+    <p class="m-0 text-sm text-muted-foreground">Noch kein Bild gewählt.</p>
+    <Button type="button" onclick={() => (picking = true)}>Bild wählen</Button>
+  {/if}
+  {#if error && block.media}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
+
+  <!-- A page in the browser always loads its images by link; only a mail can carry them inside. -->
+  {#if target === 'mail'}
+  <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+    <legend class="mb-1 text-sm font-medium">So kommt das Bild in die Mail</legend>
+    <label class={choice}>
+      <input type="radio" name="image-embed" class="mt-1" checked={!block.embed} onchange={() => set({ embed: false })} />
+      <span class="text-sm"><span class="font-medium">Über Link laden</span> (empfohlen)<br /><span class="text-xs text-muted-foreground">Die Mail bleibt klein, und „Ersetzen“ unter „Medien“ wirkt auch später. Manche Mailprogramme fragen erst, ob Bilder geladen werden sollen.</span></span>
+    </label>
+    <label class={choice}>
+      <input type="radio" name="image-embed" class="mt-1" checked={!!block.embed} onchange={() => set({ embed: true })} />
+      <span class="text-sm"><span class="font-medium">In die Mail einbetten</span><br /><span class="text-xs text-muted-foreground">Meist sofort sichtbar, aber jede Mail wird um das Bild größer. Gut für kleine Bilder wie ein Logo; ab 300 KB warnt die Spam-Einschätzung.</span></span>
+    </label>
+  </fieldset>
+  {/if}
+
+  <Feld id="image-link" titel="Link beim Antippen (freiwillig)" hinweis="Leer lassen, dann ist das Bild kein Link.">
+    <Input id="image-link" type="url" inputmode="url" placeholder="https://" value={block.link ?? ''} oninput={(e) => set({ link: e.currentTarget.value })} />
+  </Feld>
+  <div class="flex items-center gap-2">
+    <span class="text-sm">Ausrichtung</span>
+    <div class="flex gap-1" role="group" aria-label="Ausrichtung">
+      <button type="button" class={tool} aria-pressed={block.align === 'left'} aria-label="Links" title="Links" onclick={() => set({ align: 'left' })}><AlignLeft size={16} aria-hidden="true" /></button>
+      <button type="button" class={tool} aria-pressed={(block.align ?? 'left') === 'center'} aria-label="Mittig" title="Mittig" onclick={() => set({ align: 'center' })}><AlignCenter size={16} aria-hidden="true" /></button>
+    </div>
+  </div>
+</section>
+
+<MediaPicker bind:open={picking} onpick={(m) => set({ media: m.id })} />

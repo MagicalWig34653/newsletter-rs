@@ -263,6 +263,7 @@ async fn hinweis_neues_geraet(a: &App, uid: u64, art: &str) {
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     };
     a.outbox.send("Hinweis neues Gerät", ms, mail);
 }
@@ -278,6 +279,7 @@ fn code_mail(sender: &str, to: &str, code: &str) -> crate::mailer::Mail {
         ),
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 

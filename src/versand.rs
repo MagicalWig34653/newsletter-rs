@@ -2069,6 +2069,7 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         body,
         headers: vec![],
         html: None,
+        inline: vec![],
     }
 }
 
