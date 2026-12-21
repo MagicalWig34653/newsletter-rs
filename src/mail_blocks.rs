@@ -13,6 +13,8 @@ pub const MAX_BLOCKS: usize = 200;
 pub const MAX_TEXT: usize = 20_000;
 /// Longest link or button label, in characters.
 const MAX_SHORT: usize = 2_000;
+/// Longest HTML piece, in bytes (a whole pasted mail fits).
+pub const MAX_HTML: usize = 500_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +72,10 @@ pub enum Block {
         link: String,
         #[serde(default)]
         align: Align,
+    },
+    /// A part of a pasted mail kept as it was, because converting found no block for it for sure.
+    Html {
+        html: String,
     },
 }
 
@@ -167,6 +173,26 @@ pub fn images_without_description(blocks: &[Block], ctx: &Context) -> Vec<usize>
         .collect()
 }
 
+/// Why the test mail cannot go out yet: an image without a description, or `None`.
+pub fn missing_description_message(blocks: &[Block], ctx: &Context) -> Option<String> {
+    let missing = images_without_description(blocks, ctx);
+    let names = match missing.as_slice() {
+        [] => return None,
+        [one] => format!("Das Bild in Baustein {one} hat"),
+        many => format!(
+            "Die Bilder in den Bausteinen {} haben",
+            many.iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    Some(format!(
+        "{names} noch keine Beschreibung. Bitte beim Bild eine Beschreibung eingeben: Sie steht da, wo das Bild \
+         nicht angezeigt wird, und wird vorgelesen. Dann geht die Test-Mail raus."
+    ))
+}
+
 impl Block {
     /// Name of the block as the UI shows it.
     pub fn label(&self) -> &'static str {
@@ -178,6 +204,7 @@ impl Block {
             Block::Divider => "Trennlinie",
             Block::Spacer { .. } => "Abstand",
             Block::Image { .. } => "Bild",
+            Block::Html { .. } => "HTML-Stück",
         }
     }
 }
@@ -232,6 +259,14 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
                 if !link.trim().is_empty() && !link_ok(link.trim()) {
                     return fail("Der Link muss mit https://, http:// oder mailto: beginnen.");
+                }
+            }
+            Block::Html { html } => {
+                if html.trim().is_empty() {
+                    return fail("Das HTML-Stück ist leer.");
+                }
+                if html.len() > MAX_HTML {
+                    return fail(&format!("Höchstens {} KB HTML.", MAX_HTML / 1000));
                 }
             }
             Block::Divider | Block::Spacer { .. } => {}
@@ -363,6 +398,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
                 align_css(*align)
             )
         }
+        Block::Html { html } => format!("{}\n", html.trim()),
     }
 }
 
@@ -560,6 +596,17 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 };
                 format!("<p class=\"page-figure{}\">{inner}</p>\n", center(*align))
             }
+            // A piece of a pasted mail: on a page only its visible words, never its markup (the page allows no
+            // inline styles, and a public page takes no foreign HTML).
+            Block::Html { html } => crate::html_read::plain_text(&crate::html_read::parse(html))
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    let lines: Vec<String> = p.lines().map(|l| esc(l.trim())).collect();
+                    format!("<p class=\"page-text\">{}</p>\n", lines.join("<br>\n"))
+                })
+                .collect(),
         };
         out.push_str(&part);
     }
@@ -626,6 +673,10 @@ pub fn render_text(blocks: &[Block]) -> String {
                 Some(format!("[Bild]: {}", link.trim()))
             }
             Block::Image { .. } => None,
+            Block::Html { html } => {
+                Some(crate::html_read::plain_text(&crate::html_read::parse(html)))
+                    .filter(|t| !t.is_empty())
+            }
         })
         .collect();
     let mut text = parts.join("\n\n");
@@ -682,6 +733,166 @@ pub fn content(
         blocks: Some(serde_json::to_string(&list).expect("blocks serialize")),
         text_manual,
     })
+}
+
+/// Tokens of the images a mail HTML embeds (`cid:media-<token>@newsletter`), each once.
+pub fn embedded_tokens(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = html
+        .split("cid:media-")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("@newsletter").map(|(t, _)| t))
+        .filter(|t| {
+            !t.is_empty()
+                && t.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+        .map(str::to_string)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The mail for looking at it in the browser: embedded images (`cid:`) load by their link instead, as a page has
+/// no mail parts. Sending keeps them embedded.
+pub async fn embedded_as_links(
+    pool: &sqlx::MySqlPool,
+    customer: u64,
+    public_url: &str,
+    html: &str,
+) -> Result<String, sqlx::Error> {
+    let mut out = html.to_string();
+    for token in embedded_tokens(html) {
+        // nl-frei: preview of a campaign the caller checked against the scope; only its customer's media
+        let filename: Option<String> =
+            sqlx::query_scalar("SELECT filename FROM media WHERE customer_id = ? AND token = ?")
+                .bind(customer)
+                .bind(&token)
+                .fetch_optional(pool)
+                .await?;
+        if let Some(f) = filename {
+            out = out.replace(
+                &format!("cid:media-{token}@newsletter"),
+                &crate::media::link(public_url, &token, &f),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// The images a mail of `customer` embeds, read from "Medien" for sending. An image deleted since is left out.
+pub async fn inline_images(
+    pool: &sqlx::MySqlPool,
+    customer: u64,
+    html: Option<&str>,
+) -> Result<Vec<crate::mailer::InlineImage>, sqlx::Error> {
+    use crate::media::storage::{DatabaseStorage, MediaStorage, Slot};
+    let storage = DatabaseStorage::new(pool.clone());
+    let mut out = vec![];
+    for token in embedded_tokens(html.unwrap_or_default()) {
+        // nl-frei: system run and test mail: the campaign was checked by the caller; only its customer's media
+        let row: Option<(u64, String)> =
+            sqlx::query_as("SELECT id, mime FROM media WHERE customer_id = ? AND token = ?")
+                .bind(customer)
+                .bind(&token)
+                .fetch_optional(pool)
+                .await?;
+        let Some((id, mime)) = row else { continue };
+        // The bytes come from the storage of "Medien", wherever it keeps them.
+        if let Some(data) = storage.read(id, Slot::Current).await? {
+            out.push(crate::mailer::InlineImage {
+                cid: format!("media-{token}@newsletter"),
+                mime,
+                data,
+            });
+        }
+    }
+    Ok(out)
+}
+
+impl crate::store::Store {
+    /// What the blocks of this customer are built with: accent colour and the images the blocks use.
+    pub async fn mail_context(
+        &self,
+        blocks: &[Block],
+        public_url: &str,
+    ) -> Result<Context, crate::store::StoreError> {
+        let mut ctx = Context::new(self.kunde().await?.farbe());
+        for id in media_ids(blocks) {
+            // An image deleted from "Medien" is missing here; `validate` names the block.
+            let Ok(m) = self.medium(id).await else {
+                continue;
+            };
+            ctx.images.insert(
+                id,
+                ImageRef {
+                    link: crate::media::link(public_url, &m.token, &m.filename),
+                    token: m.token,
+                    alt: m.alt_text,
+                    width: m.width,
+                    height: m.height,
+                    mime: m.mime,
+                    bytes: u64::try_from(m.bytes).unwrap_or_default(),
+                },
+            );
+        }
+        Ok(ctx)
+    }
+
+    /// The blocks of a campaign with their context and whether its text is the person's own; `None` for a mail
+    /// without blocks.
+    pub async fn campaign_block_context(
+        &self,
+        id: u64,
+        public_url: &str,
+    ) -> Result<Option<(Vec<Block>, Context, bool)>, crate::store::StoreError> {
+        let (json, text_manual) = self.campaign_blocks(id).await?;
+        let Some(json) = json else {
+            return Ok(None);
+        };
+        let Ok(blocks) = parse(&json) else {
+            return Ok(None);
+        };
+        let ctx = self.mail_context(&blocks, public_url).await?;
+        Ok(Some((blocks, ctx, text_manual)))
+    }
+
+    /// Blocks of a campaign (JSON) and whether its text is the person's own.
+    pub async fn campaign_blocks(
+        &self,
+        id: u64,
+    ) -> Result<(Option<String>, bool), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        let row: Option<(Option<String>, bool)> = sqlx::query_as(
+            "SELECT blocks, text_manual FROM campaigns WHERE id = ? AND mandant_id = ?",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        row.ok_or(crate::store::StoreError::NotFound)
+    }
+
+    /// Stores the blocks next to the HTML built from them; called right after saving subject, text and HTML.
+    pub async fn set_campaign_blocks(
+        &self,
+        id: u64,
+        blocks: Option<&str>,
+        text_manual: bool,
+    ) -> Result<(), crate::store::StoreError> {
+        // nl-frei: campaign level: the caller checked the campaign against the scope (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET blocks = ?, text_manual = ? \
+             WHERE id = ? AND mandant_id = ? AND status IN ('draft', 'paused')",
+        )
+        .bind(blocks)
+        .bind(text_manual)
+        .bind(id)
+        .bind(self.mandant())
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -743,6 +954,26 @@ mod tests {
         assert!(html.contains("&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; co"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("text-align:center\">&lt;script"));
+    }
+
+    #[test]
+    fn html_piece_goes_out_as_it_was_and_gives_its_text() {
+        let piece = Block::Html {
+            html: "<table><tr><td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td></tr></table>"
+                .into(),
+        };
+        let html = render_html(std::slice::from_ref(&piece), &Context::default());
+        assert!(html.contains(
+            "<td>Unser <b>Team</b></td><td><a href=\"https://example.test/t\">Seite</a></td>"
+        ));
+        assert_eq!(
+            render_text(&[piece.clone(), Block::Divider]),
+            "Unser Team\nSeite (https://example.test/t)\n\n----------\n"
+        );
+        assert!(validate(&[piece], &Context::default()).is_ok());
+        let e = validate(&[Block::Html { html: " ".into() }], &Context::default()).unwrap_err();
+        assert_eq!(e, "Baustein 1 (HTML-Stück): Das HTML-Stück ist leer.");
+        assert!(parse(r#"[{"type":"html","html":"<p>x</p>"}]"#).is_ok());
     }
 
     #[test]
@@ -957,6 +1188,22 @@ mod tests {
             html.contains("<div class=\"page-spacer-small\" aria-hidden=\"true\"></div>"),
             "{html}"
         );
+    }
+
+    #[test]
+    fn page_shows_an_html_piece_as_its_text_only() {
+        let blocks = vec![Block::Html {
+            html: "<table><tr><td style=\"color:red\">Hallo <b>Welt</b> &amp; Co</td></tr></table><script>alert(1)</script>"
+                .into(),
+        }];
+        let html = render_page(&blocks, &Context::new("#0054a3"));
+        assert!(
+            html.contains("<p class=\"page-text\">Hallo Welt &amp; Co</p>"),
+            "{html}"
+        );
+        for bad in ["style=", "<table", "<script", "alert"] {
+            assert!(!html.contains(bad), "{bad}: {html}");
+        }
     }
 
     #[test]

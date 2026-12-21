@@ -101,7 +101,7 @@ export const ansichten = ({ versandNr }) => [
     anker: (breit) => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} section[aria-labelledby="absender"]`, 'main section[aria-labelledby="absender"]'],
-      ...['Kunde', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
+      ...['Newsletter', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
       breit
         ? ['Karte 2', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]']
         : ['Karte 2 (darunter)', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],
@@ -158,9 +158,10 @@ export const ansichten = ({ versandNr }) => [
       pfad: `/drafts/${versandNr}`,
       api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
-      // Unter 1280 px liegt die Vorschau hinter dem Umschalter „Inhalt | Vorschau“: erst dorthin wechseln.
+      // Im Editor steht die Vorschau unter „Vorschau“ (unter 1280 px) bzw. neben dem HTML (ab 1280 px).
       oeffnen: async (p) => {
-        if (p.viewportSize().width < 1280) await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau' }).click();
+        const art = p.getByRole('group', { name: 'Art' });
+        await art.getByRole('button', { name: p.viewportSize().width < 1280 ? 'Vorschau' : 'HTML', exact: true }).click();
       },
       // Darunter liegt die Vorschau unter dem Formular (so scrollen, dass man sie sieht); ab 1280 px steht sie daneben und klebt.
       scroll: (breite) => (breite < 1280 ? '#vorschau-titel' : null),

@@ -6,6 +6,7 @@
   import { anfrage } from '../api.svelte';
   import Meldung from '../Meldung.svelte';
   import BlockSettings from './BlockSettings.svelte';
+  import ConvertBlocks from './ConvertBlocks.svelte';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -17,11 +18,13 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
+    width = $bindable('desktop'),
     editable = true,
     allowHtml = true,
     target = 'mail',
     preview,
     textEdit,
+    head,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
@@ -30,6 +33,8 @@
     html: string;
     text: string;
     textManual: boolean;
+    /** Phone or desktop: for the canvas and, bound by the page, for its own preview (one switch for both). */
+    width?: 'phone' | 'desktop';
     editable?: boolean;
     /** False for pages readers see in the browser: free HTML could run scripts on the newsletter's address. */
     allowHtml?: boolean;
@@ -37,8 +42,10 @@
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet;
-    /** "Text ändern": edit texts right in the mail, for any HTML. */
-    textEdit?: Snippet;
+    /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
+    textEdit?: Snippet<['phone' | 'desktop']>;
+    /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
+    head?: Snippet;
     footerNote?: string;
     htmlError?: string | null;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
@@ -48,7 +55,6 @@
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
-  let width = $state<'phone' | 'desktop'>('desktop');
   let selected = $state<number | null>(null);
   let keys = $state<number[]>([]);
   let nextKey = 0;
@@ -247,6 +253,15 @@
     html = v;
   }
 
+  // Pasted HTML into blocks: the comparison decides, "Übernehmen" puts the blocks in (one step for "Rückgängig").
+  let converting = $state(false);
+  const convertible = $derived(editable && !blocks && !!html.trim());
+  function takeConverted(list: Block[]) {
+    setBlocks(list, list.map(() => key()));
+    selected = null;
+    mode = 'design';
+  }
+
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
   const modes = $derived<{ id: Mode; label: string }[]>([
@@ -257,6 +272,10 @@
   ]);
   $effect(() => {
     if (!modes.some((m) => m.id === mode)) mode = modes[0].id;
+  });
+  // A refused HTML shows its field with the message, wherever the person was.
+  $effect(() => {
+    if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
   });
   const tab = 'inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40';
@@ -278,7 +297,7 @@
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
-    {#if mode === 'design' || (!editable && mode === 'preview')}
+    {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
@@ -314,10 +333,12 @@
         {/if}
       </aside>
 
-      <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
+      <!-- Sticky beside the tools: long block settings scroll, the mail with the block being set stays in view. -->
+      <div class="mail-stage min-w-0 rounded-xl lg:sticky lg:top-0 lg:self-start border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas">
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label="Mail">
+        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white px-4 pt-6 pb-2 text-[#1f2937] sm:px-8 sm:pt-8" role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'}>
+          {#if head}<div role="listitem">{@render head()}</div>{/if}
           {#if !blocks?.length}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
@@ -374,8 +395,10 @@
       </div>
     </div>
   {:else if mode === 'text' && textEdit}
-    {@render textEdit()}
+    {#if convertible}{@render convertHint()}{/if}
+    {@render textEdit(width)}
   {:else if mode === 'html' && editable}
+    {#if convertible && !textEdit}{@render convertHint()}{/if}
     <div class="grid min-w-0 gap-4 xl:grid-cols-2">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -399,11 +422,20 @@
   {/if}
 </div>
 
+{#snippet convertHint()}
+  <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
+    <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
+    <Button type="button" variant="outline" size="sm" onclick={() => (converting = true)}>In Bausteine umwandeln …</Button>
+  </div>
+{/snippet}
+
+{#if convertible}<ConvertBlocks bind:open={converting} {html} ontake={takeConverted} />{/if}
+
 <Dialog.Root bind:open={askConvert}>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>In HTML umwandeln?</Dialog.Title>
-      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML oder mit „Text ändern“; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
+      <Dialog.Description>Die Mail bleibt genau so, wie sie ist. Danach ändern Sie sie im HTML{textEdit ? ' oder mit „Text ändern“' : ''}; Bausteine gibt es für diese Mail nicht mehr. „Rückgängig“ holt sie zurück.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button type="button" variant="outline" onclick={() => (askConvert = false)}>Abbrechen</Button>
@@ -419,6 +451,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
+     Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
+  .mail-card :global(img) {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .mail-card :global(table) {
+    max-width: 100% !important;
   }
   .mail-block {
     position: relative;

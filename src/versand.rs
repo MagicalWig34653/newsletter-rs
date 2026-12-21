@@ -140,8 +140,7 @@ pub fn match_all(tags: usize, word: Option<&str>) -> Result<bool, &'static str> 
     }
 }
 
-/// How many get the campaign, and (tag campaigns only) how many carry the tag but have neither subscribed nor entered
-/// themselves.
+/// How many get the campaign, and (tag campaigns only) how many carry the tag but did not subscribe to the newsletter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Audience {
     pub recipients: u64,
@@ -182,7 +181,7 @@ pub fn audience_phrase(c: &Campaign, recipients: u64) -> String {
 pub fn without_proof_phrase(c: &Campaign, n: u64) -> Option<String> {
     let several = c.tags.len() > 1;
     let tags = if several { "passende Tags" } else { "den Tag" };
-    let how = "weder den Newsletter abonniert noch sich selbst dafür eingetragen";
+    let how = "den Newsletter nicht abonniert";
     match n {
         0 => None,
         1 => Some(format!(
@@ -404,22 +403,13 @@ fn entered(tag: u64) -> String {
     )
 }
 
-/// A tag is a filter: whoever has it (from import, staff or the person) gets the mail as a subscriber of the
-/// newsletter. Without a subscription only an entry of their own for that tag counts.
+/// A tag is a filter: whoever has it (from import, staff or a form) and subscribed to the newsletter gets the mail.
+/// A signup through a form with a tag is a subscription; whoever left the newsletter gets nothing, whatever tags they have.
 fn reached(tags: &TagSet, newsletter: &str) -> String {
     let subscribed = subscriber(newsletter);
-    let wanted = wanted_part(tags, |t| {
-        format!(
-            "{} AND ({subscribed} OR EXISTS (SELECT 1 FROM tag_anmeldungen ta WHERE {}))",
-            has_tag(t),
-            own_entry(t)
-        )
-    });
-    // Only excluded tags: everybody who subscribed, except those who have one.
-    let mut parts = vec![
-        "c.status <> 'cleaned'".to_string(),
-        wanted.unwrap_or(subscribed),
-    ];
+    let wanted = wanted_part(tags, has_tag);
+    let mut parts = vec!["c.status <> 'cleaned'".to_string(), subscribed];
+    parts.extend(wanted);
     parts.extend(none_part(tags));
     format!("({})", parts.join(" AND "))
 }
@@ -555,9 +545,9 @@ pub struct Report {
 }
 
 /// Who gets mail from a campaign with these tags (all of the first bucket, one of the second, none of the third) on
-/// `newsletter` (an SQL expression). Without a tag: subscribed people with an active subscription to the newsletter.
-/// With tags: those of them who have the tags, plus whoever entered the tags themselves without subscribing (separate
-/// consent); never permanently excluded addresses. Count, preview, list and release all use this one condition.
+/// `newsletter` (an SQL expression): subscribed people with an active subscription to the newsletter, of them those who
+/// have the tags. A signup through a form with a tag is a subscription, so nobody is reached without one; never
+/// permanently excluded addresses. Count, preview, list and release all use this one condition.
 // nl-frei: Baustein für Zählung, Liste und Freigabe, mit Person nur nach `versand_gate` oder `versand_pruefen`
 fn audience_condition(tags: &TagSet, newsletter: &str) -> String {
     if tags.is_empty() {
@@ -844,10 +834,10 @@ impl Store {
         let mut tx = self.pool().begin().await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let r = sqlx::query(
-            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, status, created_at, newsletter_id, tag_id, \
-             tag_match_all, mailserver_id) \
-             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, 'draft', ?, k.newsletter_id, k.tag_id, \
-             k.tag_match_all, COALESCE( \
+            "INSERT INTO campaigns (mandant_id, subject, body_text, body_html, blocks, text_manual, status, created_at, \
+             newsletter_id, tag_id, tag_match_all, mailserver_id) \
+             SELECT k.mandant_id, k.subject, k.body_text, k.body_html, k.blocks, k.text_manual, 'draft', ?, \
+             k.newsletter_id, k.tag_id, k.tag_match_all, COALESCE( \
                (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.id = k.mailserver_id), \
                (SELECT m.id FROM customer_mailservers m WHERE m.customer_id = k.mandant_id AND m.is_default)) \
              FROM campaigns k WHERE k.id = ? AND k.mandant_id = ?",
@@ -1554,8 +1544,7 @@ async fn approve_locked(
                 "Ein gewählter Tag ist gelöscht. Bitte die Empfänger neu wählen; der Newsletter bleibt Entwurf.".into()
             } else {
                 format!(
-                    "Niemand {} hat den Newsletter abonniert oder sich selbst dafür eingetragen. Der Newsletter \
-                     bleibt Entwurf.",
+                    "Niemand {} hat den Newsletter abonniert. Der Newsletter bleibt Entwurf.",
                     c.with_tags()
                 )
             },
@@ -1727,7 +1716,7 @@ pub async fn send_test(
 ) -> Result<(Campaign, u64), String> {
     to.parse::<lettre::Address>()
         .map_err(|e| format!("Adresse ungültig: {e}"))?;
-    let c = store.campaign(id).await.map_err(|e| e.to_string())?;
+    let mut c = store.campaign(id).await.map_err(|e| e.to_string())?;
     // Die Test-Mail sagt „noch nicht verschickt“ und trägt einen Freigabe-Code: nur für Entwürfe.
     // A paused send can be changed and then needs a new test mail, too.
     let paused = c.status == "paused";
@@ -1737,6 +1726,31 @@ pub async fn send_test(
              Versände; für einen neuen Newsletter einen neuen Entwurf anlegen.",
             zustand(&c.status)
         ));
+    }
+    // A mail from blocks is built again with what "Medien" holds now: a description or image changed there since
+    // the draft was saved shows in the test mail, and the approval code then belongs to that mail.
+    if let Some((blocks, ctx, text_manual)) = store
+        .campaign_block_context(id, &s.public_url)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        crate::mail_blocks::validate(&blocks, &ctx)?;
+        if let Some(m) = crate::mail_blocks::missing_description_message(&blocks, &ctx) {
+            return Err(m);
+        }
+        let html = crate::mail_blocks::render_html(&blocks, &ctx);
+        let text = if text_manual {
+            c.body_text.clone()
+        } else {
+            crate::mail_blocks::render_text(&blocks)
+        };
+        if c.body_html.as_deref() != Some(html.as_str()) || c.body_text != text {
+            store
+                .update_campaign(id, &c.subject, &text, Some(&html))
+                .await
+                .map_err(|e| e.to_string())?;
+            c = store.campaign(id).await.map_err(|e| e.to_string())?;
+        }
     }
     // For a paused send: how many still wait for it.
     let empfaenger = if paused {
@@ -1783,6 +1797,10 @@ pub async fn send_test(
         &basis,
         &crate::mailer::Legal::of(&kunde),
     );
+    m.inline =
+        crate::mail_blocks::inline_images(store.pool(), c.mandant_id, c.body_html.as_deref())
+            .await
+            .map_err(|e| e.to_string())?;
     let code = store.mark_tested(&c).await.map_err(|e| e.to_string())?;
     m.subject = format!("[Test] {}", m.subject);
     let folge = match (empfaenger, c.tag_id) {
@@ -1794,8 +1812,7 @@ pub async fn send_test(
                 .to_string()
         }
         (0, Some(_)) => format!(
-            "Zurzeit hat niemand {} den Newsletter abonniert oder sich selbst dafür eingetragen; freigeben geht \
-             erst, wenn es jemanden gibt.",
+            "Zurzeit hat niemand {} den Newsletter abonniert; freigeben geht erst, wenn es jemanden gibt.",
             c.with_tags()
         ),
         (n, _) => format!(
@@ -2110,6 +2127,11 @@ async fn pass(
     // What each customer may send through (every server, its own marked); limits count per server.
     let mut server: std::collections::HashMap<(u64, u64), crate::mailserver::Mailserver> =
         Default::default();
+    // Images sent inside the mail, read once per campaign version.
+    let mut inline: std::collections::HashMap<
+        (u64, Option<NaiveDateTime>),
+        Vec<crate::mailer::InlineImage>,
+    > = Default::default();
     for customer in crate::mandanten::liste(store).await? {
         for m in store.mailserver_liste(customer.id).await? {
             server.insert((customer.id, m.id), m);
@@ -2252,7 +2274,7 @@ async fn pass(
             let wanted = !blocked
                 && got(&set.all) == set.all.len()
                 && (set.any.is_empty() || got(&set.any) > 0)
-                && (!set.all.is_empty() || !set.any.is_empty() || subscribed);
+                && subscribed;
             if mine.is_empty() {
                 // The tags only filtered the subscribers: footer and link of the newsletter.
                 view.set_tags(vec![]);
@@ -2313,7 +2335,7 @@ async fn pass(
         let ms = &newsletter.absender(&chosen);
         let kunde = kunden.get(&campaign.mandant_id);
         let basis = kunde.map_or_else(|| s.public_url.clone(), |k| k.basis(&s.public_url));
-        let mail = crate::mailer::campaign_mail(
+        let mut mail = crate::mailer::campaign_mail(
             &ms.absender_name,
             newsletter.liste(),
             &crate::media::to_customer_address(&view, &s.public_url, &basis),
@@ -2321,6 +2343,19 @@ async fn pass(
             &basis,
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
+        mail.inline = match inline.get(&(cid, changed_at)) {
+            Some(i) => i.clone(),
+            None => {
+                let i = crate::mail_blocks::inline_images(
+                    pool,
+                    campaign.mandant_id,
+                    campaign.body_html.as_deref(),
+                )
+                .await?;
+                inline.insert((cid, changed_at), i.clone());
+                i
+            }
+        };
         let attempt = attempts + 1;
         let q = match mailer.send(ms, mail).await {
             Ok(()) => {

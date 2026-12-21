@@ -719,19 +719,21 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const betreff = `Neuigkeiten ${tag}`;
 await p.getByLabel('Betreff').fill(betreff);
-await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 // HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });
+// The preview stands beside the HTML of the mail editor (card 7B5355B7).
+const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+await art('HTML').click();
 // Nur Text: die Vorschau beginnt auf „Text“; unter „HTML“ steht der Hinweis.
 await vorschau.locator('pre').waitFor();
 await vorschau.getByRole('button', { name: 'HTML', exact: true }).click();
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
-await p.getByText('HTML-Fassung (freiwillig)').click();
-await p.getByLabel('HTML', { exact: true }).fill(
+await p.getByLabel('HTML der Mail', { exact: true }).fill(
   '<html><head><style>h1{color:#0054a3}</style></head><body><h1>Sommerfest der Beispielpraxis</h1>' +
     '<script>document.body.setAttribute("data-gelaufen","ja")</script><a href="https://example.test/ziel">Zum Fest</a></body></html>');
 const rahmen = vorschau.locator('iframe[title="Vorschau der Mail (HTML)"]');
@@ -750,7 +752,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
 {
   const groesse = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.getByRole('group', { name: 'Ansicht' }).getByRole('button', { name: 'Vorschau', exact: true }).click(); // unter 1280 px schaltet man um
+  await art('Vorschau').click(); // unter 1280 px schaltet man um
   await vorschau.getByRole('button', { name: 'Handy' }).click();
   const handyBreit = (await rahmen.boundingBox()).width;
   await vorschau.getByRole('button', { name: 'Rechner' }).click();
@@ -759,6 +761,7 @@ assert.ok((await rahmen.boundingBox()).width > breiteSchmal, 'Rechner-Breite nic
   assert.ok(rechnerBreit >= 700, `Rechner-Ansicht auf dem Handy nicht breit (${rechnerBreit})`);
   await vorschau.getByText('Seitlich wischen zeigt den Rest').waitFor();
   await p.setViewportSize(groesse);
+  await art('HTML').click();
 }
 await vorschau.getByRole('button', { name: 'Text' }).click();
 await vorschau.getByText('Vom Newsletter abmelden:').waitFor();
@@ -772,7 +775,7 @@ const vorschauWeg = async (r) => {
 };
 abbruchErwartet = true;
 await p.route('**/verwaltung/api/versaende/vorschau', vorschauWeg);
-await p.getByLabel('HTML', { exact: true }).fill('<p>Nur ein Absatz</p>');
+await p.getByLabel('HTML der Mail', { exact: true }).fill('<p>Nur ein Absatz</p>');
 await vorschau.getByRole('alert').waitFor();
 await vorschau.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
 assert.equal(await rahmen.count(), 0, 'nach einem Fehler steht noch die alte Vorschau');
@@ -787,7 +790,7 @@ await inhalt.getByText('Nur ein Absatz').waitFor();
 assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
 await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
 // Wieder leer lassen, damit der Ablauf unten wie bisher nur mit Text läuft.
-await p.getByLabel('HTML', { exact: true }).fill('');
+await p.getByLabel('HTML der Mail', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
@@ -894,7 +897,7 @@ await ohneKontaktLinks(p);
     ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/kunden', 'mandanten', 'Newsletter', 'liste'],
+    ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
     ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
     ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
@@ -999,9 +1002,9 @@ await ohneKontaktLinks(p);
     await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
     await h1(p, 'Neuer Entwurf');
     await p.getByLabel('Betreff').fill(`Sprung ${tag}`);
-    await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
-    await p.getByText('HTML-Fassung (freiwillig)').click();
-    await p.getByLabel('HTML', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
+    await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nein Entwurf mit HTML.');
+    await art('HTML').click();
+    await p.getByLabel('HTML der Mail', { exact: true }).fill('<html><body><h1>Sommerfest der Beispielpraxis</h1><p>Wir freuen uns auf Sie.</p></body></html>');
     await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
     await h1(p, `Sprung ${tag}`);
     const htmlVersandNr = p.url().match(/drafts\/(\d+)/)[1];
@@ -1105,7 +1108,7 @@ await ohneKontaktLinks(p);
   await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
-  await erneut('/kunden', 'mandanten');
+  await erneut('/newsletter', 'mandanten');
   await erneut('/server', 'installation');
   await erneut('/konto', 'konto/passkeys');
   await erneut('/konto', 'konto/sitzungen');
@@ -1380,12 +1383,12 @@ assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 
 sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
 await p.reload();
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-await gKarte.getByText('Rechte für den ganzen Kunden (nicht je Newsletter)').waitFor();
+await gKarte.getByText('Rechte für alles (nicht auf die Auswahl begrenzt)').waitFor();
 await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
 await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
-const [jeNewsletter, ganzerKunde] = gText.split('Rechte für den ganzen Kunden');
+const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
 assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
 assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
@@ -1704,12 +1707,13 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
 const msBetreff = `Vereinsnachrichten ${tag}`;
 await p.getByLabel('Betreff').fill(msBetreff);
-await p.getByLabel('Text', { exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nNeues aus dem Verein.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
 // Die Vorschau zeigt den Absender des zugewiesenen Mailservers (Von und Fußzeile).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
+await art('HTML').click();
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
 await msVorschau.getByRole('button', { name: 'Text' }).click();
 await msVorschau.locator('pre').getByText('Newsletter von Verein am Beispielweg abonniert', { exact: false }).waitFor();
@@ -1726,7 +1730,7 @@ await p.getByText(`Dieser Newsletter versendet jetzt über „${msAlt}“.`, { e
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
-const umschalter = (s) => s.getByRole('combobox', { name: 'Kunde' });
+const umschalter = (s) => s.getByRole('combobox', { name: 'Newsletter', exact: true });
 assert.equal(await umschalter(p).count(), 0, 'Umschalter ohne zweiten Kunden');
 await nav(p, 'Newsletter');
 await h1(p, 'Newsletter');
@@ -1952,7 +1956,7 @@ assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getBy
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
-await vp.goto(`${BASE}/verwaltung/kunden`);
+await vp.goto(`${BASE}/verwaltung/newsletter`);
 await h1(vp, 'Nicht freigegeben');
 await vp.context().close();
 
@@ -2068,7 +2072,7 @@ const tasten = await chefSeite();
 await tasten.keyboard.press('Tab');
 assert.equal(await tasten.evaluate(() => document.activeElement?.textContent?.trim()), 'Zum Inhalt');
 
-// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und NEWSLETTER_MCP_HTTP=an), z. B. gegen eine lokale Instanz.
+// E2E_OHNE_MCP=1: ohne den Assistenten-Teil (braucht https und `e2e-seed --mcp-http`), z. B. gegen eine lokale Instanz.
 if (!process.env.E2E_OHNE_MCP) {
 // ---------------------------------------------------------------- Assistent per OAuth: Passkey bis zum MCP-Aufruf
 // Der Client meldet sich selbst an (wie Claude beim Eintragen der Connector-URL). Die Rücksprungadresse
@@ -2141,7 +2145,7 @@ const mcp = await (
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${tokenAntwort.access_token}`,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'newsletter_liste', arguments: { kunde: 'Standard' } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'campaign_list', arguments: { kunde: 'Standard' } } }),
   })
 ).json();
 assert.ok(mcp.result && !mcp.result.isError, JSON.stringify(mcp));

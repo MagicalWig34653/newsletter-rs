@@ -1,0 +1,342 @@
+// Browser E2E: a pasted mail into blocks (card 06C0B994). Someone pastes a mail from Mailchimp into a draft, opens
+// „In Bausteine umwandeln …“, sees before and after side by side (on a phone one at a time), cancels without a
+// change, then takes it: the draft saves the blocks, and the test mail in Mailpit shows the same words and links as
+// the pasted mail. A mail with nothing to recognise gets a plain message. Computer and phone.
+// Run through scripts/e2e.sh (fresh database, own instance; sets BASE, MAILPIT_API, VERWALTER_LINK, DB_*).
+// With CONVERT_IMAGES=<dir> it also writes the pictures of every state, light and dark, computer and phone.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { mailJa, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', CONVERT_IMAGES: IMAGES } =
+  process.env;
+assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER or DB_NAME missing');
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+const sql = (statement) =>
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-N', '-e', statement]).toString().trim();
+const EDITOR = 'redaktion@example.test';
+const DESKTOP = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const SUBJECT = 'Neuigkeiten aus der Beispielpraxis';
+const PASTED = readFileSync(new URL('../tests/fixtures/mail_convert/mailchimp-practice.html', import.meta.url), 'utf8');
+
+// Pictures of the pasted mail, drawn here: a logo (blue bar with a white cross) and a waiting room (wall and floor).
+function crc32(buf) {
+  let c = ~0;
+  for (const b of buf) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+function png(width, height, pixel) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) rows.set(pixel(x, y), y * (width * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}
+const LOGO = png(300, 80, (x, y) => {
+  const cross = (Math.abs(x - 40) < 8 && Math.abs(y - 40) < 24) || (Math.abs(y - 40) < 8 && Math.abs(x - 40) < 24);
+  return cross ? [255, 255, 255] : [0, 84, 163];
+});
+const ROOM = png(352, 220, (x, y) => (y > 150 ? [196, 164, 120] : x % 88 < 6 ? [214, 222, 230] : [232, 238, 244]));
+
+// ---------------------------------------------------------------- Sign in
+const browser = await chromium.launch();
+mailJa(browser);
+const errors = [];
+// While the test lets the server fail on purpose, the browser reports that failed request.
+let failing = false;
+const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
+// The invented mail loads its pictures from Mailchimp's (invented) image host; the test serves them itself.
+await context.route('https://mcusercontent.example.test/**', (route) =>
+  route.fulfill({ contentType: 'image/png', body: route.request().url().endsWith('logo.png') ? LOGO : ROOM }),
+);
+const p = await context.newPage();
+p.on('console', (m) => {
+  if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
+  if (failing && /status of 503/.test(m.text())) return;
+  if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+  errors.push(m.text());
+});
+p.on('pageerror', (e) => errors.push(String(e)));
+const cdp = await context.newCDPSession(p);
+await cdp.send('WebAuthn.enable');
+await cdp.send('WebAuthn.addVirtualAuthenticator', {
+  options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+});
+await p.goto(VERWALTER_LINK);
+await p.getByRole('button', { name: 'Passkey einrichten' }).click();
+await p.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token) VALUES ('anna@example.test','subscribed','website',NOW(),UUID())`);
+
+const editor = p.getByTestId('mail-editor');
+const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+const dialog = p.getByTestId('convert-dialog');
+const saved = () => p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
+
+async function image(name, { phoneToo = true, focus = null } = {}) {
+  if (!IMAGES) return;
+  const before = p.viewportSize();
+  for (const [device, size] of phoneToo ? [['rechner', DESKTOP], ['handy', PHONE]] : [['rechner', DESKTOP]]) {
+    await p.setViewportSize(size);
+    for (const scheme of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, scheme);
+      // On a phone the subject of the picture may sit further down the page.
+      if (focus)
+        await focus.evaluate((el) => {
+          el.scrollIntoView({ block: 'start' });
+          // Below the sticky page header: move back in whatever element scrolls.
+          let box = el.parentElement;
+          while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+          (box ?? document.scrollingElement).scrollBy(0, -96);
+        });
+      await p.waitForTimeout(500); // frames and layout settle
+      await p.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+    }
+  }
+  await setScreenshotColorScheme(p, 'light');
+  await p.setViewportSize(before);
+}
+
+/** Words a reader sees and link targets, in order, as the browser reads the mail. */
+async function readable(html) {
+  return p.evaluate((h) => {
+    const doc = new DOMParser().parseFromString(h, 'text/html');
+    for (const el of doc.querySelectorAll('head, style, script, title')) el.remove();
+    for (const el of doc.querySelectorAll('[style]'))
+      if (/display\s*:\s*none/i.test(el.getAttribute('style') ?? '')) el.remove();
+    for (const el of doc.body.querySelectorAll('*')) el.prepend(' '), el.append(' ');
+    return {
+      words: (doc.body.textContent ?? '').split(/\s+/).filter(Boolean),
+      links: [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href').trim()),
+    };
+  }, html);
+}
+
+// ---------------------------------------------------------------- A pasted mail
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await editor.waitFor();
+await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
+await mode('HTML').click();
+await p.locator('#mail-html').fill(PASTED);
+// Pasted HTML has no text version of its own: people write it (Mailchimp offers one to copy).
+await p.locator('#text').fill('Neuigkeiten aus der Beispielpraxis: Sprechzeiten zwischen den Jahren.');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
+  await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/convert-blocks-failed.png`, fullPage: true });
+  throw e;
+});
+const id = Number(new URL(p.url()).pathname.split('/').pop());
+await saved();
+const hint = p.getByTestId('convert-hint');
+await hint.waitFor();
+// The hint sits in „Text ändern“, where pasted mails open; „HTML“ does not repeat it.
+assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', 'a pasted mail opens in „Text ändern“');
+await mode('HTML').click();
+assert.equal(await hint.count(), 0, 'no second hint under „HTML“');
+await mode('Text ändern').click();
+await hint.waitFor();
+await image('hinweis', { focus: hint });
+
+// ---------------------------------------------------------------- Before and after; cancel changes nothing
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByTestId('convert-summary').waitFor();
+assert.equal(
+  await dialog.getByTestId('convert-summary').textContent(),
+  'Erkannt: 1 Überschrift, 1 Text, 1 Knopf, 1 Trennlinie. 2 HTML-Stücke bleiben, wie sie waren.',
+);
+await dialog.getByTestId('convert-before').locator('iframe').waitFor();
+await dialog.getByTestId('convert-after').locator('iframe').waitFor();
+const frameText = async (which) =>
+  (await p.frameLocator(`[data-testid="convert-${which}"] iframe`).locator('body').textContent()) ?? '';
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="convert-dialog"] iframe').length === 2);
+assert.ok((await frameText('after')).includes('Termin online buchen'), 'the after side shows the mail with blocks');
+assert.ok((await frameText('before')).includes('Termin online buchen'), 'the before side shows the pasted mail');
+await image('vergleich');
+// On a phone one side at a time, with a switch.
+await p.setViewportSize(PHONE);
+assert.ok(await dialog.getByTestId('convert-after').isVisible());
+assert.ok(!(await dialog.getByTestId('convert-before').isVisible()));
+// The mail is shown whole, scaled to the width of the phone, not cut off on the right.
+await p.waitForTimeout(300);
+for (const which of ['after', 'before']) {
+  if (which === 'before') await dialog.getByRole('button', { name: 'Vorher', exact: true }).click();
+  const fit = await dialog.getByTestId(`convert-${which}`).evaluate((fig) => {
+    const frame = fig.querySelector('iframe').getBoundingClientRect();
+    const box = fig.querySelector('iframe').parentElement.getBoundingClientRect();
+    const take = fig.closest('[data-testid="convert-dialog"]').querySelector('[data-testid="convert-take"]').getBoundingClientRect();
+    return { right: frame.right, boxRight: box.right, bottom: frame.bottom, boxBottom: box.bottom, buttons: take.top };
+  });
+  assert.ok(fit.right <= fit.boxRight + 1 && fit.bottom <= fit.boxBottom + 1, `the ${which} mail fits its frame: ${JSON.stringify(fit)}`);
+  assert.ok(fit.boxBottom <= fit.buttons, `the ${which} mail ends above the buttons: ${JSON.stringify(fit)}`);
+}
+assert.ok(await dialog.getByTestId('convert-before').isVisible());
+assert.ok(await dialog.getByTestId('convert-take').isVisible(), '„Übernehmen“ stays visible on a phone');
+assert.ok(
+  (await dialog.getByTestId('convert-intro').innerText()).includes('Oben zwischen Vorher und Nachher wechseln'),
+  'on a phone the dialog does not speak of left and right',
+);
+// Pictures of a pasted mail stay in the HTML piece; the dialog says so and that they show in the editor.
+assert.ok(
+  (await dialog.getByTestId('convert-intro').innerText()).includes('Bilder und alles, was das Programm nicht sicher erkennt, bleiben als HTML-Stück, wie sie waren, und sind im Editor zu sehen.'),
+  'the dialog says where the pictures go',
+);
+if (IMAGES) {
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: `${IMAGES}/vergleich-vorher-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
+await p.setViewportSize(DESKTOP);
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 'cancel saves nothing');
+assert.equal(sql(`SELECT MD5(body_html) FROM campaigns WHERE id = ${id}`), createHash('md5').update(PASTED).digest('hex'), 'the pasted mail is unchanged');
+
+// ---------------------------------------------------------------- Loading, and a server that does not answer
+const CONVERT = '**/verwaltung/api/mail-blocks/convert';
+let release;
+const held = new Promise((r) => (release = r));
+await p.route(CONVERT, async (route) => {
+  await held;
+  await route.continue();
+});
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByText('Die Mail wird umgewandelt …').waitFor();
+await dialog.getByTestId('platzhalter').waitFor();
+// The placeholder stays in its place: above the buttons and inside the dialog, on a computer and on a phone.
+for (const size of [DESKTOP, PHONE]) {
+  await p.setViewportSize(size);
+  await p.waitForTimeout(300);
+  const fit = await dialog.evaluate((d) => {
+    const platz = d.querySelector('[data-testid="platzhalter"]');
+    let bottom = platz.getBoundingClientRect().bottom;
+    for (let el = platz.parentElement; el && el !== d; el = el.parentElement) {
+      if (getComputedStyle(el).overflowY !== 'visible') bottom = Math.min(bottom, el.getBoundingClientRect().bottom);
+    }
+    return { bottom, buttons: d.querySelector('[data-testid="convert-take"]').getBoundingClientRect().top, dialog: d.getBoundingClientRect().bottom };
+  });
+  assert.ok(fit.bottom <= fit.buttons && fit.bottom <= fit.dialog, `the placeholder ends above the buttons (${size.width} px): ${JSON.stringify(fit)}`);
+}
+await p.setViewportSize(DESKTOP);
+await image('laden');
+release();
+await dialog.getByTestId('convert-summary').waitFor();
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+await p.unroute(CONVERT);
+failing = true;
+await p.route(CONVERT, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"fehler":"x"}' }));
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByText('Die Mail lässt sich gerade nicht umwandeln. Sie bleibt, wie sie ist.').waitFor();
+assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take after a failure');
+await image('fehler');
+await p.unroute(CONVERT);
+failing = false;
+await dialog.getByRole('button', { name: 'Erneut versuchen' }).click();
+await dialog.getByTestId('convert-summary').waitFor();
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 'a failure saves nothing');
+
+// ---------------------------------------------------------------- Take it: blocks in the editor, saved by the draft
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByTestId('convert-summary').waitFor();
+await dialog.getByTestId('convert-take').click();
+await dialog.waitFor({ state: 'detached' });
+assert.equal(await mode('Gestalten').getAttribute('aria-pressed'), 'true', 'after taking, the mail opens in „Gestalten“');
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 6);
+await p.getByTestId('mail-canvas').getByText('Termin online buchen').first().waitFor();
+await saved();
+const stored = JSON.parse(sql(`SELECT JSON_EXTRACT(blocks, '$[*].type') FROM campaigns WHERE id = ${id}`) || 'null');
+assert.deepEqual(
+  stored,
+  ['html', 'heading', 'text', 'divider', 'button', 'html'],
+  'the draft saved the blocks',
+);
+assert.equal(
+  sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${id} AND blocks IS NULL AND MD5(body_html) = '${createHash('md5').update(PASTED).digest('hex')}'`),
+  '1',
+  'the pasted mail stays among the earlier versions',
+);
+// The pictures of the pasted mail show in the editor too (they stay on their own https address).
+await p.waitForFunction(() => {
+  const imgs = [...document.querySelectorAll('[data-testid="mail-canvas"] img')];
+  return imgs.length >= 2 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+});
+// On a phone the pictures stay inside the white mail area.
+await p.setViewportSize(PHONE);
+await p.waitForTimeout(300);
+const overhang = await p.evaluate(() => {
+  const card = document.querySelector('[data-testid="mail-canvas"] .mail-card').getBoundingClientRect();
+  return [...document.querySelectorAll('[data-testid="mail-canvas"] img')]
+    .map((i) => i.getBoundingClientRect())
+    .filter((r) => r.right > card.right + 1 || r.left < card.left - 1)
+    .map((r) => ({ left: r.left, right: r.right, card: [card.left, card.right] }));
+});
+assert.deepEqual(overhang, [], 'pictures stay inside the mail on a phone');
+await p.setViewportSize(DESKTOP);
+await image('nachher-gestalten', { focus: p.getByTestId('mail-canvas') });
+// The HTML piece is chosen like any block and says where it comes from.
+await p.getByTestId('mail-block').nth(5).click();
+await p.getByText('Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war.').waitFor();
+await image('html-stueck', { phoneToo: false });
+
+// ---------------------------------------------------------------- Test mail: same words and links as the pasted mail
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+await p.getByText(/Test-Mail an .* verschickt/).waitFor();
+let sent = null;
+for (let i = 0; i < 100 && !sent; i++) {
+  const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+  const m = (r.messages ?? []).find((x) => x.Subject.includes(SUBJECT));
+  if (m) sent = await (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+  else await new Promise((r) => setTimeout(r, 100));
+}
+assert.ok(sent, 'test mail in Mailpit');
+const want = await readable(PASTED);
+const got = await readable(sent.HTML);
+const at = got.words.findIndex((_, i) => want.words.every((w, j) => got.words[i + j] === w));
+assert.ok(at >= 0, `the test mail shows the words of the pasted mail\nwant ${want.words.join(' ')}\ngot ${got.words.join(' ')}`);
+assert.deepEqual(got.links.slice(0, want.links.length), want.links, 'and its links, in the same order');
+
+// ---------------------------------------------------------------- Nothing to recognise: a plain message
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await editor.waitFor();
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Zwei Spalten');
+await mode('HTML').click();
+await p.locator('#mail-html').fill('<table><tr><td>Links: Sprechzeiten</td><td>Rechts: Anfahrt</td></tr></table>');
+await mode('Text ändern').click();
+await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();
+await dialog.getByText(/keine Überschrift, kein Text, kein Bild und kein Knopf sicher zu erkennen/).waitFor();
+assert.equal(await dialog.getByTestId('convert-take').count(), 0, 'nothing to take');
+assert.equal(await dialog.getByRole('button', { name: 'Erneut versuchen' }).count(), 0, 'a second try would give the same answer');
+assert.equal((await dialog.innerText()).split('bleibt, wie sie ist').length - 1, 1, 'said once, not twice');
+await image('nichts-erkannt');
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'detached' });
+
+assert.deepEqual(errors, [], 'no errors in the browser console');
+await browser.close();
+console.log('Browser E2E convert blocks: green');

@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
-    let customer = json!({"type": "string", "description": "Name des Kunden; nur nötig, wenn es mehrere gibt (siehe kunden)"});
+    let newsletter = json!({"type": "string", "description": "Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
     let id = json!({"type": "integer", "description": "Nummer des Bildes (aus media_list)"});
     let link = json!({"type": "string", "description": "Download-Link des Bildes, z. B. des Anhangs im Chat"});
     let alt = json!({"type": "string", "maxLength": MAX_ALT_TEXT, "description": "Ein Satz, was auf dem Bild zu sehen ist; das lesen Menschen, deren Mail-Programm keine Bilder zeigt"});
@@ -21,7 +21,7 @@ pub(super) fn tools() -> Vec<Value> {
                 read: bool,
                 destructive: bool| {
         let mut properties = properties;
-        properties["customer"] = customer.clone();
+        properties["newsletter"] = newsletter.clone();
         json!({"name": name, "title": title, "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required},
             "annotations": {"readOnlyHint": read, "destructiveHint": destructive,
@@ -31,7 +31,7 @@ pub(super) fn tools() -> Vec<Value> {
         tool(
             "media_list",
             "Medien auflisten",
-            "Alle Bilder des Kunden aus „Medien“ mit Link und Beschreibung, dazu der belegte Speicher.",
+            "Alle Bilder des Newsletters aus „Medien“ mit Link und Beschreibung, dazu der belegte Speicher.",
             json!({}),
             json!([]),
             true,

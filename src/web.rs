@@ -186,7 +186,7 @@ impl App {
         };
         gefunden.map_err(|e| match e {
             StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
-            e => failure("Kunde lesen", e),
+            e => failure("read newsletter", e),
         })
     }
 }
@@ -1578,8 +1578,8 @@ async fn website_signup(
     store_signup(&a, &kunde, vec![newsletter], email, source, ip, now).await
 }
 
-/// Vormerkung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Sie setzt
-/// nach der Bestätigung nur den Tag.
+/// Eintragung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Nach der
+/// Bestätigung setzt sie den Tag und meldet die Person beim Newsletter an (außer sie hat sich abgemeldet).
 async fn website_preregister(
     State(a): St,
     uri: axum::http::Uri,
@@ -1671,19 +1671,53 @@ async fn store_interest(
     }
     let st = a.o.store.fuer(kunde.id);
     let email = v.email.clone();
-    let token = st.vormerken(tag, &v).await?;
-    if let Some(token) = token
-        && let Some(ms) = a
-            .standard_mailserver("Interest confirmation email", kunde.id)
-            .await
-    {
-        let links = links::preregistration_links(
-            &kunde.confirm_basis(&a.o.public_url, form_base),
-            &kunde.basis(&a.o.public_url),
-            &token,
-        );
-        let mail = crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
-        a.outbox.send("Interest confirmation email", ms, mail);
+    match st.public_entry(tag, &v).await? {
+        crate::tags::Entry::Confirm(token) => {
+            if let Some(ms) = a
+                .standard_mailserver("Interest confirmation email", kunde.id)
+                .await
+            {
+                let links = links::preregistration_links(
+                    &kunde.confirm_basis(&a.o.public_url, form_base),
+                    &kunde.basis(&a.o.public_url),
+                    &token,
+                );
+                let mail =
+                    crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
+                a.outbox.send("Interest confirmation email", ms, mail);
+            }
+        }
+        // A confirmed subscriber: the answer of the form stays the same, only this mail tells.
+        crate::tags::Entry::Known {
+            contact,
+            new_tag,
+            mail: true,
+        } => {
+            let first = st
+                .newsletter_liste()
+                .await
+                .ok()
+                .and_then(|l| l.into_iter().next());
+            if let Some(n) = first
+                && let Some(ms) = a
+                    .standard_mailserver("Info mail to a subscriber", kunde.id)
+                    .await
+            {
+                let ms = n.absender(&ms);
+                let mail = crate::signup_mails::already_subscribed(
+                    &st,
+                    kunde,
+                    &n,
+                    &ms.absender_name,
+                    new_tag.then_some(tag.name.as_str()),
+                    &contact,
+                    &kunde.basis(&a.o.public_url),
+                )
+                .await;
+                a.outbox.send("Info mail to a subscriber", ms, mail);
+            }
+        }
+        crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
     }
     Ok(!tag.bestaetigungsmail)
 }
@@ -2188,7 +2222,7 @@ async fn confirmed_page(
             .fuer(c.mandant_id)
             .kunde()
             .await
-            .map_err(|e| failure("Kunde lesen", e))?;
+            .map_err(|e| failure("read newsletter", e))?;
     let n = match id {
         Some(id) => Some(
             a.o.store
@@ -2216,7 +2250,7 @@ async fn welcome(
 ) -> Result<(Option<String>, String), Response> {
     let kunde = match a.o.store.fuer(c.mandant_id).kunde().await {
         Ok(m) => m,
-        Err(e) => return Err(failure("Kunde lesen", e)),
+        Err(e) => return Err(failure("read newsletter", e)),
     };
     // Beim Wechsel der Adresse gehört der Link zu keinem Newsletter.
     let nl = match id {
@@ -2408,7 +2442,7 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     };
     let kunde = match a.o.store.fuer(r.contact.mandant_id).kunde().await {
         Ok(k) => k,
-        Err(e) => return failure("Kunde lesen", e),
+        Err(e) => return failure("read newsletter", e),
     };
     let n = match r.newsletter {
         Some(id) => match a.o.store.newsletter(id).await {

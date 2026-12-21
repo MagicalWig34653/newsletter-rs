@@ -492,7 +492,7 @@ async fn ganzer_ablauf_bis_zum_werkzeug() {
         "test_mail_senden",
         "freigeben",
         "bericht",
-        "newsletter_liste",
+        "campaign_list",
     ] {
         assert!(w.contains(&n.to_string()), "{n} fehlt in {w:?}");
     }
@@ -565,18 +565,21 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
         vec![
             "audit_log".to_string(),
             "bericht".to_string(),
+            "campaign_list".to_string(),
             "check_draft".to_string(),
             "contacts".to_string(),
-            "customer_link_check".to_string(),
-            "customer_settings".to_string(),
+            "draft_read".to_string(),
+            "draft_versions".to_string(),
             "groups".to_string(),
             "interessenten".to_string(),
-            "kunden".to_string(),
             "mail_server_check".to_string(),
             "mail_servers".to_string(),
             "media_get".to_string(),
             "media_list".to_string(),
-            "newsletter_liste".to_string(),
+            "newsletter_groups".to_string(),
+            "newsletter_link_check".to_string(),
+            "newsletter_settings".to_string(),
+            "newsletters".to_string(),
             "optin_ways".to_string(),
             "people".to_string(),
             "person".to_string(),
@@ -584,7 +587,8 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
-            "tags".to_string()
+            "tags".to_string(),
+            "template_list".to_string()
         ]
     );
     let r = e
@@ -598,7 +602,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
     let h = r.header("www-authenticate");
     assert!(h.contains("error=\"insufficient_scope\""), "{h}");
     assert!(h.contains("scope=\"assistent.versenden\""), "{h}");
-    let r = e.aufruf(&access, "newsletter_liste", json!({})).await;
+    let r = e.aufruf(&access, "campaign_list", json!({})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
 }
 

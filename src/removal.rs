@@ -175,7 +175,7 @@ pub async fn delete_customer(
 ) -> Result<Removed, StoreError> {
     if id == MANDANT {
         return Err(StoreError::State(
-            "Der erste Kunde lässt sich nicht löschen: Über ihn laufen die Anmelde- und Einladungsmails."
+            "Der erste Newsletter lässt sich nicht löschen: Über ihn laufen die Anmelde- und Einladungsmails."
                 .into(),
         ));
     }

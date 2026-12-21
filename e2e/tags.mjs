@@ -270,17 +270,19 @@ const filter = p.getByRole('button', {name:'Tags entfernen'});
 await p.getByRole('button', {name:'Tags: Kartenverkauf', exact:true}).waitFor();
 const empfZeile = p.getByRole('row', { name: new RegExp(LESER) });
 await empfZeile.waitFor();
-assert.match(await empfZeile.innerText(), /kein newsletter/);
+// Wer sich über das Formular mit Tag einträgt und bestätigt, ist Abonnent (nicht mehr „kein Newsletter“).
+assert.match(await empfZeile.innerText(), /angemeldet/);
+assert.doesNotMatch(await empfZeile.innerText(), /kein newsletter/);
 assert.match(await empfZeile.innerText(), /Kartenverkauf/);
 await bilder(p, 'empfaenger-tag');
 // Am Handy: Tag-Marke auf der Karte.
 await p.setViewportSize(HANDY);
 await p.getByRole('listitem').filter({ hasText: LESER }).getByText('Kartenverkauf').waitFor();
 await p.setViewportSize(RECHNER);
-// Der Export folgt dem Filter; der Statusfilter kennt „kein newsletter“.
+// Der Export folgt dem Filter; der Statusfilter „Angemeldet“ findet die Person, „Kein Newsletter“ nicht.
 const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Als Tabelle herunterladen' }).click()]);
 assert.match(download.url(), /tags_all=\d+/);
-await setStatus(p, 'Kein Newsletter');
+await setStatus(p, 'Angemeldet');
 await p.getByText('1 Empfänger').waitFor();
 await p.getByRole('button', {name:'Status entfernen'}).click();
 await filter.click();
@@ -304,8 +306,9 @@ await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
 await vormerkungen.getByText(/Ich möchte per E-Mail an diese Termine erinnert werden./).waitFor();
-assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 0);
-assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 0);
+// Die Person ist Abonnent: Adresse ändern und Abmelden gibt es, wie bei jedem Abonnenten.
+assert.equal(await p.getByRole('button', { name: 'Adresse ändern' }).count(), 1);
+assert.equal(await p.getByRole('button', { name: 'Empfänger abmelden' }).count(), 1);
 await tags.getByRole('button', { name: 'Tag setzen' }).click();
 await setTag(p, 'Sommerfest', 'none');
 await tags.getByText('„Sommerfest“ wurde ohne Bestätigung zugeordnet.').waitFor();
@@ -626,7 +629,7 @@ try {
   await enter('blocked-before-release@example.test');
   await guest.getByRole('status').filter({ hasText: /noch im Test/ }).waitFor();
   await enter(testEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft: Bitte bestätigen Sie Ihre Adresse/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await bilder(guest, 'forms-website-confirmation');
 
   const testMail = await mail(testEmail, subject);
@@ -655,7 +658,7 @@ try {
   await guest.goto(websiteUrl);
   const publicEmail = 'kartenverkauf-leser@example.test';
   await enter(publicEmail);
-  await guest.getByRole('status').filter({ hasText: /Fast geschafft/ }).waitFor();
+  await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
   await guest.goto(link(await mail(publicEmail, subject), '/vormerkung/bestaetigen'));
   await guest.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(guest, 'Ihr Eintrag ist bestätigt.');
@@ -750,10 +753,9 @@ await dialog(p).waitFor({ state: 'hidden' });
 await anlegen('Herbstfest');
 await dialog(p).waitFor({ state: 'hidden' });
 for (const email of ['tags-anna@example.test', 'tags-ben@example.test']) {
+  // Both subscribed above: no confirmation, a short info mail instead, and the tag counts at once.
   await vormerken('shop-eroeffnung', email, '198.51.100.20');
-  await leser.goto(link(await mail(email, 'Bitte bestätigen: Shop-Eröffnung'), '/vormerkung/bestaetigen'));
-  await leser.getByRole('button', { name: 'Bestätigen' }).click();
-  await h1(leser, 'Ihr Eintrag ist bestätigt.');
+  assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Shop-Eröffnung/);
 }
 // A third address gets the tag from the list, without confirmation: the next send reaches it too.
 await nav(p, 'Empfänger');
@@ -785,6 +787,16 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** The mail's text version: the preview sits beside „HTML“ on the computer and behind „Vorschau“ below 1280 px. */
+async function showText() {
+  const text = p.getByRole('button', { name: 'Text', exact: true });
+  if (!(await text.isVisible())) {
+    const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+    await art('Vorschau').or(art('HTML')).first().waitFor();
+    await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+  }
+  await text.click();
+}
 /** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
 async function openChoice() {
   const change = p.getByRole('button', { name: 'Ändern', exact: true });
@@ -797,7 +809,7 @@ await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Perso
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
@@ -811,7 +823,7 @@ await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-
 await p.reload();
 await h1(p, SUBJECT);
 await p.getByText('Danach geht der Newsletter an 3 Personen mit dem Tag „Shop-Eröffnung“.').waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(/Test-Mail an chef@example.test verschickt/).waitFor();
 const testMail = await mail('chef@example.test', `[Test] ${SUBJECT}`);
@@ -902,6 +914,11 @@ for (const [email, tag, name] of [
   [EMIL, 'stammkunden', 'Stammkunden'], [FRIDA, 'workshops', 'Workshops'],
 ]) {
   await vormerken(tag, email, '198.51.100.30');
+  if (email === DORA && tag === 'workshops') {
+    // Dora is a subscriber since her first entry: no confirmation, the info mail names the new tag.
+    assert.match(await mail(email, 'Sie sind bereits angemeldet'), /zusätzlich Informationen zu Workshops/);
+    continue;
+  }
   await leser.goto(link(await mail(email, `Bitte bestätigen: ${name}`), '/vormerkung/bestaetigen'));
   await leser.getByRole('button', { name: 'Bestätigen' }).click();
   await h1(leser, 'Ihr Eintrag ist bestätigt.');
@@ -923,7 +940,7 @@ async function sendToBoth(word, subject, people, phrase) {
   await p.getByText('Geht an 3 Personen mit dem Tag „Stammkunden“ oder „Workshops“.', { exact: false }).waitFor();
   if (word === 'and') for (const tag of ['Stammkunden', 'Workshops']) await bucketOf(tag).selectOption('all');
   await p.getByText(`Geht an ${people} ${phrase}.`, { exact: false }).waitFor();
-  await p.getByRole('button', { name: 'Text', exact: true }).click();
+  await showText();
   await p.getByText(/Sie sich bei .* für „Stammkunden“ (und|oder) „Workshops“ eingetragen haben/).waitFor();
   await bilder(p, `send-several-${word}`);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
@@ -1047,7 +1064,7 @@ await dialog(p).waitFor({ state: 'hidden' });
 await p.goto(twoTagDraft);
 await p.getByText('Ein gewählter Tag wurde gelöscht. Bitte den Haken entfernen und neu wählen.').waitFor();
 await audience.getByRole('checkbox', { name: 'Gelöschter Tag' }).waitFor();
-await p.getByRole('button', { name: 'Text', exact: true }).click();
+await showText();
 await p.getByText('für „Stammkunden“ eingetragen haben', { exact: false }).waitFor();
 await bilder(p, 'send-several-tag-deleted');
 await nav(p, 'Tags');

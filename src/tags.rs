@@ -63,6 +63,21 @@ pub fn kennung_pruefen(k: &str) -> Result<(), Feldfehler> {
     }
 }
 
+/// What an entry from a public form comes to (`Store::public_entry`).
+#[derive(Debug)]
+pub enum Entry {
+    /// A confirmation mail goes out with this token.
+    Confirm(String),
+    /// A confirmed subscriber: the tag is set. `mail`: the info mail may go out (once in 24 hours).
+    Known {
+        contact: Box<crate::store::Contact>,
+        new_tag: bool,
+        mail: bool,
+    },
+    /// No mail: blocked, or the last mail was sent just now.
+    Nothing,
+}
+
 /// Eine Vormerkung, wie der Aufrufer sie schickt.
 #[derive(Debug, Clone)]
 pub struct Vormerkung {
@@ -266,6 +281,50 @@ impl Store {
             .collect())
     }
 
+    /// The entry from a public form. A confirmed subscriber needs no new confirmation: the tag is set at once and
+    /// the caller sends the info mail (at most one per person in 24 hours). Everybody else is asked to confirm, as
+    /// with `vormerken`; whoever took this tag back, left or was never confirmed only returns by click.
+    pub async fn public_entry(&self, tag: &Tag, v: &Vormerkung) -> Result<Entry, StoreError> {
+        let confirm = |token: Option<String>| token.map_or(Entry::Nothing, Entry::Confirm);
+        let contact = match self.contact_by_email(&v.email).await {
+            Ok(c) if c.status == "subscribed" => c,
+            Ok(_) | Err(StoreError::NotFound) => return Ok(confirm(self.vormerken(tag, v).await?)),
+            Err(e) => return Err(e),
+        };
+        if crate::removal::is_blocked(&mut *self.pool().acquire().await?, self.mandant(), &v.email)
+            .await?
+        {
+            return Ok(Entry::Nothing);
+        }
+        let had_tag: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contact_tags WHERE contact_id = ? AND tag_id = ?",
+        )
+        .bind(contact.id)
+        .bind(tag.id)
+        .fetch_one(self.pool())
+        .await?;
+        let taken_back: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND email_norm = ? AND widerrufen_at IS NOT NULL",
+        )
+        .bind(tag.id)
+        .bind(norm_key(&v.email))
+        .fetch_one(self.pool())
+        .await?;
+        if had_tag == 0 && taken_back > 0 {
+            return Ok(confirm(self.vormerken(tag, v).await?));
+        }
+        // Sets the tag when it is missing and writes the proof of this entry when there is none yet.
+        self.vormerken_sofort(tag, v).await?;
+        let mut tx = self.pool().begin().await?;
+        let mail = crate::store::notify_daily(&mut tx, contact.id, "already", v.now).await?;
+        tx.commit().await?;
+        Ok(Entry::Known {
+            contact: Box::new(contact),
+            new_tag: had_tag == 0,
+            mail,
+        })
+    }
+
     /// Hält eine Vormerkung als offene Anfrage fest. Liefert das Token für die Bestätigungs-Mail, oder `None`,
     /// wenn keine Mail rausgeht: Die Adresse hat den Tag schon nachweislich, die letzte Mail ist eben erst
     /// verschickt, oder der Tag braucht keine Bestätigung (dann gilt der Eintrag sofort). Ein Newsletter-Abo
@@ -387,7 +446,7 @@ impl Store {
             signup_at: now,
             signup_ip: Some(&v.ip),
         };
-        let person = add_person_with_tag(&mut tx, new, tag.id, now).await?;
+        let person = add_person_with_tag(&mut tx, new, tag.id, now, None).await?;
         let schon: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM tag_anmeldungen WHERE tag_id = ? AND contact_id = ? AND widerrufen_at IS NULL \
              AND (confirmed_at IS NOT NULL OR ohne_bestaetigung = 1) FOR UPDATE",
@@ -487,7 +546,8 @@ impl Store {
             signup_at: a.signup_at,
             signup_ip: a.signup_ip.as_deref(),
         };
-        let person = add_person_with_tag(&mut tx, new, tag, millis(now)).await?;
+        let person =
+            add_person_with_tag(&mut tx, new, tag, millis(now), Some((millis(now), ip))).await?;
         sqlx::query(
             "UPDATE tag_anmeldungen SET confirmed_at = ?, confirm_ip = ?, contact_id = ?, offen = NULL WHERE id = ?",
         )
@@ -593,6 +653,7 @@ async fn add_person_with_tag(
     person: NewPerson<'_>,
     tag_id: u64,
     since: NaiveDateTime,
+    confirmed: Option<(NaiveDateTime, &str)>,
 ) -> Result<u64, sqlx::Error> {
     // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
     sqlx::query(
@@ -623,7 +684,41 @@ async fn add_person_with_tag(
     .bind(since)
     .execute(&mut *connection)
     .await?;
-    crate::newsletter::abo_abgleichen(connection, id).await?;
+    // A tag signup is a signup for the newsletter: whoever was only noted becomes a subscriber, with the entry as
+    // proof. Subscribers stay as they are; people who left, were cleaned or wait for their own confirmation are not
+    // signed up again by it.
+    let (confirmed_at, confirm_ip) = confirmed.unzip();
+    // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+    let subscribed = sqlx::query(
+        "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = ?, confirmed_at = ?, confirm_ip = ?, \
+         unsubscribed_at = NULL, signup_at = COALESCE(signup_at, ?), \
+         unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ? AND status = 'ohne'",
+    )
+    .bind(confirmed.is_none())
+    .bind(confirmed_at)
+    .bind(confirm_ip)
+    .bind(since)
+    .bind(crate::links::new_token())
+    .bind(id)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    if subscribed > 0 {
+        // With several lists the signup counts for the standard list.
+        // nl-frei: Öffentlicher Weg: Vormerkung, keine Sicht der Verwaltung
+        let standard: Option<u64> = sqlx::query_scalar(
+            "SELECT n.id FROM newsletters n JOIN contacts c ON c.mandant_id = n.mandant_id \
+             WHERE c.id = ? AND n.standard = 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await?;
+        if let Some(list) = standard {
+            crate::newsletter::abo_anlegen(connection, id, list).await?;
+        }
+    } else {
+        crate::newsletter::abo_abgleichen(connection, id).await?;
+    }
     Ok(id)
 }
 

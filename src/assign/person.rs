@@ -4,7 +4,7 @@ use super::*;
 use crate::benutzer::{mitgliedschaft, verwalter_zahl};
 
 /// Text for every case in which a customer would be left without anyone who manages users.
-const LAST_MANAGER: &str = "Danach gäbe es beim alten Kunden niemanden mehr, der Personen verwalten darf. Geben Sie \
+const LAST_MANAGER: &str = "Danach gäbe es beim alten Newsletter niemanden mehr, der Personen verwalten darf. Geben Sie \
                             dort zuerst jemand anderem dieses Recht.";
 
 /// The customer the person leaves: as asked, otherwise the only one.
@@ -16,10 +16,10 @@ pub(super) async fn source(c: &mut MySqlConnection, q: &Request) -> Result<u64, 
             .await?;
     match q.source_customer {
         Some(s) if customers.contains(&s) => Ok(s),
-        Some(_) => Err(state("Die Person gehört nicht zu diesem Kunden.")),
+        Some(_) => Err(state("Die Person gehört nicht zu diesem Newsletter.")),
         None if customers.len() == 1 => Ok(customers[0]),
         None => Err(state(
-            "Die Person gehört zu mehreren Kunden. Bitte angeben, von welchem sie wechselt.",
+            "Die Person gehört zu mehreren Newslettern. Bitte angeben, von welchem sie wechselt.",
         )),
     }
 }
@@ -56,7 +56,7 @@ pub(super) async fn person(
     .ok_or(StoreError::NotFound)?;
     if all {
         r.preview.blocked.push(format!(
-            "{name} verwaltet alle Kunden und braucht keine Zuordnung."
+            "{name} verwaltet alle Newsletter und braucht keine Zuordnung."
         ));
         return Ok(());
     }
@@ -88,7 +88,7 @@ pub(super) async fn person(
     }
     if groups.is_empty() {
         r.preview.blocked.push(
-            "Bitte mindestens eine Gruppe beim neuen Kunden wählen, sonst darf die Person dort nichts.".into(),
+            "Bitte mindestens eine Gruppe beim neuen Newsletter wählen, sonst darf die Person dort nichts.".into(),
         );
         return Ok(());
     }
@@ -110,12 +110,13 @@ pub(super) async fn person(
         "{name} mit Anmeldung (Passwort, Passkeys, Geräte): gehört dann zu „{}“ statt zu „{}“.",
         r.preview.target, r.preview.source
     ));
-    r.preview
-        .changes
-        .push(format!("Gruppen beim neuen Kunden: {}.", groups.join(", ")));
+    r.preview.changes.push(format!(
+        "Gruppen beim neuen Newsletter: {}.",
+        groups.join(", ")
+    ));
     if !dropped.is_empty() {
         r.preview.changes.push(format!(
-            "Die Gruppen beim alten Kunden entfallen: {}.",
+            "Die Gruppen beim alten Newsletter entfallen: {}.",
             dropped.join(", ")
         ));
         r.preview
@@ -180,7 +181,7 @@ pub(super) async fn group(
         }
         if !all_newsletters || dropped > 0 {
             r.preview.changes.push(format!(
-                "Die Newsletter-Auswahl der Gruppe „{name}“ entfällt. Bitte beim neuen Kunden neu wählen."
+                "Die Newsletter-Auswahl der Gruppe „{name}“ entfällt. Bitte beim neuen Newsletter neu wählen."
             ));
             r.preview.warnings.push(
                 "Die Newsletter-Auswahl der Gruppe kommt durch Zurückweisen nicht wieder.".into(),

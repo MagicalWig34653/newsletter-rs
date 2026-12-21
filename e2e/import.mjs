@@ -20,7 +20,7 @@ const p = owner;
 const errors = [];
 p.on('pageerror', (e) => errors.push(e.message));
 
-async function shoot(name, target, p = owner) {
+async function shoot(name, target, p = owner, voll = false) {
   for (const [device, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
     await p.setViewportSize({ width, height });
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -29,7 +29,7 @@ async function shoot(name, target, p = owner) {
       await setScreenshotColorScheme(p, mode);
       await target.evaluate((e) => e.scrollIntoView({ block: 'start' }));
       await p.evaluate(() => window.scrollBy(0, -70));
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll, handy: device === 'phone' });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -88,6 +88,16 @@ await p.getByLabel('Angemeldete', { exact: true }).setInputFiles({ name: 'falsch
 await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByRole('alert').waitFor();
 await shoot('import-error', reportHeading());
+// Too much at once is said in plain words, for too many rows and for a file the server does not take at all.
+const tooBig = async (name, buffer) => {
+  await p.getByLabel('Angemeldete', { exact: true }).setInputFiles({ name, mimeType: 'text/csv', buffer });
+  await p.getByRole('button', { name: 'Probelauf' }).click();
+  await p.getByRole('alert').filter({ hasText: name === 'viele.csv' ? 'höchstens 400.000 Zeilen' : 'zu groß' }).waitFor();
+};
+await tooBig('viele.csv', Buffer.from(`Email Address\n${'x\n'.repeat(400001)}`));
+await shoot('import-too-many-rows', p.getByRole('alert'), owner, true);
+await tooBig('riesig.csv', Buffer.from(`Email Address\n${'x\n'.repeat(11 * 1024 * 1024)}`));
+await shoot('import-too-large', p.getByRole('alert'), owner, true);
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(FILE);
 let release;
 const held = new Promise((done) => (release = done));
@@ -160,7 +170,12 @@ await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nim Januar beg
 const audience = p.getByRole('group', { name: 'Empfänger' });
 await audience.getByRole('checkbox', { name: 'Tag „Kurse“ (3 Personen)' }).check();
 await p.getByText('Geht an 3 Personen mit dem Tag „Kurse“. Es zählt, wer den Newsletter abonniert', { exact: false }).waitFor();
-// The preview has loaded: the footer is the newsletter's.
+// The preview has loaded: the footer is the newsletter's. The mail editor shows the preview beside „HTML“ on the
+// computer and behind „Vorschau“ below 1280 px; its text view carries the footer as page text.
+const art = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
+await art('Vorschau').or(art('HTML')).first().waitFor();
+await ((await art('Vorschau').isVisible()) ? art('Vorschau') : art('HTML')).click();
+await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText('weil Sie den Newsletter', { exact: false }).waitFor();
 await shoot('send-choose-tag', audience);
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();

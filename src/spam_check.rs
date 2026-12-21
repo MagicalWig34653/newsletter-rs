@@ -1,5 +1,7 @@
 //! Spam assessment of a draft from own rules. Nothing is looked up and nothing leaves the server.
 
+use crate::html_read::{decode, read_tag};
+use crate::mail_blocks;
 use crate::store::{Store, StoreError};
 use crate::versand::Campaign;
 
@@ -33,12 +35,43 @@ pub async fn assess(store: &Store, c: &Campaign) -> Result<Report, StoreError> {
         .mailserver_fuer(c.mailserver_id)
         .await?
         .map(|m| m.absender_adresse);
-    Ok(check(
+    let mut r = check(
         &c.subject,
         &c.body_text,
         c.body_html.as_deref(),
         sender.as_deref(),
-    ))
+    );
+    if let Some((blocks, ctx, _)) = store.campaign_block_context(c.id, "").await? {
+        r.hints.extend(image_hints(&blocks, &ctx));
+        r = report(r.hints);
+    }
+    Ok(r)
+}
+
+/// Hints on the images of a mail built from blocks: a missing description, and embedded images that make the
+/// mail heavy.
+fn image_hints(blocks: &[mail_blocks::Block], ctx: &mail_blocks::Context) -> Vec<Hint> {
+    let mut out = vec![];
+    if let Some(m) = mail_blocks::missing_description_message(blocks, ctx) {
+        out.push(Hint {
+            level: Level::Hint,
+            title: "Bild ohne Beschreibung",
+            detail: m,
+        });
+    }
+    let bytes = mail_blocks::embedded_bytes(blocks, ctx);
+    if bytes >= mail_blocks::EMBED_WARN_BYTES {
+        out.push(Hint {
+            level: Level::Hint,
+            title: "Große eingebettete Bilder",
+            detail: format!(
+                "Die eingebetteten Bilder sind zusammen {} KB groß. Große Mails landen öfter im Spam und laden \
+                 langsam; besser die Bilder über einen Link laden.",
+                bytes.div_ceil(1000)
+            ),
+        });
+    }
+    out
 }
 
 impl Report {
@@ -283,6 +316,11 @@ pub fn check(subject: &str, text: &str, html: Option<&str>, sender: Option<&str>
         );
     }
 
+    report(hints)
+}
+
+/// The verdict for a list of hints, serious ones first.
+fn report(hints: Vec<Hint>) -> Report {
     let count = match hints.len() {
         1 => "1 Hinweis".to_string(),
         n => format!("{n} Hinweise"),
@@ -457,97 +495,6 @@ fn read_html(html: &str) -> Page {
     }
     page.links.extend(link);
     page
-}
-
-type Attributes = Vec<(String, String)>;
-
-/// Reads one tag after its `<`: name (closing tags keep the `/`), attributes and what follows the `>`.
-fn read_tag(s: &str) -> (String, Attributes, &str) {
-    let space = |c: char| c.is_whitespace();
-    let name_end = s
-        .char_indices()
-        .find(|&(i, c)| space(c) || c == '>' || (c == '/' && i > 0))
-        .map_or(s.len(), |(i, _)| i);
-    let name = s[..name_end].to_ascii_lowercase();
-    let mut rest = &s[name_end..];
-    let mut attributes = Vec::new();
-    loop {
-        rest = rest.trim_start_matches(|c: char| space(c) || c == '/');
-        if rest.is_empty() {
-            return (name, attributes, rest);
-        }
-        if let Some(after) = rest.strip_prefix('>') {
-            return (name, attributes, after);
-        }
-        // A stray `=` or quote is part of the attribute name, so every round consumes something.
-        let first = rest.chars().next().map_or(0, char::len_utf8);
-        let end = rest[first..]
-            .find(|c: char| space(c) || c == '=' || c == '>' || c == '/')
-            .map_or(rest.len(), |i| i + first);
-        let key = rest[..end].to_ascii_lowercase();
-        rest = rest[end..].trim_start();
-        let mut value = "";
-        if let Some(after) = rest.strip_prefix('=') {
-            let after = after.trim_start();
-            match after.chars().next() {
-                Some(q @ ('"' | '\'')) => {
-                    let inner = &after[1..];
-                    let end = inner.find(q).unwrap_or(inner.len());
-                    value = &inner[..end];
-                    rest = inner.get(end + 1..).unwrap_or_default();
-                }
-                _ => {
-                    let end = after
-                        .find(|c: char| space(c) || c == '>')
-                        .unwrap_or(after.len());
-                    value = &after[..end];
-                    rest = &after[end..];
-                }
-            }
-        }
-        attributes.push((key, decode(value)));
-    }
-}
-
-/// The few character references that matter for addresses and texts.
-fn decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        // Only the next few bytes: a text full of `&` must not be searched to its end each time.
-        let decoded = rest.bytes().take(9).position(|b| b == b';').and_then(|e| {
-            let c = match &rest[1..e] {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                "nbsp" => Some(' '),
-                n => n
-                    .strip_prefix('#')
-                    .and_then(|n| match n.strip_prefix(['x', 'X']) {
-                        Some(hex) => u32::from_str_radix(hex, 16).ok(),
-                        None => n.parse().ok(),
-                    })
-                    .and_then(char::from_u32),
-            };
-            c.map(|c| (c, e))
-        });
-        match decoded {
-            Some((c, e)) => {
-                out.push(c);
-                rest = &rest[e + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
