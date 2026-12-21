@@ -221,6 +221,8 @@ await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
 await p.getByText('Der Versand stockt.', { exact: false }).waitFor();
 await images(p, '13-outage-send');
 await p.goto(`${BASE}/verwaltung/`);
+// The warnings are one line on top; the list opens with "Ansehen".
+await p.getByRole('region', { name: 'Warnungen' }).getByRole('button', { name: 'Ansehen' }).click();
 await p.getByText('stockt.', { exact: false }).first().waitFor();
 await images(p, '14-outage-overview');
 // The operator moves the server back: the released send waits until the customer resumes it.
