@@ -20,6 +20,7 @@
     changed,
     editable,
     isNew,
+    draftId,
     busy,
   }: {
     picked: number[];
@@ -36,6 +37,8 @@
     /** False for a paused send: its recipients stay. */
     editable: boolean;
     isNew: boolean;
+    /** The saved draft; its own recipients decide who counts as left out. */
+    draftId: string | null;
     busy: boolean;
   } = $props();
 
@@ -47,7 +50,7 @@
 
   $effect(() => {
     void recount;
-    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}` : '';
+    const query = picked.length && mayChoose ? `ids=${picked.join(',')}&match=${match}${draftId === null ? '' : `&versand=${draftId}`}` : '';
     selection = null;
     countFailed = false;
     if (!query) return;
@@ -81,11 +84,12 @@
     return `Personen ${withTags(tags, mayChoose ? match : null)}.`;
   });
 
-  function byHand(n: number) {
+  // Who has the tag and still gets nothing: neither subscribed nor entered themselves.
+  function leftOut(n: number) {
     if (n === 0) return '';
-    const several = picked.length > 1;
-    if (n === 1) return several ? ' 1 weitere Person passt nur wegen von Hand gesetzter oder importierter Tags und erhält die Mail nicht.' : ' 1 weitere Person hat den Tag nur von Hand oder durch den Import bekommen und erhält die Mail nicht.';
-    return several ? ` ${zahl(n)} weitere Personen passen nur wegen von Hand gesetzter oder importierter Tags und erhalten die Mail nicht.` : ` ${zahl(n)} weitere Personen haben den Tag nur von Hand oder durch den Import bekommen und erhalten die Mail nicht.`;
+    const has = picked.length > 1 ? 'passende Tags' : 'den Tag';
+    const why = 'aber weder den Newsletter abonniert noch sich selbst dafür eingetragen';
+    return n === 1 ? ` 1 weitere Person hat ${has}, ${why}, und erhält die Mail nicht.` : ` ${zahl(n)} weitere Personen haben ${has}, ${why}, und erhalten die Mail nicht.`;
   }
 
   function hint() {
@@ -95,7 +99,7 @@
     if (!selection) return 'Empfänger werden gezählt …';
     const word = picked.length > 1 ? 'diese Tags' : 'diesen Tag';
     const none = selection.recipients === 0 ? ' Freigeben geht erst, wenn jemand dazu passt.' : '';
-    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt nur, wer sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Austragen.${byHand(selection.without_proof)}${none}`;
+    return `Geht an ${people(selection.recipients)} ${withTags(pickedTags, match)}. Es zählt, wer den Newsletter abonniert oder sich selbst für ${word} eingetragen hat; jede Mail hat einen Link zum Abmelden.${leftOut(selection.without_proof)}${none}`;
   }
 </script>
 

@@ -7,11 +7,11 @@
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, datum, href, sitzungLaden, zeit } from '../api.svelte';
-  import { AUDIT_LABELS, auditActor } from '../audit';
   import Assign from '../Assign.svelte';
   import Hinweisseite from './Hinweisseite.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import LinkHandOver from '../LinkHandOver.svelte';
   import Meldung from '../Meldung.svelte';
 
   let { id }: { id: string } = $props();
@@ -36,7 +36,7 @@
     created_by: string | null;
     sign_in: { passkeys: { name: string; last_used_at: string | null }[]; password: boolean; second_step: boolean; invitation_until: string | null };
     devices: { sessions: { device: string; last_seen: string }[]; remembered: number; assistants: string[] };
-    activity: { at: string; by: string | null; way: string; action: string; details: string; customer: string | null }[];
+    activity: { at: string; who: string; action: string; text: string; details: string; customer: string | null }[];
     may: { account: string | null; lock: string | null; remove: boolean; manages_all: boolean };
   };
   type Confirm = { title: string; text: string; label: string; danger: boolean; run: () => Promise<void> };
@@ -57,6 +57,7 @@
   let addTo = $state(0);
   let addGroups = $state<string[]>([]);
   let allEntries = $state(false);
+  let handOver = $state<{ title: string; name: string; link: string; lost: string } | null>(null);
   const SHOWN = 4;
 
   const person = $derived(page?.person);
@@ -70,10 +71,8 @@
   /** The customer, if the access was blocked because „Entfernen“ hit the last one. The membership stays then. */
   const lastRemoved = (reason: string) => /^Letzter Kunde entfernt: (.*)$/.exec(reason)?.[1];
   function entry(a: Page['activity'][number]) {
-    const last = a.action === 'benutzer.sperren' ? lastRemoved(a.details) : undefined;
-    if (last) return { label: 'Beim letzten Kunden entfernt, Zugang gesperrt', details: `Kunde: ${last}` };
     const where = OF_CUSTOMER.includes(a.action) && a.customer && !a.details.includes('Kunde:') ? `Kunde: ${a.customer}` : '';
-    return { label: AUDIT_LABELS[a.action] ?? 'Sonstige Änderung', details: [where, a.details].filter(Boolean).join('; ') };
+    return { label: a.text, details: [where, a.details].filter(Boolean).join('; ') };
   }
 
   async function load() {
@@ -116,6 +115,16 @@
   /** Lock, unlock and setup link run at the person's own customer. */
   const account = (tail: string, done: string) => change(`benutzer/${person!.id}/${tail}`, {}, () => done, page!.account_customer);
   const mailSentence = (mail?: boolean) => (mail ? ' Eine E-Mail sagt Bescheid.' : ' Es ging keine E-Mail raus.');
+
+  async function showLink() {
+    busy = true;
+    message = null;
+    const r = await anfrage<{ link: string }>('POST', people('setup-link'), {}, false, false, page!.account_customer);
+    if (r.status === 200) handOver = { title: `Link für ${person!.name}`, name: person!.name, link: r.daten.link, lost: 'Verloren? Zeigen Sie hier einfach einen neuen an.' };
+    else if (!r.abgebrochen) message = { art: 'fehler', text: r.fehler ?? '' };
+    await load();
+    busy = false;
+  }
 
   function edit(field: 'name' | 'email') {
     editing = field;
@@ -310,7 +319,7 @@
       <h1 class="m-0 break-words">{person.name}</h1>
       {#if page.own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
       {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
-      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">Einladung offen</span>
+      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
       {:else}<span class="rounded-full border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
       {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Kunden</span>{/if}
     </div>
@@ -403,8 +412,18 @@
           <div class="mt-3 grid gap-2">
             {#if !page.may.account}
               <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={askSignOut}>Von allen Geräten abmelden</Button>
-              {#if !person.blocked}
-                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link für Passwort oder Passkey (48 Stunden gültig).`)}>{person.set_up ? 'Neuen Einrichtungslink schicken' : 'Einladung erneut schicken'}</Button>
+              {#if person.blocked}
+                <!-- A blocked access gets no link; unlocking comes first. -->
+              {:else if person.set_up}
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit einem neuen Link (48 Stunden gültig).`)}>Zugang zurücksetzen</Button>
+                <p class="m-0 text-xs text-muted-foreground">
+                  Die Person bekommt einen Link per E-Mail und richtet damit {person.manages_all && !page.sign_in.second_step ? 'einen neuen Passkey ein. Ein Passwort geht bei Personen, die alle Kunden verwalten, nur mit zweiter Stufe.' : 'ein neues Passwort oder einen neuen Passkey ein.'} Bis dahin gilt der alte Zugang, danach nicht mehr.
+                </p>
+              {:else}
+                <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={() => account('link', `${person!.name} bekommt eine E-Mail mit dem Link zum Einrichten von Passwort oder Passkey (48 Stunden gültig).`)}>Einladung per E-Mail schicken</Button>
+                {#if superadmin || !person.manages_all}
+                  <Button variant="outline" size="sm" class="h-auto min-h-7 whitespace-normal py-1" disabled={busy} onclick={showLink}>Link zum Weitergeben anzeigen</Button>
+                {/if}
               {/if}
             {/if}
             {#if person.blocked}
@@ -468,7 +487,7 @@
               <li class="min-w-0 [overflow-wrap:anywhere]">
                 {e.label}
                 {#if e.details}<span class="block text-xs">{e.details}</span>{/if}
-                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {auditActor(a.by, a.way)}</span>
+                <span class="block text-xs text-muted-foreground">{zeit(a.at)} · {a.who}</span>
               </li>
             {/each}
           </ul>
@@ -530,3 +549,5 @@
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
+<LinkHandOver bind:shown={handOver} />

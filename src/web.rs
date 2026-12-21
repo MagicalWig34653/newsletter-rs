@@ -548,7 +548,12 @@ async fn kunden_spa(
 ) -> Response {
     let m = match a.kunde(&kennung).await {
         Ok(m) => m,
-        Err(r) if r.status() == StatusCode::NOT_FOUND => return not_found(uri).await,
+        Err(r) if r.status() == StatusCode::NOT_FOUND => {
+            return match deleted_link(&a, &kennung, &uri).await {
+                Some(r) => r,
+                None => not_found(uri).await,
+            };
+        }
         Err(r) => return r,
     };
     let Some(f) = Assets::get("index.html") else {
@@ -572,6 +577,52 @@ async fn kunden_spa(
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     r
+}
+
+/// A link from an old mail of a deleted customer (`key` is its address key). `None`: no customer was deleted with
+/// this key, or the path is not one a mail links to. A recipient who was assigned to another customer before keeps a
+/// working link there; everyone else learns that no mails come any more.
+pub(crate) async fn deleted_link(a: &App, key: &str, uri: &axum::http::Uri) -> Option<Response> {
+    let page = [
+        "/abmelden",
+        "/bestaetigen",
+        "/vormerkung/bestaetigen",
+        "/vormerkung/abmelden",
+    ]
+    .into_iter()
+    .find(|p| uri.path().ends_with(p))?;
+    match crate::customer_lifecycle::deleted_key(&a.o.store, key).await {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(e) => return Some(failure("Read deleted customer", e)),
+    }
+    let query = uri.query().unwrap_or_default();
+    let token = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "token")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    let owner = async {
+        match crate::link_address::token_customer(&a.o.store, &token).await? {
+            Some(id) => a.o.store.fuer(id).kunde().await.map(Some),
+            None => Ok(None),
+        }
+    };
+    Some(match owner.await {
+        Ok(Some(m)) => {
+            Redirect::to(&format!("{}{page}?{query}", m.basis(&a.o.public_url))).into_response()
+        }
+        Ok(None) => gone_page(),
+        Err(e) => failure("Read customer of link", e),
+    })
+}
+
+pub(crate) fn gone_page() -> Response {
+    plain_page(
+        StatusCode::OK,
+        "Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.",
+        "Den Newsletter, aus dem dieser Link stammt, gibt es nicht mehr. Sie müssen nichts tun.",
+        "",
+    )
 }
 
 /// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
@@ -750,6 +801,10 @@ async fn settings(
         "impressum_url": m.impressum_url,
         "frist_tage": crate::store::confirm_ttl().num_days(),
     });
+    // The page shows "no sign-up at the moment" instead of the form.
+    if m.archived_at.is_some() {
+        v["paused"] = json!(true);
+    }
     // Bei nur einem Newsletter bleibt die Antwort wie vor der Trennung (sein Name ist ein interner Vorgabename);
     // die leere Liste heißt „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
@@ -925,6 +980,9 @@ async fn signup(
         Ok(m) => m,
         Err(r) => return r,
     };
+    if kunde.archived_at.is_some() {
+        return paused();
+    }
     let wahl = match wahl(&a, &kunde, b.newsletters.as_deref()).await {
         Ok(w) => w,
         Err(r) => return r,
@@ -1219,6 +1277,9 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
+    if kunde.archived_at.is_some() {
+        return paused();
+    }
     let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
         return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
     };
@@ -1265,6 +1326,9 @@ async fn website_preregister(
         Ok(v) => v,
         Err(r) => return r,
     };
+    if kunde.archived_at.is_some() {
+        return paused();
+    }
     let Ok(b) = serde_json::from_slice::<WebsiteBody>(&body) else {
         return api(StatusCode::BAD_REQUEST, json!({"fehler": "inhalt"}));
     };
@@ -1424,6 +1488,9 @@ async fn way_signup_inner(
     else {
         return form_not_found();
     };
+    if customer.archived_at.is_some() {
+        return form_error(StatusCode::SERVICE_UNAVAILABLE, PAUSED);
+    }
     submit_way(a, &customer, way, entry, ip, now).await
 }
 
@@ -1438,6 +1505,9 @@ async fn website_form_signup(
         Ok(context) => context,
         Err(response) => return response,
     };
+    if customer.archived_at.is_some() {
+        return form_error(StatusCode::SERVICE_UNAVAILABLE, PAUSED);
+    }
     let Ok(request) = serde_json::from_slice::<WebsiteFormBody>(&body) else {
         return form_error(StatusCode::BAD_REQUEST, VORMERKEN_GESTOERT);
     };
@@ -1573,6 +1643,9 @@ async fn submit_way(
 }
 
 async fn vormerkung_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    if let Some(r) = paused_token(&a, &q.token).await {
+        return r;
+    }
     match a.o.store.vormerkung_pruefen(&q.token, (a.o.clock)()).await {
         Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
         Err(e) => invalid_link("vormerkung", e),
@@ -1586,10 +1659,14 @@ async fn vormerkung_bestaetigen(
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    let token = token_body(&body).token;
+    if let Some(r) = paused_token(&a, &token).await {
+        return r;
+    }
     match a
         .o
         .store
-        .vormerkung_bestaetigen(&token_body(&body).token, (a.o.clock)(), &ip)
+        .vormerkung_bestaetigen(&token, (a.o.clock)(), &ip)
         .await
     {
         Ok(()) => api(StatusCode::OK, json!({"ergebnis": "bestaetigt"})),
@@ -1715,7 +1792,32 @@ async fn benannt(a: &App, id: Option<u64>) -> Result<Option<Newsletter>, StoreEr
     }
 }
 
+const PAUSED: &str =
+    "Eine Anmeldung ist zurzeit nicht möglich. Bitte versuchen Sie es später noch einmal.";
+
+fn paused() -> Response {
+    api(StatusCode::SERVICE_UNAVAILABLE, json!({"fehler": PAUSED}))
+}
+
+/// The answer for a confirmation link of a deactivated customer: nothing is confirmed.
+async fn paused_token(a: &App, token: &str) -> Option<Response> {
+    let archived = async {
+        match crate::link_address::token_customer(&a.o.store, token).await? {
+            Some(customer) => crate::customer_lifecycle::is_archived(&a.o.store, customer).await,
+            None => Ok(false),
+        }
+    };
+    match archived.await {
+        Ok(true) => Some(paused()),
+        Ok(false) => None,
+        Err(e) => Some(failure("Read customer of link", e)),
+    }
+}
+
 async fn check_confirm(State(a): St, Query(q): Query<TokenParam>) -> Response {
+    if let Some(r) = paused_token(&a, &q.token).await {
+        return r;
+    }
     let nl = match a.o.store.bestaetigung(&q.token, (a.o.clock)()).await {
         Ok(id) => benannt(&a, id).await,
         Err(e) => return invalid_link("bestaetigen", e),
@@ -1736,12 +1838,11 @@ async fn confirm(
     body: Bytes,
 ) -> Response {
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
-    let (c, id) = match a
-        .o
-        .store
-        .confirm_abo(&token_body(&body).token, (a.o.clock)(), &ip)
-        .await
-    {
+    let token = token_body(&body).token;
+    if let Some(r) = paused_token(&a, &token).await {
+        return r;
+    }
+    let (c, id) = match a.o.store.confirm_abo(&token, (a.o.clock)(), &ip).await {
         Ok(c) => c,
         Err(e) => return invalid_link("bestaetigen", e),
     };
@@ -1959,11 +2060,17 @@ fn signup_path(
 }
 
 fn one_click_page(signup: &str, status: StatusCode, title: &str, text: &str) -> Response {
+    let more = format!("<p><a href=\"{signup}\">Zur Anmeldung</a></p>");
+    plain_page(status, title, text, &more)
+}
+
+/// Page without script.
+fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
-         <body><main><h1>{title}</h1><p>{text}</p><p><a href=\"{signup}\">Zur Anmeldung</a></p></main></body></html>"
+         <body><main><h1>{title}</h1><p>{text}</p>{more}</main></body></html>"
     );
     let mut r = (status, Html(html)).into_response();
     r.headers_mut()
@@ -2027,11 +2134,27 @@ async fn one_click(
             };
             page(StatusCode::OK, "Sie sind abgemeldet", &text)
         }
-        Err(StoreError::NotFound | StoreError::Expired) => page(
-            StatusCode::NOT_FOUND,
-            "Dieser Link ist nicht mehr gültig",
-            "Wir können diesen Abmelde-Link leider nicht zuordnen.",
-        ),
+        Err(e @ (StoreError::NotFound | StoreError::Expired)) => {
+            // A mail program unsubscribing from a deleted customer: nothing comes any more, so this succeeded.
+            let key = uri
+                .path()
+                .strip_prefix("/k/")
+                .and_then(|p| p.split('/').next());
+            if matches!(e, StoreError::NotFound)
+                && let Some(key) = key
+                && matches!(
+                    crate::customer_lifecycle::deleted_key(&a.o.store, key).await,
+                    Ok(true)
+                )
+            {
+                return gone_page();
+            }
+            page(
+                StatusCode::NOT_FOUND,
+                "Dieser Link ist nicht mehr gültig",
+                "Wir können diesen Abmelde-Link leider nicht zuordnen.",
+            )
+        }
         Err(e @ (StoreError::Db(_) | StoreError::State(_) | StoreError::Forbidden(_))) => {
             tracing::error!("Ein-Klick-Abmeldung: {e}");
             page(

@@ -762,6 +762,14 @@ await p.getByLabel('Betreff').fill(SUBJECT);
 await p.getByRole('textbox', { name: 'Text' }).fill('Guten Tag,\n\nab heute ist unser Shop geöffnet.\n\nViele Grüße\nBeispielpraxis');
 const audience = p.getByRole('group', { name: 'Empfänger' });
 const box = (tag) => audience.getByRole('checkbox', { name: new RegExp(`Tag „${tag}“`) });
+/** A saved draft keeps the tag choice closed until "Ändern"; a new one shows it at once. */
+async function openChoice() {
+  const change = p.getByRole('button', { name: 'Ändern', exact: true });
+  const close = p.getByRole('button', { name: 'Fertig', exact: true });
+  await change.or(close).or(audience.getByRole('checkbox').first()).waitFor();
+  if (await change.isVisible()) await change.click();
+}
+await openChoice();
 await audience.getByRole('checkbox', { name: 'Tag „Shop-Eröffnung“ (3 Personen)' }).check();
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, SUBJECT);
@@ -770,8 +778,7 @@ await p.getByRole('button', { name: 'Text', exact: true }).click();
 await p.getByText(/Sie sich bei .* für „Shop-Eröffnung“ eingetragen haben/).waitFor();
 await bilder(p, 'send-draft');
 // Changing the audience saves by itself; the number of the old choice does not stay.
-const changeAudience = () => p.getByRole('button', { name: 'Ändern', exact: true }).click();
-await changeAudience();
+await openChoice();
 await box('Shop-Eröffnung').uncheck();
 await p.getByText(/Danach geht der Newsletter an [\d.]+ angemeldete/).waitFor({ timeout: 10000 });
 assert.equal(await p.getByText('mit dem Tag „Shop-Eröffnung“.', { exact: false }).count(), 0);
@@ -833,7 +840,7 @@ assert.equal(await p.getByText(rightsSentence).count(), 0);
 await bilder(p, 'send-load-error-draft');
 await p.unroute(audienceTags);
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
-await changeAudience();
+await openChoice();
 await audience.waitFor();
 // Without rights for all newsletters the server refuses every change to a tag draft, so no button offers one.
 await p.route(audienceTags, (route) => route.fulfill({ json: { allowed: false, tags: [] } }));
@@ -899,7 +906,7 @@ async function sendToBoth(word, subject, people, phrase) {
   // The saved choice comes back after a reload.
   await p.reload();
   await h1(p, subject);
-  await changeAudience();
+  await openChoice();
   assert.ok(await box('Stammkunden').isChecked() && await box('Workshops').isChecked());
   assert.ok(await audience.getByRole('radio', { name: word === 'and' ? /^und/ : /^oder/ }).isChecked());
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();

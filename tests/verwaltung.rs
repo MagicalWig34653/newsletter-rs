@@ -430,6 +430,11 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("GET", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten/{id}"),
+    ("POST", "/verwaltung/api/customers/{id}/archive"),
+    ("POST", "/verwaltung/api/customers/{id}/restore"),
+    ("GET", "/verwaltung/api/customers/{id}/deletion"),
+    ("POST", "/verwaltung/api/customers/{id}/delete"),
+    ("GET", "/verwaltung/api/customers/{id}/consent-proofs.csv"),
     ("GET", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/installation"),
     ("POST", "/verwaltung/api/people/{id}/customers"),
@@ -450,6 +455,10 @@ async fn jede_route_genau_ein_recht() {
     let k2 = e.kontakt("wechsel@example.test").await;
     let c =
         e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    let throwaway =
+        e.st.create_campaign("Delete me", "Text", None, e.t())
             .await
             .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
@@ -566,6 +575,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/versaende/{id}/mailserver", c, "versand.bearbeiten", json!({"mailserver": ms}), OK),
         ("GET", "/verwaltung/api/mailserver/auswahl", 0, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
         ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
@@ -584,11 +594,12 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/protokoll", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/verwaltung/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
         ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
         ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
@@ -647,7 +658,13 @@ async fn jede_route_genau_ein_recht() {
     for (m, p) in SUPERADMIN {
         let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
-        assert_eq!(r.json(), json!({"fehler": "recht"}), "{m} {p}");
+        // The newsletter lifecycle routes answer with the English key.
+        let key = if p.contains("/customers/") && !p.ends_with(".csv") {
+            "error"
+        } else {
+            "fehler"
+        };
+        assert_eq!(r.json(), json!({key: "recht"}), "{m} {p}");
     }
 
     let mut falsch = vec![];
@@ -1015,9 +1032,9 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
             .iter()
             .any(|g| g == "Adresspflege")
     );
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(
-        log["zeilen"]
+        log["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -1176,10 +1193,10 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     for a in ["passkey.anlegen", "passkey.umbenennen", "passkey.entfernen"] {
         assert!(
-            log["zeilen"]
+            log["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1217,9 +1234,9 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(
-        log["zeilen"]
+        log["entries"]
             .as_array()
             .unwrap()
             .iter()
@@ -1401,7 +1418,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let r = aendern("doch@example.test").await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
     assert!(log.to_string().contains("kontakt.aendern"));
     assert!(!log.to_string().contains("vertan@"));
 }
@@ -1577,8 +1594,8 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     // Angehalten: die Liste sagt, wie viele noch offen sind.
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
-    let log = e.get(Some(&w), "/verwaltung/api/protokoll").await.json();
-    let z = log["zeilen"].as_array().unwrap();
+    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let z = log["entries"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
 }
@@ -2613,8 +2630,9 @@ async fn link_schicken_fragt_erst_zurueck() {
     let uri = format!("/verwaltung/api/benutzer/{id}/link");
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "pflege@example.test");
+    // Never set up: the invitation again, not a reset.
     assert!(
-        m["betreff"].as_str().unwrap().contains("Neuer Zugangslink"),
+        m["betreff"].as_str().unwrap().contains("Ihr Zugang zur"),
         "{m}"
     );
     assert_eq!(m["gueltig"], "48 Stunden");

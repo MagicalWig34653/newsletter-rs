@@ -128,7 +128,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_servers"
         | "media_list"
         | "media_get"
-        | "mail_server_check" => Some("assistent.lesen"),
+        | "mail_server_check"
+        | "audit_log" => Some("assistent.lesen"),
         "entwurf_speichern"
         | "test_mail_senden"
         | "freigeben"
@@ -156,12 +157,19 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_customers"
         | "person_edit"
         | "person_access"
+        | "person_create"
         | "customer_assign"
         | "customer_rename"
+        | "customer_create"
+        | "customer_archive"
+        | "customer_restore"
+        | "customer_consent_proofs"
+        | "customer_delete"
         | "customer_settings_save"
         | "rights_group_edit"
         | "draft_copy"
         | "draft_version_restore"
+        | "draft_delete"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_save"
@@ -189,8 +197,10 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "media_restore_previous"
         | "media_delete"
         | "draft_copy"
-        | "draft_version_restore" => Some("versand.bearbeiten"),
+        | "draft_version_restore"
+        | "draft_delete" => Some("versand.bearbeiten"),
         "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "audit_log" => Some("benutzer.verwalten"),
         "customer_settings_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
@@ -230,6 +240,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
 }
 
 mod assign;
+mod audit;
 mod contacts;
 mod customers;
 mod groups;
@@ -279,7 +290,7 @@ impl Server {
     /// Die Kunden, für die `user` dieses Werkzeug benutzen darf; ohne Person (stdio) alle.
     async fn erlaubte(&self, user: Option<u64>, werkzeug: &str) -> Result<Vec<Mandant>, String> {
         let db = |e: crate::store::StoreError| e.to_string();
-        let alle = crate::mandanten::liste(&self.store).await.map_err(db)?;
+        let alle = crate::mandanten::active(&self.store).await.map_err(db)?;
         let Some(user) = user else {
             return Ok(alle);
         };
@@ -481,6 +492,21 @@ impl Server {
         if mehrere {
             text.push_str(" Bei mehreren Newslettern gib newsletter an.");
         }
+        // Who manages all customers also learns which ones are deactivated (restore, delete).
+        let mut archived = Vec::new();
+        if self.only_superadmin(user).await.is_ok() {
+            let all = crate::mandanten::liste(&self.store)
+                .await
+                .map_err(|e| e.to_string())?;
+            archived.extend(
+                all.into_iter()
+                    .filter(|m| m.archived_at.is_some())
+                    .map(|m| m.name),
+            );
+        }
+        if !archived.is_empty() {
+            text.push_str(&format!(" Stillgelegt: {}.", archived.join(", ")));
+        }
         let mut adressen = serde_json::Map::new();
         for m in &erlaubt {
             let url = m.basis(&self.settings.public_url);
@@ -489,7 +515,7 @@ impl Server {
         }
         Ok((
             text,
-            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen}),
+            json!({"kunden": namen, "newsletter": je_kunde, "link_address": adressen, "archived": archived}),
         ))
     }
 
@@ -544,8 +570,14 @@ impl Server {
             "person" => return self.person(args, user).await,
             "person_edit" => return self.person_edit(args, user).await,
             "person_access" => return self.person_access(args, user).await,
+            "person_create" => return self.person_create(args, user).await,
             "customer_assign" => return self.customer_assign(args, user).await,
             "customer_rename" => return self.customer_rename(args, user).await,
+            "customer_create" => return self.customer_create(args, user).await,
+            "customer_archive" => return self.customer_archive(args, user).await,
+            "customer_restore" => return self.customer_restore(args, user).await,
+            "customer_consent_proofs" => return self.customer_consent_proofs(args, user).await,
+            "customer_delete" => return self.customer_delete(args, user).await,
             // Shared mail servers belong to the operator: no customer selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
             "mail_server_share" => return self.mail_server_share(args, user).await,
@@ -563,6 +595,8 @@ impl Server {
             "rights_groups",
             "rights_group_edit",
             "draft_copy",
+            "audit_log",
+            "draft_delete",
         ];
         let customer = if english.contains(&name)
             || name.starts_with("mail_server")
@@ -579,11 +613,13 @@ impl Server {
         // Für welche Newsletter das Werkzeug für diese Person gilt.
         let u = tool_scope(&z, name);
         match name {
+            "audit_log" => s.audit_log(args, &z).await,
             "customer_settings" => s.customer_settings().await,
             "customer_settings_save" => s.customer_settings_save(args, user).await,
             "rights_groups" => s.rights_groups().await,
             "rights_group_edit" => s.rights_group_edit(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
+            "draft_delete" => s.draft_delete(args, &u, user).await,
             "entwurf_speichern" => s.entwurf(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
@@ -1581,6 +1617,7 @@ fn werkzeuge() -> Value {
             l.push(w);
         }
         l.push(contacts::tool());
+        l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
         l.extend(people::tools());
