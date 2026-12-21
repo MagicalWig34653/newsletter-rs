@@ -2634,6 +2634,61 @@ async fn empfaenger_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 // ---------------------------------------------------------------- Versände
 
+/// Who changed a draft last and when; `null` if nothing is recorded.
+fn saved_json(edit: Option<(chrono::NaiveDateTime, Option<String>)>) -> Value {
+    match edit {
+        Some((at, by)) => json!({"at": at.and_utc(), "by": by}),
+        None => Value::Null,
+    }
+}
+
+/// Records the person as the last one to change the draft. The change itself is already stored, so a failure here
+/// is only logged.
+async fn mark_edited(a: &App, s: &Sitzung, st: &crate::store::Store, id: u64) {
+    if let Err(e) = st.mark_edited(id, Some(s.benutzer.id), (a.o.clock)()).await {
+        tracing::error!("Record draft change: {e}");
+    }
+}
+
+/// What the draft view needs after a change: the new revision, who saved, and whether the last test mail still fits.
+async fn draft_state(st: &crate::store::Store, id: u64) -> Result<Value, StoreError> {
+    let revision = versand::fingerprint(&st.campaign(id).await?);
+    let tested: Option<String> =
+        // nl-frei: the caller checked the campaign against the scope (`versand_gate`)
+        sqlx::query_scalar("SELECT tested_hash FROM campaigns WHERE id = ?")
+            .bind(id)
+            .fetch_one(st.pool())
+            .await?;
+    Ok(json!({
+        "ergebnis": "gespeichert",
+        "getestet": tested.as_deref() == Some(revision.as_str()),
+        "revision": revision,
+        "saved": saved_json(st.last_edit(id).await?),
+    }))
+}
+
+/// The automatic save writes after every pause in typing; one log entry per person and draft in half an hour says
+/// the same as fifty.
+async fn log_draft_change(a: &App, s: &Sitzung, id: u64) {
+    let since = (a.o.clock)() - chrono::Duration::minutes(30);
+    let last: Result<Option<(Option<u64>, String, chrono::NaiveDateTime)>, _> = sqlx::query_as(
+        "SELECT user_id, action, at FROM audit_log WHERE mandant_id = ? AND object_type = 'campaign' \
+         AND object_id = ? ORDER BY id DESC LIMIT 1",
+    )
+    .bind(s.mandant)
+    .bind(id)
+    .fetch_optional(a.o.store.pool())
+    .await;
+    if let Ok(Some((user, action, at))) = last
+        && user == Some(s.benutzer.id)
+        && action == "versand.aendern"
+        && at.and_utc() > since
+    {
+        return;
+    }
+    log(a, s, "versand.aendern", ("campaign", Some(id)), "").await;
+}
+
 fn versand_json(c: &versand::Campaign) -> Value {
     json!({
         "id": c.id,
@@ -2729,7 +2784,13 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let mut v = versand_json(&c);
     v["text"] = json!(c.body_text);
     v["html"] = json!(c.body_html);
-    v["getestet"] = json!(getestet.as_deref() == Some(versand::fingerprint(&c).as_str()));
+    let revision = versand::fingerprint(&c);
+    v["getestet"] = json!(getestet.as_deref() == Some(revision.as_str()));
+    v["revision"] = json!(revision);
+    v["saved"] = match st.last_edit(id).await {
+        Ok(e) => saved_json(e),
+        Err(e) => return store_fehler("Letzte Änderung lesen", e),
+    };
     // nl-frei: oben durch `versand_gate` geprüft
     let (label, config, pause_reason): (Option<String>, Option<String>, Option<String>) =
         sqlx::query_as(
@@ -3020,6 +3081,8 @@ struct Entwurf {
     tags: Option<Vec<u64>>,
     /// Several tags: "all" (and) or "any" (or).
     tag_match: Option<String>,
+    /// Revision the change was written on; a save on an older one is refused. Missing = write regardless.
+    base: Option<String>,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the word "and"/"or". `None` = leave the audience.
@@ -3175,6 +3238,7 @@ async fn versand_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     match created {
         Ok(id) => {
+            mark_edited(&a, &s, &st, id).await;
             log(&a, &s, "versand.anlegen", ("campaign", Some(id)), "").await;
             ok(json!({"id": id}))
         }
@@ -3201,25 +3265,62 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         Ok(c) => c,
         Err(r) => return r,
     };
-    if choice.is_some() && matches!(st.campaign(id).await, Ok(c) if c.status == "paused") {
+    let current = match st.campaign(id).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("Entwurf ändern", e),
+    };
+    // Written on an older version: keep what is there and say who changed it.
+    if b.base
+        .as_deref()
+        .is_some_and(|base| base != versand::fingerprint(&current))
+    {
+        return draft_conflict(&st, id).await;
+    }
+    if choice.is_some() && current.status == "paused" {
         return fehler(
             StatusCode::CONFLICT,
             "Beim angehaltenen Versand bleiben die Empfänger; ändern lassen sich Betreff und Text.",
         );
     }
+    let seen = b.base.is_some().then_some(&current);
     let mut saved = st
-        .update_campaign(id, b.betreff.trim(), &b.text, html)
+        .update_campaign_if_unchanged(id, b.betreff.trim(), &b.text, html, seen)
         .await;
-    if let (Ok(()), Some((tags, all))) = (&saved, &choice) {
-        saved = st.set_campaign_tags(id, tags, *all).await;
+    if matches!(saved, Ok(true))
+        && let Some((tags, all)) = &choice
+    {
+        saved = st.set_campaign_tags(id, tags, *all).await.map(|()| true);
     }
     match saved {
-        Ok(()) => {
-            log(&a, &s, "versand.aendern", ("campaign", Some(id)), "").await;
-            ok(json!({"ergebnis": "gespeichert"}))
-        }
-        Err(e) => store_fehler("Entwurf ändern", e),
+        Ok(true) => {}
+        Ok(false) => return draft_conflict(&st, id).await,
+        Err(e) => return store_fehler("Entwurf ändern", e),
     }
+    // Saving what is already there is no change: who saved last stays.
+    if !matches!(st.campaign(id).await, Ok(c) if versand::fingerprint(&c) == versand::fingerprint(&current))
+    {
+        mark_edited(&a, &s, &st, id).await;
+        log_draft_change(&a, &s, id).await;
+    }
+    match draft_state(&st, id).await {
+        Ok(state) => ok(state),
+        Err(e) => store_fehler("Entwurf lesen", e),
+    }
+}
+
+async fn draft_conflict(st: &crate::store::Store, id: u64) -> Response {
+    let saved = st
+        .last_edit(id)
+        .await
+        .map(saved_json)
+        .unwrap_or(Value::Null);
+    api(
+        StatusCode::CONFLICT,
+        json!({
+            "fehler": "Der Entwurf wurde inzwischen geändert. Ihre Fassung ist nicht gespeichert.",
+            "conflict": saved,
+        }),
+    )
 }
 
 #[derive(Default, Deserialize)]
@@ -3300,7 +3401,8 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             s,
             h,
             "versand-test",
-            id.to_string(),
+            // Per version: a test mail of the changed draft right after the last one is not a double click.
+            format!("{id}:{}", versand::fingerprint(&c)),
             MailFrage {
                 was: "Test-Mail",
                 inhalt: "Der Entwurf zur Ansicht, mit dem Code für die Freigabe. Sie geht nur an Sie.".into(),
@@ -4813,8 +4915,12 @@ async fn versand_mailserver(
     let st = a.o.store.fuer(s.mandant);
     match st.campaign_mailserver_setzen(id, b.mailserver).await {
         Ok(()) => {
+            mark_edited(&a, &s, &st, id).await;
             log(&a, &s, "versand.mailserver", ("campaign", Some(id)), "").await;
-            ok(json!({"ergebnis": "gespeichert"}))
+            match draft_state(&st, id).await {
+                Ok(state) => ok(state),
+                Err(e) => store_fehler("Entwurf lesen", e),
+            }
         }
         Err(e) => store_fehler("Mailserver wählen", e),
     }
