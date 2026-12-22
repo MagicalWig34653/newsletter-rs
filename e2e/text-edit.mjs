@@ -328,7 +328,8 @@ for (const [label, at, word] of [
   await p.keyboard.type(word);
   const [first] = label.split(' ');
   await frame.getByRole('link', { name: `${first} ${word}` }).waitFor({ timeout: 3000 });
-  await changes.getByRole('listitem').filter({ hasText: `${first} ${word}` }).getByRole('button', { name: 'Zurücknehmen' }).click();
+  // Typed back by hand: „Zurücknehmen“ would go back to before the typo was fixed.
+  await fix(`${first} ${word}`, word, label.slice(first.length + 1));
   await frame.getByRole('link', { name: label }).waitFor({ timeout: 3000 });
   const done = p.getByRole('button', { name: 'Fertig' });
   if (await done.count()) await done.click();
@@ -348,7 +349,8 @@ assert.ok(await p.getByLabel('Code aus der Test-Mail').isDisabled(), 'no release
 await release.getByText('unter „Text ändern“').waitFor({ timeout: 3000 });
 await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ timeout: 3000 });
 assert.ok(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).isDisabled());
-await image('bausteine-abgelehnt', undefined, editRegion.getByText('würde die Formatierung verändern'));
+await image('bausteine-abgelehnt', undefined, editRegion, 'start');
+if (IMAGES) await image('bausteine-abgelehnt-versand', [['handy', PHONE]], release);
 // Another way of working would drop what is not stored: the page asks first, and "no" keeps everything.
 let asked = '';
 confirmAnswer = (message) => ((asked = message), false);
