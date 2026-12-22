@@ -160,6 +160,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
+  anzeigen“ fehl.
+- Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
+  wieder die alte Mail (in „Text ändern“) statt einer leeren Fläche.
 - Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.
 - Am Handy ist eine Mail im Entwurf nicht mehr rechts abgeschnitten: Die Ansicht startet dort in „Handy“-Breite.
 - „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer

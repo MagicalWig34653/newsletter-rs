@@ -3073,3 +3073,9 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
   Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
   gepflegt, es gibt keine zweite Seite.
 
+
+## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
+
+Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“
+zu „Text ändern“ (ohne Bearbeitung der Texte: „HTML“), so wie eine eingefügte Mail sonst auch öffnet.
+Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust aus.

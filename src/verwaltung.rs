@@ -3261,6 +3261,28 @@ async fn vorschau_merken(
     html: &str,
     jetzt: DateTime<Utc>,
 ) -> Result<String, sqlx::Error> {
+    // Previews saved at the same moment (before and after in one dialog) can deadlock; the database then drops one
+    // statement, and every step here is safe to run again.
+    let mut retries = 3;
+    loop {
+        match save_preview(store, benutzer, html, jetzt).await {
+            Err(e)
+                if retries > 0
+                    && e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001") =>
+            {
+                retries -= 1;
+            }
+            result => return result,
+        }
+    }
+}
+
+async fn save_preview(
+    store: &crate::store::Store,
+    benutzer: u64,
+    html: &str,
+    jetzt: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
     let pool = store.pool();
     sqlx::query("DELETE FROM vorschauen WHERE expires_at <= ?")
         .bind(jetzt.naive_utc())

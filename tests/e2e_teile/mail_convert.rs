@@ -195,3 +195,53 @@ async fn a_picture_from_media_becomes_an_image_block() {
     assert!(!err, "{text}");
     assert_eq!(data["found"]["images"], 1, "{data}");
 }
+
+/// The dialog asks for both previews at once, so the database may pick one of them as a deadlock victim. The request
+/// still has to answer. The deadlock is forced here: another transaction holds the second row and then wants the first.
+#[tokio::test]
+async fn a_preview_survives_a_database_deadlock() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let ask = |html: &'static str| {
+        app.v_post(
+            &w,
+            "versaende/vorschau",
+            json!({"id": null, "betreff": "", "text": "", "html": html}),
+        )
+    };
+    for html in ["<p>first</p>", "<p>second</p>"] {
+        let (status, body) = ask(html).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let pool = app.store.pool();
+    let rows: Vec<u64> = sqlx::query_scalar("SELECT folge FROM vorschauen ORDER BY folge")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let mut other = pool.begin().await.unwrap();
+    // The database gives up on the transaction that changed less: this one changes many rows.
+    for n in 0..200 {
+        sqlx::query("INSERT INTO vorschauen (token, user_id, html, expires_at) SELECT CONCAT('weight', ?), user_id, '', expires_at FROM vorschauen WHERE folge = ?")
+            .bind(n)
+            .bind(rows[1])
+            .execute(&mut *other)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE vorschauen SET html = 'held' WHERE folge = ?")
+        .bind(rows[1])
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let ((status, body), ()) = tokio::join!(ask("<p>third</p>"), async {
+        // By now the server holds the first row and waits for the second.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        sqlx::query("UPDATE vorschauen SET html = 'wanted' WHERE folge = ?")
+            .bind(rows[0])
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        other.rollback().await.unwrap();
+    });
+    assert_eq!(status, 200, "{body}");
+}

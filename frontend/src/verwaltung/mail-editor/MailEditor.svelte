@@ -121,6 +121,15 @@
     if (selected !== null && selected >= n) selected = null;
   });
 
+  // The blocks give way to pasted HTML again ("Rückgängig", an earlier version): "Gestalten" would show an empty mail,
+  // so the old mail opens the way a pasted mail does.
+  let hadBlocks = untrack(() => !!blocks);
+  $effect.pre(() => {
+    const has = !!blocks;
+    if (hadBlocks && !has && html.trim() && untrack(() => mode) === 'design') mode = textEdit ? 'text' : 'html';
+    hadBlocks = has;
+  });
+
   // Undo and redo over blocks and HTML. Typing in one field merges into one step.
   type Snap = { blocks: Block[] | null; html: string };
   let undoStack = $state<Snap[]>([]);
