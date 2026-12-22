@@ -101,7 +101,7 @@ export const ansichten = ({ versandNr }) => [
     anker: (breit) => [
       ['Kopf', KOPF, KOPF],
       ['Karte 1', `${P} section[aria-labelledby="absender"]`, 'main section[aria-labelledby="absender"]'],
-      ...['Newsletter', 'Absender (Standard-Mailserver)', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
+      ...['Newsletter', 'Absender', 'Anmeldeseite', 'Akzentfarbe', 'Einwilligungstext'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
       breit
         ? ['Karte 2', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]']
         : ['Karte 2 (darunter)', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],

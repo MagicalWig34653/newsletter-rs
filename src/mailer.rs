@@ -406,7 +406,9 @@ impl Mailer for SmtpMailer {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
         let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
-        let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        let mut msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        // A sender that signs itself: a key that cannot be read stops the mail rather than sending it unsigned.
+        crate::senders::sign(&mut msg, ms, &self.schluessel).map_err(SendError::Wartet)?;
         // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
         // Freigabe bzw. dem Eintragen von selbst weiterläuft.
         if !ms.benutzer.is_empty() && ms.passwort.is_none() {

@@ -86,6 +86,7 @@ fn mailserver(host: &str, port: u16) -> Mailserver {
         used_here: true,
         default_for_all: true,
         updated_at: NaiveDateTime::default(),
+        dkim: None,
     }
 }
 
