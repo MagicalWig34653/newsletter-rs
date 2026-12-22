@@ -113,7 +113,8 @@ await images('group-delete-question');
 await button('Gruppe endgültig löschen', dialog()).click();
 await message('Gruppe Mitgliedsvereine ist gelöscht. Die Newsletter darin sind jetzt ohne Gruppe.');
 await ungrouped().getByText(NORTH, { exact: true }).waitFor();
-assert.equal(await switcher().locator('optgroup').count(), 0, 'switcher still shows the deleted group');
+// The message appears before the session (and with it the switcher) has reloaded.
+await switcher().locator('optgroup').waitFor({ state: 'detached' });
 await images('group-deleted');
 
 // ---------------------------------------------------------------- History tells what happened
