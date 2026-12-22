@@ -63,7 +63,18 @@ fn status_line_summary(v: &Value) -> String {
         let name = form["name"].as_str().unwrap_or_default();
         parts.push(format!("Formular „{name}“ {}", word(&form["effective"])));
     }
-    format!("{}. Fehler werden immer gezeigt.", parts.join(", "))
+    let mut text = format!("{}. Fehler werden immer gezeigt.", parts.join(", "));
+    // Codes of those versions carry data-status="screen-reader" themselves, which wins over the setting.
+    if v["forms"]
+        .as_array()
+        .is_some_and(|forms| forms.iter().any(|f| f["effective"] == "visible"))
+    {
+        text.push_str(
+            " Zeigt ein Formular auf Ihrer Website die Zeile nicht, ist dort noch ein Code aus Version 0.22 \
+             bis 0.24 eingebaut: Code neu kopieren und einfügen (siehe optin_ways).",
+        );
+    }
+    text
 }
 
 impl Server {
@@ -157,7 +168,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "status_line_save", "title": "Statuszeile der Sicherheitsprüfung ein- oder ausblenden",
             "description": "Blendet die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ein oder aus, für den ganzen \
                             Newsletter oder für eine Einbindung (Anmeldeseite oder ein Formular). Eingebaute \
-                            Formulare folgen ohne neuen Code. Fehler werden immer gezeigt. Stand: signup_protection.",
+                            Formulare folgen ohne neuen Code; Ausnahme: Code aus Version 0.22 bis 0.24 bleibt \
+                            versteckt, bis er neu kopiert und eingefügt wird. Fehler werden immer gezeigt. Stand: signup_protection.",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": newsletter,
                 "embed": {"type": "string", "description": "signup_page (Anmeldeseite) oder Name bzw. Nummer eines Formulars (siehe optin_ways); ohne Angabe gilt der Wert für den Newsletter"},
@@ -165,4 +177,26 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["value"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_visible_form_comes_with_the_hint_about_older_codes() {
+        let status = |value: &str| {
+            json!({"value": "hidden", "signup_page": {"effective": "hidden"},
+                "forms": [{"name": "Fußzeile", "effective": value}]})
+        };
+        assert!(status_line_summary(&status("visible")).contains("neu kopieren und einfügen"));
+        assert!(!status_line_summary(&status("hidden")).contains("neu kopieren"));
+        let tool = tools().pop().unwrap();
+        assert!(
+            tool["description"]
+                .as_str()
+                .unwrap()
+                .contains("0.22 bis 0.24")
+        );
+    }
 }

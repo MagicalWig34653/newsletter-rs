@@ -374,7 +374,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Empfänger abmelden?</Dialog.Title>
-      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. Wieder anmelden kann sich die Person nur selbst. Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
+      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. {app.darf('kontakte.aendern') ? 'Über „Wieder anmelden“ geht das später auch von hier aus.' : 'Wieder anmelden kann sich die Person selbst über das Anmeldeformular.'} Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>

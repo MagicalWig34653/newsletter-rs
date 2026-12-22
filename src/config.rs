@@ -38,6 +38,8 @@ impl Default for Texts {
 
 /// Höchstlänge der Texte in Zeichen.
 pub const MAX_TEXT: usize = 200;
+/// The introduction of the signup page as entered under "Einstellungen"; it may have paragraphs.
+pub const MAX_INTRO: usize = 1000;
 /// Höchstlänge der Knopfbeschriftung in Zeichen.
 pub const MAX_BUTTON: usize = 40;
 
