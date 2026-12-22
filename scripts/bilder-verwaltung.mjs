@@ -130,7 +130,7 @@ const vSommer = await post('versaende', {
   html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:28px 24px;border-radius:6px}.band h1{margin:0;font-size:26px}.knopf{display:inline-block;background:#0054a3;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none}.zeile{display:flex;gap:16px;margin:16px 0}.zeile>div{flex:1;border:1px solid #d5dbe1;border-radius:6px;padding:12px 16px}.zeile h2{margin:0 0 6px;font-size:16px;color:#0054a3}@media (max-width:480px){.zeile{display:block}.zeile>div{margin-bottom:12px}.band h1{font-size:22px}}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1><p style="margin:8px 0 0">Samstag, 12. Juli, ab 15 Uhr</p></div><p>Guten Tag,</p><p>am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik. Wir freuen uns auf Sie!</p><div class="zeile"><div><h2>15 Uhr</h2><p style="margin:0">Begrüßung, Kaffee und Kuchen im Garten</p></div><div><h2>17 Uhr</h2><p style="margin:0">Musik und Grillen bis in den Abend</p></div></div><p><a class="knopf" href="https://beispielpraxis.example.test/sommerfest">Zum Programm</a></p><p>Freundliche Grüße<br>Ihre Beispielpraxis</p></div></body></html>',
 });
 // Zweite Person (Adresspflege) richtet ihren Passkey in einem eigenen Kontext ein; dritte mit offener Einladung.
-await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
+await post('benutzer', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
 const pdaten = await browser.newContext();
 const paulaSeite = await pdaten.newPage();
 await passkeyEinrichten(paulaSeite, link(await mail(PAULA, 'Zugang'), '/verwaltung/einrichten'));
@@ -139,7 +139,7 @@ const zustandPaula = await pdaten.storageState();
 // Das Konto bei einem anderen Kunden: ein Benutzer ohne Zugang zu diesem Kunden. Einen zweiten Kunden selbst legen wir
 // nicht an, sonst bekäme jede Kopfzeile eine Kundenauswahl und alle übrigen Bilder änderten sich.
 sql(`INSERT INTO users (email, name) VALUES ('${VERA}', 'Vera Vorstand')`);
-await post('benutzer', { name: 'Tom Theke', email: 'tom.theke@example.test', gruppen: ['Adresspflege'] });
+await post('benutzer', { name: 'Tom Theke', email: 'tom.theke@example.test', roles: ['Adresspflege'] });
 const TOM_LINK = link(await mail('tom.theke@example.test', 'Zugang'), '/verwaltung/einrichten');
 // Zweiter Passkey des Chefs (Sicherheitsschlüssel), damit die Konto-Seite eine Liste zeigt.
 const zweitSeite = await daten.newPage();
@@ -279,7 +279,7 @@ for (const modus of modi) {
       ['versand-bericht', `/campaigns/${v1.id}`, 'Neuigkeiten im Dezember'],
       ['import', '/import', 'Import'],
       ['personen', '/personen', 'Personen & Rechte'],
-      ['gruppen', '/personen/gruppen', 'Personen & Rechte'],
+      ['rollen', '/personen/rollen', 'Personen & Rechte'],
       ['protokoll', '/personen/protokoll', 'Personen & Rechte'],
       ['einstellungen', '/einstellungen', 'Einstellungen'],
       ['server', '/server', 'Server'],
@@ -430,19 +430,6 @@ for (const modus of modi) {
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-einladen', modus, geraet, false);
     await p.keyboard.press('Escape');
-    // Who manages all customers changes groups on the person's page; the dialog is what everyone else gets.
-    const session = (url) => url.pathname.endsWith('/api/sitzung');
-    await p.route(session, async (route) => {
-      const answer = await route.fetch();
-      await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
-    });
-    await p.reload();
-    await p.getByRole('button', { name: 'Gruppen von Paula Pflege ändern' }).click();
-    await p.getByRole('dialog').waitFor();
-    await bild(p, 'dialog-gruppen', modus, geraet, false);
-    await p.keyboard.press('Escape');
-    await p.unroute(session);
-    await p.reload();
     await p.getByRole('button', { name: 'Paula Pflege sperren' }).click();
     await p.getByRole('dialog').waitFor();
     await bild(p, 'dialog-sperren', modus, geraet, false);
@@ -643,7 +630,7 @@ for (const modus of modi) {
   for (const geraet of Object.keys(geraete)) {
     let [name, email, einladung] = neue[`${modus}-${geraet}`];
     if (!einladung) {
-      await post('benutzer', { name, email, gruppen: ['Adresspflege'] });
+      await post('benutzer', { name, email, roles: ['Adresspflege'] });
       einladung = link(await mail(email, 'Zugang'), '/verwaltung/einrichten');
     }
     const p = await kontext(modus, geraet, false);
@@ -723,56 +710,6 @@ for (const modus of modi) {
     await p.getByRole('button', { name: 'Adresse ändern' }).click();
     await p.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill('frank.richtig@example.test');
     await bild(p, 'adresse-unbestaetigt', modus, geraet, false);
-    await p.context().close();
-  }
-}
-
-// ---------------------------------------------------------------- Rechte je Newsletter (Stufe E)
-// Ein zweiter Newsletter kommt erst jetzt dazu: Mit mehreren Newslettern gelten Empfänger und Freigabe je Newsletter,
-// die übrigen Bilder zeigen den Kunden mit einem Newsletter.
-sql("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter', 'Rezepte & Tipps')");
-for (const modus of modi) {
-  for (const geraet of Object.keys(geraete)) {
-    const p = await kontext(modus, geraet, zustand);
-    await geh(p, '/personen/gruppen', 'Personen & Rechte');
-    const karte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-    await karte.getByText('Alle Newsletter').waitFor();
-    await karte.scrollIntoViewIfNeeded();
-    await bild(p, 'gruppen-newsletter-alle', modus, geraet, true, ['[data-testid^="gruppe-newsletter-"]']);
-    // Die zwei Rechte zum Newsletter selbst, in der Karte „Adresspflege“ markiert.
-    for (const name of ['Name eines Newsletters im Chat', 'Kennung (Kurzname) eines Newsletters']) {
-      await karte.locator('label', { hasText: name }).evaluate((e) => e.setAttribute('data-neu', ''));
-    }
-    await bild(p, 'gruppen-newsletter-rechte', modus, geraet, true, ['[data-neu]']);
-    await karte.getByLabel('Nur diese:').check();
-    await karte.getByLabel('Rezepte & Tipps').check();
-    await karte.getByText('Mitglieder sehen unter „Empfänger“ nur Personen, die bei Rezepte & Tipps angemeldet sind').waitFor();
-    await bild(p, 'gruppen-newsletter-auswahl', modus, geraet, true, ['[data-testid^="gruppe-sichtbar-"]']);
-    await karte.getByLabel('Rezepte & Tipps').uncheck();
-    await karte.getByText('Bitte mindestens einen Newsletter wählen.').first().waitFor();
-    await bild(p, 'gruppen-newsletter-fehler', modus, geraet, true, ['[role="alert"]']);
-    await karte.getByLabel('Rezepte & Tipps').check();
-    bestaetigungFrisch();
-    // Speichern abwarten (Antwort des Servers), dann die neu geladene Liste: der Knopf ist wieder gesperrt.
-    await Promise.all([
-      p.waitForResponse((r) => /\/gruppen\/\d+\/rechte$/.test(r.url()) && r.request().method() === 'POST'),
-      karte.getByRole('button', { name: 'Rechte speichern' }).click(),
-    ]);
-    await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
-    await p.waitForTimeout(600);
-    await karte.getByRole('button', { name: 'Rechte speichern' }).and(p.locator(':disabled')).waitFor();
-    await bild(p, 'gruppen-newsletter-gespeichert', modus, geraet, true);
-    // Zurück auf „alle“, damit der nächste Durchlauf mit demselben Stand beginnt.
-    await karte.getByLabel('Alle Newsletter').check();
-    bestaetigungFrisch();
-    // Speichern abwarten (Antwort des Servers), dann die neu geladene Liste: der Knopf ist wieder gesperrt.
-    await Promise.all([
-      p.waitForResponse((r) => /\/gruppen\/\d+\/rechte$/.test(r.url()) && r.request().method() === 'POST'),
-      karte.getByRole('button', { name: 'Rechte speichern' }).click(),
-    ]);
-    await p.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.').waitFor();
-    await p.waitForTimeout(600);
-    await karte.getByRole('button', { name: 'Rechte speichern' }).and(p.locator(':disabled')).waitFor();
     await p.context().close();
   }
 }
