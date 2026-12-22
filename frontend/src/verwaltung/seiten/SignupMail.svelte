@@ -257,7 +257,7 @@
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
-<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/mails-an-leser')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
+<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
 
 {#if missing}
   <PageHeader title="Mails an Leser" description="" />
@@ -292,13 +292,13 @@
     {#if !mail.sent}
       <Alert art="warnung">
         Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet. Neue Anmeldungen gelten sofort, {mail.kind === 'welcome' ? 'und auch diese Willkommens-Mail' : 'diese Mail'} geht gerade nicht raus.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}

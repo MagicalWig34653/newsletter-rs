@@ -84,7 +84,7 @@ warte "Den Port von außen sperren" 600
 warte "TLS-Proxy" 120; sleep 2
 schuss swarm-07-fertig "deploy/swarm/setup.sh" 60
 tmux capture-pane -p -J -S - -t "$SESSION" > "$TMP/setup.txt"
-LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.txt" | head -1)
+LINK=$(grep -Eo "$PUB/admin/setup[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/setup.txt" | head -1)
 [ -n "$LINK" ] || { echo "kein Einrichtungslink in der Ausgabe" >&2; cat "$TMP/setup.txt" >&2; exit 1; }
 
 echo "== healthcheck.sh gegen den Swarm"

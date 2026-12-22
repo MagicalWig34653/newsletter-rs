@@ -7,14 +7,14 @@ const WEBSITE_KEY: &str = "second-customer-key-0123456789abcdef";
 
 /// A second customer with its own mail server, website key and Turnstile secret.
 async fn second_customer(app: &App, chef: &Verwalter, name: &str) -> (u64, String) {
-    let id = app.ok_post(chef, "mandanten", json!({"name": name})).await["id"]
+    let id = app.ok_post(chef, "customers", json!({"name": name})).await["id"]
         .as_u64()
         .unwrap();
     let (s, v) = app
         .k_post(
             chef,
             id,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe(name, "club@example.test", true),
         )
         .await;
@@ -33,12 +33,12 @@ async fn second_customer(app: &App, chef: &Verwalter, name: &str) -> (u64, Strin
 async fn sign_up(app: &App, key: &str, email: &str) -> String {
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "kunde": key}),
         )
         .await;
     assert_eq!(r.status(), 200);
-    let path = format!("/k/{key}/bestaetigen");
+    let path = format!("/c/{key}/confirm");
     app.mail_mit_link(email, "Bitte bestätigen Sie", &path, false)
         .await
 }
@@ -47,10 +47,10 @@ async fn sign_up(app: &App, key: &str, email: &str) -> String {
 async fn subscriber(app: &App, key: &str, email: &str) -> String {
     let confirm = sign_up(app, key, email).await;
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&confirm)}))
+        .post_json("/api/confirm", json!({"token": token(&confirm)}))
         .await;
     assert_eq!(r.status(), 200);
-    let path = format!("/k/{key}/abmelden");
+    let path = format!("/c/{key}/unsubscribe");
     app.mail_mit_link(email, "Willkommen", &path, false).await
 }
 
@@ -200,7 +200,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
 
     app.ok_post(&chef, &format!("customers/{id}/archive"), json!({}))
         .await;
-    let (s, list) = app.v_get(&chef, "mandanten").await;
+    let (s, list) = app.v_get(&chef, "customers").await;
     assert_eq!(s, 200, "{list}");
     let row = list["mandanten"]
         .as_array()
@@ -223,13 +223,13 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
     let late = unique("late");
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": late, "einwilligung": true, "kunde": key}),
         )
         .await;
     assert_eq!(r.status(), 503);
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&confirm)}))
+        .post_json("/api/confirm", json!({"token": token(&confirm)}))
         .await;
     assert_eq!(r.status(), 503);
     assert_eq!(app.status_von(&pending, id).await, "pending");
@@ -243,7 +243,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
     assert_eq!(r.status(), 503);
     assert_eq!(count(&app, contacts, id).await, before);
     let settings: Value = app
-        .get(&format!("/api/einstellungen?kunde={key}"))
+        .get(&format!("/api/settings?kunde={key}"))
         .await
         .json()
         .await
@@ -254,13 +254,13 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
     let path = unsubscribe.trim_start_matches(&app.base).to_string();
     assert_eq!(app.get(&path).await.status(), 200, "{path}");
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&unsubscribe)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&unsubscribe)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&reader, id).await, "unsubscribed");
 
     // The person of the customer sees nothing of it any more, and not another customer either.
-    let (s, session) = app.v_get(&member, "sitzung").await;
+    let (s, session) = app.v_get(&member, "session").await;
     assert_eq!(s, 200, "{session}");
     assert_eq!(session["mandanten"], json!([]), "{session}");
     assert_eq!(
@@ -268,7 +268,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
         json!(["Beispielverein West"]),
         "{session}"
     );
-    let (s, v) = app.v_get(&member, "empfaenger").await;
+    let (s, v) = app.v_get(&member, "recipients").await;
     assert_eq!(s, 403, "{v}");
     let (s, v) = app.k_post(&chef, id, "tags", json!({"name": "Neu"})).await;
     assert_eq!(s, 403, "nobody works in a deactivated customer: {v}");
@@ -277,7 +277,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
     app.ok_post(&chef, &format!("customers/{id}/restore"), json!({}))
         .await;
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&confirm)}))
+        .post_json("/api/confirm", json!({"token": token(&confirm)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&pending, id).await, "subscribed");
@@ -285,7 +285,7 @@ async fn customer_lifecycle_archive_stops_everything_but_unsubscribing() {
         text_of(&app, "SELECT status FROM campaigns WHERE id = ?", campaign).await,
         "paused"
     );
-    let (s, session) = app.v_get(&member, "sitzung").await;
+    let (s, session) = app.v_get(&member, "session").await;
     assert_eq!(s, 200, "{session}");
     assert_eq!(session["mandant"]["id"], id, "{session}");
 }
@@ -361,7 +361,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     let proofs = app
         .http
         .get(format!(
-            "{}/verwaltung/api/customers/{id}/consent-proofs.csv",
+            "{}/admin/api/customers/{id}/consent-proofs.csv",
             app.base
         ))
         .header("cookie", format!("nl_verwaltung={}", chef.token))
@@ -466,17 +466,32 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     );
     let r = app
         .http
-        .post(unsubscribe.replace("/abmelden?", "/api/abmelden/one-click?"))
+        .post(unsubscribe.replace("/unsubscribe?", "/api/unsubscribe/one-click?"))
         .form(&[("List-Unsubscribe", "One-Click")])
         .send()
         .await
         .unwrap();
     assert!(r.status() == 200 || r.status() == 404, "{}", r.status());
-    assert_eq!(app.get(&format!("/k/{key}/anmelden")).await.status(), 404);
+    // One click with a token that is gone too: the key in the path still says why.
+    let r = app
+        .http
+        .post(format!("{}/c/{key}/unsubscribe?token=gone", app.base))
+        .form(&[("List-Unsubscribe", "One-Click")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Diese Liste gibt es nicht mehr")
+    );
+    assert_eq!(app.get(&format!("/c/{key}/subscribe")).await.status(), 404);
     // Also on the customer's own address.
     let on_host = unsubscribe
         .trim_start_matches(&app.base)
-        .replace(&format!("/k/{key}"), "");
+        .replace(&format!("/c/{key}"), "");
     let r = app
         .http
         .get(format!("{}{on_host}", app.base))
@@ -493,7 +508,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
     );
     // The link of the moved recipient still unsubscribes.
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&moved_link)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&moved_link)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&moved, 1).await, "unsubscribed");
@@ -508,7 +523,7 @@ async fn customer_lifecycle_delete_removes_exactly_this_customer() {
 
     // A new customer of the same name does not take over the old address.
     let again = app
-        .ok_post(&chef, "mandanten", json!({"name": "Beispielverein Ost"}))
+        .ok_post(&chef, "customers", json!({"name": "Beispielverein Ost"}))
         .await["id"]
         .as_u64()
         .unwrap();

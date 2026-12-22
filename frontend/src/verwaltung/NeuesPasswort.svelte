@@ -10,7 +10,7 @@
   let vorgeschlagen = $state(false);
 
   async function vorschlagen() {
-    const r = await anfrage<{ passwort: string }>('GET', 'passwort-vorschlag');
+    const r = await anfrage<{ passwort: string }>('GET', 'password-suggestion');
     if (r.status !== 200) return;
     wert = r.daten.passwort;
     fehler = null;

@@ -89,7 +89,7 @@ function totp(base32, schritt = 0) {
 }
 
 async function anmeldeformular(p, passwort) {
-  await p.goto(`${BASE}/verwaltung`);
+  await p.goto(`${BASE}/admin`);
   await h1(p, 'Willkommen zurück.');
   await p.getByLabel('E-Mail-Adresse').fill(WER);
   await p.getByLabel('Passwort', { exact: true }).fill(passwort);
@@ -120,7 +120,7 @@ await bild(p, '04-einladung-fertig');
 
 // ---------------------------------------------------------------- Neues Gerät: Code per Mail, dann gemerkt
 const q = await neueSeite();
-await q.goto(`${BASE}/verwaltung`);
+await q.goto(`${BASE}/admin`);
 await h1(q, 'Willkommen zurück.');
 await bild(q, '05-anmelden');
 await anmeldeformular(q, 'falsch-aber-lang-genug');
@@ -190,7 +190,7 @@ await o.waitForURL(/\/callback\?.*code=/);
 assistent.close();
 
 // ---------------------------------------------------------------- Konto: Geräte, zweite Stufe
-await q.goto(`${BASE}/verwaltung/konto`);
+await q.goto(`${BASE}/admin/account`);
 await h1(q, 'Mein Konto');
 const gemerkt = q.getByRole('list', { name: 'Gemerkte Geräte' });
 await gemerkt.getByRole('button', { name: /entfernen/ }).first().waitFor();
@@ -226,7 +226,7 @@ await h1(r, 'Übersicht');
 // ---------------------------------------------------------------- Erneute Bestätigung mit Passwort und Code
 execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
   'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
-await r.goto(`${BASE}/verwaltung/konto`);
+await r.goto(`${BASE}/admin/account`);
 await h1(r, 'Mein Konto');
 await knopf(r, 'Passwort ändern').click();
 await r.getByRole('dialog').getByLabel('Neues Passwort').fill(`${passwort}-neu`);
@@ -242,7 +242,7 @@ await r.getByText('Passwort gespeichert.').waitFor();
 
 // ---------------------------------------------------------------- Passwort vergessen
 const s = await neueSeite();
-await s.goto(`${BASE}/verwaltung`);
+await s.goto(`${BASE}/admin`);
 await h1(s, 'Willkommen zurück.');
 seit = Date.now() - 1000;
 await s.getByRole('button', { name: /Link per E-Mail anfordern/ }).click();
@@ -289,7 +289,7 @@ if (EINLADUNG2) {
   await h1(u, 'Passwort gespeichert');
   execFileSync('docker', ['stop', MAIL_CONTAINER]);
   const v = await neueSeite();
-  await v.goto(`${BASE}/verwaltung`);
+  await v.goto(`${BASE}/admin`);
   await v.getByLabel('E-Mail-Adresse').fill('tom.muster@example.test');
   await v.getByLabel('Passwort', { exact: true }).fill(dritte);
   await v.getByRole('button', { name: /^Anmelden/ }).click();
@@ -323,7 +323,7 @@ if (EINLADUNG2) {
   const pending = () => context.waitForFunction(() => window.passkeyRequests.at(-1)?.mediation === 'conditional' && !window.passkeyRequests.at(-1).signal.aborted);
   const signOut = async () => {
     await context.context().clearCookies();
-    await context.goto(`${BASE}/verwaltung`);
+    await context.goto(`${BASE}/admin`);
     await h1(context, 'Willkommen zurück.');
   };
 
@@ -358,7 +358,7 @@ if (EINLADUNG2) {
 
   // Choosing the offered passkey signs in without any click.
   await context.context().clearCookies();
-  await context.goto(`${BASE}/verwaltung`);
+  await context.goto(`${BASE}/admin`);
   await signedIn();
   assert.deepEqual((await requests()).map((r) => r.mediation), ['conditional']);
   await bild(context, '25-passkey-autofill-angemeldet');

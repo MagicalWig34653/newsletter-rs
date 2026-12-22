@@ -1,5 +1,5 @@
 //! Host mapping for customer addresses (way B, card 9BE7E000): on the address of a customer only its public
-//! pages exist (without `/k/…`); unknown hosts get 404 as soon as one customer has an address; the system address
+//! pages exist (without `/c/…`); unknown hosts get 404 as soon as one customer has an address; the system address
 //! stays as it is, so links in older mails keep working.
 
 use crate::link_address::{self, CustomerHost, HostMatch};
@@ -12,35 +12,35 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde_json::json;
 use std::net::SocketAddr;
 
-/// Pages of the customer that live under `/k/<kennung>` on the system address.
+/// Pages of the customer that live under `/c/<kennung>` on the system address.
 const PAGES: [&str; 6] = [
-    "/anmelden",
-    "/bestaetigen",
-    "/abmelden",
-    "/vormerkung/bestaetigen",
-    "/vormerkung/abmelden",
-    "/thema.css",
+    "/subscribe",
+    "/confirm",
+    "/unsubscribe",
+    "/preregistration/confirm",
+    "/preregistration/unsubscribe",
+    "/theme.css",
 ];
 
 /// Reader API and files that also exist on a customer address.
 const API: [&str; 7] = [
-    "/api/einstellungen",
-    "/api/anmelden",
-    "/api/bestaetigen",
-    "/api/abmelden",
-    "/api/abmeldelink",
-    "/api/interesse/bestaetigen",
-    "/api/interesse/abmelden",
+    "/api/settings",
+    "/api/subscribe",
+    "/api/confirm",
+    "/api/unsubscribe",
+    "/api/unsubscribe-link",
+    "/api/preregistration/confirm",
+    "/api/preregistration/unsubscribe",
 ];
 
 /// Paths that carry a reader token: on a customer address a token only counts for that customer.
 const TOKEN_PATHS: [&str; 6] = [
-    "/api/bestaetigen",
-    "/api/abmelden",
-    "/api/interesse/bestaetigen",
-    "/api/interesse/abmelden",
-    "/abmelden",
-    "/vormerkung/abmelden",
+    "/api/confirm",
+    "/api/unsubscribe",
+    "/api/preregistration/confirm",
+    "/api/preregistration/unsubscribe",
+    "/unsubscribe",
+    "/preregistration/unsubscribe",
 ];
 
 /// Always open (health checks of the platform, check of an address that is not saved yet).
@@ -125,14 +125,14 @@ pub(crate) async fn gate(State(a): St, req: Request, next: Next) -> Response {
 async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     if path == "/" {
-        return Redirect::to("/anmelden").into_response();
+        return Redirect::to("/subscribe").into_response();
     }
-    // Every newsletter has its own signup page below `/anmelden/`; unknown ones are rejected by its route.
-    let page = PAGES.contains(&path.as_str()) || path.starts_with("/anmelden/");
+    // Every newsletter has its own signup page below `/subscribe/`; unknown ones are rejected by its route.
+    let page = PAGES.contains(&path.as_str()) || path.starts_with("/subscribe/");
     let open = page
         || API.contains(&path.as_str())
         || path.starts_with("/assets/")
-        || path.starts_with("/fotos/")
+        || path.starts_with("/photos/")
         || path.starts_with("/media/")
         || path.starts_with("/protection/");
     if !open {
@@ -149,7 +149,7 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
             .uri()
             .path_and_query()
             .map_or(path.clone(), |p| p.as_str().to_string());
-        match format!("/k/{k}{pq}").parse::<Uri>() {
+        match format!("/c/{k}{pq}").parse::<Uri>() {
             Ok(u) => *req.uri_mut() = u,
             Err(_) => return not_found(),
         }

@@ -19,7 +19,7 @@ const page = await admin.newPage();
 await passkeyEinrichten(page, ADMIN_LINK);
 const { post } = await verwaltungsApi(admin, BASE);
 const filled = VARIANT !== 'empty';
-await post('einstellungen', {
+await post('settings', {
   impressum_url: filled ? 'https://praxis.example.test/impressum' : '',
   datenschutz_url: filled ? 'https://praxis.example.test/datenschutz' : '',
   contact_name: filled ? 'Beispielpraxis am Markt' : '',
@@ -43,7 +43,7 @@ const SHAPES = { filled: [320, 128, 'Beispiel'], empty: [320, 128, 'Beispiel'], 
 if (process.env.WITH_LOGO === '1' && SHAPES[VARIANT]) {
   const [w, h, text] = SHAPES[VARIANT];
   const medium = await post('media', { filename: `logo-${VARIANT}.png`, data: await logo(w, h, text), alt_text: 'Logo Beispielpraxis' });
-  await post('einstellungen', { logo_media_id: String(medium.medium?.id ?? medium.id) });
+  await post('settings', { logo_media_id: String(medium.medium?.id ?? medium.id) });
 }
 
 const messages = async () => (await (await fetch(`${API}/api/v1/messages?limit=50`)).json()).messages ?? [];
@@ -106,7 +106,7 @@ async function shootPage(name, p) {
 
 const reader = await (await context({ viewport: VIEWS[0][1] })).newPage();
 const address = 'leserin@example.test';
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.getByRole('textbox', { name: /E-Mail/ }).fill(address);
 await reader.getByRole('checkbox').click();
 await reader.getByRole('button', { name: 'Anmelden' }).click();
@@ -115,7 +115,7 @@ await shootPage('pending', reader);
 
 const confirm = await nextMail(address);
 await shootMail('confirm', confirm);
-await reader.goto(linkIn(confirm, '/bestaetigen'));
+await reader.goto(linkIn(confirm, '/confirm'));
 await reader.getByRole('button', { name: /bestätigen/i }).click();
 await reader.locator('.reader-page').waitFor();
 await shootPage('confirmed', reader);
@@ -123,17 +123,17 @@ await shootPage('confirmed', reader);
 const welcome = await nextMail(address);
 await shootMail('welcome', welcome);
 // This mail only goes out for a tag form; the test mail of the administration is the same frame and text.
-const { mails } = await (await admin.request.get(`${BASE}/verwaltung/api/signup-mails`)).json();
+const { mails } = await (await admin.request.get(`${BASE}/admin/api/signup-mails`)).json();
 await post(`signup-mails/${mails.find((m) => m.kind === 'already_subscribed').key}/test`);
 await shootMail('already-subscribed', await nextMail('chef@example.test'));
-await publicPost('/api/abmeldelink', { email: address, website: '', kunde: '' });
+await publicPost('/api/unsubscribe-link', { email: address, website: '', kunde: '' });
 const unsubscribe = await nextMail(address);
 await shootMail('unsubscribe-link', unsubscribe);
-await reader.goto(linkIn(unsubscribe, '/abmelden'));
-await reader.getByRole('button', { name: /abmelden/i }).first().click();
+await reader.goto(linkIn(unsubscribe, '/unsubscribe'));
+await reader.getByRole('button', { name: /unsubscribe/i }).first().click();
 await reader.locator('.reader-page').waitFor();
 await shootPage('unsubscribed', reader);
-await reader.goto(`${BASE}/bestaetigen?token=abgelaufen`);
+await reader.goto(`${BASE}/confirm?token=abgelaufen`);
 await reader.locator('.reader-page').waitFor();
 await shootPage('link-expired', reader);
 

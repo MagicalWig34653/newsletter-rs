@@ -1,7 +1,7 @@
 //! "Text ändern" in the draft view (card 51A9F673). Both calls only compute: the page saves the result like any
 //! other change (automatic save with its version check, a new test mail afterwards).
 //!
-//! `open` marks the mail and keeps it as a preview of the person; `/verwaltung/text-edit/{token}` serves it for a
+//! `open` marks the mail and keeps it as a preview of the person; `/admin/text-edit/{token}` serves it for a
 //! frame the page may reach into (same origin, still no scripts). `apply` writes the changed places back.
 
 use super::{fehler, koerper, ok, stored_html, tor, vorschau_merken};
@@ -39,7 +39,7 @@ pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     };
     let places = text_edit::read(&b.html);
     ok(json!({
-        "url": format!("/verwaltung/text-edit/{token}"),
+        "url": format!("/admin/text-edit/{token}"),
         "texts": places.texts.iter().map(|r| text_edit::text_of(&b.html, r)).collect::<Vec<_>>(),
         "links": places.links.iter().map(|l| text_edit::text_of(&b.html, &l.value)).collect::<Vec<_>>(),
     }))

@@ -116,7 +116,7 @@
 
   const people = (tail: string) => `people/${encodeURIComponent(id)}/${tail}`;
   /** Lock, unlock and setup link run at the person's own customer. */
-  const account = (tail: string, done: string) => change(`benutzer/${person!.id}/${tail}`, {}, () => done, page!.account_customer);
+  const account = (tail: string, done: string) => change(`users/${person!.id}/${tail}`, {}, () => done, page!.account_customer);
   const mailSentence = (mail?: boolean) => (mail ? ' Eine E-Mail sagt Bescheid.' : ' Es ging keine E-Mail raus.');
 
   async function showLink() {
@@ -146,7 +146,7 @@
     const roles = on ? [...k.selected, role] : k.selected.filter((g) => g !== role);
     const done = () => `Rollen bei ${k.name} gespeichert.`;
     if (superadmin) void change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
-    else void change(`benutzer/${person!.id}/roles`, { roles }, done);
+    else void change(`users/${person!.id}/roles`, { roles }, done);
   }
 
   function setGroupRole(g: GroupAccess, role: string, on: boolean) {
@@ -164,7 +164,7 @@
         label: 'Entfernen',
         danger: true,
         run: async () => {
-          await change(`benutzer/${person!.id}/remove`, {}, () => `${name} hat keinen Zugang mehr zu ${k.name}.`);
+          await change(`users/${person!.id}/remove`, {}, () => `${name} hat keinen Zugang mehr zu ${k.name}.`);
           // Last customer: the membership stays, only the access is gone. The box above says that.
           if (!missing && person?.removed && message?.art === 'ok') message = null;
         },
@@ -191,7 +191,7 @@
       text: 'Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Zuordnung und Rollen bleiben gespeichert. Entsperren geht jederzeit.',
       label: 'Sperren',
       danger: true,
-      run: () => account('sperren', `${name} ist gesperrt und sofort abgemeldet.`),
+      run: () => account('block', `${name} ist gesperrt und sofort abgemeldet.`),
     };
   }
 
@@ -310,7 +310,7 @@
 {#if !allowed}
   <Hinweisseite titel="Nicht freigegeben" text="Diese Seite zeigt eine Person. Dafür fehlt Ihnen die Berechtigung. Fragen Sie jemanden, der die Personen dieses Newsletters verwaltet." />
 {:else}
-  <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/personen')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
+  <a class="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/people')}><ArrowLeft size={16} aria-hidden="true" />Alle Personen</a>
 
   {#if missing && message?.art === 'ok'}
     <!-- Removed from the only customer one may see: the page is gone, the success stays. -->
@@ -351,7 +351,7 @@
       </div>
     {/if}
     {#if page.own}
-      <p class="m-0 mb-3 text-sm text-muted-foreground">Das ist Ihr eigener Zugang. Name, Adresse, Passkeys und Geräte ändern Sie unter <a class="text-brand underline-offset-2 hover:underline" href={href('/konto')}>Mein Konto</a>.</p>
+      <p class="m-0 mb-3 text-sm text-muted-foreground">Das ist Ihr eigener Zugang. Name, Adresse, Passkeys und Geräte ändern Sie unter <a class="text-brand underline-offset-2 hover:underline" href={href('/account')}>Mein Konto</a>.</p>
     {:else if page.may.account}
       <p class="m-0 mb-3 text-sm text-muted-foreground">{page.may.account}</p>
     {/if}
@@ -435,7 +435,7 @@
               {/if}
             {/if}
             {#if person.blocked}
-              <Button variant="outline" size="sm" disabled={busy || !!page.may.lock} onclick={() => account('entsperren', `${person!.name} ist entsperrt.`)}>Entsperren</Button>
+              <Button variant="outline" size="sm" disabled={busy || !!page.may.lock} onclick={() => account('unblock', `${person!.name} ist entsperrt.`)}>Entsperren</Button>
             {:else}
               <Button variant="destructive" size="sm" disabled={busy || !!page.may.lock} onclick={askLock}>Sperren</Button>
               <p class="m-0 text-xs text-muted-foreground">{page.may.lock && !page.may.account ? `Sperren nicht möglich: ${page.may.lock}` : 'Sperren ist eine Pause, zum Beispiel bei einem verlorenen Handy. Die Zuordnung bleibt.'}</p>
@@ -507,7 +507,7 @@
       <section class="min-w-0 rounded-xl border p-4" aria-label="Verlauf">
         <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
           <h2 class="m-0 text-base">Verlauf</h2>
-          <span class="text-sm"><ObjectHistory type="user" id={person.id} back={`/personen/person/${person.id}`} backLabel="zur Person" linkOnly /></span>
+          <span class="text-sm"><ObjectHistory type="user" id={person.id} back={`/people/person/${person.id}`} backLabel="zur Person" linkOnly /></span>
         </div>
         {#if page.activity.length}
           <ul class="m-0 grid list-none gap-1.5 p-0 text-sm">

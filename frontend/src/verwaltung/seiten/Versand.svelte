@@ -25,7 +25,7 @@
   let laeuft = $state(false);
 
   async function laden() {
-    const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       // Ein Entwurf gehört zu den Entwürfen.
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
@@ -60,7 +60,7 @@
   async function schalten(was: 'anhalten' | 'fortsetzen') {
     laeuft = true;
     meldung = null;
-    const r = await anfrage('POST', `versaende/${id}/${was}`);
+    const r = await anfrage('POST', `campaigns/${id}/${was}`);
     laeuft = false;
     if (r.status === 200) {
       meldung = { art: 'ok', text: was === 'anhalten' ? 'Versand angehalten.' : 'Versand läuft weiter.' };
@@ -72,7 +72,7 @@
   async function copy() {
     laeuft = true;
     meldung = null;
-    const r = await anfrage<{ id: number }>('POST', `versaende/${id}/copy`);
+    const r = await anfrage<{ id: number }>('POST', `campaigns/${id}/copy`);
     laeuft = false;
     if (r.status === 200) {
       app.meldung = { art: 'ok', text: 'Als neuer Entwurf übernommen. Der versendete bleibt, wie er war.' };

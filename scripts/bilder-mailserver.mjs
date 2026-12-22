@@ -40,7 +40,7 @@ async function bild(p, name, modus, geraet, voll = true) {
 
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
 const geh = async (p, pfad, titel) => {
-  await p.goto(`${BASE}/verwaltung${pfad}`);
+  await p.goto(`${BASE}/admin${pfad}`);
   await h1(p, titel);
 };
 const alle = modi.flatMap((modus) => Object.keys(geraete).map((geraet) => [modus, geraet]));
@@ -49,7 +49,7 @@ const alle = modi.flatMap((modus) => Object.keys(geraete).map((geraet) => [modus
 if (PHASE === 'unlesbar') {
   for (const [modus, geraet] of alle) {
     const p = await kontext(modus, geraet, zustand);
-    await geh(p, '/mailserver', 'Mailserver');
+    await geh(p, '/mail-servers', 'Mailserver');
     await p.getByText('Altes Postfach').first().waitFor();
     // Hinweis und Zeile „Anmeldung“ sagen dasselbe, auch im Dialog.
     const karte = p.locator('li').filter({ hasText: 'Altes Postfach' }).first();
@@ -74,7 +74,7 @@ if (PHASE === 'unlesbar') {
 if (PHASE === 'gesperrt') {
   for (const [modus, geraet] of alle) {
     const p = await kontext(modus, geraet, zustand);
-    await geh(p, '/mailserver', 'Mailserver');
+    await geh(p, '/mail-servers', 'Mailserver');
     await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
     await p.getByRole('dialog').waitFor();
     await p.locator('#ms-bezeichnung').fill('Relay im Haus');
@@ -144,7 +144,7 @@ if (PHASE === 'gesperrt') {
 // 1) Noch kein Mailserver.
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
-  await geh(p, '/mailserver', 'Mailserver');
+  await geh(p, '/mail-servers', 'Mailserver');
   await p.getByText('Noch kein Mailserver eingerichtet').waitFor();
   await bild(p, 'leer', modus, geraet);
   await p.context().close();
@@ -153,29 +153,29 @@ for (const [modus, geraet] of alle) {
 // 2) Zwei Mailserver: das Praxis-Postfach (Mailpit, Standard) und ein altes Postfach, das nicht antwortet.
 const [host, port] = [SMTP_ADDR.replace(/:\d+$/, ''), Number(SMTP_ADDR.replace(/^.*:/, ''))];
 const eingabe = (e) => ({ tls: 'none', benutzer: '', passwort: null, antwort_an: '', pro_minute: 10, pro_stunde: 60, pro_tag: 500, standard: false, ...e });
-await post('mailserver', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
-await post('mailserver', eingabe({
+await post('mail-servers', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
+await post('mail-servers', eingabe({
   bezeichnung: 'Altes Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'alt@example.test', passwort: 'nur-ein-beispiel',
   absender_name: 'Förderverein Beispielweg', absender_adresse: 'verein@example.test', pro_minute: 5, pro_stunde: 30, pro_tag: 200,
 }));
 // Paula (Adresspflege) hat das Recht nicht.
-await post('benutzer', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
-const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/verwaltung\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
+await post('users', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
+const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/admin\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
 const zustandPaula = await (await einrichten(einladung)).storageState();
 // Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.
-const link = (text) => text.match(/https?:\/\/\S+\/bestaetigen\?token=[A-Za-z0-9_%-]+/)[0];
+const link = (text) => text.match(/https?:\/\/\S+\/confirm\?token=[A-Za-z0-9_%-]+/)[0];
 for (const [i, email] of ['anna.beispiel@example.test', 'bernd.beispiel@example.test', 'carla.beispiel@example.test'].entries()) {
   const kopf = { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE };
-  await rq.post(`${BASE}/api/anmelden`, { data: { email, einwilligung: true, quelle: 'website' }, headers: kopf });
+  await rq.post(`${BASE}/api/subscribe`, { data: { email, einwilligung: true, quelle: 'website' }, headers: kopf });
   const token = new URL(link(await mail(email, 'Bitte bestätigen Sie'))).searchParams.get('token');
-  const b = await rq.post(`${BASE}/api/bestaetigen`, { data: { token }, headers: kopf });
+  const b = await rq.post(`${BASE}/api/confirm`, { data: { token }, headers: kopf });
   if (!b.ok()) throw new Error(`bestätigen ${email}: ${b.status()}`);
 }
-const entwurf = await post('versaende', { betreff: 'Neues aus dem Förderverein', text: 'Guten Tag,\n\nder Förderverein lädt zum Sommerfest ein.' });
+const entwurf = await post('campaigns', { betreff: 'Neues aus dem Förderverein', text: 'Guten Tag,\n\nder Förderverein lädt zum Sommerfest ein.' });
 
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
-  await geh(p, '/mailserver', 'Mailserver');
+  await geh(p, '/mail-servers', 'Mailserver');
   await p.getByText('Praxis-Postfach').first().waitFor();
   await bild(p, 'liste', modus, geraet);
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
@@ -241,19 +241,19 @@ for (const [modus, geraet] of alle) {
   await p.context().close();
 
   const pp = await kontext(modus, geraet, zustandPaula);
-  await geh(pp, '/mailserver', 'Nicht freigegeben');
+  await geh(pp, '/mail-servers', 'Nicht freigegeben');
   await bild(pp, 'ohne-recht', modus, geraet);
   await pp.context().close();
 }
 
 // Ein dritter Mailserver mit Benutzername, aber noch ohne Passwort.
-await post('mailserver', eingabe({
+await post('mail-servers', eingabe({
   bezeichnung: 'Neues Postfach', host: 'smtp.example.test', port: 587, tls: 'required', benutzer: 'neu@example.test',
   absender_name: 'Praxis am Beispielweg', absender_adresse: 'neu@example.test',
 }));
 for (const [modus, geraet] of alle) {
   const p = await kontext(modus, geraet, zustand);
-  await geh(p, '/mailserver', 'Mailserver');
+  await geh(p, '/mail-servers', 'Mailserver');
   await p.getByText('Passwort fehlt – bitte über „Bearbeiten“ eintragen.').waitFor();
   await bild(p, 'passwort-fehlt', modus, geraet);
   await p.context().close();

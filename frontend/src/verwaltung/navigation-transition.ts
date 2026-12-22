@@ -2,11 +2,9 @@ import { BEREICHE, bereichZu } from './navigation';
 
 export type Slide = 'forward' | 'back';
 
-const BASE = '/verwaltung';
-
-/** Path inside the administration, without the `/verwaltung` prefix. */
+/** Path inside the administration, without its prefix (`/admin`, or the former one of an installed app). */
 function inner(path: string): string {
-  const p = path.startsWith(BASE) ? path.slice(BASE.length) : path;
+  const p = path.replace(/^\/(admin|verwaltung)(?=\/|$)/, '');
   return p.replace(/\/+$/, '') || '/';
 }
 

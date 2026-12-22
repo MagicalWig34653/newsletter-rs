@@ -48,7 +48,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ benutzer: Benutzer[]; roles: string[]; locked_roles: Record<string, string>; ich: number }>('GET', 'benutzer');
+    const r = await anfrage<{ benutzer: Benutzer[]; roles: string[]; locked_roles: Record<string, string>; ich: number }>('GET', 'users');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
       roles = r.daten.roles;
@@ -66,7 +66,7 @@
     neuFehler = {};
     meldung = null;
     const name = neuName.trim();
-    const r = await anfrage<{ vorhanden?: boolean; link?: string; mail_sent?: boolean; feld?: string }>('POST', 'benutzer', { name, email: neuEmail.trim(), roles: newRoles, send_mail: byMail });
+    const r = await anfrage<{ vorhanden?: boolean; link?: string; mail_sent?: boolean; feld?: string }>('POST', 'users', { name, email: neuEmail.trim(), roles: newRoles, send_mail: byMail });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
@@ -137,7 +137,7 @@
         </div>
         <!-- Every change happens on the person's page: the only way to edit. -->
         <div class="mt-auto">
-          <Button variant="outline" size="sm" href={href(`/personen/person/${b.id}`)} aria-label="{b.name} bearbeiten">Bearbeiten</Button>
+          <Button variant="outline" size="sm" href={href(`/people/person/${b.id}`)} aria-label="{b.name} bearbeiten">Bearbeiten</Button>
         </div>
       </li>
 {/snippet}

@@ -5,6 +5,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Englische Adressen
+- **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
+  `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,
+  `/k/<kennung>/…`), die Schnittstelle für Websites unter `/api/website/subscribe` und `/api/website/preregister`.
+  Oberfläche und Mails bleiben deutsch.
+- **Alte Adressen funktionieren weiter:** Links aus verschickten Mails (auch die Ein-Klick-Abmeldung), Einladungslinks,
+  Lesezeichen, die installierte App, Sitzungen und ältere Kopien der PHP-Bibliothek. Niemand muss sich neu anmelden.
+- **Vorgeschalteten Proxy anpassen:** Wer die Bremse aus `deploy/proxy/nginx.conf.example` nutzt, übernimmt die neue
+  Zeile `location ~ …`, sonst werden die neuen Adressen nicht gebremst.
+- **Rückweg:** Eine ältere Version kennt die neuen Adressen nicht; Links in Mails, die nach dem Update verschickt
+  wurden, gehen nach einem Rückweg ins Leere.
+
 ### Geändert
 - **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
   „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
