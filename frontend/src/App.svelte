@@ -100,6 +100,11 @@
   // Switched off for this newsletter: no page offers the way there.
   let signupOff = $state(false);
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
+  type Logo = { src: string; alt: string; width: number; height: number };
+  type Contact = Partial<Record<'name' | 'street' | 'city' | 'phone' | 'email' | 'website', string>>;
+  let logo = $state<Logo | null>(null);
+  let contact = $state<Contact>({});
+  const dial = (phone: string) => `tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
   // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
   const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
@@ -170,7 +175,9 @@
     // Preview from "Mails an Leser": the page with its frame, without asking the server.
     const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
     if (preview) {
-      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[] };
+      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null };
+      contact = p.contact ?? {};
+      logo = p.logo ?? null;
       absender = p.sender;
       rechtliches = p.legal;
       page = { title: p.title, html: p.html };
@@ -188,6 +195,8 @@
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      contact = (r.daten.contact as Contact | undefined) ?? {};
+      logo = (r.daten.logo as Logo | undefined) ?? null;
       const p = r.daten.protection as Schutz | undefined;
       if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
@@ -440,11 +449,16 @@
 
 <main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
   <Card
-    class="h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0"
+    class={`h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0 ${logo ? 'pt-0' : ''}`}
   >
-    <p class="mb-7 border-b border-border pb-4 text-lg font-bold tracking-wide text-primary" data-testid="marke">
-      {absender || ' '}
-    </p>
+    {#if logo}
+      <!-- Flush at the top edge, half its width from the left edge of the card. -->
+      <p class="mb-7" data-testid="marke" style:margin-left={`calc(${logo.width / 2}px - clamp(24px, 6vw, 48px))`}>
+        <img class="block dark:bg-white" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
+      </p>
+    {:else}
+      <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>
+    {/if}
 
     {#if ansicht === 'laden'}
       <p class="text-muted-foreground" aria-live="polite">Einen Moment bitte …</p>
@@ -634,13 +648,25 @@
       {/if}
     {/if}
 
-    {#if ansicht !== 'laden' && rechtliches.length}
-      <nav aria-label="Rechtliches" class="mt-8 flex flex-wrap gap-x-6 gap-y-1 border-t border-border pt-3 text-[0.975rem]">
-        {#each rechtliches as l (l.name)}
-          <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
-          <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
-        {/each}
-      </nav>
+    {#if ansicht !== 'laden' && (rechtliches.length || Object.keys(contact).length)}
+      <footer class="mt-8 text-sm text-muted-foreground">
+        {#if Object.keys(contact).length}
+          <address class="mb-2 break-words not-italic" data-testid="contact">
+            {#each [contact.name, contact.street, contact.city] as line}{#if line}<span class="block">{line}</span>{/if}{/each}
+            {#if contact.phone}<span class="block">Telefon: <a class={link} href={dial(contact.phone)}>{contact.phone}</a></span>{/if}
+            {#if contact.email}<span class="block">E-Mail: <a class={link} href={`mailto:${contact.email}`}>{contact.email}</a></span>{/if}
+            {#if contact.website}<a class={`${link} block`} href={contact.website} target="_blank" rel="noopener">{contact.website.replace(/^https:\/\//, '').replace(/\/$/, '')}</a>{/if}
+          </address>
+        {/if}
+        {#if rechtliches.length}
+          <nav aria-label="Rechtliches" class="flex flex-wrap gap-x-6 gap-y-1">
+            {#each rechtliches as l (l.name)}
+              <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
+              <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
+            {/each}
+          </nav>
+        {/if}
+      </footer>
     {/if}
   </Card>
 </main>

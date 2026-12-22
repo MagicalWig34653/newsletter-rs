@@ -3040,3 +3040,18 @@ Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „
 Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
 auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
 Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
+
+## 2026-12-22 – System-Mails und Seiten an Leser neu gestaltet (Karte 055890AC)
+
+- **Entscheidung:** Kontaktdaten (sechs freiwillige Felder) und Logo gehören zum Newsletter (`mandanten`), nicht zur
+  einzelnen Vorlage: Verwaltung „Einstellungen“ und Assistent `newsletter_settings_save`. Leere Felder erscheinen nicht.
+- **Entscheidung:** Ein gemeinsamer Rahmen für die vier System-Mails (Logo, Bausteine, Fuß) statt Logo und Fuß in jeder
+  Vorlage. Die vier Seiten zeigen dieselben Angaben.
+- **Maße:** Logo in höchstens 180×72 Pixel eingepasst, nie vergrößert; oben bündig im Anschnitt, Abstand links die halbe
+  Logobreite; kein Strich darunter. Als feste Pixelwerte, weil Mailprogramme nicht rechnen.
+- **Entscheidung:** Heißt der Absender nur „Newsletter“ oder ist er leer, steht der Kontaktname an seiner Stelle
+  (sonst „Newsletter von Newsletter“).
+- **Entscheidung:** Die Standardvorlagen sind aus Bausteinen gebaut (Überschrift, Satz, Knopf, Hinweis); die Textfassung
+  folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
+- **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
+  die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).

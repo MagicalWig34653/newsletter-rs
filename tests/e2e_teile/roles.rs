@@ -55,7 +55,7 @@ async fn y_update_keeps_every_persons_rights_and_hides_other_newsletters() {
     let url = testdb::fresh_url().await;
     let old = sqlx::MySqlPool::connect(&url).await.unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(68, &old)
+        .run_to(70, &old)
         .await
         .unwrap();
     sqlx::raw_sql(OLD).execute(&old).await.unwrap();

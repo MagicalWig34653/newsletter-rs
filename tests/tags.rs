@@ -4681,7 +4681,8 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
             .fetch_one(e.st.pool())
             .await
             .unwrap();
-    assert_eq!((status.as_str(), without), ("subscribed", true));
+    // The person confirmed before, so that stays the proof: it is not turned into "without confirmation".
+    assert_eq!((status.as_str(), without), ("subscribed", false));
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
         1

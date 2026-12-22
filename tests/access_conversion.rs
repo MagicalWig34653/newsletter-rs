@@ -21,9 +21,9 @@ async fn old_database() -> (String, MySqlPool) {
         .await
         .unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(68, &pool)
+        .run_to(70, &pool)
         .await
-        .expect("migrations up to 0068");
+        .expect("migrations up to 0070");
     run(&pool, OLD).await;
     (url, pool)
 }
@@ -170,7 +170,7 @@ async fn a_failed_preflight_leaves_the_database_alone() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(version, 68, "no migration may have run");
+    assert_eq!(version, 70, "no migration may have run");
     assert_eq!(rights_before(&pool).await, before);
 }
 

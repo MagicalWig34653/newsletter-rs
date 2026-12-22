@@ -8,7 +8,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
+import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, ADMIN_LINK, SIGNUP_MAIL_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
@@ -36,6 +36,12 @@ const HINTS = {
   restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
   conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
   'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
+  'contact-phone-error': 'Hier prüfen: Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
+  'contact-email-error': 'Hier prüfen: Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
+  'contact-website-error': 'Hier prüfen: Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
+  'contact-filled': 'Hier prüfen: Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
+  'contact-saved': 'Hier prüfen: Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
+  'logo-chosen': 'Hier prüfen: Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
   'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
@@ -140,6 +146,42 @@ await p.getByLabel('Link zur Datenschutzerklärung').fill('https://praxis.exampl
 await p.getByLabel('Link zum Impressum').fill('https://praxis.example.test/impressum');
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+// ---------------------------------------------------------------- contact details and logo: fill, errors, save
+const { post: adminPost } = await verwaltungsApi(p.context(), BASE);
+const logoPage = await newPage();
+await logoPage.setViewportSize({ width: 320, height: 128 });
+await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;font:bold 44px Arial;display:flex;height:128px;align-items:center;justify-content:center">Beispiel</body>');
+await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
+await logoPage.context().close();
+await p.reload();
+const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
+const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
+const field = (name) => p.getByLabel(name, { exact: true });
+await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
+await field('Straße und Hausnummer').fill('Musterstraße 12');
+await field('PLZ und Ort').fill('12345 Musterstadt');
+/** A value the browser accepts and the server refuses: the message stands at its field, nothing is saved. */
+async function refused(name, wrong, right, message, shot) {
+  await field(name).fill(wrong);
+  await saveSettings.click();
+  const error = p.getByText(message).first();
+  await error.waitFor();
+  if (shot) await shoot(p, shot, { show: field(name) });
+  await field(name).fill(right);
+}
+await refused('Telefon', 'bitte anrufen', '+49 30 1234567', /Telefon: bitte eine Telefonnummer/, 'contact-phone-error');
+await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /Kontakt-E-Mail: bitte eine gültige/, 'contact-email-error');
+await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /Kontakt-Website: bitte die ganze Adresse/, 'contact-website-error');
+await shoot(p, 'contact-filled', { show: contactCard });
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.') });
+await p.reload();
+assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
+assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
+assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
+await shoot(p, 'logo-chosen', { show: p.locator('#logo-image') });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
@@ -208,15 +250,18 @@ assert.match(await textField.inputValue(), /\{\{confirm_link\}\}/);
 await p.getByTestId('mail-editor').waitFor();
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 1, 'mails keep their HTML mode');
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
-await preview.getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
+await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
 await p.getByRole('button', { name: /Bestätigungslink/ }).waitFor();
 // The text version says what really happens to this mail: no "attached automatically" for the confirmation mail.
 assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
-await p.locator('#text-version-hinweis').getByText(/Bestätigungslink muss darin stehen/).waitFor();
+await p.locator('#text-version-hinweis').getByText(/Entsteht automatisch aus der Mail/).waitFor();
+/** The default mail is built from blocks and its text version follows them; one's own text needs the switch. */
+const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schreiben').check();
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
 const publish = p.getByRole('button', { name: 'Übernehmen' });
+await writeOwnText();
 await textField.fill('Hallo, bitte bestätigen.');
 await p.getByText(/Der Bestätigungslink fehlt/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the confirmation link');
@@ -328,12 +373,12 @@ await open('Neuer Abmelde-Link');
 await h1(p, 'Neuer Abmelde-Link');
 assert.match(await textField.inputValue(), /\{\{unsubscribe_link\}\}/);
 const systemText = await textField.inputValue();
+await writeOwnText();
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();
 assert.doesNotMatch(await p.getByText(/kann sich niemand abmelden/).innerText(), /\{\{/, 'lock notice shows a code');
-await p.locator('#text-version-hinweis').getByText(/Der Abmeldelink muss darin stehen/).waitFor();
-assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
+await p.locator('#text-version-hinweis').getByText(/Ihr eigener Text/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the unsubscribe link');
 assert.equal(await publish.isDisabled(), true, 'publish possible without the unsubscribe link');
 await shoot(p, 'system-lock');
@@ -458,7 +503,6 @@ await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 // Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
 const editor = p.getByTestId('mail-editor');
-await editor.getByRole('button', { name: 'Überschrift und Text' }).click();
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
