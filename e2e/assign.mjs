@@ -87,24 +87,24 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 
 const [host, port] = SMTP_ADDR.split(':');
 const server = (name) => ({ bezeichnung: name, host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('mailserver', server('Post'));
+await post('mail-servers', server('Post'));
 const tag = (await post('tags', { name: 'Kartenverkauf' })).id;
-await post('empfaenger', { email: 'anna.beispiel@example.test' });
-await post('empfaenger', { email: 'ben.beispiel@example.test' });
+await post('recipients', { email: 'anna.beispiel@example.test' });
+await post('recipients', { email: 'ben.beispiel@example.test' });
 
 // ---------------------------------------------------------------- Only one customer: the dialog says what is missing
-await p.goto(`${BASE}/verwaltung/tags`);
+await p.goto(`${BASE}/admin/tags`);
 await h1('Tags');
 await assignButton().click();
 await dialog().getByText('Es gibt noch keinen anderen Newsletter.').waitFor();
 await images('no-other-customer');
 await close();
 
-await post('mandanten', { name: NORTH });
-await post('mandanten', { name: 'Beispielwerkstatt Süd' });
+await post('customers', { name: NORTH });
+await post('customers', { name: 'Beispielwerkstatt Süd' });
 
 // ---------------------------------------------------------------- Page per person
-await p.goto(`${BASE}/verwaltung/personen`);
+await p.goto(`${BASE}/admin/people`);
 await h1('Personen & Rechte');
 await p.getByRole('link', { name: 'Mia Muster bearbeiten' }).filter({ visible: true }).first().waitFor();
 // A person is changed in one place only: on their page. The list has no other buttons.
@@ -226,7 +226,7 @@ await button('Abbrechen', dialog()).click();
 assert.equal(await p.getByRole('checkbox', { name: /Verwaltet alle Newsletter/ }).isChecked(), false, 'right given without confirming');
 
 // One's own page shows everything, the account itself is changed under „Mein Konto“.
-await p.goto(`${BASE}/verwaltung/personen`);
+await p.goto(`${BASE}/admin/people`);
 await p.getByRole('link', { name: 'Clara Chef bearbeiten' }).filter({ visible: true }).first().click();
 await h1('Clara Chef');
 await p.getByText('Das ist Ihr eigener Zugang.', { exact: false }).waitFor();
@@ -235,7 +235,7 @@ await fits('own page, set up and signed in');
 await images('person-own');
 
 // ---------------------------------------------------------------- Recipients, from the list
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await h1('Empfänger');
 await p.getByRole('checkbox', { name: 'anna.beispiel@example.test auswählen' }).filter({ visible: true }).check();
 await images('recipients-selected');
@@ -245,7 +245,7 @@ assert.ok(await button('Zuweisen', dialog()).isDisabled(), 'assign enabled witho
 await dialog().getByLabel(/Die Einwilligung dieser Empfänger/).check();
 await images('recipients-preview');
 // Something changes after the preview: nothing happens, the new preview shows.
-const id = (await get('empfaenger?suche=anna')).empfaenger[0].id;
+const id = (await get('recipients?suche=anna')).empfaenger[0].id;
 // „Without confirmation“ only works for an address its owner has confirmed once.
 sql("UPDATE contacts SET confirmed_at = NOW() WHERE email = 'anna.beispiel@example.test'");
 await post('tag-assignments', { target: { tag_id: tag }, confirmation: 'none', contacts: [id] });
@@ -258,7 +258,7 @@ await button('Schließen', dialog()).click();
 await p.getByText('1 Empfänger', { exact: true }).waitFor();
 
 // ---------------------------------------------------------------- Loading: placeholders in the shape of the content
-await p.goto(`${BASE}/verwaltung/tags`);
+await p.goto(`${BASE}/admin/tags`);
 await h1('Tags');
 let release = await hold('/api/assign/targets');
 await assignButton().click();
@@ -275,13 +275,13 @@ await close();
 
 // ---------------------------------------------------------------- Every other kind of object has its button
 await post('ways', { name: 'Website', tag_id: tag, integration: 'php', confirmation_mail: false });
-const draft = (await post('versaende', { betreff: 'Sommerprogramm', text: 'Hallo' })).id;
+const draft = (await post('campaigns', { betreff: 'Sommerprogramm', text: 'Hallo' })).id;
 for (const [path, title, name] of [
   ['tags', 'Tags', 'tag'],
-  ['formulare', 'Formulare', 'form'],
+  ['forms', 'Formulare', 'form'],
   [`drafts/${draft}`, 'Sommerprogramm', 'draft'],
 ]) {
-  await p.goto(`${BASE}/verwaltung/${path}`);
+  await p.goto(`${BASE}/admin/${path}`);
   await h1(title);
   await assignButton().waitFor();
   if (name === 'tag') await images(`${name}-list`);
@@ -291,11 +291,11 @@ for (const [path, title, name] of [
   await close();
 }
 // Mail servers belong to the whole installation; a newsletter picks one on that page (card 9BF35111), nothing to move.
-await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.goto(`${BASE}/admin/mail-servers`);
 await h1('Mailserver');
 await p.getByRole('button', { name: 'Verbindung testen (Post)' }).waitFor();
 assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'mail server still offers assigning');
-await p.goto(`${BASE}/verwaltung/einstellungen`);
+await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 await openFor(button('Newsletter zuweisen'), NORTH);
 await preview().waitFor();
@@ -315,7 +315,7 @@ async function assignNow(trigger, name) {
   await dialog().waitFor({ state: 'detached' });
 }
 
-await p.goto(`${BASE}/verwaltung/einstellungen`);
+await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
@@ -330,18 +330,18 @@ await p.reload();
 await h1('Einstellungen');
 await assignNow(button('Adresse in E-Mails zuweisen'), 'address');
 await button('Adresse in E-Mails zuweisen').waitFor({ state: 'detached' });
-assert.equal((await get('einstellungen')).link_address.mode, 'system', 'address still at the old customer');
+assert.equal((await get('settings')).link_address.mode, 'system', 'address still at the old customer');
 
-const sent = (await post('versaende', { betreff: 'Frühlingsfest', text: 'Hallo' })).id;
+const sent = (await post('campaigns', { betreff: 'Frühlingsfest', text: 'Hallo' })).id;
 sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3), finished_at = NOW(3) WHERE id = ${Number(sent)}`);
-await p.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await p.goto(`${BASE}/admin/campaigns/${sent}`);
 await h1('Frühlingsfest');
 await assignNow(assignButton(), 'campaign');
 await h1('Versände');
-assert.equal((await ctx.request.get(`${BASE}/verwaltung/api/versaende/${sent}`)).status(), 404, 'send still at the old customer');
+assert.equal((await ctx.request.get(`${BASE}/admin/api/campaigns/${sent}`)).status(), 404, 'send still at the old customer');
 
 // ---------------------------------------------------------------- Loading error of the dialog, and without the right
-await p.goto(`${BASE}/verwaltung/tags`);
+await p.goto(`${BASE}/admin/tags`);
 await h1('Tags');
 const targets = (url) => url.pathname.endsWith('/api/assign/targets');
 await p.route(targets, (route) => route.fulfill({ status: 500, json: {} }));
@@ -352,12 +352,12 @@ await p.unroute(targets);
 await button('Erneut versuchen', dialog()).click();
 await dialog().getByLabel('Ziel-Newsletter').waitFor();
 await close();
-const session = (url) => url.pathname.endsWith('/api/sitzung');
+const session = (url) => url.pathname.endsWith('/api/session');
 await p.route(session, async (route) => {
   const answer = await route.fetch();
   await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
 });
-await p.goto(`${BASE}/verwaltung/tags`);
+await p.goto(`${BASE}/admin/tags`);
 await h1('Tags');
 await button('„Kartenverkauf“ bearbeiten').waitFor();
 assert.equal(await p.getByRole('button', { name: /zuweisen/ }).count(), 0, 'button without the right');
@@ -395,23 +395,23 @@ await images('person-load-error');
 await p.unroute(thisPerson);
 await button('Erneut versuchen').click();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();
-await p.goto(`${BASE}/verwaltung/personen/person/999999`);
+await p.goto(`${BASE}/admin/people/person/999999`);
 await p.getByText('Diese Person gibt es nicht.').waitFor();
 await images('person-missing');
 
 // Removed by the customer's administration (its only customer): the page says the same as its list and history.
-await post('benutzer', { name: 'Paul Pflege', email: 'paul.pflege@example.test', roles: ['Adresspflege'] });
+await post('users', { name: 'Paul Pflege', email: 'paul.pflege@example.test', roles: ['Adresspflege'] });
 await p.route(session, async (route) => {
   const answer = await route.fetch();
   await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
 });
-const paul = (await get('benutzer')).benutzer.find((b) => b.name === 'Paul Pflege').id;
+const paul = (await get('users')).benutzer.find((b) => b.name === 'Paul Pflege').id;
 await p.route((url) => url.pathname.endsWith(`/api/people/${paul}`), async (route) => {
   const answer = await route.fetch();
   const body = await answer.json();
   await route.fulfill({ response: answer, json: { ...body, may: { ...body.may, remove: !body.person.removed } } });
 });
-await p.goto(`${BASE}/verwaltung/personen/person/${paul}`);
+await p.goto(`${BASE}/admin/people/person/${paul}`);
 await button('Bei Standard entfernen').click();
 await button('Entfernen', dialog()).click();
 await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Entsperren“ gibt den Zugang zurück.').waitFor();
@@ -425,7 +425,7 @@ await images('person-removed');
 await p.unrouteAll({ behavior: 'wait' });
 
 // The audit log says it in words, at the old and at the new customer.
-await p.goto(`${BASE}/verwaltung/audit-log`);
+await p.goto(`${BASE}/admin/audit-log`);
 for (const entry of [
   `Versand „Frühlingsfest“; neuer Newsletter: ${NORTH}`,
   `Adresse in E-Mails „post.beispielpraxis.example.test“; neuer Newsletter: ${NORTH}`,

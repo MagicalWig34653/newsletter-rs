@@ -95,7 +95,7 @@
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
   // Der Server nennt das Feld am Anfang der Meldung; so steht sie auch dort.
   /** Address of the confirmation mail's text, for people who may change it. */
-  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/mails-an-leser/${x.confirm_mail}`) : null);
+  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${x.confirm_mail}`) : null);
   const feldfehler = (name: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(name) ? meldung.text : null);
   const farbfehler = $derived(feldfehler('Akzentfarbe'));
   const datenschutzfehler = $derived(feldfehler('Datenschutz'));
@@ -104,7 +104,7 @@
   // keepForm: the address card below saved something of its own; what is typed above and not yet saved stays.
   async function laden(keepForm = false) {
     fehler = null;
-    const r = await anfrage<Daten>('GET', 'einstellungen');
+    const r = await anfrage<Daten>('GET', 'settings');
     if (r.status !== 200) {
       fehler = r.fehler;
       return;
@@ -130,7 +130,7 @@
   async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
     meldung = null;
-    const r = await anfrage('POST', 'einstellungen', inhalt);
+    const r = await anfrage('POST', 'settings', inhalt);
     laeuft = false;
     if (r.status === 200) {
       meldung = { art: 'ok', text: ok };
@@ -174,7 +174,7 @@
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mail-servers')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 

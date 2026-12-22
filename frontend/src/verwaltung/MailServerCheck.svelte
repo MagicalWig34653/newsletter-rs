@@ -36,7 +36,7 @@
     running = true;
     error = '';
     report = null;
-    const r = await anfrage<Report>('POST', `mailserver/${id}/check`);
+    const r = await anfrage<Report>('POST', `mail-servers/${id}/check`);
     // Closed or started again in the meantime.
     if (mine !== run) return;
     running = false;

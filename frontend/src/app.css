@@ -1,5 +1,5 @@
 /* Oberfläche: Tailwind, shadcn-svelte-Tokens und die Farben der Seiten. Keine externen Ressourcen.
-   Die Akzentfarbe kommt aus /thema.css (vom Programm aus der Konfiguration erzeugt). */
+   Die Akzentfarbe kommt aus /theme.css (vom Programm aus der Konfiguration erzeugt). */
 @import 'tailwindcss';
 @import 'tw-animate-css';
 

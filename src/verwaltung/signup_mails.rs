@@ -169,7 +169,7 @@ pub(super) async fn preview(
             };
             let html = crate::versand::vorschau_html(&html);
             match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
-                Ok(token) => Some(format!("/verwaltung/vorschau/{token}")),
+                Ok(token) => Some(format!("/admin/preview/{token}")),
                 Err(e) => return failure("Vorschau speichern", e),
             }
         }
@@ -335,7 +335,7 @@ fn reader_view(kind: Kind) -> &'static str {
 }
 
 /// Preview of a page in the real reader app: the app's page with the page and its frame in a meta tag, kept like
-/// the mail previews and shown at `/verwaltung/page-preview/<token>`.
+/// the mail previews and shown at `/admin/page-preview/<token>`.
 async fn page_preview(
     a: &App,
     s: &Sitzung,
@@ -371,13 +371,13 @@ async fn page_preview(
         ),
     );
     if let Some(k) = frame.customer.filter(|k| !k.is_empty()) {
-        html = html.replace("href=\"/thema.css\"", &format!("href=\"/k/{k}/thema.css\""));
+        html = html.replace("href=\"/theme.css\"", &format!("href=\"/c/{k}/theme.css\""));
     }
     match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
         Ok(token) => ok(json!({
             "betreff": page.title,
             "hat_html": true,
-            "url": format!("/verwaltung/page-preview/{token}"),
+            "url": format!("/admin/page-preview/{token}"),
         })),
         Err(e) => failure("Vorschau speichern", e),
     }

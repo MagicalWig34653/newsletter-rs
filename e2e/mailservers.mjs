@@ -60,13 +60,13 @@ async function images(p, name) {
 }
 
 async function mailServers(p) {
-  await p.goto(`${BASE}/verwaltung/mailserver`);
+  await p.goto(`${BASE}/admin/mail-servers`);
   await h1(p, 'Mailserver');
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
 
 async function senders(p) {
-  await p.goto(`${BASE}/verwaltung/senders`);
+  await p.goto(`${BASE}/admin/senders`);
   await h1(p, 'Absender');
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
@@ -80,7 +80,7 @@ async function chooseCustomer(p, name, page = senders) {
     // Switching customers loads a new dashboard document, even from the dashboard itself.
     await Promise.all([
       p.waitForEvent('framenavigated', (frame) => (
-        frame === p.mainFrame() && new URL(frame.url()).pathname === '/verwaltung'
+        frame === p.mainFrame() && new URL(frame.url()).pathname === '/admin'
       )),
       selector.selectOption({ label: name }),
     ]);
@@ -103,9 +103,9 @@ await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(ctx, BASE);
-const north = (await post('mandanten', { name: NORTH })).id;
-await post('mandanten', { name: SOUTH });
-const member = (await get('benutzer')).benutzer.find((b) => b.email === 'mia.muster@example.test');
+const north = (await post('customers', { name: NORTH })).id;
+await post('customers', { name: SOUTH });
+const member = (await get('users')).benutzer.find((b) => b.email === 'mia.muster@example.test');
 await post(`people/${member.id}/customers`, { action: 'add', customer: north, roles: ['Verwaltung'] });
 
 // ---------------------------------------------------------------- A mail server is only the way out
@@ -287,14 +287,14 @@ await images(p, '15-operator-change-tested');
 
 const inNorth = async (path, body) =>
   body ? post(path, body, { 'x-mandant': String(north) })
-    : (await ctx.request.get(`${BASE}/verwaltung/api/${path}`, { headers: { 'x-mandant': String(north) } })).json();
+    : (await ctx.request.get(`${BASE}/admin/api/${path}`, { headers: { 'x-mandant': String(north) } })).json();
 // One reader of the second newsletter, written directly: signing up is covered elsewhere.
 execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
   `INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) VALUES (${north}, 'leser@example.test', 'subscribed', 'test', 'tok-leser')`]);
-const campaign = (await inNorth('versaende', { betreff: 'Vereinsnachricht', text: 'Hallo' })).id;
+const campaign = (await inNorth('campaigns', { betreff: 'Vereinsnachricht', text: 'Hallo' })).id;
 // The draft goes over the server of its newsletter; there is no second place to choose it.
 await chooseCustomer(p, NORTH);
-await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
@@ -311,15 +311,15 @@ const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
 assert.ok(fromAssigned.messages?.length >= 1, 'the test mail did not go out with the assigned sender');
 await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
-await inNorth(`versaende/${campaign}/freigeben`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
-for (let i = 0; !(await inNorth(`versaende/${campaign}`)).bericht.outage; i++) {
+await inNorth(`campaigns/${campaign}/release`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
+for (let i = 0; !(await inNorth(`campaigns/${campaign}`)).bericht.outage; i++) {
   assert.ok(i < 60, 'no outage reported');
   await p.waitForTimeout(500);
 }
-await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText('Der Versand stockt.', { exact: false }).waitFor();
 await images(p, '16b-outage-send');
-await p.goto(`${BASE}/verwaltung/`);
+await p.goto(`${BASE}/admin/`);
 // The warnings are one line on top; the list opens with "Ansehen".
 await p.getByRole('region', { name: 'Warnungen' }).getByRole('button', { name: 'Ansehen' }).click();
 await p.getByText('stockt.', { exact: false }).first().waitFor();
@@ -330,7 +330,7 @@ await button(card(p, OTHER), `${OTHER} bearbeiten`).click();
 await dialog.locator('#ms-port').fill(port);
 await button(dialog, 'Speichern').click();
 await dialog.waitFor({ state: 'detached' });
-await p.goto(`${BASE}/verwaltung/versaende/${campaign}`);
+await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText('Angehalten: Der Betreiber hat den Mailserver umgestellt', { exact: false }).waitFor();
 await images(p, '16d-send-paused-after-change');
 await button(p, 'Fortsetzen').click();

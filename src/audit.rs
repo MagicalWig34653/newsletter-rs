@@ -623,19 +623,19 @@ const LABEL: &str = "CASE a.object_type \
 /// The link to an object and the right needed to follow it.
 fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
     Some(match kind {
-        "user" => (format!("/personen/person/{id}"), "benutzer.verwalten"),
-        "role" => ("/personen/rollen".into(), "gruppen.verwalten"),
+        "user" => (format!("/people/person/{id}"), "benutzer.verwalten"),
+        "role" => ("/people/roles".into(), "gruppen.verwalten"),
         "campaign" if draft => (format!("/drafts/{id}"), "versand.lesen"),
         "campaign" => (format!("/campaigns/{id}"), "versand.lesen"),
-        "contact" => (format!("/empfaenger/{id}"), "kontakte.lesen"),
+        "contact" => (format!("/recipients/{id}"), "kontakte.lesen"),
         "tag" => ("/tags".into(), "kontakte.lesen"),
-        "form" => ("/formulare".into(), "kontakte.lesen"),
-        "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
-        "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
+        "form" => ("/forms".into(), "kontakte.lesen"),
+        "contact_group" => (format!("/recipients?groups={id}"), "kontakte.lesen"),
+        "mailserver" => ("/mail-servers".into(), "mailserver.verwalten"),
         "sender" => (format!("/senders/{id}"), "mailserver.verwalten"),
         "media" => (format!("/media/{id}"), "versand.lesen"),
         "template" => ("/templates".into(), "versand.lesen"),
-        "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
+        "newsletter" | "mandant" => ("/settings".into(), "einstellungen.lesen"),
         _ => return None,
     })
 }

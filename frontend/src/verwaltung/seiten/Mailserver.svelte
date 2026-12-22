@@ -86,7 +86,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ mailserver: Mailserver[]; operator: boolean }>('GET', 'mailserver');
+    const r = await anfrage<{ mailserver: Mailserver[]; operator: boolean }>('GET', 'mail-servers');
     if (r.status !== 200) {
       fehler = r.fehler;
       return;
@@ -150,8 +150,8 @@
       return;
     }
     const r = bearbeitet
-      ? await anfrage('POST', `mailserver/${bearbeitet.id}`, daten)
-      : await anfrage('POST', 'mailserver', daten);
+      ? await anfrage('POST', `mail-servers/${bearbeitet.id}`, daten)
+      : await anfrage('POST', 'mail-servers', daten);
     laeuft = false;
     if (r.status === 200) {
       offen = false;
@@ -171,7 +171,7 @@
   async function testen(m: Mailserver) {
     testLaeuft = m.id;
     meldung = null;
-    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `mailserver/${m.id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `mail-servers/${m.id}/test`);
     testLaeuft = null;
     if (r.abgebrochen) return;
     meldung =
@@ -182,7 +182,7 @@
 
   async function loeschen(m: Mailserver) {
     laeuft = true;
-    const r = await anfrage('POST', `mailserver/${m.id}/loeschen`);
+    const r = await anfrage('POST', `mail-servers/${m.id}/delete`);
     laeuft = false;
     loeschFrage = null;
     // List first, then the message: the message never stands next to the server it reports as deleted.
@@ -323,7 +323,7 @@
         <Dialog.Title>{bearbeitet ? `„${bearbeitet.bezeichnung}“ bearbeiten` : 'Mailserver anlegen'}</Dialog.Title>
         <Dialog.Description>Die Angaben stehen beim Mail-Anbieter, meist unter „SMTP“ oder „Postausgang“.</Dialog.Description>
       </Dialog.Header>
-      {#if bearbeitet}<p class="m-0 text-sm"><ObjectHistory type="mailserver" id={bearbeitet.id} back="/mailserver" backLabel="zu den Mailservern" /></p>{/if}
+      {#if bearbeitet}<p class="m-0 text-sm"><ObjectHistory type="mailserver" id={bearbeitet.id} back="/mail-servers" backLabel="zu den Mailservern" /></p>{/if}
       <Feld id="ms-bezeichnung" titel="Bezeichnung" hinweis="Sehen alle, die einen Newsletter verwalten, z. B. „Versand-Postfach“.">
         <Input id="ms-bezeichnung" autocomplete="off" bind:value={f.bezeichnung} aria-describedby="ms-bezeichnung-hinweis" />
       </Feld>

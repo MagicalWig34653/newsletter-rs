@@ -686,7 +686,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let o = e
         .send(
             "POST",
-            "/verwaltung/api/passkey/optionen",
+            "/admin/api/passkey/options",
             &[("content-type", "application/json"), ("origin", PUBLIC)],
             "{}",
         )
@@ -701,7 +701,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let r = e
         .send(
             "POST",
-            "/verwaltung/api/anmelden",
+            "/admin/api/sign-in",
             &[("content-type", "application/json"), ("origin", PUBLIC)],
             &json!({"credential": pk}).to_string(),
         )
@@ -713,7 +713,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let r = e
         .send(
             "POST",
-            "/verwaltung/api/abmelden",
+            "/admin/api/sign-out",
             &[
                 ("content-type", "application/json"),
                 ("origin", PUBLIC),
@@ -724,7 +724,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let merkmale = "Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age";
+    let merkmale = "Path=/admin; HttpOnly; SameSite=Strict; Max-Age";
     assert!(
         gesetzt.ends_with(&format!("{merkmale}=86400; Secure")),
         "{gesetzt}"
@@ -778,7 +778,7 @@ async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
             assert!(r.body.contains(text), "{text} fehlt: {}", r.body);
         }
         let r = verwaltung(
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
         )
         .await;
@@ -803,7 +803,7 @@ async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
     }
     vor(Duration::minutes(16));
     let r = verwaltung(
-        "/verwaltung/api/anmelden/passwort",
+        "/admin/api/sign-in/password",
         json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
     )
     .await;
@@ -842,9 +842,9 @@ async fn anmeldeseite_und_falscher_passkey() {
     );
     // Das Newsletter-Icon im Tab (Karte 385C011C), von der eigenen Adresse und ohne fremde Quelle.
     for erwartet in [
-        r#"<link rel="icon" type="image/png" sizes="16x16" href="/verwaltung/icon/favicon-16.png">"#,
-        r#"<link rel="icon" type="image/png" sizes="32x32" href="/verwaltung/icon/favicon-32.png">"#,
-        r#"<link rel="apple-touch-icon" sizes="180x180" href="/verwaltung/icon/apple-touch-icon.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="16x16" href="/admin/icon/favicon-16.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="32x32" href="/admin/icon/favicon-32.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="180x180" href="/admin/icon/apple-touch-icon.png">"#,
     ] {
         assert!(r.body.contains(erwartet), "fehlt: {erwartet}");
     }

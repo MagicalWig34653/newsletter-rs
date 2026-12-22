@@ -16,7 +16,7 @@ async fn sender_on_mailpit(
     let (s, server) = app
         .v_post(
             chef,
-            "mailserver",
+            "mail-servers",
             json!({"bezeichnung": unique("Postausgang"), "host": host,
                 "port": port.parse::<u16>().unwrap(), "tls": "none"}),
         )

@@ -123,7 +123,7 @@ async function images(name, { tall = true } = {}) {
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.goto(`${BASE}/admin/mail-servers`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 
 const NAME = 'Praxis-Postfach';
@@ -138,7 +138,7 @@ await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 
 // The sender that uses this server (the connection check announces its address); the program signs itself.
-await p.goto(`${BASE}/verwaltung/senders`);
+await p.goto(`${BASE}/admin/senders`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 await button(p, 'Ersten Absender anlegen').click();
 await dialog.locator('#sender-name').fill('Beispielpraxis');
@@ -147,13 +147,13 @@ await dialog.locator('#sender-server').selectOption({ label: NAME });
 await button(dialog, 'Anlegen').click();
 await dialog.waitFor({ state: 'detached' });
 await p.locator('h1').filter({ hasText: 'Beispielpraxis' }).waitFor();
-await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.goto(`${BASE}/admin/mail-servers`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 
 // Hold the request while observing the loading state, then run the real SMTP and DNS checks.
 let releaseCheck;
 const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
-await p.route(/\/mailserver\/\d+\/check$/, async (route) => {
+await p.route(/\/mail-servers\/\d+\/check$/, async (route) => {
   await checkGate;
   await route.continue();
 }, { times: 1 });
@@ -181,7 +181,7 @@ await button(dialog, 'Schließen').click();
 await dialog.waitFor({ state: 'detached' });
 
 // ---------------------------------------------------------------- DNS entries on the page of the sender
-await p.goto(`${BASE}/verwaltung/senders`);
+await p.goto(`${BASE}/admin/senders`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 await p.getByRole('link', { name: /DNS-Einträge von example\.test/ }).click();
 await p.locator('h1').filter({ hasText: 'Beispielpraxis' }).waitFor();
@@ -238,7 +238,7 @@ await images('05-sender-all-good');
 // the sender is not tried. A wrong password cannot be saved in the form: this server is in use, so saving sends a test
 // mail over the new details first and refuses (covered with Mailpit in e2e/mailservers.mjs).
 accepted = 'gesperrt';
-await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.goto(`${BASE}/admin/mail-servers`);
 await p.locator('h1').filter({ hasText: 'Mailserver' }).first().waitFor();
 await button(p, `Verbindung testen (${NAME})`).click();
 await dialog.locator('[data-testid="check-step-login"][data-status="failed"]').waitFor({ timeout: 20000 });

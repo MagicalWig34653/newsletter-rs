@@ -13,7 +13,7 @@ export const ansichten = ({ versandNr }) => [
   {
     name: 'Übersicht',
     pfad: '',
-    api: /\/verwaltung\/api\/uebersicht(\?|$)/,
+    api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
     anker: () => [
       ['Kopf', KOPF, KOPF],
@@ -28,7 +28,7 @@ export const ansichten = ({ versandNr }) => [
     // Ohne freigegebenen Newsletter: Die Karte bleibt gleich hoch, die Zeile darunter steht still.
     name: 'Übersicht ohne Versand',
     pfad: '',
-    api: /\/verwaltung\/api\/uebersicht(\?|$)/,
+    api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
     angepasst: (d) => ({ ...d, letzter_versand: null }),
     anker: () => [
@@ -46,7 +46,7 @@ export const ansichten = ({ versandNr }) => [
     // weiß vorher nichts davon: Sie stehen als eine Zeile oben, die es auch im Platzhalter schon gibt („Keine Hinweise“): nichts verschiebt sich.
     name: `Übersicht mit ${titel}`,
     pfad: '',
-    api: /\/verwaltung\/api\/uebersicht(\?|$)/,
+    api: /\/admin\/api\/overview(\?|$)/,
     platz: `${P}[data-form="kacheln"]`,
     angepasst: (d) => ({ ...d, warnungen }),
     anker: () => [
@@ -60,8 +60,8 @@ export const ansichten = ({ versandNr }) => [
   })),
   {
     name: 'Empfänger',
-    pfad: '/empfaenger',
-    api: /\/verwaltung\/api\/empfaenger(\?|$)/,
+    pfad: '/recipients',
+    api: /\/admin\/api\/recipients(\?|$)/,
     platz: `${P}[data-form="tabelle"]`,
     anker: (breit) => [
       ['Kopf', KOPF, KOPF],
@@ -94,8 +94,8 @@ export const ansichten = ({ versandNr }) => [
     ],
   ].map(([titel, angepasst]) => ({
     name: `Einstellungen${titel}`,
-    pfad: '/einstellungen',
-    api: /\/verwaltung\/api\/einstellungen(\?|$)/,
+    pfad: '/settings',
+    api: /\/admin\/api\/settings(\?|$)/,
     platz: `${P}[data-form="formular"]`,
     ...(angepasst ? { angepasst } : {}),
     anker: (breit) => [
@@ -136,8 +136,8 @@ export const ansichten = ({ versandNr }) => [
     ],
   ].map(([titel, angepasst]) => ({
     name: `Personen${titel}`,
-    pfad: '/personen',
-    api: /\/verwaltung\/api\/benutzer(\?|$)/,
+    pfad: '/people',
+    api: /\/admin\/api\/users(\?|$)/,
     platz: `${P}[data-form="liste"]`,
     ...(angepasst ? { angepasst } : {}),
     anker: () => [
@@ -156,7 +156,7 @@ export const ansichten = ({ versandNr }) => [
     name: `Mail-Vorschau${titel}`,
     ...(angepasst ? { angepasst } : {}),
       pfad: `/drafts/${versandNr}`,
-      api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/,
+      api: /\/admin\/api\/campaigns\/preview(\?|$)/,
       platz: `${P}[data-form="vorschau"]`,
       // Im Editor steht die Vorschau unter „Vorschau“ (unter 1280 px) bzw. neben dem HTML (ab 1280 px).
       oeffnen: async (p) => {
@@ -225,7 +225,7 @@ export async function messen(p, BASE, a, breit) {
   const anker = a.anker(breit);
   let vorher;
   try {
-    await p.goto(`${BASE}/verwaltung${a.pfad}`);
+    await p.goto(`${BASE}/admin${a.pfad}`);
     // Erst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine Überschrift.
     await p.locator('main h1').first().waitFor();
     await (a.oeffnen?.(p) ?? Promise.resolve());

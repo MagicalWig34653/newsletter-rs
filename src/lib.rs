@@ -22,6 +22,7 @@ pub mod host_routing;
 pub mod html_read;
 pub mod import;
 pub mod installation;
+mod legacy_paths;
 pub mod link_address;
 pub mod links;
 pub mod mail_blocks;

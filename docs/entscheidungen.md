@@ -3088,6 +3088,21 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
 
+## 2026-12-22 – Pfade englisch, alte Adressen bleiben gültig (Karte E6D09A52)
+
+- **Entscheidung:** Alle Pfade sind englisch (`/admin/…`, `/subscribe`, `/confirm`, `/unsubscribe`, `/preregistration/…`,
+  `/c/<kennung>/…`, `/photos/…`, `/theme.css`, `/api/…` samt Verwaltungs-Schnittstelle; `mandanten` heißt `customers`,
+  `versaende` in der Schnittstelle `campaigns`). Die früheren Namen stehen nur noch in `src/legacy_paths.rs`.
+  `/mcp`, `/.well-known/…`, OAuth, `/health`, `/healthz`, `/ready` sind unverändert. Query-Parameter, JSON-Felder,
+  Werkzeug- und Befehlsnamen folgen mit Karte 94EAB215.
+- **Alte Adressen:** Seitenaufrufe werden mit 307 samt Token weitergeleitet; POSTs und Dateien (Fotos, Farben, Icon)
+  werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
+  ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
+  ersten Aufruf auf den Cookie-Pfad `/admin` um.
+- **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
+  PHP-Kopien dürfen nie brechen.
+- **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
 ## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
 
 - **Absender ist ein eigenes Objekt** (Tabelle `senders`): Name, Adresse, Antworten an, Mailserver, DKIM-Weg.

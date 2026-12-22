@@ -29,21 +29,21 @@ await erste.goto(VERWALTER_LINK);
 await erste.getByRole('button', { name: 'Passkey einrichten' }).click();
 await erste.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
 const rq = daten.request;
-const { csrf } = await (await rq.get(`${BASE}/verwaltung/api/sitzung`)).json();
+const { csrf } = await (await rq.get(`${BASE}/admin/api/session`)).json();
 const post = async (pfad, data = {}) => {
   sql('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
-  const a = await rq.post(`${BASE}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
+  const a = await rq.post(`${BASE}/admin/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: BASE, 'X-Mail-Bestaetigt': 'ja' } });
   if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
   return a.json();
 };
-await post('mandanten/1', { name: 'Beispielpraxis' });
+await post('customers/1', { name: 'Beispielpraxis' });
 const datei = (art, name) => ({ art, name, inhalt: readFileSync(join(FIXTURES, name), 'utf8') });
 await post('import', {
   dateien: [datei('angemeldet', 'angemeldet.csv'), datei('abgemeldet', 'abgemeldet.csv'), datei('bereinigt', 'bereinigt.csv')],
   zeitzone: 'Europe/Berlin',
   ausfuehren: true,
 });
-const versand = await post('versaende', {
+const versand = await post('campaigns', {
   betreff: 'Einladung zum Sommerfest',
   text: 'Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!\n\nFreundliche Grüße\nIhre Beispielpraxis',
   html: '<!doctype html><html lang="de"><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}.band{background:#0054a3;color:#fff;padding:16px}</style></head><body><div class="k"><div class="band"><h1>Einladung zum Sommerfest</h1></div><p>Am 12. Juli feiern wir im Garten der Beispielpraxis. Wir freuen uns auf Sie!</p></div></body></html>',
@@ -63,14 +63,14 @@ const geraete = {
   handy: { viewport: { width: 390, height: 720 }, modus: 'dark', dunkel: 'dunkel', mobil: true },
 };
 const ansichten = [
-  { name: 'uebersicht', ziel: ['link', 'Übersicht'], api: /\/verwaltung\/api\/uebersicht(\?|$)/ },
-  { name: 'empfaenger', ziel: ['link', 'Empfänger'], api: /\/verwaltung\/api\/empfaenger(\?|$)/ },
-  { name: 'einstellungen', ziel: ['link', 'Einstellungen'], api: /\/verwaltung\/api\/einstellungen(\?|$)/ },
+  { name: 'uebersicht', ziel: ['link', 'Übersicht'], api: /\/admin\/api\/overview(\?|$)/ },
+  { name: 'empfaenger', ziel: ['link', 'Empfänger'], api: /\/admin\/api\/recipients(\?|$)/ },
+  { name: 'einstellungen', ziel: ['link', 'Einstellungen'], api: /\/admin\/api\/settings(\?|$)/ },
   {
     // Warnungen sind im laufenden Betrieb der Normalfall; die Antwort wird dafür um zwei Warnungen ergänzt (Nachforderung f-c4b59d57).
     name: 'uebersicht-warnung',
     ziel: ['link', 'Übersicht'],
-    api: /\/verwaltung\/api\/uebersicht(\?|$)/,
+    api: /\/admin\/api\/overview(\?|$)/,
     angepasst: (d) => ({
       ...d,
       warnungen: [
@@ -79,8 +79,8 @@ const ansichten = [
       ],
     }),
   },
-  { name: 'personen', ziel: ['link', 'Personen & Rechte'], api: /\/verwaltung\/api\/benutzer(\?|$)/ },
-  { name: 'vorschau', ziel: ['versand'], api: /\/verwaltung\/api\/versaende\/vorschau(\?|$)/ },
+  { name: 'personen', ziel: ['link', 'Personen & Rechte'], api: /\/admin\/api\/users(\?|$)/ },
+  { name: 'vorschau', ziel: ['versand'], api: /\/admin\/api\/campaigns\/preview(\?|$)/ },
 ];
 
 // ANSICHTEN=einstellungen,uebersicht-warnung: nur diese aufnehmen (Standard: alle).
@@ -99,7 +99,7 @@ for (const [gname, g] of Object.entries(geraete)) {
     });
     await ctx.addInitScript((m) => localStorage.setItem('nl-darstellung', m), g.dunkel);
     const p = await ctx.newPage();
-    await p.goto(`${BASE}/verwaltung/versaende`);
+    await p.goto(`${BASE}/admin/campaigns`);
     await p.locator('h1', { hasText: 'Versände' }).waitFor();
     await warte(500);
 
@@ -114,7 +114,7 @@ for (const [gname, g] of Object.entries(geraete)) {
     };
     await p.route(a.api, halten);
     if (a.ziel[0] === 'versand') {
-      await p.locator(`main a[href$="/versaende/${versand.id}"]`).first().click();
+      await p.locator(`main a[href$="/campaigns/${versand.id}"]`).first().click();
       // Die Vorschau liegt unter dem Formular: erst hinscrollen, sonst sieht man den Platzhalter nicht.
       await p.locator('#vorschau-titel').waitFor();
     } else {

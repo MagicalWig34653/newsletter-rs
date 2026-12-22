@@ -13,7 +13,7 @@ async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
     let (s, created) = app
         .v_post(
             &chef,
-            "mailserver",
+            "mail-servers",
             json!({"bezeichnung": "Vereins-Postfach", "host": host,
                 "port": port.parse::<u16>().unwrap(), "tls": "none", "absender_name": "Beispielpraxis Nord",
                 "absender_adresse": "nord@example.test"}),

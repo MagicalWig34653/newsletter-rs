@@ -19,7 +19,7 @@
   let code = $state('');
 
   onMount(async () => {
-    const r = await anfrage<{ passwort: boolean; zweistufig: boolean; passkeys: number; nur_mit_zweiter_stufe: boolean }>('GET', 'konto/anmeldung');
+    const r = await anfrage<{ passwort: boolean; zweistufig: boolean; passkeys: number; nur_mit_zweiter_stufe: boolean }>('GET', 'account/sign-in');
     const d = r.daten;
     wege =
       r.status === 200
@@ -36,7 +36,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage('POST', 'bestaetigung', { passwort, code });
+    const r = await anfrage('POST', 'confirmation', { passwort, code });
     laeuft = false;
     if (r.status === 200) nachfrage.beenden(true);
     else fehler = r.fehler;
@@ -47,7 +47,7 @@
     laeuft = true;
     fehler = null;
     try {
-      const o = await anfrage<Record<string, unknown>>('POST', 'bestaetigung/optionen');
+      const o = await anfrage<Record<string, unknown>>('POST', 'confirmation/options');
       if (o.status !== 200) {
         fehler = o.fehler;
         return;
@@ -59,7 +59,7 @@
         fehler = passkeyFehler(e);
         return;
       }
-      const r = await anfrage('POST', 'bestaetigung', { credential: antwort });
+      const r = await anfrage('POST', 'confirmation', { credential: antwort });
       if (r.status === 200) nachfrage.beenden(true);
       else fehler = r.fehler;
     } finally {

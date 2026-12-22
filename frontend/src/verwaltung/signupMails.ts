@@ -1,4 +1,4 @@
-// Shapes of the admin API for mails and pages to readers (`/verwaltung/api/signup-mails`, cards DD603CB1 and
+// Shapes of the admin API for mails and pages to readers (`/admin/api/signup-mails`, cards DD603CB1 and
 // 336C5489) and their words for people.
 import type { Block } from './mail-editor/blocks';
 

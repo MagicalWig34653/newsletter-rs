@@ -9,7 +9,7 @@
 
   const alle = [
     { id: '', titel: 'Personen', recht: 'benutzer.verwalten' },
-    { id: 'rollen', titel: 'Rollen', recht: 'gruppen.verwalten' },
+    { id: 'roles', titel: 'Rollen', recht: 'gruppen.verwalten' },
   ];
   const liste = $derived(alle.filter((r) => app.darf(r.recht)));
   // Without the right to manage people, „Personen & Rechte“ opens the roles.
@@ -22,7 +22,7 @@
   {#each liste as r (r.id)}
     <a
       class="rounded-md px-3 py-1.5 font-medium {aktiv === r.id ? 'bg-background text-foreground shadow-sm dark:bg-input/30' : 'text-muted-foreground hover:text-foreground'}"
-      href={href(r.id ? `/personen/${r.id}` : '/personen')}
+      href={href(r.id ? `/people/${r.id}` : '/people')}
       aria-current={aktiv === r.id ? 'page' : undefined}>{r.titel}</a
     >
   {/each}
@@ -30,7 +30,7 @@
 
 {#if aktiv === ''}
   <Benutzerliste />
-{:else if aktiv === 'rollen'}
+{:else if aktiv === 'roles'}
   <Roles />
 {:else}
   <Hinweisseite titel="Nicht freigegeben" text="Für diesen Bereich fehlt Ihnen die Berechtigung." />

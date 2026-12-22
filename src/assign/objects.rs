@@ -426,7 +426,7 @@ async fn move_photos(
     .bind(campaign)
     .fetch_one(&mut *c)
     .await?;
-    // The token alone: the link may have any of its forms (`/media/`, `/fotos/`, the customer's address).
+    // The token alone: the link may have any of its forms (`/media/`, `/photos/`, the customer's address).
     let tokens: Vec<String> = sqlx::query_scalar(
         "SELECT token FROM media WHERE customer_id = ? AND LOCATE(token, ?) > 0 ORDER BY token",
     )

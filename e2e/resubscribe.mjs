@@ -62,9 +62,9 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/roles`, { roles: ['Adresspflege'] });
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+const mia = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${mia.id}/roles`, { roles: ['Adresspflege'] });
 
 // Three unsubscribed, one subscribed, one undeliverable.
 const [anna, bernd, carla, david, emma] = ['anna.berger', 'bernd.krause', 'carla.schmidt', 'david.yilmaz', 'emma.wagner'].map((n) => `${n}@example.test`);
@@ -76,7 +76,7 @@ sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_a
   SELECT id, ${standard}, IF(status = 'cleaned', 'unsubscribed', status), signup_at, confirmed_at, unsubscribed_at, UUID() FROM contacts`);
 
 // ---------------------------------------------------------------- Before: the list of unsubscribed addresses
-await p.goto(`${BASE}/verwaltung/empfaenger?statuses=unsubscribed`);
+await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
 await h1(p, 'Empfänger');
 await tick(p, anna).waitFor();
 await images('list-before');
@@ -101,7 +101,7 @@ await images('done-with-mail');
 // ---------------------------------------------------------------- The click subscribes
 const text = await mail(anna, 'Bitte bestätigen Sie', known[0]);
 const confirm = await page();
-await confirm.goto(link(text, '/bestaetigen'));
+await confirm.goto(link(text, '/confirm'));
 await confirm.locator('button[type=submit]').click();
 await confirm.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor();
 for (let i = 0; i < 50 && status(anna) !== 'subscribed'; i++) await p.waitForTimeout(100);
@@ -110,7 +110,7 @@ assert.equal(status(bernd), 'unsubscribed', 'who did not click stays unsubscribe
 assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung'")), 3);
 
 // ---------------------------------------------------------------- One person, without confirmation (with the right)
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await p.getByRole('link', { name: new RegExp(`^${bernd.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
 await h1(p, bernd);
 await p.getByText('· wartet', { exact: false }).first().waitFor();
@@ -132,7 +132,7 @@ assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.
 await images('person-after');
 
 // ---------------------------------------------------------------- Nobody to resubscribe: subscribed and undeliverable are left out
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await h1(p, 'Empfänger');
 for (const email of [david, emma]) await tick(p, email).click();
 await button('Wieder anmelden', bar()).click();
@@ -152,7 +152,7 @@ sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsub
   VALUES ('${frank}', 'unsubscribed', 'website', NOW() - INTERVAL 30 DAY, NOW() - INTERVAL 30 DAY, NOW() - INTERVAL 3 DAY, UUID(), 'v1')`);
 sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribed_at, unsubscribe_token)
   SELECT id, ${standard}, status, signup_at, confirmed_at, unsubscribed_at, UUID() FROM contacts WHERE email_norm = '${frank}'`);
-await m.goto(`${BASE}/verwaltung/empfaenger?statuses=unsubscribed`);
+await m.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
 await h1(m, 'Empfänger');
 await tick(m, frank).click();
 await button('Wieder anmelden', bar(m)).click();
