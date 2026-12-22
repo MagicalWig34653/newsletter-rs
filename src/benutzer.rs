@@ -845,7 +845,7 @@ pub async fn anlegen(
 ) -> Result<(u64, Option<String>), StoreError> {
     let email = crate::web::normalize_email(email)
         .ok_or_else(|| StoreError::State("Bitte eine gültige E-Mail-Adresse eingeben.".into()))?;
-    let name = name_ok(name)?;
+    let name = valid_name(name)?;
     let darf_verbinden = match von {
         Some(v) => ist_superadmin(st, v).await?,
         None => true,
@@ -1224,7 +1224,7 @@ pub async fn create_role(
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
     check_rights(rights)?;
-    let name = role_name(name)?;
+    let name = valid_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let mine = actor_access(&mut tx, st.mandant(), by).await?;
@@ -1293,7 +1293,7 @@ pub async fn edit_role(
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = role_name(name)?;
+    let name = valid_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     require_role(&mut tx, id).await?;
@@ -1362,16 +1362,6 @@ pub async fn delete_role(
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-fn role_name(name: &str) -> Result<&str, StoreError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 100 {
-        return Err(StoreError::State(
-            "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
-        ));
-    }
-    Ok(name)
 }
 
 fn taken_role_name(e: sqlx::Error) -> StoreError {
@@ -1650,7 +1640,8 @@ pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<
     Ok(())
 }
 
-pub(crate) fn name_ok(name: &str) -> Result<&str, StoreError> {
+/// Name of a person or a role: trimmed, not blank, at most 100 characters.
+pub(crate) fn valid_name(name: &str) -> Result<&str, StoreError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 100 {
         return Err(StoreError::State(
@@ -1667,7 +1658,7 @@ pub async fn name_setzen(
     name: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = name_ok(name)?;
+    let name = valid_name(name)?;
     let mut tx = st.pool().begin().await?;
     sqlx::query("UPDATE users SET name = ? WHERE id = ?")
         .bind(name)

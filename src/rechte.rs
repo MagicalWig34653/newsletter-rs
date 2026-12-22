@@ -27,10 +27,6 @@ pub const NEWSLETTER_RECHTE: &[&str] = &[
     "assistent.versenden",
 ];
 
-pub fn ist_newsletter_recht(recht: &str) -> bool {
-    NEWSLETTER_RECHTE.contains(&recht)
-}
-
 /// Für welche Newsletter eines Kunden ein Recht gilt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Umfang {

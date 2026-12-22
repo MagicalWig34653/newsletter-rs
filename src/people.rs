@@ -5,8 +5,8 @@
 use crate::assign::superadmin_gate;
 use crate::benutzer::{
     self, Benutzer, LETZTER, SCHON_DA, SELBST, Sitzungen, entsperren_als, konto_pruefen,
-    membership, mit_verwalter, name_ok, protokollieren, require_no_group_access, require_person,
-    riegel, role_ids, set_person_roles_as, sitzungen_loeschen, sperren_als, verwalter_ids,
+    membership, mit_verwalter, protokollieren, require_no_group_access, require_person, riegel,
+    role_ids, set_person_roles_as, sitzungen_loeschen, sperren_als, valid_name, verwalter_ids,
     verwalter_zahl,
 };
 use crate::store::{Store, StoreError};
@@ -616,7 +616,7 @@ pub async fn rename(
     way: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = name_ok(name)?;
+    let name = valid_name(name)?;
     let (account, _, mut tx) = account_change(st, id, by).await?;
     sqlx::query("UPDATE users SET name = ? WHERE id = ?")
         .bind(name)
