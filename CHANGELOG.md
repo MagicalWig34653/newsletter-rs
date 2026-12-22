@@ -12,12 +12,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Link-Adressen lassen sich in Entwürfen und „Mails an Leser“ in der Mail ändern. Fett, kursiv, Links und Listen bleiben.
 
 ### Verbessert
+- Das Menü der Verwaltung hat feste Gruppen („Adressen“, „E-Mails“, „Verwaltung“); Seiten und Rechte bleiben gleich.
 - Verwaltung und Assistent zeigen Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
 - `update.sh` sagt dazu: „git pull ist nicht nötig, update.sh holt alles selbst.“
 
 ### Behoben
 - **Eigener DKIM-Schlüssel:** Mails hatten beim Empfänger eine ungültige Unterschrift („body hash did not verify“),
   sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen** (neu laden, Tab schließen oder Newsletter wechseln
+  während des Ladens). Kommt keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da;
+  schnelles Hin und Zurück zeigt immer die richtige Seite.
 - **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 - Die Vorschau der Anmelde-Mails zeigt im Reiter „Text“ die selbst geschriebene Textfassung.
 - „Frühere Fassungen“ beim Assistenten und „abgemeldet seit“ standen in UTC (eine Stunde zu früh).
@@ -56,12 +60,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 
 ### Behoben
-- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
-  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
-  Seite mehr, bis das Programm neu gestartet wurde.
-- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
-- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
-- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
+
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.
