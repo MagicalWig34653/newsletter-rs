@@ -2942,3 +2942,11 @@ habe.“
   offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
 - **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
   Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+
+## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
+
+Entscheidung: Der Dialog unterscheidet: Bilder aus „Medien“ werden „Bild“-Bausteine, andere Bilder bleiben im
+HTML-Stück.
+Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
+Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
+erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.

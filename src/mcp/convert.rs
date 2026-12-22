@@ -13,7 +13,11 @@ impl Server {
         if execute {
             self.tag_draft_gate(id, umfang).await?;
         }
-        let (conversion, ctx) = match self.store.convert_campaign(id, execute).await {
+        let (conversion, ctx) = match self
+            .store
+            .convert_campaign(id, execute, &self.settings.public_url)
+            .await
+        {
             Ok(c) => c,
             Err(ConvertError::Refused(text)) => return Err(text),
             Err(ConvertError::Store(e)) => return Err(meldung(e, id)),
