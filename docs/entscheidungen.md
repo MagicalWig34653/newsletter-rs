@@ -3462,3 +3462,12 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Das Patch-Release entsteht auf dem Branch `release/0.26.1` ab `v0.26.0` und enthält nur den
   DKIM-Fix und den `git pull`-Fix. **Grund:** `main` hat seit v0.26.0 die Migration `0076` (PR #277); ein Patch gegen
   eine Störung soll die Datenbank nicht umstellen.
+
+## 2026-12-23 – Eigener Schlüssel: nie ohne Unterschrift senden, Selector per Migration 0077 (Karte 5F2552BF)
+
+- **Entscheidung:** Im Weg „eigener Schlüssel“ ist der Selector immer `nl<id>` und bleibt bei jeder Änderung. Fehlen
+  Selector oder Schlüssel, wartet die Mail mit einer Meldung, statt unsigniert rauszugehen. Bestehende Absender
+  repariert die Migration `0077`.
+- **Grund:** Das Ändern eines Absenders leerte den Selector, die Mails gingen ohne Unterschrift raus.
+- **Zu v0.26.1:** Es enthält damit genau eine Migration (`0077`, ändert nur Daten, kein Schema). Die Nummer lässt
+  `0076` von `main` frei; das spätere Update auf `main` spielt `0076` nachträglich ein.

@@ -30,6 +30,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Behoben
 - **Eigener DKIM-Schlüssel:** Mails hatten beim Empfänger eine ungültige Unterschrift („body hash did not verify“),
   sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+- **Eigener DKIM-Schlüssel:** Wurde ein Absender geändert (Name, Adresse oder Antwortadresse), gingen seine Mails
+  danach ohne Unterschrift raus, obwohl die DNS-Prüfung grün blieb. Das Update repariert betroffene Absender selbst;
+  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas, geht jetzt keine Mail mehr unbemerkt ohne sie raus,
+  sondern sie wartet und die Verwaltung sagt, was zu tun ist.
 - **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 
 ## [0.26.0] – 2026-12-22
