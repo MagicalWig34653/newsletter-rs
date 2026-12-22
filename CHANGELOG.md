@@ -11,6 +11,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   bleiben.
 - Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
 
+### Gestaltete Verwaltungsmails (Anfang)
+- **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
+  führt mit „Bericht ansehen“ direkt zum Versand im richtigen Newsletter.
+
 ### Editor
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
@@ -24,6 +28,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.
+
+### Editor: Frühere Fassungen
+- **„Fassung festhalten“:** So heißt der Knopf eines gespeicherten Entwurfs jetzt (vorher „Gespeichert“).
+- **Liste der Fassungen:** Der jetzige Stand ist als solcher markiert (nichts wiederherzustellen), die anderen
+  Einträge nennen, was danach geändert wurde.
+- **Am Handy** ist der Speichern-Knopf eine Leiste am unteren Rand; unter dem Seitenende verdeckt sie nichts.
 
 ## [0.25.0] – 2026-12-22
 

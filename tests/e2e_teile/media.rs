@@ -80,7 +80,7 @@ impl App {
             .unwrap();
     }
 
-    async fn mail_html(&self, id: &str) -> String {
+    pub(crate) async fn mail_html(&self, id: &str) -> String {
         let m: Value = self
             .http
             .get(format!("{}/api/v1/message/{id}", self.mailpit))

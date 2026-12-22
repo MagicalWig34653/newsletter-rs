@@ -5,7 +5,7 @@ use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
 use crate::benutzer::{self, einladung_ttl, konto_mandant};
 use crate::people::{self, Page};
-use crate::verwaltung::{LinkArt, address_changed_mail, link_mail, zugang_mail};
+use crate::verwaltung::{LinkArt, accent_of, address_changed_mail, link_mail, zugang_mail};
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
@@ -253,6 +253,7 @@ impl Server {
                 let mail = match &token {
                     Some(t) => link_mail(
                         &ms.absender_name,
+                        &accent_of(&st).await,
                         email,
                         &crate::links::einrichten_link(public_url, t),
                         LinkArt::Einladung,
@@ -346,7 +347,8 @@ impl Server {
                 } else {
                     LinkArt::Einladung
                 };
-                let mail = link_mail(&ms.absender_name, &person.email, &link, kind);
+                let accent = accent_of(&st).await;
+                let mail = link_mail(&ms.absender_name, &accent, &person.email, &link, kind);
                 self.mailer
                     .send(&ms, mail)
                     .await
