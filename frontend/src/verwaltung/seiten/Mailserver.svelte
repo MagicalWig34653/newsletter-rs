@@ -264,7 +264,7 @@
       {#each liste as m (m.id)}
         {@const sperre = loeschSperre(m)}
         {@const testLabel = testLaeuft === m.id ? 'Wird geschickt …' : 'Test-Mail an mich'}
-        <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+        <li class="list-row flex min-w-0 flex-col gap-3 rounded-xl border p-4">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate">{m.bezeichnung}</strong>

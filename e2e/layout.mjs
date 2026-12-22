@@ -74,10 +74,10 @@ const draft = (await post('versaende', { betreff: subject, text: body, html })).
 await test(draft, subject);
 
 for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('mandanten', { name });
-await post('gruppen', { name: 'Theke', beschreibung: 'Pflegt die Empfängerliste', rechte: ['kontakte.lesen'] });
-await post('gruppen', { name: 'Kursleitung', beschreibung: 'Schreibt die Newsletter', rechte: ['versand.lesen', 'versand.bearbeiten'] });
+await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
+await post('roles', { name: 'Kursleitung', description: 'Schreibt die Newsletter', rights: ['versand.lesen', 'versand.bearbeiten'] });
 for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Paula Pflege', 'paula.pflege@example.test'], ['Tom Theke', 'tom.theke@example.test'], ['Rita Redaktion', 'rita.redaktion@example.test']]) {
-  await post('benutzer', { name, email, gruppen: ['Theke'] });
+  await post('benutzer', { name, email, roles: ['Theke'] });
 }
 
 const firstRecipient = (await get('empfaenger')).zeilen?.[0]?.id ?? 1;
@@ -98,7 +98,7 @@ const ROUTES = [
   ['campaign', `campaigns/${campaign}`],
   ['import', 'import'],
   ['people', 'personen'],
-  ['groups', 'personen/gruppen'],
+  ['groups', 'personen/rollen'],
   ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
@@ -171,20 +171,20 @@ if (!LAYOUT_REPORT_ONLY) {
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
     // This draft has pasted HTML: the mail editor opens on „Text ändern“ (card 51A9F673) with the mail on screen,
-    // and its HTML has the preview beside it (card 7B5355B7).
+    // and its HTML has the whole width (card 8F14B715).
     await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
     const wanted = size.height >= 900 ? 298 : 260;
     const mail = await p.getByRole('region', { name: 'Text ändern' }).locator('iframe').boundingBox();
     assert.ok(Math.min(mail.y + mail.height, size.height) - mail.y >= wanted, `mail to change not ${wanted} px in view ${at}`);
     await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
-    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })], ['preview', p.getByRole('region', { name: 'Vorschau' })]]) {
+    // The code takes the whole width, the preview follows below it (card 8F14B715; beside it only in fullscreen).
+    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })]]) {
       const box = await part.boundingBox();
       const shown = Math.min(box.y + box.height, size.height) - box.y;
       assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
     }
-    await onScreen(p.getByRole('region', { name: 'Vorschau' }).locator('iframe'), `mail view ${at}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+    await onScreen(p.locator('.mail-save'), `save button ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
@@ -260,7 +260,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
-      await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+      await onScreen(p.locator('.mail-save'), `save button ${at}`);
       await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
       await p.keyboard.press('ControlOrMeta+b');
     }

@@ -57,6 +57,10 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   einmal, an Zweck und Person bzw. Link gebunden; zurückfallender Zähler wird abgelehnt; nach außen gleiche
   Antwort für jeden Fehler, der Grund steht nur im Log. Grund: übliche Mindestanforderungen; die gleiche
   Antwort verrät nicht, ob es eine Adresse oder einen Schlüssel gibt.
+- **Passkey im Autofill (21.12.2026):** Die Anmeldeseite bietet den Passkey zusätzlich im E-Mail-Feld an
+  (Conditional UI); der Knopf bleibt. Das Angebot holt seine Challenge mit eigener Mengenbegrenzung
+  (`passkey/optionen?autofill=true`) und erneuert sie kurz vor Ablauf. Grund: Es läuft bei jedem Seitenaufruf und
+  darf die Versuche des Knopfs nicht aufbrauchen.
 - **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
@@ -2775,6 +2779,47 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
 
+## 2026-12-21 – Lists: whole entry grey on hover, short sideways page transitions (card FCE7E435)
+
+- **Decision:** Every list entry carries the shared class `list-row` (`verwaltung.css`): the whole entry, tick area and
+  rounded corners included, turns grey (`--muted`) under the pointer, with a 150 ms fade. Only on devices that can hover.
+  The link inside an entry has no background of its own any more (that was the grey box that left out the tick area).
+  Used by: Entwürfe, Versände, Empfänger (table row and phone card), Tags, Mails an Leser, Medien.
+- **Decision:** Page changes use View Transitions (`navigation-transition.ts`, called from `geheZu` and `popstate`):
+  only the content slides, 28 px sideways, old page out in 120 ms, new page in in 200 ms. Redirects (`ersetzen`) and
+  query-only changes do not animate. With `prefers-reduced-motion` or without browser support the page just changes.
+  A browser swipe-back (`hasUAVisualTransition`) is left to the browser.
+- **Why the name is set only while sliding:** `view-transition-name` makes a stacking context; permanently on `.app-main`
+  it would trap the fullscreen draft and the selection bar below the top bar.
+- **Overview of the transitions:**
+
+  | Where | Direction |
+  | --- | --- |
+  | Open an entry of any list (draft, mailing, recipient, image, mail to readers) | from the right |
+  | Back (button or browser) to the list | from the left |
+  | Menu entry further down than the current one | from the right |
+  | Menu entry further up | from the left |
+  | Same page, other filter or tab with only a query change | none |
+  | Redirects, saving into the new address | none |
+  | Reduced motion | none |
+- **Übersicht für Lino (deutsch):**
+
+  | Wo | Wie die neue Seite kommt |
+  | --- | --- |
+  | Eintrag in einer Liste öffnen (Entwurf, Versand, Empfänger, Bild, Mail an Leser) | gleitet von rechts herein |
+  | Zurück zur Liste (Knopf oder Browser) | gleitet von links herein |
+  | Menüpunkt weiter unten als der aktuelle | von rechts |
+  | Menüpunkt weiter oben | von links |
+  | Gleiche Seite, nur anderer Filter | keine Bewegung |
+  | Automatische Weiterleitungen | keine Bewegung |
+  | „Bewegung reduzieren“ im System | keine Bewegung |
+- **Abgebrochene Übergänge:** Gibt der Browser einen Übergang auf („aborted because of timeout in DOM update“), wechselt
+  die Seite trotzdem genau einmal und der Fehler wird nicht gemeldet (`withSlide`). Vorher kam er als ungefangener
+  Seitenfehler an und machte die CI von `main` zeitweise rot (Abnahme f-4df4eaef).
+- **Alle Listen:** `list-row` gilt auch für Vorlagen, Formulare, Personen, Mailserver, Newsletter, Tag-Karten und das
+  Protokoll, damit die Listen überall gleich aussehen.
+- **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
+
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
 
 - **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus
@@ -2858,6 +2903,191 @@ habe.“
   unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
   `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Torwache-Zeile nur bei Fehlern, ein Fehlerelement unter dem Button (Karte 762A1AFE)
+
+Lino (HITL 19:51): Die Meldung „Sicherheitsprüfung abgeschlossen“ abschalten und nur bei Fehlern zeigen; bei den
+Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bleibt; wenn möglich nur ein Element.
+
+- **Entscheidung:** Das Newsletter-Formular und der Einbau-Code stellen das Torwache-Widget auf `status: "screen-reader"`
+  (Option gibt es seit torwache #35, Pin auf `657ea25`). Erfolg bleibt als `aria-live` für Screenreader, nichts ist sichtbar.
+  Das Widget selbst wird nicht verändert; die Newsletter-Seite spiegelt seine Fehler (`retry`, `unavailable`, `blocked`,
+  `resubmit`) per MutationObserver in ihre eigene Meldungszeile und schaltet dabei dessen Live-Region ab (keine doppelte
+  Ansage). **Grund:** Karte verlangt es; ein Schalter im Widget existierte schon, eine zweite Lösung dort war unnötig.
+- **Ein Element:** Anmeldeseite und Einbau-Code haben genau eine Meldungszeile unter dem Absenden-Button (`role="alert"`)
+  für Feldfehler, Serverantworten und Torwache-Fehler. Der Platz ist fest reserviert (Seite: `min-h-28` am Handy,
+  `sm:min-h-20`; Einbau-Code: drei Zeilen), die Formularhöhe ändert sich nicht. Im Einbau-Code ist die Zeile bei Erfolg
+  `role="status"`, bei Fehlern `role="alert"`.
+- **Nicht umgesetzt:** Der Schalter für die Darstellung auf der Torwache-Seite (Karte 93BCF6BA). Der Standard ist „nur bei Fehlern“.
+- **Cloudflare Turnstile:** unverändert; sein eigenes Widget bringt keine Statuszeile mit.
+- **Nachforderung der Abnahme (21.12.):** Die Meldungszeile im Einbau-Code ist ein `<div class="nl-status">` und das Feld
+  trägt `placeholder="Ihre E-Mail"` (Linos Nachträge 20:32 und 20:34; `aria-label` bleibt). Die Meldungen „Noch nicht
+  gesendet …“ und „bitte noch einmal absenden“ sind keine Fehler und erscheinen nicht rot; nur `retry` und `unavailable`
+  kommen in die Zeile. Das Feld der Prüfung ist von Anfang an unsichtbar (Inline-Stil im Code), damit sich beim ersten Klick nichts
+  verschiebt; die reservierte Höhe der Anmeldeseite deckt den längsten Text bei 320 px ab.
+
+## 2026-12-21 – Test-Mail: Hinweis zum Freigabe-Code je nach Weg (CBE35A29)
+
+- **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
+  beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
+  Verwaltung gibt es keinen Chat.
+- **Abnahme Runde 2 (Screenreader):** Die eigene Live-Region der Torwache ist ganz abgeschaltet (`aria-live="off"`); sie sagte
+  auch „Noch nicht gesendet“ und „Bitte noch einmal senden“, obwohl das Formular von selbst sendet. Eine eigene unsichtbare
+  Region der Seite (Anmeldeseite und Einbau-Code) sagt nur „Sicherheitsprüfung abgeschlossen.“ an. Der Test liest alle
+  nicht abgeschalteten Live-Regionen mit.
+
+
+- **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
+  des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
+  (gestaltete Seiten bleiben gültig).
+
+## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
+
+- **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
+  Zeile (`SELECT … FOR UPDATE`) und speichern Bytes, Angaben und das Verwerfen der Test-Mail gemeinsam; das Aufräumen
+  der früheren Fassungen sperrt, was es löscht. Eine Ablage außerhalb der Datenbank kann nicht zurückrollen und muss
+  alte Dateien bis zum Abschluss behalten.
+- **Grund:** Mit der Speicherschicht (PR #211) waren daraus einzelne Schreibvorgänge geworden; ein Abbruch oder ein
+  zweiter Aufruf konnte eine Fassung zerstören.
+- **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
+  schreibt sie nicht).
+
+## 21.12.2026 – Editor: Vollbild, Speichern-Knopf, Versionsverlauf (Karte 8F14B715)
+
+- **Vollbild gehört dem Editor, nicht der Seite:** Der Knopf „Vollbild“ sitzt in der Werkzeugleiste des Mail-Editors (Esc beendet). Er gilt damit für Entwürfe, Mails und Seiten an Leser; das frühere Vollbild der Entwurfsansicht entfällt (kein zweiter Weg). **Grund:** Karte verlangt Vollbild nur für den Editor.
+- **Ein Speichern-Knopf in der Werkzeugleiste** (Primär, „Speichern“/„Gespeichert“, Strg/⌘+S, am Handy fest unten rechts). Entwürfe speichern weiter von selbst (Entscheidung vom 18.12. bleibt); der Knopf speichert sofort. Neuer Entwurf: „Entwurf anlegen“, angehaltener Versand: nur per Knopf. Die Systemmail-Seite nutzt denselben Knopf.
+- **HTML-Feld nutzt die volle Breite;** die Vorschau steht darunter, im Vollbild daneben. Seiten mit Editor haben keine Breitenbegrenzung.
+- **Ein Versionsverlauf für alles:** `VersionHistory.svelte` (Liste, Vorschau, Vergleich Text + Ansicht, „Wiederherstellen“) für Entwürfe und Systemmails/Seiten; die eigene Liste auf der Systemmail-Seite entfällt. Neu: `GET versaende/{id}/versions/{version}` und `draft_versions` mit `version` für den Assistenten.
+
+## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
+
+- **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in
+  den Einstellungen und `POST …/newsletter/{id}/name` entfallen (kein toter Pfad). `mandanten::umbenennen` zieht die
+  einzige Liste darin mit. Der Assistent behält `newsletter_aendern`; die Seite „Newsletter“ ist Superadmin-Sache, wer
+  nur `newsletter.bearbeiten` hat, benennt jetzt nur noch im Chat um (Recht entsprechend beschriftet).
+- **Entscheidung:** Schalter `mandanten.signup_page` (Standard an), in Einstellungen und per `newsletter_settings_save`
+  (mit Ja der Person). Aus = neutrale 404-Seite ohne Namen; `/api/anmelden` 404; Opt-in-Formulare, Website-Endpunkte,
+  Bestätigen und Abmelden bleiben. Leserseiten und Ein-Klick-Seiten lassen Verweise auf die Anmeldeseite weg. Nichts
+  live umgestellt: Standard ist „an“.
+- **Entscheidung:** `/` führt auf `/verwaltung` (Login bzw. Übersicht); auf der Adresse eines Kunden bleibt es bei
+  `/anmelden`, weil dort keine Verwaltung liegt.
+- **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
+  je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
+  ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
+
+## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
+
+- **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
+  eine Stelle: `Store::resubscribe` (`src/assignments.rs`). Standard ist die Bestätigungs-Mail über dieselbe Warteschlange
+  wie beim Zuordnen; bis zum Klick ändert sich nichts (ADR 15.12. bleibt). **Grund:** kein zweiter Weg neben dem
+  Zuordnen.
+- **Entscheidung:** „Ohne Bestätigung“ gibt es nur mit dem eigenen Recht `contacts.resubscribe_unconfirmed` (Migration 0068:
+  an die Gruppen, die Gruppen verwalten). Der Dialog nennt die Einwilligung und das Protokoll
+  (`kontakt.wieder_anmelden_ohne_bestaetigung`). Wer die Adresse nie selbst bestätigt hat, wird dabei übersprungen.
+- **Ändert die Entscheidung vom 19.12.** („aufheben kann eine Abmeldung nur die Person selbst“, Tags): Linos Wunsch vom
+  21.12. (HITL, Punkt 11) erlaubt es für den Newsletter ausdrücklich, mit Recht und Protokoll. Tags heben eine
+  Abmeldung weiterhin nie auf.
+- **Nie:** unzustellbare („dauerhaft ausgeschlossen“) Adressen; gelöschte stehen nicht in der Liste, Assistent und
+  Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
+- **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
+  offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
+- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
+  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+
+## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
+
+Entscheidung: Der Dialog unterscheidet: Bilder aus „Medien“ werden „Bild“-Bausteine, andere Bilder bleiben im
+HTML-Stück.
+Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
+Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
+erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 2026-12-22 – Rollen und Zugriff je Newsletter, Umstellung der Rechtegruppen (Karte D3818C8E)
+
+Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „Umstellung des Bestands“.
+
+- **Rollen sind global**, ein Zugang ist Person + Rolle + ein Newsletter oder eine Newsletter-Gruppe
+  (`access_grants`). Eine Rolle ändern darf nur, wer ihre Rechte überall hat, wo sie vergeben ist (Superadmin immer),
+  sonst würde eine Änderung an einem Newsletter Rechte an einem fremden vergeben.
+- Löschen lässt sich nur eine Rolle, die niemand hat.
+- **Die Auswahl einzelner Listen je Rechtegruppe entfällt**: Es gibt nur noch eine Liste je Newsletter. Eine Gruppe, die
+  die Liste nicht abdeckte, verliert bei der Umstellung nur die Rechte an der Liste.
+- **Wer gar kein Recht hatte, sieht den Newsletter nicht mehr** (Konzept: ohne Recht unsichtbar).
+- Die Umstellung ist rein additiv. Die alten Tabellen bleiben für den Rückweg; nach einem Rückweg und erneutem Update wird
+  nicht noch einmal umgestellt, Änderungen aus der alten Version bleiben also aus.
+- **Spätere Migrationen, die ein neues Recht verteilen, schreiben nach `role_rights`**, nicht nach `user_group_rights`.
+- Bereit meldet die Anwendung erst, wenn die Umstellung gelaufen ist, nicht schon mit den Tabellen.
+- **Rollen für eine Newsletter-Gruppe vergibt nur, wer alle Newsletter verwaltet** (Gruppen pflegt ohnehin nur diese
+  Person; sonst müsste man die Grenzen über alle, auch künftige, Newsletter der Gruppe prüfen). Dafür geht keine
+  Hinweis-Mail raus, anders als beim Hinzufügen zu einem einzelnen Newsletter.
+- `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
+  bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
+
+## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und
+  die Leiste nennt den Grund; das gilt für neue Entwürfe, angehaltenen Versand und „Mails an Leser“.
+- **Entscheidung:** Der Vergleich liest HTML-Mails wie der Empfänger (Wörter des HTML, Textfassung nur, wenn sie etwas
+  Eigenes sagt). Sind die Wörter gleich und nur das HTML anders, sagt er das.
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den Stand davor immer als Fassung fest (`pressed`); nur das
+  automatische Speichern bleibt bei höchstens einer Fassung je zwei Minuten. Fassungen sind nummeriert.
+- **Entscheidung:** „Frühere Fassungen“ und „Vollbild“ tragen immer Text. Dafür steht der Satz „Zuletzt gespeichert …“ unter
+  1536 px nur für Screenreader da (Knopf zeigt Speichern/Gespeichert); Probleme bleiben sichtbar.
+- **Entscheidung:** Die Werkzeugleiste klebt am Handy und in kleinen Fenstern unter der Kopfleiste (60 px), auf dem Laptop
+  an ihrer eigenen Spalte. **Offen für Lino:** Soll die Vorschau im Vollbild neben dem HTML stehen (Feld dort schmaler)?
+
+## 2026-12-22 – Eingefügte Mails am Handy (Karte C67540B4)
+
+Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
+auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
+Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
+
+## 22.12.2026 – Editor: zweite Nachbesserung nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den gespeicherten Stand immer als Fassung fest, auch wenn der Entwurf
+  sich vorher selbst gespeichert hat. Der Knopf bleibt dafür bedienbar („Gespeichert“, ruhig gestaltet). Der Stand davor
+  folgt weiter der Zwei-Minuten-Regel. **Grund:** Nach dem Selbstspeichern (1 s) war der Knopf gesperrt, Zwischenstände gingen verloren.
+- **Entscheidung:** Der Vergleich nennt Linkziele und Bildadressen; die Textfassung erscheint, wenn nicht beide HTML-Stände
+  sie schon sagen. Die Liste der Fassungen zeigt bei HTML-Mails die Wörter des HTML statt der Textfassung.
+
+## 2026-12-22 – System-Mails und Seiten an Leser neu gestaltet (Karte 055890AC)
+
+- **Entscheidung:** Kontaktdaten (sechs freiwillige Felder) und Logo gehören zum Newsletter (`mandanten`), nicht zur
+  einzelnen Vorlage: Verwaltung „Einstellungen“ und Assistent `newsletter_settings_save`. Leere Felder erscheinen nicht.
+- **Entscheidung:** Ein gemeinsamer Rahmen für die vier System-Mails (Logo, Bausteine, Fuß) statt Logo und Fuß in jeder
+  Vorlage. Die vier Seiten zeigen dieselben Angaben.
+- **Maße:** Logo in höchstens 180×72 Pixel eingepasst, nie vergrößert; oben bündig im Anschnitt, Abstand links die halbe
+  Logobreite; kein Strich darunter. Als feste Pixelwerte, weil Mailprogramme nicht rechnen.
+- **Entscheidung:** Heißt der Absender nur „Newsletter“ oder ist er leer, steht der Kontaktname an seiner Stelle
+  (sonst „Newsletter von Newsletter“).
+- **Entscheidung:** Die Standardvorlagen sind aus Bausteinen gebaut (Überschrift, Satz, Knopf, Hinweis); die Textfassung
+  folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
+- **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
+  die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
+
+## 2026-12-22 – Umbenennen auch in der Verwaltung (Karte AB3A585F, Befund B3)
+
+- **Entscheidung:** Die Seite „Newsletter“ ist auch für Personen mit `newsletter.bearbeiten` sichtbar. Sie sehen dort nur
+  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu „Wechseln“ und die Adresse der Anmeldeseite).
+  Anlegen, Gruppen, Stilllegen und Löschen bleiben Superadmin.
+- **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
+  Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
+  gepflegt, es gibt keine zweite Seite.
+
+
+## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
+
+Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“
+zu „Text ändern“ (ohne Bearbeitung der Texte: „HTML“), so wie eine eingefügte Mail sonst auch öffnet.
+Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust aus.
+
+## 2026-12-22 – Zweiter Löschweg entfernt (Karte D5DC4DA1)
+
+- **Entscheidung:** Einen Newsletter löscht nur `customer_lifecycle::delete` über `removal::wipe_customer`.
+  `removal::delete_customer`, `removal::delete_newsletter` und die Test-Kurzformen `check_confirm_token` und
+  `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
+- **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
+  Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
 ## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
 
 - **Absender ist ein eigenes Objekt** (Tabelle `senders`): Name, Adresse, Antworten an, Mailserver, DKIM-Weg.
@@ -2894,3 +3124,11 @@ habe.“
   geht trotzdem. Grund: Lino setzt die DNS-Einträge selbst, und ein fehlender Eintrag soll keinen Versand sperren.
 - **MCP:** `mail_server_assign` und `mail_server_default` entfallen; neu `senders`, `sender_dns`, `sender_assign`
   (Recht „Mailserver einrichten“) sowie `sender_save`, `sender_default`, `sender_delete` (nur Betreiber).
+
+## 2026-12-22 – Absender nach `main` gemergt (Karte CE415332)
+
+- **Migration heißt `0072_senders.sql`** (vorher 0067). Grund: `main` belegt 0067 bis 0071; der Branch war nie
+  veröffentlicht, keine Installation hat die alte Nummer.
+- **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
+  Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
+  `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.

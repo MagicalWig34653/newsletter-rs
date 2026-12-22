@@ -523,14 +523,12 @@ async fn md_without_the_edit_right_media_can_only_be_viewed() {
     assert_eq!(s, 200, "{m}");
     let id = m["id"].as_u64().unwrap();
 
+    sqlx::query("INSERT INTO roles (name, description) VALUES ('Nur ansehen', '')")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     sqlx::query(
-        "INSERT INTO user_groups (mandant_id, name, description) VALUES (1, 'Nur ansehen', '')",
-    )
-    .execute(app.store.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO user_group_rights (group_id, `right`) SELECT id, 'versand.lesen' FROM user_groups WHERE name = 'Nur ansehen'",
+        "INSERT INTO role_rights (role_id, `right`) SELECT id, 'versand.lesen' FROM roles WHERE name = 'Nur ansehen'",
     )
     .execute(app.store.pool())
     .await
@@ -668,4 +666,64 @@ async fn md_fetches_are_counted_per_day_without_a_person() {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Replace and way back are all or nothing (card C239C2E6): an abort in the middle and calls at the same time leave
+/// picture and previous version whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_replace_and_restore_survive_an_abort_and_parallel_calls() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let jpeg = |width| encoded(&solid(width, 100), image::ImageFormat::Jpeg);
+    let (s, m) = app.upload(&chef, "praxis.jpg", &jpeg(300), "Praxis").await;
+    assert_eq!(s, 200, "{m}");
+    let id = m["id"].as_u64().unwrap();
+    let url = format!("{}{}", app.base, path_of(m["link"].as_str().unwrap()));
+    let call = async |action: &str, body: Value| {
+        app.k_post(&chef, 1, &format!("media/{id}/{action}"), body)
+            .await
+    };
+    let new = |width| json!({"filename": "neu.jpg", "data": b64(&jpeg(width))});
+    // Width of the served picture and of the previous version.
+    let state = async || {
+        let (s, m) = app.customer_get(&chef, 1, &format!("media/{id}")).await;
+        assert_eq!(s, 200, "{m}");
+        let served = size(&app.fetch(&url).await.2).0;
+        assert_eq!(m["width"], served, "{m}");
+        (served as u64, m["previous"]["width"].as_u64().unwrap())
+    };
+    assert_eq!(call("replace", new(400)).await.0, 200);
+    assert_eq!(state().await, (400, 300));
+
+    sqlx::raw_sql(
+        "CREATE TRIGGER abort_media BEFORE UPDATE ON media FOR EACH ROW \
+         BEGIN IF NOT (NEW.replaced_at <=> OLD.replaced_at) THEN \
+         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'abort'; END IF; END",
+    )
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(call("replace", new(500)).await.0, 503);
+    assert_eq!(state().await, (400, 300), "aborted replace");
+    assert_eq!(call("restore", json!({})).await.0, 503);
+    assert_eq!(state().await, (400, 300), "aborted way back");
+    sqlx::raw_sql("DROP TRIGGER abort_media")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+
+    for round in 0..5 {
+        let before = state().await;
+        let (a, b) = tokio::join!(call("restore", json!({})), call("restore", json!({})));
+        assert_eq!((a.0, b.0), (200, 200), "{a:?} {b:?}");
+        assert_eq!(state().await, before, "two ways back, round {round}");
+        let (x, y) = (600 + 2 * round, 601 + 2 * round);
+        let (a, b) = tokio::join!(call("replace", new(x)), call("replace", new(y)));
+        assert_eq!((a.0, b.0), (200, 200), "{a:?} {b:?}");
+        let after = state().await;
+        assert!(
+            after == (u64::from(x), u64::from(y)) || after == (u64::from(y), u64::from(x)),
+            "two new files, round {round}: {after:?}"
+        );
+    }
 }

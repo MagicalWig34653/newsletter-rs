@@ -244,6 +244,22 @@ await shoot('media-replaced', { target: p.getByRole('button', { name: 'Frühere 
 await p.getByRole('button', { name: 'Frühere Fassung zurückholen' }).click();
 await p.getByText('Die frühere Fassung ist zurück.', { exact: false }).waitFor();
 
+// The way back breaks off half way (the database refuses the last write): picture and previous version stay.
+const served = async () => (await (await p.request.get(address)).body()).toString('base64');
+const beforeAbort = await served();
+// The delimiter keeps the client from cutting the trigger at its semicolons.
+execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '--delimiter=//', '-e',
+  "CREATE TRIGGER abort_media BEFORE UPDATE ON media FOR EACH ROW BEGIN IF NOT (NEW.replaced_at <=> OLD.replaced_at) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'abort'; END IF; END"]);
+const refused = p.waitForResponse((r) => r.url().endsWith('/restore') && r.request().method() === 'POST');
+await p.getByRole('button', { name: 'Frühere Fassung zurückholen' }).click();
+assert.equal((await refused).status(), 503);
+sql('DROP TRIGGER abort_media');
+assert.equal(await served(), beforeAbort, 'the picture is unchanged after the broken way back');
+await shoot('media-restore-aborted', { target: p.getByRole('button', { name: 'Frühere Fassung zurückholen' }) });
+await p.reload();
+await p.getByRole('button', { name: 'Frühere Fassung zurückholen' }).waitFor();
+assert.equal(await served(), beforeAbort);
+
 // A file that does not work is explained at the file section.
 await file.setInputFiles(files.heic);
 await p.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
@@ -262,10 +278,10 @@ await tiles.filter({ hasText: 'In 2 Newslettern' }).waitFor();
 await shoot('media-tiles');
 
 // ---------------------------------------------------------------- without the right to edit: view and copy only
-await admin.post('gruppen', {
-  name: 'Nur ansehen', beschreibung: 'Versände und Medien ansehen', rechte: ['kontakte.lesen', 'versand.lesen'],
+await admin.post('roles', {
+  name: 'Nur ansehen', description: 'Versände und Medien ansehen', rights: ['kontakte.lesen', 'versand.lesen'],
 });
-await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', gruppen: ['Nur ansehen'] });
+await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', roles: ['Nur ansehen'] });
 const viewerContext = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
 const viewer = await viewerContext.newPage();
 viewer.on('pageerror', (e) => errors.push(e.message));
@@ -303,6 +319,20 @@ assert.match(await dialog.innerText(), /Hochgeladen: [\d,.]+ MB → [\d,.]+ KB �
 assert.ok(!/Umgewandelt|Unverändert/.test(await dialog.innerText()), 'the animation note is the one that counts');
 await shoot('media-upload-gif');
 await dialog.getByRole('button', { name: 'Fertig' }).click();
+
+// ---------------------------------------------------------------- a browser too busy to animate the page change
+// The browser then skips the slide after four seconds; the page still changes and nothing is reported as an error.
+await p.evaluate(() => {
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = (update) =>
+    start(async () => {
+      await update();
+      await new Promise((r) => setTimeout(r, 4500));
+    });
+});
+await p.getByRole('link', { name: 'Übersicht', exact: true }).first().click();
+await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+await p.waitForTimeout(5500);
 
 assert.deepEqual(errors, []);
 await browser.close();

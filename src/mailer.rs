@@ -486,6 +486,7 @@ mod tests {
                     link: Some((abmelde_text(liste), format!("{url}/abmelden?token=t"))),
                     ..Default::default()
                 },
+                "#0054a3",
                 "t@example.test",
             );
             let l = crate::signup_mails::default_template(
@@ -497,6 +498,7 @@ mod tests {
                 &l,
                 &crate::signup_mails::Values::default(),
                 &crate::signup_mails::Footer::default(),
+                "#0054a3",
                 "t@example.test",
             );
             texte.push(("Willkommen", w.body));

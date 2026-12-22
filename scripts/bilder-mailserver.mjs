@@ -159,7 +159,7 @@ await post('mailserver', eingabe({
   absender_name: 'Förderverein Beispielweg', absender_adresse: 'verein@example.test', pro_minute: 5, pro_stunde: 30, pro_tag: 200,
 }));
 // Paula (Adresspflege) hat das Recht nicht.
-await post('benutzer', { name: 'Paula Pflege', email: PAULA, gruppen: ['Adresspflege'] });
+await post('benutzer', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
 const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/verwaltung\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
 const zustandPaula = await (await einrichten(einladung)).storageState();
 // Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.

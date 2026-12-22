@@ -262,7 +262,7 @@ async fn unbekannter_pfad_404_und_startseite_leitet_um() {
     assert_eq!(e.get("/assets/gibtsnicht.js").await.status, 404);
     let r = e.get("/").await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
-    assert_eq!(r.headers["location"], "/anmelden");
+    assert_eq!(r.headers["location"], "/verwaltung");
 }
 
 #[tokio::test]
@@ -349,7 +349,7 @@ async fn anmeldung_neue_adresse() {
     assert_eq!(sent[0].to, "neu@example.test");
     for s in [
         &format!("{PUBLIC}/bestaetigen?token="),
-        "Guten Tag",
+        "Anmeldung bestätigen",
         "Beispielpraxis",
         "7 Tage",
     ] {
@@ -682,7 +682,7 @@ fn expired_page(v: &Value) {
         v["page"]["html"]
             .as_str()
             .unwrap()
-            .contains("Haben Sie Ihre Anmeldung bereits bestätigt?"),
+            .contains("Schon bestätigt?"),
         "{v}"
     );
 }
@@ -1222,7 +1222,7 @@ async fn f3_mailgrenze_je_empfaenger() {
     let sent = e.sent().await;
     assert_eq!(mails_an(&sent, ziel), 1, "nur eine Mail im Zeitfenster");
     let t1 = token_from(&sent[0].body);
-    e.st.check_confirm_token(&t1, e.now())
+    e.st.bestaetigung(&t1, e.now())
         .await
         .expect("erster Link gilt weiter");
     e.advance(Duration::minutes(16));

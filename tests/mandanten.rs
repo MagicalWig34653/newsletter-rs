@@ -340,12 +340,12 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
         namen(&s, "mandanten", "name"),
         ["Standard", "Beispielverein"]
     );
-    // Der neue Kunde hat die üblichen Gruppen.
+    // Roles are the same for every newsletter, so the new one has them right away.
     let g = e
-        .get(Some(&chef.bei(id)), "/verwaltung/api/gruppen")
+        .get(Some(&chef.bei(id)), "/verwaltung/api/roles")
         .await
         .ok();
-    assert_eq!(namen(&g, "gruppen", "name"), ["Adresspflege", "Verwaltung"]);
+    assert_eq!(namen(&g, "roles", "name"), ["Adresspflege", "Verwaltung"]);
 
     // Doppelte Namen und leere Namen werden abgelehnt.
     for name in ["Beispielverein", "  "] {
@@ -373,10 +373,6 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
     .unwrap();
     let u = e.sitzung(uid).await;
     assert_eq!(
-        e.get(Some(&u), "/verwaltung/api/mandanten").await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
         e.post(Some(&u), "/verwaltung/api/mandanten", json!({"name": "X"}))
             .await
             .status,
@@ -387,6 +383,77 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
             .await
             .status,
         StatusCode::FORBIDDEN
+    );
+}
+
+/// `newsletter.bearbeiten` renames in the UI too, not only in the chat: the page „Newsletter“ lists and renames the
+/// newsletters the person holds the right for, and nothing else (card AB3A585F, finding B3).
+#[tokio::test]
+async fn right_to_edit_renames_own_newsletters_only() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let other = e.kunde(&chef, "Beispielverein").await;
+    for (role, rights) in [
+        ("Rename", &["newsletter.bearbeiten"][..]),
+        ("Read", &["kontakte.lesen"][..]),
+    ] {
+        benutzer::create_role(&e.st, role, "", rights, "web", None, Utc::now())
+            .await
+            .unwrap();
+    }
+    let mut people = vec![];
+    for (email, role) in [
+        ("rename@example.test", "Rename"),
+        ("read@example.test", "Read"),
+    ] {
+        let (id, _) = benutzer::anlegen(
+            &e.st,
+            email,
+            "Beispielperson",
+            &[role],
+            None,
+            benutzer::link_ttl(),
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        people.push(e.sitzung(id).await);
+    }
+    let (editor, reader) = (&people[0], &people[1]);
+
+    let l = e.get(Some(editor), "/verwaltung/api/mandanten").await.ok();
+    assert_eq!(namen(&l, "mandanten", "name"), ["Standard"]);
+    e.post(
+        Some(editor),
+        "/verwaltung/api/mandanten/1",
+        json!({"name": "Beispielpraxis"}),
+    )
+    .await
+    .ok();
+    let s = e.get(Some(editor), "/verwaltung/api/sitzung").await.ok();
+    assert_eq!(s["mandant"]["name"], "Beispielpraxis", "{s}");
+
+    let foreign = format!("/verwaltung/api/mandanten/{other}");
+    let denied = [
+        e.post(Some(editor), &foreign, json!({"name": "Fremd"}))
+            .await,
+        e.get(Some(reader), "/verwaltung/api/mandanten").await,
+        e.post(
+            Some(reader),
+            "/verwaltung/api/mandanten/1",
+            json!({"name": "Fremd"}),
+        )
+        .await,
+        e.get(Some(editor), "/verwaltung/api/newsletter-groups")
+            .await,
+    ];
+    for r in denied {
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    }
+    let l = e.get(Some(&chef), "/verwaltung/api/mandanten").await.ok();
+    assert_eq!(
+        namen(&l, "mandanten", "name"),
+        ["Beispielpraxis", "Beispielverein"]
     );
 }
 
@@ -559,35 +626,13 @@ async fn daten_der_kunden_sind_getrennt() {
     let l = e.get(Some(&chef), SENDERS).await.ok();
     assert_eq!(l["assignment"], json!(null), "{l}");
 
-    // Gruppen und Protokoll
-    let g1 = e.get(Some(&chef), "/verwaltung/api/gruppen").await.ok();
-    let gid = g1["gruppen"][0]["id"].as_u64().unwrap();
-    assert_eq!(
-        e.post(
-            Some(&zwei),
-            &format!("/verwaltung/api/gruppen/{gid}/rechte"),
-            json!({"rechte": []})
-        )
-        .await
-        .status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        e.post(
-            Some(&zwei),
-            &format!("/verwaltung/api/gruppen/{gid}/rechte"),
-            json!({"rechte": [], "newsletter": {"alle": false, "ids": [1]}})
-        )
-        .await
-        .status,
-        StatusCode::NOT_FOUND
-    );
+    // Accounts and audit log
     // Konten des anderen Kunden: sperren, entsperren, Link und Gruppen führen ins Leere, nichts ändert sich.
     let konto = e
         .post(
             Some(&chef),
             "/verwaltung/api/benutzer",
-            json!({"email": "praxiskonto@example.test", "name": "Praxiskonto", "gruppen": ["Verwaltung"]}),
+            json!({"email": "praxiskonto@example.test", "name": "Praxiskonto", "roles": ["Verwaltung"]}),
         )
         .await
         .ok()["id"]
@@ -597,7 +642,7 @@ async fn daten_der_kunden_sind_getrennt() {
         ("sperren", json!({})),
         ("entsperren", json!({})),
         ("link", json!({})),
-        ("gruppen", json!({"gruppen": []})),
+        ("roles", json!({"roles": []})),
     ] {
         let r = e
             .post(
@@ -616,7 +661,7 @@ async fn daten_der_kunden_sind_getrennt() {
         .find(|x| x["id"] == konto)
         .expect("Konto beim ersten Kunden")
         .clone();
-    assert_eq!(zeile["gruppen"], json!(["Verwaltung"]), "{zeile}");
+    assert_eq!(zeile["roles"], json!(["Verwaltung"]), "{zeile}");
     assert_eq!(zeile["gesperrt"], false, "{zeile}");
     let p = e.get(Some(&zwei), "/verwaltung/api/audit-log").await.ok();
     assert!(!p.to_string().contains("Nur Praxis"), "{p}");
@@ -762,7 +807,7 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
         .post(
             Some(&zwei),
             "/verwaltung/api/benutzer",
-            json!({"email": "vorstand@example.test", "name": "Vorstand", "gruppen": ["Verwaltung"]}),
+            json!({"email": "vorstand@example.test", "name": "Vorstand", "roles": ["Verwaltung"]}),
         )
         .await
         .ok()["id"]
@@ -781,7 +826,7 @@ async fn einladen_bestehendes_konto_nennt_nur_den_hinweis() {
     .await
     .unwrap();
     let einladung =
-        json!({"email": "beide@example.test", "name": "Egal", "gruppen": ["Adresspflege"]});
+        json!({"email": "beide@example.test", "name": "Egal", "roles": ["Adresspflege"]});
     let vorher = e.mail.sent.lock().unwrap().len();
 
     let r = e
@@ -821,7 +866,7 @@ async fn verwalter_je_kunde_einladen() {
         .post(
             Some(&zwei),
             "/verwaltung/api/benutzer",
-            json!({"email": "vorstand@example.test", "name": "Vorstand", "gruppen": ["Verwaltung"]}),
+            json!({"email": "vorstand@example.test", "name": "Vorstand", "roles": ["Verwaltung"]}),
         )
         .await
         .ok()["id"]
@@ -878,7 +923,7 @@ async fn verwalter_je_kunde_einladen() {
     .unwrap();
     // Verbinden darf nur, wer alle Kunden verwaltet: sonst käme ein Kunde an Konten eines anderen.
     let einladung =
-        json!({"email": "beide@example.test", "name": "Egal", "gruppen": ["Adresspflege"]});
+        json!({"email": "beide@example.test", "name": "Egal", "roles": ["Adresspflege"]});
     let r = e
         .post(Some(&v), "/verwaltung/api/benutzer", einladung.clone())
         .await;
@@ -929,7 +974,7 @@ async fn verwalter_je_kunde_einladen() {
         .find(|x| x["id"] == erst)
         .unwrap()
         .clone();
-    assert_eq!(zeile["gruppen"], json!(["Adresspflege"]));
+    assert_eq!(zeile["roles"], json!(["Adresspflege"]));
 }
 
 /// Karte 92CD8770: Adressen je Kunde; öffentlich nur, was eingetragen ist.
@@ -1311,32 +1356,25 @@ async fn the_newsletter_has_one_name_whichever_way_it_is_changed() {
     )
     .await
     .ok();
-    let (unit, list_id, list) = names().await;
+    let (unit, _, list) = names().await;
     assert_eq!(
         (unit.as_str(), list.as_str()),
         ("Verein Nord", "Verein Nord")
     );
-    // Renamed in the settings of the newsletter: the newsletter follows.
-    e.post(
-        Some(&chef.bei(id)),
-        &format!("/verwaltung/api/newsletter/{list_id}/name"),
-        json!({"name": "Verein Ost"}),
-    )
-    .await
-    .ok();
-    let (unit, _, list) = names().await;
-    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
     // A name another newsletter has changes nothing.
     let r = e
         .post(
-            Some(&chef.bei(id)),
-            &format!("/verwaltung/api/newsletter/{list_id}/name"),
+            Some(&chef),
+            &format!("/verwaltung/api/mandanten/{id}"),
             json!({"name": "Standard"}),
         )
         .await;
     assert!(!r.status.is_success(), "{}", r.body);
     let (unit, _, list) = names().await;
-    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+    assert_eq!(
+        (unit.as_str(), list.as_str()),
+        ("Verein Nord", "Verein Nord")
+    );
 }
 
 #[tokio::test]
@@ -2035,8 +2073,8 @@ async fn customer_admin(e: &Env, customer: u64) -> Wer {
     )
     .await;
     sqlx::query(
-        "INSERT INTO user_group_members (group_id, user_id) \
-         SELECT id, ? FROM user_groups WHERE mandant_id = ? AND name = 'Verwaltung'",
+        "INSERT INTO access_grants (user_id, role_id, newsletter_id) \
+         SELECT ?, id, ? FROM roles WHERE name = 'Verwaltung'",
     )
     .bind(id)
     .bind(customer)

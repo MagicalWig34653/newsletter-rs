@@ -1,6 +1,20 @@
+<script lang="ts" module>
+  export type EditorSave = {
+    label: string;
+    status: string;
+    /** Nothing to save (or not possible now). */
+    disabled: boolean;
+    /** Everything is stored. */
+    done: boolean;
+    /** Saving failed or somebody else changed it: the page explains. */
+    problem: boolean;
+    onsave: () => void;
+  };
+</script>
+
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Copy, Monitor, Plus, Redo2, Smartphone, Trash2, Undo2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Check, Copy, History, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
@@ -18,7 +32,8 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    width = $bindable('desktop'),
+    // A phone starts at phone width: the computer width would cut the mail off on the right.
+    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
     editable = true,
     allowHtml = true,
     target = 'mail',
@@ -28,6 +43,9 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    save = null,
+    onhistory,
+    full = $bindable(false),
     incomplete = $bindable(false),
   }: {
     blocks: Block[] | null;
@@ -42,7 +60,7 @@
     /** What is built: a mail, or a page readers see in the browser (wording; pages always load images by link). */
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
-    preview: Snippet;
+    preview: Snippet<[boolean]>;
     /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
@@ -53,7 +71,33 @@
     incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
     emptyNote?: string | null;
+    /** The save button of this editor; Ctrl/Cmd+S does the same. */
+    save?: EditorSave | null;
+    /** Opens the version history. */
+    onhistory?: () => void;
+    /** Fullscreen; a page that rebuilds the editor after saving binds it to keep it. */
+    full?: boolean;
   } = $props();
+
+  // Fullscreen: only the editor, over the whole window. Everything else is inert, so the keyboard stays inside.
+  let root: HTMLElement;
+  $effect(() => {
+    if (!full) return;
+    const inerted: HTMLElement[] = [];
+    for (let el: HTMLElement | null = root; el && el !== document.body; el = el.parentElement)
+      for (const other of el.parentElement?.children ?? [])
+        if (other !== el && other instanceof HTMLElement && !other.inert) {
+          other.inert = true;
+          inerted.push(other);
+        }
+    return () => {
+      for (const el of inerted) el.inert = false;
+    };
+  });
+  // A failed save or a change by somebody else is explained outside the editor.
+  $effect(() => {
+    if (save?.problem) untrack(() => (full = false));
+  });
 
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
@@ -75,6 +119,15 @@
     if (keys.length !== n) keys = Array.from({ length: n }, (_, i) => keys[i] ?? key());
     // Blocks replaced from outside (an earlier version came back): a chosen block that is gone is no longer chosen.
     if (selected !== null && selected >= n) selected = null;
+  });
+
+  // The blocks give way to pasted HTML again ("Rückgängig", an earlier version): "Gestalten" would show an empty mail,
+  // so the old mail opens the way a pasted mail does.
+  let hadBlocks = untrack(() => !!blocks);
+  $effect.pre(() => {
+    const has = !!blocks;
+    if (hadBlocks && !has && html.trim() && untrack(() => mode) === 'design') mode = textEdit ? 'text' : 'html';
+    hadBlocks = has;
   });
 
   // Undo and redo over blocks and HTML. Typing in one field merges into one step.
@@ -116,6 +169,13 @@
     restore(s);
   }
   function onkeydown(e: KeyboardEvent) {
+    // A dialog over the editor has its own Escape.
+    if (e.key === 'Escape' && full && !document.querySelector('[role="dialog"]')) return void (full = false);
+    if (save && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault(); // the browser would save the page
+      if (!save.disabled) save.onsave();
+      return;
+    }
     if (!editable || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, [contenteditable="true"]')) return; // the field's own undo
@@ -305,8 +365,8 @@
 
 <svelte:window {onkeydown} />
 
-<div class="mail-editor flex min-w-0 flex-col gap-3" data-testid="mail-editor">
-  <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
+<div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor">
+  <div class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
     <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
         <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
@@ -319,11 +379,25 @@
       </div>
     {/if}
     {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
-      <div class="ml-auto flex gap-1" role="group" aria-label="Breite">
+      <div class="flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-pressed={width === 'desktop'} aria-label="Rechner" title="Rechner" onclick={() => (width = 'desktop')}><Monitor size={16} aria-hidden="true" /></button>
       </div>
     {/if}
+    <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+      {#if save}<span class="text-sm {save.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{save.status}</span>{/if}
+      {#if onhistory}
+        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span>Frühere Fassungen</span></Button>
+      {/if}
+      <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
+        {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
+      </Button>
+      {#if save}
+        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+          {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
+        </Button>
+      {/if}
+    </div>
   </div>
 
   {#if mode === 'design' && editable}
@@ -421,11 +495,12 @@
     {@render textEdit(width)}
   {:else if mode === 'html' && editable}
     {#if convertible && !textEdit}{@render convertHint()}{/if}
-    <div class="grid min-w-0 gap-4 xl:grid-cols-2">
+    <!-- The code takes the whole width; in fullscreen the preview has room beside it. -->
+    <div class="grid min-w-0 gap-4 {full ? 'xl:grid-cols-2 xl:items-start' : ''}">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <label for="mail-html" class="text-sm font-semibold">HTML der Mail</label>
-          <span class="text-xs text-muted-foreground">Für Fachleute. Die Mail rechts zeigt jede Änderung sofort.</span>
+          <span class="text-xs text-muted-foreground">Für Fachleute. Die Vorschau zeigt jede Änderung sofort.</span>
         </div>
         {#if blocks}
           <Meldung art="warnung">
@@ -434,13 +509,13 @@
             <span class="mt-2 flex"><Button type="button" variant="outline" size="sm" onclick={() => (askConvert = true)}>HTML bearbeiten …</Button></span>
           </Meldung>
         {/if}
-        <textarea id="mail-html" class="min-h-[24rem] w-full min-w-0 flex-1 rounded-md border bg-background px-3 py-2 font-mono text-xs" spellcheck="false" readonly={!!blocks} value={html} oninput={(e) => onHtmlInput(e.currentTarget.value)} placeholder="<!DOCTYPE html> …" aria-invalid={htmlError ? 'true' : undefined} aria-describedby={htmlError ? 'mail-html-fehler' : undefined}></textarea>
+        <textarea id="mail-html" class="{full ? 'min-h-[calc(100dvh-12rem)]' : 'min-h-[60vh]'} w-full min-w-0 flex-1 rounded-md border bg-background px-3 py-2 font-mono text-xs" spellcheck="false" readonly={!!blocks} value={html} oninput={(e) => onHtmlInput(e.currentTarget.value)} placeholder="<!DOCTYPE html> …" aria-invalid={htmlError ? 'true' : undefined} aria-describedby={htmlError ? 'mail-html-fehler' : undefined}></textarea>
         {#if htmlError}<p id="mail-html-fehler" class="m-0 text-sm text-destructive" role="alert">{htmlError}</p>{/if}
       </div>
-      <div class="min-w-0">{@render preview()}</div>
+      <div class="min-w-0">{@render preview(full)}</div>
     </div>
   {:else}
-    <div class="min-w-0">{@render preview()}</div>
+    <div class="min-w-0">{@render preview(full)}</div>
   {/if}
 </div>
 
@@ -482,6 +557,49 @@
   }
   .mail-card :global(table) {
     max-width: 100% !important;
+  }
+  /* The toolbar with the save button stays in view while the mail scrolls. */
+  .mail-toolbar {
+    position: sticky;
+    /* Below the bar at the top of the page (60 px), never behind it. */
+    top: 60px;
+    z-index: 3;
+    background: var(--background);
+    padding-block: 0.25rem;
+  }
+  .editor-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    overflow: auto;
+    background: var(--background);
+    padding: 0 1rem 1rem;
+  }
+  /* On a phone the editor starts far down the page: the save button stays at the bottom of the screen. */
+  @media (max-width: 639px) {
+    .mail-toolbar :global(.mail-save) {
+      position: fixed;
+      right: 0.75rem;
+      bottom: 0.75rem;
+      z-index: 30;
+      box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+    }
+    .mail-toolbar :global(.mail-save:disabled) {
+      background: var(--background);
+    }
+  }
+  .editor-fullscreen .mail-toolbar {
+    top: 0;
+    padding-block: 0.75rem 0.5rem;
+  }
+  /* The preview beside the code is as high as the window, not as high as its column on the page. */
+  .editor-fullscreen :global(.preview .preview-body),
+  .editor-fullscreen :global(.preview .preview-frame) {
+    flex: none;
+  }
+  .editor-fullscreen :global(.preview .preview-mail) {
+    flex: none;
+    height: max(20rem, calc(100dvh - 19rem));
   }
   .mail-block {
     position: relative;

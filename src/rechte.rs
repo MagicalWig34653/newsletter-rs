@@ -4,9 +4,8 @@
 //! Abfrage auf Kontakte, Abos, Versände oder Sendungen in irgendeiner Datei unter `src/` ohne diesen Filter (oder
 //! ohne die Markierung `// nl-frei:` mit benannter Prüfung) hinzukommt.
 //!
-//! Zwei Arten von Rechten: *Newsletter-Rechte* ([`NEWSLETTER_RECHTE`]) gelten nur für die Newsletter der Gruppe
-//! (`user_groups.alle_newsletter` oder Zeilen in `gruppe_newsletter`); *Kundenrechte* gelten für den ganzen Kunden.
-//! Wer in mehreren Gruppen ist, bekommt die Vereinigung; Superadmins haben überall alles.
+//! A person holds roles for a newsletter or a newsletter group (card D3818C8E); the rights of all of them add up,
+//! superadmins may do everything everywhere. Each right then covers the newsletter's one list.
 
 use crate::store::{Store, StoreError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,14 +84,6 @@ impl Umfang {
             }
         }
     }
-
-    fn vereinen(&mut self, andere: Umfang) {
-        match (&mut *self, andere) {
-            (Umfang::Alle, _) => {}
-            (me, Umfang::Alle) => *me = Umfang::Alle,
-            (Umfang::Auswahl(a), Umfang::Auswahl(b)) => a.extend(b),
-        }
-    }
 }
 
 /// Was eine Person bei einem Kunden darf: je Recht der Umfang. Ein Recht, das nirgends gilt, fehlt.
@@ -145,14 +136,15 @@ impl Zugriff {
     }
 }
 
-/// Rechte einer Person bei dem Kunden des `Store` (gesperrt oder ohne Gruppe: nichts; Superadmin: alles).
+/// Rechte einer Person bei dem Kunden des `Store` (gesperrt oder ohne Rolle: nichts; Superadmin: alles).
 pub async fn zugriff(st: &Store, user_id: u64) -> Result<Zugriff, StoreError> {
     let mut conn = st.pool().acquire().await?;
     load_access(&mut conn, st.mandant(), user_id, false).await
 }
 
-/// The rights of a person at a customer, read on `conn` (so that a check can run inside the transaction of the
-/// change). `include_disabled`: what a locked person would get back when unlocked.
+/// The rights of a person at a newsletter: the union of their roles there, held directly or through the newsletter's
+/// group (view `newsletter_access`). Read on `conn`, so that a check can run inside the transaction of the change.
+/// `include_disabled`: what a locked person would get back when unlocked.
 pub(crate) async fn load_access(
     conn: &mut sqlx::MySqlConnection,
     customer: u64,
@@ -162,22 +154,18 @@ pub(crate) async fn load_access(
     if is_superadmin(conn, user_id, include_disabled).await? {
         return Ok(Zugriff::alles());
     }
-    let rows: Vec<AccessRow> = sqlx::query_as(
-        "SELECT r.`right`, g.alle_newsletter, gn.newsletter_id \
-         FROM users u JOIN user_group_members m ON m.user_id = u.id \
-         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
-         JOIN user_group_rights r ON r.group_id = g.id \
-         LEFT JOIN gruppe_newsletter gn ON gn.group_id = g.id \
-           AND gn.newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?) \
+    let rights: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT r.`right` FROM users u \
+         JOIN newsletter_access a ON a.user_id = u.id AND a.newsletter_id = ? \
+         JOIN role_rights r ON r.role_id = a.role_id \
          WHERE u.id = ? AND (? OR u.disabled_at IS NULL)",
     )
-    .bind(customer)
     .bind(customer)
     .bind(user_id)
     .bind(include_disabled)
     .fetch_all(conn)
     .await?;
-    Ok(Zugriff::from_rows(rows))
+    Ok(Zugriff::from_rights(rights))
 }
 
 pub(crate) async fn is_superadmin(
@@ -195,50 +183,25 @@ pub(crate) async fn is_superadmin(
     Ok(n > 0)
 }
 
-/// What a group of the customer hands out to its members.
-pub(crate) async fn group_access(
+/// What a role hands out to the people who hold it.
+pub(crate) async fn role_access(
     conn: &mut sqlx::MySqlConnection,
-    customer: u64,
-    group_id: u64,
+    role_id: u64,
 ) -> Result<Zugriff, StoreError> {
-    let rows: Vec<AccessRow> = sqlx::query_as(
-        "SELECT r.`right`, g.alle_newsletter, gn.newsletter_id \
-         FROM user_groups g JOIN user_group_rights r ON r.group_id = g.id \
-         LEFT JOIN gruppe_newsletter gn ON gn.group_id = g.id \
-           AND gn.newsletter_id IN (SELECT id FROM newsletters WHERE mandant_id = ?) \
-         WHERE g.id = ? AND g.mandant_id = ?",
-    )
-    .bind(customer)
-    .bind(group_id)
-    .bind(customer)
-    .fetch_all(conn)
-    .await?;
-    Ok(Zugriff::from_rows(rows))
+    let rights: Vec<String> =
+        sqlx::query_scalar("SELECT `right` FROM role_rights WHERE role_id = ?")
+            .bind(role_id)
+            .fetch_all(conn)
+            .await?;
+    Ok(Zugriff::from_rights(rights))
 }
 
-/// (right, group applies to all newsletters, one selected newsletter)
-type AccessRow = (String, i64, Option<u64>);
-
 impl Zugriff {
-    fn from_rows(rows: Vec<AccessRow>) -> Zugriff {
-        let mut z = Zugriff::default();
-        for (recht, alle, newsletter) in rows {
-            let u = if !ist_newsletter_recht(&recht) || alle != 0 {
-                Umfang::Alle
-            } else {
-                Umfang::Auswahl(newsletter.into_iter().collect())
-            };
-            match z.rechte.get_mut(&recht) {
-                Some(bisher) => bisher.vereinen(u),
-                None => {
-                    z.rechte.insert(recht, u);
-                }
-            }
+    /// These rights, each for the whole newsletter.
+    pub(crate) fn from_rights(rights: impl IntoIterator<Item = String>) -> Zugriff {
+        Zugriff {
+            rechte: rights.into_iter().map(|r| (r, Umfang::Alle)).collect(),
         }
-        // Eine Gruppe mit „Auswahl“ ohne Newsletter gibt das Recht nirgends.
-        z.rechte
-            .retain(|_, u| !matches!(u, Umfang::Auswahl(s) if s.is_empty()));
-        z
     }
 
     /// The one limit for granting, changing and removing: everything in `other` is also in `self`, each right

@@ -3,6 +3,7 @@
   import { app, geheZu, mailfrage, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
   import { bereichZu, sichtbar } from './navigation';
   import Anmelden from './Anmelden.svelte';
+  import NoAccess from './NoAccess.svelte';
   import Einrichten from './Einrichten.svelte';
   import Adresse from './Adresse.svelte';
   import Bestaetigung from './Bestaetigung.svelte';
@@ -75,6 +76,8 @@
   </AuthRahmen>
 {:else if !app.sitzung}
   <Anmelden />
+{:else if !app.sitzung.mandant}
+  <NoAccess />
 {:else}
   <Shell {titel}>
     {#key app.pfad}
@@ -85,7 +88,7 @@
       {:else if !erlaubt}
         <Hinweisseite
           titel="Nicht freigegeben"
-          text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Gruppe zuweist."
+          text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Rolle gibt."
         />
       {:else if bereich.id === 'uebersicht'}
         <Uebersicht />

@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "gemeinsam/old_access.rs"]
+mod old_access;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
@@ -52,10 +54,14 @@ mod people;
 mod reader_pages;
 #[path = "e2e_teile/removed_variables.rs"]
 mod removed_variables;
+#[path = "e2e_teile/roles.rs"]
+mod roles;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
+#[path = "e2e_teile/signup_page.rs"]
+mod signup_page;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
@@ -1725,7 +1731,12 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
-    let alter_code = code_aus(&app.mail_text(&mid).await);
+    let test_text = app.mail_text(&mid).await;
+    assert!(
+        test_text.contains("diesen Code im Chat nennen"),
+        "{test_text}"
+    );
+    let alter_code = code_aus(&test_text);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -3291,11 +3302,10 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert!(!err, "{text}");
 }
 
-/// Rechte je Newsletter über den öffentlichen MCP-Endpunkt (Konzept Mehrfach-Newsletter, Abschnitt 5, Stufe E):
-/// Zwei Personen mit Passkey und echtem OAuth-Ablauf, eine mit Rechten für alle Newsletter, eine nur für
-/// Newsletter 1. Das Programm läuft als Prozess gegen MariaDB und Mailpit; nur Testdaten.
+/// Role rights over the public MCP endpoint: people with passkeys and a real OAuth flow, one with all sending
+/// rights, one without the right to manage the newsletter, one who may draft but not release.
 #[tokio::test]
-async fn y_remote_mcp_rechte_je_newsletter() {
+async fn y_remote_mcp_role_rights() {
     use base64::Engine;
     use sha2::Digest;
     let pruefer = unique("rechtepruefer");
@@ -3346,7 +3356,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             .unwrap();
         }
     }
-    let alle_gruppe = newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "AlleNewsletter",
         "",
@@ -3359,14 +3369,15 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "versand.bearbeiten",
             "versand.freigeben",
         ],
+        "web",
         None,
         chrono::Utc::now(),
     )
     .await
     .unwrap();
-    newsletter::benutzer::create_group_with_scope(
+    newsletter::benutzer::create_role(
         &app.store,
-        "NurEins",
+        "Editor",
         "",
         &[
             "assistent.lesen",
@@ -3376,14 +3387,14 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "versand.bearbeiten",
             "versand.freigeben",
         ],
-        Some((false, &[n1])),
+        "web",
         None,
         chrono::Utc::now(),
     )
     .await
     .unwrap();
     // May write in the chat, but lacks the right to release in the administration.
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "DraftsOnly",
         "",
@@ -3393,12 +3404,12 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "versand.lesen",
             "versand.bearbeiten",
         ],
+        "web",
         None,
         chrono::Utc::now(),
     )
     .await
     .unwrap();
-    let _ = alle_gruppe;
     let rp = newsletter::passkey::Rp {
         id: "localhost".into(),
         origin: app.base.clone(),
@@ -3418,7 +3429,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         &rp,
         &unique("rechteeins"),
         "Eins",
-        &["NurEins"],
+        &["Editor"],
         chrono::Utc::now(),
     )
     .await;
@@ -3542,7 +3553,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         )
     };
 
-    // Wer alle darf, legt in Newsletter 2 einen Versand an; die Person nur für Newsletter 1 sieht ihn nicht.
+    // A draft for the second list goes to that list only.
     let betreff = format!("Zweiter {}", &pruefer[14..20]);
     let (err, text, d) = werkzeug(
         &t_alle,
@@ -3558,38 +3569,6 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         .await
         .unwrap();
     assert_eq!(ziel, n2);
-    let (err, text, _) = werkzeug(&t_eins, "campaign_list", json!({})).await;
-    assert!(!err && !text.contains(&betreff), "{text}");
-    let (err, text, _) = werkzeug(&t_alle, "campaign_list", json!({})).await;
-    assert!(!err && text.contains(&betreff), "{text}");
-
-    // Die Person nur für Newsletter 1 darf an Newsletter 2 nichts: weder lesen noch ändern noch freigeben.
-    for (name, args) in [
-        ("bericht", json!({"id": id})),
-        ("test_mail_senden", json!({"id": id})),
-        ("freigeben", json!({"id": id, "freigabe_code": "000000"})),
-        ("anhalten", json!({"id": id})),
-        ("fortsetzen", json!({"id": id})),
-        (
-            "entwurf_speichern",
-            json!({"id": id, "betreff": "Übernommen", "text": "x"}),
-        ),
-        (
-            "entwurf_speichern",
-            json!({"newsletter": "zweiter", "betreff": "Neu", "text": "x"}),
-        ),
-        ("campaign_list", json!({"newsletter": "zweiter"})),
-    ] {
-        let (err, text, _) = werkzeug(&t_eins, name, args).await;
-        assert!(err && text.contains("gibt es"), "{name}: {text}");
-    }
-    let betreff_db: String = sqlx::query_scalar("SELECT subject FROM campaigns WHERE id = ?")
-        .bind(id)
-        .fetch_one(app.store.pool())
-        .await
-        .unwrap();
-    assert_eq!(betreff_db, betreff, "fremder Entwurf blieb unverändert");
-
     // Mit Rechten: Test-Mail, Freigabe mit Code; die Mail geht nur an die Abos von Newsletter 2.
     let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id})).await;
     assert!(!err, "{text}");
@@ -3612,7 +3591,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
         "kein Abo bei Newsletter 2"
     );
 
-    // Positivfall für die eingeschränkte Person: im erlaubten Newsletter 1 Entwurf, Test-Mail und Freigabe.
+    // The editor drafts, tests and releases in the first list.
     let betreff1 = format!("Erster {}", &pruefer[14..20]);
     let (err, text, d) = werkzeug(
         &t_eins,
@@ -3632,35 +3611,6 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     assert!(!err, "{text}");
     let mid = app.mail_id(&pruefer, &format!("[Test] {betreff1}")).await;
     let code1 = code_aus(&app.mail_text(&mid).await);
-
-    // Ein gültiger Freigabe-Code öffnet nichts im fremden Newsletter: Zweiter Versand in Newsletter 2 mit echtem Code.
-    let betreff2 = format!("Dritter {}", &pruefer[14..20]);
-    let (err, text, d) = werkzeug(
-        &t_alle,
-        "entwurf_speichern",
-        json!({"newsletter": "zweiter", "betreff": betreff2, "text": "Wieder nur für den zweiten.\n"}),
-    )
-    .await;
-    assert!(!err, "{text}");
-    let id2 = d["id"].as_u64().expect("ID");
-    let (err, text, _) = werkzeug(&t_alle, "test_mail_senden", json!({"id": id2})).await;
-    assert!(!err, "{text}");
-    let mid = app.mail_id(&pruefer, &format!("[Test] {betreff2}")).await;
-    let code2 = code_aus(&app.mail_text(&mid).await);
-    let (err, text, _) = werkzeug(
-        &t_eins,
-        "freigeben",
-        json!({"id": id2, "freigabe_code": code2}),
-    )
-    .await;
-    assert!(err && text.contains("gibt es"), "{text}");
-    let status: String = sqlx::query_scalar("SELECT status FROM campaigns WHERE id = ?")
-        .bind(id2)
-        .fetch_one(app.store.pool())
-        .await
-        .unwrap();
-    assert_eq!(status, "draft", "fremder Versand wurde freigegeben");
-    assert_eq!(app.mails_an(&nur_zwei).await.len(), 1);
 
     // Without the right to release, the chat refuses even with a valid code; nothing is sent.
     let (err, text, _) = werkzeug(
@@ -3694,19 +3644,13 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     );
 
     // Name (`newsletter.bearbeiten`, je Newsletter) und Kennung (`newsletter.verwalten`) über den Assistenten.
-    for (args, grund) in [
-        (
-            json!({"newsletter": "zweiter", "name": "Gekapert"}),
-            "gibt es für dich nicht",
-        ),
-        (
-            json!({"newsletter": "newsletter-1", "kennung": "gekapert"}),
-            "fehlt dir das Recht",
-        ),
-    ] {
-        let (err, text, _) = werkzeug(&t_eins, "newsletter_aendern", args.clone()).await;
-        assert!(err && text.contains(grund), "{args}: {text}");
-    }
+    let (err, text, _) = werkzeug(
+        &t_eins,
+        "newsletter_aendern",
+        json!({"newsletter": "newsletter-1", "kennung": "gekapert"}),
+    )
+    .await;
+    assert!(err && text.contains("fehlt dir das Recht"), "{text}");
     let (err, text, _) = werkzeug(
         &t_eins,
         "newsletter_aendern",
@@ -3729,9 +3673,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
 
     // Dasselbe über die Verwaltung des laufenden Programms.
     for (person, n, pfad, body, status) in [
-        (eins_id, n2, "name", json!({"name": "Gekapert"}), 404),
         (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
-        (eins_id, n1, "name", json!({"name": "Sprechstunde"}), 200),
         (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
     ] {
         let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
@@ -3762,7 +3704,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     assert_eq!(
         namen,
         [
-            ("Sprechstunde", "newsletter-1"),
+            ("Praxisbrief", "newsletter-1"),
             ("Zweiter Newsletter", "kueche")
         ]
         .map(|(n, k)| (n.to_string(), k.to_string()))
@@ -4851,11 +4793,12 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
 #[tokio::test]
 async fn ms_rechte() {
     let app = start().await;
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Redaktion",
         "Newsletter schreiben",
         &["versand.lesen", "versand.bearbeiten"],
+        "web",
         None,
         chrono::Utc::now(),
     )
@@ -5697,10 +5640,10 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
     }
 }
 
-/// Installation switches, customers and a group's rights with its newsletters need the same fresh confirmation as
-/// every sensitive change; rights and newsletters are saved together or not at all (card 043A3814).
+/// Installation switches, customers and a role's rights need the same fresh confirmation as
+/// every sensitive change; an unknown right saves nothing (card 043A3814).
 #[tokio::test]
-async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
+async fn sensitive_server_customer_and_role_changes_need_fresh_confirmation() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let pool = app.store.pool();
@@ -5710,20 +5653,12 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
         .await
         .unwrap();
     let (s, r) = app
-        .v_post(&w, "gruppen", json!({"name": "Redaktion", "rechte": []}))
+        .v_post(&w, "roles", json!({"name": "Redaktion", "rights": []}))
         .await;
     assert_eq!(s, 200, "{r}");
-    let group = r["id"].as_u64().unwrap();
-    let second = sqlx::query(
-        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter Newsletter')",
-    )
-    .execute(pool)
-    .await
-    .unwrap()
-    .last_insert_id();
-    let rights_path = format!("gruppen/{group}/rechte");
-    let choice =
-        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [second]}});
+    let role = r["id"].as_u64().unwrap();
+    let rights_path = format!("roles/{role}/rights");
+    let choice = json!({"rights": ["kontakte.lesen"]});
     let changes = [
         (
             "installation",
@@ -5736,11 +5671,11 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
     let state = || async {
         let (_, installation) = app.v_get(&w, "installation").await;
         let (_, customers) = app.v_get(&w, "mandanten").await;
-        let (_, groups) = app.v_get(&w, "gruppen").await;
+        let (_, roles) = app.v_get(&w, "roles").await;
         json!([
             installation["foto_quellen"],
             customers["mandanten"],
-            groups["gruppen"]
+            roles["roles"]
         ])
     };
     let confirmed = |minutes: i64| {
@@ -5758,42 +5693,28 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
     assert_eq!(state().await, before, "nothing saved without confirmation");
 
     confirmed(0).await.unwrap();
-    // A rejected newsletter choice leaves the rights untouched.
+    // A rejected right leaves the role untouched.
     let (s, r) = app
         .v_post(
             &w,
             &rights_path,
-            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [999999]}}),
+            json!({"rights": ["kontakte.lesen", "no.such.right"]}),
         )
         .await;
     assert_eq!(s, 422, "{r}");
-    assert_eq!(
-        state().await,
-        before,
-        "rights and newsletters are one transaction"
-    );
+    assert_eq!(state().await, before, "all rights or none");
     for (path, body) in &changes {
         let (s, r) = app.v_post(&w, path, body.clone()).await;
         assert_eq!(s, 200, "{path}: {r}");
     }
-    let (_, groups) = app.v_get(&w, "gruppen").await;
-    let saved = groups["gruppen"]
+    let (_, roles) = app.v_get(&w, "roles").await;
+    let saved = roles["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == group)
+        .find(|r| r["id"] == role)
         .unwrap();
-    assert_eq!(saved["rechte"], json!(["kontakte.lesen"]), "{saved}");
-    assert_eq!(saved["newsletter"], json!([second]), "{saved}");
-    // There is no second route for the newsletter choice alone.
-    let (s, _) = app
-        .v_post(
-            &w,
-            &format!("gruppen/{group}/newsletter"),
-            json!({"alle": true}),
-        )
-        .await;
-    assert_eq!(s, 405);
+    assert_eq!(saved["rights"], json!(["kontakte.lesen"]), "{saved}");
 }
 
 /// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
@@ -6321,7 +6242,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         &app,
         &w,
         "benutzer",
-        json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+        json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         &neu,
     )
     .await;
@@ -6400,7 +6321,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         .v_post_roh(
             &w,
             "benutzer",
-            json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+            json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(s, 409, "{j}");
@@ -6505,6 +6426,24 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
         overview["setup_tasks"],
         json!(["assistant_test_address", "report_address"])
     );
+}
+
+/// Card CBE35A29: the test mail from the web UI points to the code field on the draft, there is no chat.
+#[tokio::test]
+async fn test_mail_from_the_web_ui_names_the_code_field() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let subject = format!("Code field {}", unique("n"));
+    let id = app.newsletter(&subject);
+    let (status, result) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("„Code aus der Test-Mail“"), "{text}");
+    assert!(!text.contains("Chat"), "{text}");
+    assert_eq!(code_aus(&text).len(), 6, "{text}");
 }
 
 /// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
@@ -7151,11 +7090,12 @@ async fn z_rights_limits_for_granting_and_removing() {
         ("Publisher", &["versand.lesen", "versand.freigeben"][..]),
         ("Reader", &["versand.lesen"][..]),
     ] {
-        newsletter::benutzer::gruppe_anlegen(
+        newsletter::benutzer::create_role(
             &app.store,
             name,
             "",
             rights,
+            "web",
             None,
             chrono::Utc::now(),
         )
@@ -7182,7 +7122,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": guest, "name": "Guest", "gruppen": ["Publisher"]}),
+            json!({"email": guest, "name": "Guest", "roles": ["Publisher"]}),
         )
         .await;
     assert_eq!(status, 403, "{v}");
@@ -7190,8 +7130,8 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            &format!("benutzer/{reader_id}/gruppen"),
-            json!({"gruppen": ["Publisher"]}),
+            &format!("benutzer/{reader_id}/roles"),
+            json!({"roles": ["Publisher"]}),
         )
         .await;
     assert_eq!(status, 403, "{v}");
@@ -7215,7 +7155,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": guest, "name": "Guest", "gruppen": ["Reader"]}),
+            json!({"email": guest, "name": "Guest", "roles": ["Reader"]}),
         )
         .await;
     assert_eq!(status, 200, "{v}");
@@ -7223,12 +7163,12 @@ async fn z_rights_limits_for_granting_and_removing() {
 
     // Every locked group says why.
     let (_, list) = app.v_get(&lead, "benutzer").await;
-    let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
+    let reason = list["locked_roles"]["Publisher"].as_str().unwrap();
     assert_eq!(
         reason,
         "Nicht änderbar, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
     );
-    assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
+    assert!(list["locked_roles"].get("Reader").is_none(), "{list}");
 
     // Removing is its own action; for a person without another customer it ends the access.
     let (status, v) = app
@@ -7250,7 +7190,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": reader.email, "name": "Again", "gruppen": ["Reader"]}),
+            json!({"email": reader.email, "name": "Again", "roles": ["Reader"]}),
         )
         .await;
     assert_eq!(status, 409, "{v}");
@@ -7481,39 +7421,5 @@ async fn contact_filter_combines_groups_sources_and_berlin_dates() {
         .await
         .0,
         400
-    );
-
-    let newsletter: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard=1")
-        .fetch_one(app.store.pool())
-        .await
-        .unwrap();
-    newsletter::benutzer::create_group_with_scope(
-        &app.store,
-        "Limited",
-        "",
-        &["kontakte.lesen"],
-        Some((false, &[newsletter])),
-        None,
-        chrono::Utc::now(),
-    )
-    .await
-    .unwrap();
-    let limited = app.verwalter(&["Limited"]).await;
-    assert_eq!(
-        app.v_get(&limited, "sitzung").await.1["all_contacts"],
-        false
-    );
-    assert_eq!(app.v_get(&limited, "empfaenger?sources=form").await.0, 403);
-    assert_eq!(
-        app.v_get(&limited, &format!("empfaenger?groups={group}"))
-            .await
-            .0,
-        403
-    );
-    assert_eq!(
-        app.v_get(&limited, "empfaenger?statuses=subscribed")
-            .await
-            .0,
-        200
     );
 }

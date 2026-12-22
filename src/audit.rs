@@ -117,6 +117,16 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Recipients,
         "Bestätigungs-Mail für Zuordnung angefordert",
     ),
+    (
+        "kontakt.wieder_anmelden_bestaetigung",
+        Area::Recipients,
+        "Bestätigungs-Mail zum Wiederanmelden angefordert",
+    ),
+    (
+        "kontakt.wieder_anmelden_ohne_bestaetigung",
+        Area::Recipients,
+        "Ohne Bestätigung wieder angemeldet",
+    ),
     ("import.ausfuehren", Area::Recipients, "Import ausgeführt"),
     ("tag.anlegen", Area::Tags, "Tag angelegt"),
     ("tag.aendern", Area::Tags, "Tag geändert"),
@@ -250,7 +260,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::People,
         "Newsletter entfernt",
     ),
-    ("benutzer.gruppen", Area::People, "Gruppen geändert"),
+    ("benutzer.gruppen", Area::People, "Rollen geändert"),
     (
         "benutzer.einrichten",
         Area::People,
@@ -294,6 +304,15 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("passkey.anlegen", Area::People, "Passkey angelegt"),
     ("passkey.umbenennen", Area::People, "Passkey umbenannt"),
     ("passkey.entfernen", Area::People, "Passkey entfernt"),
+    ("role.create", Area::People, "Rolle angelegt"),
+    ("role.rights", Area::People, "Rechte einer Rolle geändert"),
+    (
+        "role.edit",
+        Area::People,
+        "Rolle umbenannt oder beschrieben",
+    ),
+    ("role.delete", Area::People, "Rolle gelöscht"),
+    // Rights groups before the roles: entries of the past.
     ("gruppe.anlegen", Area::People, "Gruppe angelegt"),
     (
         "gruppe.rechte",
@@ -568,6 +587,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "campaign" => "Versand",
         "user" => "Person",
         "group" => "Gruppe",
+        "role" => "Rolle",
         "tag" => "Tag",
         "form" => "Formular",
         "contact_group" => "Empfängergruppe",
@@ -587,6 +607,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
 const LABEL: &str = "CASE a.object_type \
     WHEN 'user' THEN (SELECT COALESCE(NULLIF(name, ''), email) FROM users WHERE id = a.object_id) \
     WHEN 'group' THEN (SELECT name FROM user_groups WHERE id = a.object_id AND mandant_id = a.mandant_id) \
+    WHEN 'role' THEN (SELECT name FROM roles WHERE id = a.object_id) \
     WHEN 'campaign' THEN (SELECT subject FROM campaigns WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'contact' THEN (SELECT '' FROM contacts WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'tag' THEN (SELECT name FROM tags WHERE id = a.object_id AND mandant_id = a.mandant_id) \
@@ -603,7 +624,7 @@ const LABEL: &str = "CASE a.object_type \
 fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
     Some(match kind {
         "user" => (format!("/personen/person/{id}"), "benutzer.verwalten"),
-        "group" => ("/personen/gruppen".into(), "gruppen.verwalten"),
+        "role" => ("/personen/rollen".into(), "gruppen.verwalten"),
         "campaign" if draft => (format!("/drafts/{id}"), "versand.lesen"),
         "campaign" => (format!("/campaigns/{id}"), "versand.lesen"),
         "contact" => (format!("/empfaenger/{id}"), "kontakte.lesen"),
@@ -751,7 +772,7 @@ pub async fn list(st: &Store, f: &Filter, may: impl Fn(&str) -> bool) -> Result<
     // nl-frei: audit log: customer right `benutzer.verwalten`, of campaigns only subject and draft state
     q.push(LABEL).push(
         ", (SELECT status = 'draft' FROM campaigns WHERE a.object_type = 'campaign' AND id = a.object_id), \
-         EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = a.object_id AND k.mandant_id = a.mandant_id) \
+         EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = a.object_id AND k.newsletter_id = a.mandant_id) \
          FROM audit_log a LEFT JOIN users u ON u.id = a.user_id",
     );
     conditions(&mut q, st.mandant(), f);

@@ -272,11 +272,12 @@ async fn templates_need_the_right_to_edit_drafts() {
         .await["id"]
         .as_u64()
         .unwrap();
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Lesende",
         "",
         &["versand.lesen"],
+        "web",
         None,
         chrono::Utc::now(),
     )

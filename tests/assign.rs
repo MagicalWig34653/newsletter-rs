@@ -308,29 +308,26 @@ fn lines(p: &Value, key: &str) -> String {
 }
 
 #[tokio::test]
-async fn person_is_assigned_with_groups_of_the_target() {
+async fn person_is_assigned_with_roles_at_the_target() {
     let e = env().await;
     let w = e.chef().await;
     let mia = e.user(e.north, "Mia", &["Adresspflege"]).await;
-    let group = e
-        .number(&format!(
-            "SELECT CAST(id AS SIGNED) FROM user_groups WHERE mandant_id = {} AND name = 'Verwaltung'",
-            e.south
-        ))
+    let role = e
+        .number("SELECT CAST(id AS SIGNED) FROM roles WHERE name = 'Verwaltung'")
         .await;
     let mut r = request("person", &[mia], e.south);
     r["source_customer"] = json!(e.north);
-    // Without a group of the target the person could do nothing there.
+    // Without a role at the target the person could do nothing there.
     let p = e.preview(&w, &r).await;
-    assert!(lines(&p, "blocked").contains("Gruppe"), "{p}");
-    r["group_ids"] = json!([group]);
+    assert!(lines(&p, "blocked").contains("Rolle"), "{p}");
+    r["role_ids"] = json!([role]);
     let p = e.assign(&w, r).await;
     assert!(lines(&p, "moves").contains("Mia"), "{p}");
     assert!(lines(&p, "changes").contains("Adresspflege"), "{p}");
-    assert!(lines(&p, "warnings").contains("Gruppen"), "{p}");
+    assert!(lines(&p, "warnings").contains("Rollen"), "{p}");
     let member = e
         .number(&format!(
-            "SELECT CAST(mandant_id AS SIGNED) FROM mandant_mitglieder WHERE user_id = {mia}"
+            "SELECT CAST(newsletter_id AS SIGNED) FROM newsletter_members WHERE user_id = {mia}"
         ))
         .await;
     assert_eq!(member as u64, e.south);
@@ -612,33 +609,6 @@ async fn old_links_survive_repeated_assignments() {
             );
         }
     }
-}
-
-#[tokio::test]
-async fn group_moves_with_new_name_and_optionally_its_members() {
-    let e = env().await;
-    let w = e.chef().await;
-    let mia = e.user(e.north, "Mia", &["Adresspflege"]).await;
-    e.user(e.north, "Nora", &["Verwaltung"]).await;
-    let group = e
-        .number(&format!(
-            "SELECT CAST(id AS SIGNED) FROM user_groups WHERE mandant_id = {} AND name = 'Adresspflege'",
-            e.north
-        ))
-        .await as u64;
-    let mut r = request("group", &[group], e.south);
-    r["include_members"] = json!(true);
-    let p = e.assign(&w, r).await;
-    assert!(lines(&p, "existing").contains("Adresspflege (2)"), "{p}");
-    assert_eq!(e.owner("user_groups", group).await, e.south);
-    assert_eq!(
-        e.number(&format!(
-            "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = {mia} AND mandant_id = {}",
-            e.south
-        ))
-        .await,
-        1
-    );
 }
 
 #[tokio::test]
@@ -942,7 +912,7 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
     e.post(
         &w,
         &uri,
-        json!({"action": "add", "customer": e.south, "groups": ["Adresspflege"]}),
+        json!({"action": "add", "customer": e.south, "roles": ["Adresspflege"]}),
     )
     .await
     .ok();
@@ -976,7 +946,7 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
         "{text}"
     );
     let args = json!({"action": "add", "email": "mia@example.test", "customer": "Beispielladen Süd",
-                      "groups": ["Adresspflege"]});
+                      "roles": ["Adresspflege"]});
     let (failed, _, text) = e.mcp(None, "person_newsletters", args).await;
     assert!(!failed, "{text}");
 }
@@ -1063,7 +1033,7 @@ async fn customer_admin_edits_members_only_within_the_customer() {
     e.post(
         &chef,
         &uri(both, "/customers"),
-        json!({"action": "add", "customer": e.south, "groups": ["Verwaltung"]}),
+        json!({"action": "add", "customer": e.south, "roles": ["Verwaltung"]}),
     )
     .await
     .ok();

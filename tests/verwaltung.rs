@@ -138,7 +138,7 @@ impl Env {
 
     /// Benutzer mit genau diesen Rechten (eigene Gruppe), angemeldet ohne Passwort-Prüfung.
     async fn mit_rechten(&self, name: &str, rechte: &[&str]) -> (u64, Wer) {
-        benutzer::gruppe_anlegen(&self.st, name, "", rechte, None, self.t())
+        benutzer::create_role(&self.st, name, "", rechte, "web", None, self.t())
             .await
             .unwrap();
         let (id, _) = benutzer::anlegen(
@@ -435,9 +435,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
 
 /// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
 const SUPERADMIN: &[(&str, &str)] = &[
-    ("GET", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten"),
-    ("POST", "/verwaltung/api/mandanten/{id}"),
     ("POST", "/verwaltung/api/mandanten/{id}/group"),
     ("GET", "/verwaltung/api/newsletter-groups"),
     ("POST", "/verwaltung/api/newsletter-groups"),
@@ -494,7 +492,7 @@ async fn jede_route_genau_ein_recht() {
             .unwrap();
     // Ziel für Änderungen an Personen und Gruppen, und ein zweiter Mailserver zum Löschen.
     let (ziel, _) = e.mit_rechten("Ziel", &[]).await;
-    let gid = benutzer::gruppen(&e.st)
+    let gid = benutzer::roles(&e.st)
         .await
         .unwrap()
         .into_iter()
@@ -555,6 +553,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k3]});
+    let resubscribe = json!({"confirmation": "email", "contacts": []});
     // A 1×1 PNG, and two media: one to change, one to delete.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let mut media = vec![];
@@ -605,6 +604,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe/preview", 0, "kontakte.aendern", resubscribe.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe", 0, "kontakte.aendern", resubscribe.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
@@ -616,6 +617,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -640,10 +642,10 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/media/{id}/delete", medium2, "versand.bearbeiten", leer.clone(), OK),
         ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": true, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
         ("GET", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "gruppen": ["Ziel"]}), OK),
+        ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "roles": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/sperren", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/entsperren", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/gruppen", ziel, "benutzer.verwalten", json!({"gruppen": ["Ziel"]}), OK),
+        ("POST", "/verwaltung/api/benutzer/{id}/roles", ziel, "benutzer.verwalten", json!({"roles": ["Ziel"]}), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
@@ -655,12 +657,16 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
         ("POST", "/verwaltung/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
         ("POST", "/verwaltung/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
-        ("GET", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/gruppen", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rechte": []}), OK),
-        ("POST", "/verwaltung/api/gruppen/{id}/rechte", gid, "gruppen.verwalten", json!({"rechte": []}), OK),
-        ("POST", "/verwaltung/api/gruppen/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "beschreibung": "Neu"}), OK),
-        ("POST", "/verwaltung/api/newsletter/{id}/name", nl, "newsletter.bearbeiten", json!({"name": "Neuer Name"}), OK),
+        ("GET", "/verwaltung/api/roles", 0, "gruppen.verwalten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/roles", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rights": []}), OK),
+        ("POST", "/verwaltung/api/roles/{id}/rights", gid, "gruppen.verwalten", json!({"rights": []}), OK),
+        ("POST", "/verwaltung/api/roles/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "description": "Neu"}), OK),
+        // The role of the target is held by somebody: it stays, the answer says so (after the right was checked).
+        ("POST", "/verwaltung/api/roles/{id}/delete", gid, "gruppen.verwalten", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        // The page „Newsletter“ for who may rename: its list and the name; `{id}` is the newsletter itself.
+        ("GET", "/verwaltung/api/mandanten", 0, "newsletter.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mandanten/{id}", 1, "newsletter.bearbeiten", json!({"name": "Umbenannt"}), OK),
         // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
         ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
@@ -716,14 +722,26 @@ async fn jede_route_genau_ein_recht() {
     };
     let geschuetzt = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in geschuetzt.chain([ANGEMELDET, SUPERADMIN].concat()) {
-        let r = ruf(None, m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            None,
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{m} {p}: {}", r.body);
     }
     // Auch alle Rechte zusammen machen niemanden zum Betreiber.
     let alle: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
     let (_, alles) = e.mit_rechten("Alles", &alle).await;
     for (m, p) in SUPERADMIN {
-        let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            Some(alles.clone()),
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
         // The newsletter lifecycle routes answer with the English key.
         let key = if p.contains("/customers/") && !p.ends_with(".csv") {
@@ -744,6 +762,7 @@ async fn jede_route_genau_ein_recht() {
         };
         let pfad = p
             .replace("{id}", &id.to_string())
+            .replace("{version}", "999999")
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()
@@ -989,6 +1008,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/text-edit",
     "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/resubscribe/preview",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
@@ -998,6 +1018,10 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/verwaltung/api/roles/{id}/delete",
+        "role_api_creates_shows_changes_and_deletes",
+    ),
     (
         "/verwaltung/api/signup-mails/{key}/restore",
         "signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed",
@@ -1009,6 +1033,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
+    ),
+    (
+        "/verwaltung/api/resubscribe",
+        "resubscribing_without_confirmation_needs_its_own_right_and_is_logged",
     ),
     (
         "/verwaltung/api/tag-assignments/retry",
@@ -1114,8 +1142,8 @@ async fn letzter_verwalter_nicht_sperrbar() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/benutzer/{chef}/gruppen"),
-            json!({"gruppen": ["Adresspflege"]}),
+            &format!("/verwaltung/api/benutzer/{chef}/roles"),
+            json!({"roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
@@ -1187,10 +1215,10 @@ async fn rechte_namen_aus_einer_quelle() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let sitzung = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
-    let gruppen = e.get(Some(&w), "/verwaltung/api/gruppen").await.json();
-    // Konto (Sitzung) und „Gruppen und Rechte“ zeigen dieselben Namen mit Bereich.
-    assert_eq!(sitzung["rechte_namen"], gruppen["rechte"]);
-    let r = &gruppen["rechte"][0];
+    let gruppen = e.get(Some(&w), "/verwaltung/api/roles").await.json();
+    // Konto (Sitzung) und „Rollen“ zeigen dieselben Namen mit Bereich.
+    assert_eq!(sitzung["rechte_namen"], gruppen["rights"]);
+    let r = &gruppen["rights"][0];
     assert_eq!(r["recht"], "kontakte.lesen");
     assert_eq!(r["bereich"], "Empfänger");
     assert_eq!(r["beschreibung"], RECHTE[0].1);
@@ -1204,7 +1232,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         .post(
             Some(&w),
             "/verwaltung/api/benutzer",
-            json!({"email": "pflege@example.test", "name": "Pflege", "gruppen": ["Adresspflege"]}),
+            json!({"email": "pflege@example.test", "name": "Pflege", "roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -1352,7 +1380,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         .clone();
     assert_eq!(p["gesperrt"], true);
     assert!(
-        l["gruppen"]
+        l["roles"]
             .as_array()
             .unwrap()
             .iter()
@@ -1660,7 +1688,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
             .contains("Neue Anmeldung angefragt"),
         "{k}"
     );
-    e.st.check_confirm_token(&token(&m), e.t()).await.unwrap();
+    e.st.bestaetigung(&token(&m), e.t()).await.unwrap();
     let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
     assert_eq!(
         (c.id, c.email.as_str(), c.status.as_str()),
@@ -2303,7 +2331,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    let gid = benutzer::gruppen(&e.st).await.unwrap()[0].id;
+    let gid = benutzer::roles(&e.st).await.unwrap()[0].id;
     let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
     // Frisch angemeldet zählt als bestätigt.
     let r = e.get(Some(&w), "/verwaltung/api/bestaetigung").await;
@@ -2317,9 +2345,9 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
             "POST",
             format!("/verwaltung/api/benutzer/{chef}/entsperren"),
         ),
-        ("POST", format!("/verwaltung/api/benutzer/{chef}/gruppen")),
-        ("POST", "/verwaltung/api/gruppen".into()),
-        ("POST", format!("/verwaltung/api/gruppen/{gid}/rechte")),
+        ("POST", format!("/verwaltung/api/benutzer/{chef}/roles")),
+        ("POST", "/verwaltung/api/roles".into()),
+        ("POST", format!("/verwaltung/api/roles/{gid}/rights")),
         ("POST", "/verwaltung/api/mailserver".into()),
         ("POST", "/verwaltung/api/mailserver/1".into()),
         ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
@@ -2353,7 +2381,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         );
     }
     assert!(
-        !benutzer::gruppen(&e.st)
+        !benutzer::roles(&e.st)
             .await
             .unwrap()
             .iter()
@@ -2402,7 +2430,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let r = e.bestaetigen(&w, &mut g).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let r = e
-        .post(Some(&w), "/verwaltung/api/gruppen", neue_gruppe.clone())
+        .post(Some(&w), "/verwaltung/api/roles", neue_gruppe.clone())
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     // Gilt 5 Minuten, danach wieder fragen.
@@ -2882,7 +2910,7 @@ async fn doppelt_senden(e: &Env, w: &Wer, uri: &str, body: Value) {
 async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
+    let body = json!({"email": "neu@example.test", "name": "Neu", "roles": ["Adresspflege"]});
     let m = mail_frage(&e, &w, "/verwaltung/api/benutzer", body.clone()).await;
     assert_eq!(m["an"], "neu@example.test");
     assert!(
@@ -2932,7 +2960,7 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
 async fn einladen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    let body = json!({"email": "neu@example.test", "name": "Neu", "gruppen": ["Adresspflege"]});
+    let body = json!({"email": "neu@example.test", "name": "Neu", "roles": ["Adresspflege"]});
     for _ in 0..2 {
         let r = e
             .post(Some(&w), "/verwaltung/api/benutzer", body.clone())
@@ -3385,7 +3413,7 @@ async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
     .unwrap();
     let vorher = e.sent().await.len();
     let einladung =
-        json!({"email": "pflege@example.test", "name": "Pflege", "gruppen": ["Adresspflege"]});
+        json!({"email": "pflege@example.test", "name": "Pflege", "roles": ["Adresspflege"]});
     // Gehört schon zu diesem Kunden: keine Rückfrage, die Meldung kommt sofort, keine Mail.
     let r = e
         .post_roh(Some(&w), "/verwaltung/api/benutzer", einladung.clone())

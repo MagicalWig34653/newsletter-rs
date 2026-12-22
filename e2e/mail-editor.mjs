@@ -102,7 +102,7 @@ const kind = (label) => palette.getByRole('button', { name: new RegExp(`^${label
 const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 const settings = p.getByTestId('block-settings');
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
@@ -366,22 +366,23 @@ await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
-const versions = p.getByTestId('draft-versions');
-await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+const versions = p.getByTestId('version-history');
+await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
 await image('fruehere-fassungen', null);
-const count = await versions.getByRole('button', { name: 'Zurückholen …' }).count();
+const count = await versions.getByRole('button', { name: /^Fassung / }).count();
 assert.ok(count >= 1, 'at least the draft as created');
-await versions.getByRole('button', { name: 'Zurückholen …' }).nth(count - 1).click();
+await versions.getByRole('button', { name: /^Fassung / }).nth(count - 1).click();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
 await image('fruehere-fassung-fragen', null);
-await versions.getByRole('button', { name: 'Zurückholen', exact: true }).click();
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
 await versions.waitFor({ state: 'detached' });
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 4);
 stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
 assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image'], 'the draft as created, without the divider');
 // What was there before the restore is an earlier version now.
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
-await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
-assert.ok((await versions.getByRole('button', { name: 'Zurückholen …' }).count()) > count);
+await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
+assert.ok((await versions.getByRole('button', { name: /^Fassung / }).count()) > count);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 
@@ -426,6 +427,203 @@ await saved();
 stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
 assert.equal(stored[4].type, 'columns');
 assert.equal(stored[4].image_right, true);
+
+// ---------------------------------------------------------------- Workspace (card 8F14B715): save button, width, fullscreen, versions
+const saveButton = editor.getByRole('button', { name: 'Speichern', exact: true });
+const savedButton = editor.getByRole('button', { name: 'Gespeichert', exact: true });
+const saveState = p.getByTestId('save-state');
+const storedSubject = () => sql(`SELECT subject FROM campaigns WHERE id = ${id}`);
+const isStored = async (subject) => {
+  for (let i = 0; i < 100 && storedSubject() !== subject; i++) await new Promise((d) => setTimeout(d, 100));
+  assert.equal(storedSubject(), subject);
+};
+const subjectField = p.getByRole('textbox', { name: 'Betreff' });
+await mode('Gestalten').click();
+await savedButton.waitFor();
+assert.ok(!(await savedButton.isDisabled()), 'a saved draft can still be pressed: it keeps this state as a version');
+// Ctrl/Cmd+S saves at once, without waiting for the pause after typing.
+// The picture of the unsaved state has to be taken before the pause after typing is over: one shot, not all four.
+if (IMAGES) {
+  await subjectField.fill('Sprechzeiten im Januar');
+  await p.waitForTimeout(250); // the button's colour fades in
+  await p.screenshot({ path: `${IMAGES}/speichern-offen-rechner-hell.png` });
+  await savedButton.waitFor();
+}
+await subjectField.fill('Sprechzeiten ab Januar');
+await saveButton.waitFor();
+await saveState.filter({ hasText: 'Noch nicht gespeichert' }).waitFor();
+await Promise.all([
+  p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }),
+  p.keyboard.press('ControlOrMeta+s'),
+]);
+await isStored('Sprechzeiten ab Januar');
+await savedButton.waitFor();
+await image('speichern-gespeichert', null);
+await subjectField.fill('Sprechzeiten ab Februar');
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }), saveButton.click()]);
+await isStored('Sprechzeiten ab Februar');
+
+// The HTML field takes the whole width of the editor.
+await mode('HTML').click();
+const htmlField = p.locator('#mail-html');
+await htmlField.waitFor();
+const widths = async () => ({ field: (await htmlField.boundingBox()).width, editor: (await editor.boundingBox()).width });
+let w = await widths();
+assert.ok(w.field > w.editor * 0.9, `HTML field uses ${w.field} of ${w.editor} px`);
+await image('html-breite', htmlField);
+
+// Fullscreen: only the editor, over the whole window, Escape leads back.
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+let box = await editor.boundingBox();
+assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, DESKTOP.width, DESKTOP.height], 'the editor fills the window');
+assert.ok(await p.locator('#leiste').evaluate((el) => el.closest('[inert]') !== null), 'navigation behind the editor is inert');
+assert.ok(await subjectField.evaluate((el) => el.closest('[inert]') !== null), 'the page behind the editor is inert');
+w = await widths();
+const shown = await editor.getByRole('region', { name: 'Vorschau' }).boundingBox();
+assert.ok(w.field > DESKTOP.width * 0.4 && shown.x > (await htmlField.boundingBox()).x + w.field, 'code and preview side by side');
+await p.keyboard.press('Escape');
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+assert.equal(await p.locator('[inert] #betreff').count(), 0);
+await mode('Gestalten').click();
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await image('vollbild-gestalten', null);
+await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
+assert.ok((await editor.boundingBox()).width < DESKTOP.width);
+
+// Version history: preview of an older version, comparison with what is there now, restore.
+await blocks.first().click();
+await p.getByLabel('Überschrift', { exact: true }).fill('Neue Sprechzeiten');
+await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).last().click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await versions.getByRole('region', { name: 'Jetzt' }).locator('iframe').waitFor();
+const diff = versions.getByTestId('version-diff');
+await diff.locator('del').filter({ hasText: 'Neue Sprechzeiten' }).first().waitFor();
+assert.ok((await diff.locator('ins').count()) > 0, 'what comes back is marked');
+await image('fassung-vergleich', null);
+const before = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`));
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await image('fassung-wiederherstellen-fragen', null);
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await p.waitForFunction(() => !document.querySelector('[data-testid="mail-canvas"]')?.textContent.includes('Neue Sprechzeiten'));
+assert.notDeepEqual(JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`)), before);
+
+// Phone: save button and fullscreen are there too, nothing is wider than the screen.
+await p.setViewportSize(PHONE);
+await savedButton.waitFor();
+const floating = await savedButton.boundingBox();
+assert.ok(floating.y + floating.height <= PHONE.height && floating.y > PHONE.height - 80, 'the save button is at the bottom of the phone screen');
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+box = await editor.boundingBox();
+assert.deepEqual([box.x, box.y, box.width], [0, 0, PHONE.width]);
+await image('vollbild-handy', null);
+await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).first().click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).waitFor();
+assert.ok(await versions.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the history fits the phone');
+await p.keyboard.press('Escape');
+await p.setViewportSize(DESKTOP);
+
+// ---------------------------------------------------------------- Acceptance findings (f-14abd82c): refused save in fullscreen,
+// comparison of HTML mails, toolbar below the page bar on the phone, texts on the buttons, saves that are pressed
+await p.setViewportSize({ width: 1280, height: 800 });
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await subjectField.fill('Wortlaut im HTML');
+await mode('HTML').click();
+await p.locator('#mail-html').fill('<p>Erster Wortlaut</p>');
+// Texts stay on the buttons at laptop width, not only icons.
+for (const name of ['Vollbild', 'Speichern', 'Entwurf anlegen']) {
+  const named = editor.getByRole('button', { name, exact: true });
+  if (await named.count()) assert.match(await named.innerText(), new RegExp(name), `${name} has its text at 1280 px`);
+}
+// Refused in fullscreen (no text version yet): fullscreen ends, the reason is on the page.
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await editor.getByRole('button', { name: 'Vollbild beenden' }).waitFor();
+await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'Vollbild beenden' }).count(), 0, 'fullscreen is left when the draft is not created');
+await p.getByText('Bitte einen Text eingeben.').first().waitFor();
+assert.equal(await p.locator('[inert] #betreff, [inert] #leiste, #leiste[inert]').count(), 0, 'nothing stays locked behind the editor');
+await image('vollbild-anlegen-fehler', null);
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Erster Wortlaut');
+await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
+await mode('HTML').click();
+// Saving with the button keeps the saved state as a version, also within two minutes and after the draft saved itself.
+const pressSave = async (text) => {
+  await p.locator('#mail-html').fill(text);
+  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
+  for (let i = 0; i < 100 && !sql(`SELECT body_html FROM campaigns WHERE id = ${htmlId}`).includes(text); i++) await new Promise((d) => setTimeout(d, 100));
+};
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await editor.getByRole('region', { name: 'Vorschau' }).locator('iframe').waitFor();
+await image('vollbild-html', null);
+await p.keyboard.press('Escape');
+await pressSave('<p>Zweiter Wortlaut</p>');
+await pressSave('<p>Dritter Wortlaut</p>');
+const versionCount = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${htmlId}`));
+assert.equal(versionCount(), 3, 'the draft as created and both pressed states');
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const first = versions.getByRole('button', { name: /^Fassung / }).last();
+await first.waitFor();
+assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Fassung 1[\s\S]*Fassung 2|Fassung 2[\s\S]*Fassung 1/, 'versions are numbered');
+await first.click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await image('fassung-vorschau', null);
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+const htmlDiff = versions.getByTestId('version-diff');
+await htmlDiff.locator('ins').filter({ hasText: 'Erster Wortlaut' }).first().waitFor();
+await htmlDiff.locator('del').filter({ hasText: 'Dritter Wortlaut' }).first().waitFor();
+assert.equal(await htmlDiff.getByText(/sind gleich/).count(), 0, 'different words are not called equal');
+assert.equal(await htmlDiff.locator('del, ins').filter({ hasText: 'Textfassung' }).count(), 0, 'an unchanged text version is neither added nor dropped');
+await image('fassung-vergleich-html', null);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+// The draft saved itself, a few seconds pass, then „Speichern“: this state is in the history all the same.
+await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
+await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.waitForTimeout(3000);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Gespeichert', exact: true }).click()]);
+for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));
+assert.equal(versionCount(), 4, 'pressing save after the automatic save keeps this state');
+assert.match(sql(`SELECT body_html FROM campaign_versions WHERE campaign_id = ${htmlId} ORDER BY id DESC LIMIT 1`), /Vierter Wortlaut/);
+// Only a link changed: the comparison finds it.
+await pressSave('<p><a href="https://example.test/alt">Termin</a></p>');
+await pressSave('<p><a href="https://example.test/neu">Termin</a></p>');
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).nth(1).click();
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await htmlDiff.locator('ins').filter({ hasText: 'example.test/alt' }).first().waitFor();
+await htmlDiff.locator('del').filter({ hasText: 'example.test/neu' }).first().waitFor();
+assert.equal(await htmlDiff.getByText(/Nur Farben/).count(), 0, 'a changed link is not called a change of looks');
+await image('fassung-vergleich-link', null);
+// The list tells HTML versions apart by their words.
+assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Vierter Wortlaut/);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+// Phone: scrolled down, the toolbar stays right under the bar at the top, never behind it.
+await p.setViewportSize(PHONE);
+await editor.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 250));
+await p.waitForTimeout(300);
+const bar = await p.locator('.app-topbar').boundingBox();
+const tabs = await mode('HTML').boundingBox();
+assert.ok(tabs.y <= bar.y + bar.height + 16, `the switch between design and HTML sticks under the bar (${tabs.y})`);
+assert.ok(tabs.y >= bar.y + bar.height - 1, `the switch between design and HTML is below the bar (${tabs.y} vs ${bar.y + bar.height})`);
+if (IMAGES) {
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `${IMAGES}/handy-leiste-gescrollt-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
+await p.setViewportSize(DESKTOP);
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();

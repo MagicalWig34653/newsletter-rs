@@ -307,7 +307,7 @@ const STANDARD = {
   einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
   knopf: 'Anmelden',
   // No sentence about a welcome mail: it can be switched off ("Mails an Leser").
-  angemeldet: 'Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter.',
+  angemeldet: 'Schön, dass Sie dabei sind! Ab jetzt erhalten Sie unseren Newsletter.',
 };
 const VEREIN = {
   base: BASE_TEXTE,
@@ -338,7 +338,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
   // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
-  await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
+  await p.getByText('Der Link gilt 7 Tage.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
   await p.goto(l);
@@ -367,7 +367,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   console.log('ok Fehlermeldung bei ungültiger Adresse');
 }
@@ -390,7 +390,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const p = await neueSeite();
   await p.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
-  await p.getByText('Haben Sie Ihre Anmeldung bereits bestätigt?').waitFor();
+  await p.getByText('Schon bestätigt?').waitFor();
   await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.goto(`${BASE}/gibtsnicht`);
@@ -411,7 +411,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.fill('#email', 'keine-adresse');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'name@example.org' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'name@example.org' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
@@ -488,7 +488,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').waitFor();
+  await p.locator('#error p').waitFor();
   await ungetrennt(p, 'Fehlermeldung');
   await p.fill('#email', addr('h'));
   await p.click('button[type=submit]');
@@ -549,7 +549,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await praxis.getAttribute('aria-checked'), 'false', 'nichts vorab angekreuzt');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
   await praxis.click();
   await rezepte.click();
   await p.click('button[type=submit]');

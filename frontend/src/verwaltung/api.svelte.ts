@@ -1,4 +1,6 @@
 // Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+import { tick } from 'svelte';
+import { withSlide } from './navigation-transition';
 
 export type Benutzer = {
   id: number;
@@ -10,7 +12,8 @@ export type Benutzer = {
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
-  gruppen: string[];
+  roles: string[];
+  group_roles: string[];
   /** In the list of people: may the signed-in person change this one, and remove them here? */
   changeable?: boolean;
   removable?: boolean;
@@ -41,6 +44,9 @@ export type Sitzung = {
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
   mandant: NewsletterShort;
   mandanten: NewsletterShort[];
+  /** Deactivated newsletters of the person, and who to ask about them. */
+  paused?: string[];
+  operator?: string;
 };
 
 export type Antwort<T = Record<string, unknown>> = {
@@ -252,8 +258,8 @@ export async function sitzungLaden() {
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
   const gemerkt = chosenNewsletter();
-  if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
-  kundeMerken(s.mandant.id);
+  if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
+  kundeMerken(s.mandant?.id ?? null);
   app.sitzung = s;
 }
 
@@ -293,10 +299,15 @@ export function geheZu(p: string, ersetzen = false) {
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
   const u = new URL(ziel, location.origin);
-  if (u.pathname !== app.pfad) app.detail = null;
-  app.pfad = u.pathname;
-  app.suche = u.search;
-  window.scrollTo({ top: 0 });
+  const swap = async () => {
+    if (u.pathname !== app.pfad) app.detail = null;
+    app.pfad = u.pathname;
+    app.suche = u.search;
+    window.scrollTo({ top: 0 });
+    await tick();
+  };
+  if (ersetzen) void swap();
+  else withSlide(app.pfad, u.pathname, swap);
 }
 
 /** Klicks auf eigene Verweise ohne Neuladen behandeln. */
@@ -311,10 +322,16 @@ export function verweiseAbfangen(event: MouseEvent) {
   geheZu(u.pathname + u.search);
 }
 
-window.addEventListener('popstate', () => {
-  if (location.pathname !== app.pfad) app.detail = null;
-  app.pfad = location.pathname;
-  app.suche = location.search;
+window.addEventListener('popstate', (event) => {
+  const swap = async () => {
+    if (location.pathname !== app.pfad) app.detail = null;
+    app.pfad = location.pathname;
+    app.suche = location.search;
+    await tick();
+  };
+  // A swipe back in the browser already animates itself.
+  if ((event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) void swap();
+  else withSlide(app.pfad, location.pathname, swap);
 });
 
 // Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.

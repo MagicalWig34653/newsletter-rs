@@ -14,6 +14,7 @@
   import ObjectHistory from '../ObjectHistory.svelte';
   import Status from '../Status.svelte';
   import TagMarke from '../TagMarke.svelte';
+  import ResubscribeDialog from '../ResubscribeDialog.svelte';
   import TagAssignDialog from '../TagAssignDialog.svelte';
   import DeleteContacts, { deletionMessage, deletionNotice, type ContactDeletion } from '../DeleteContacts.svelte';
 
@@ -59,9 +60,10 @@
   let merged = $state<{ at: string; from: string; proofs: Proof[] }[]>([]);
   let tagFehler = $state<string | null>(null);
   let assigning = $state(false);
+  let resubscribing = $state(false);
   let mistake = $state(false);
   // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
-  const undoable = $derived(!!newsletterTag && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
+  const undoable = $derived(!!newsletterTag && k?.status !== 'unsubscribed' && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
   let fehler = $state<string | null>(null);
@@ -217,6 +219,9 @@
         {#if app.darf('kontakte.abmelden')}
           <Button variant="outline" onclick={() => (frage = true)}>Empfänger abmelden</Button>
         {/if}
+      {/if}
+      {#if k.status === 'unsubscribed' && app.darf('kontakte.aendern')}
+        <Button variant="outline" onclick={() => (resubscribing = true)}>Wieder anmelden</Button>
       {/if}
       {#if app.darf('kontakte.loeschen')}
         <DeleteContacts ids={[k.id]} count={1} emails={[k.email]} ondone={removed} />
@@ -413,6 +418,7 @@
 </Dialog.Root>
 
 {#if k && darfTags}
+  <ResubscribeDialog bind:open={resubscribing} contacts={[Number(id)]} count={1} email={k.email} done={(o, confirmation) => { ok = confirmation === 'email' ? (o.queued ? `Die Bestätigungs-Mail ist unterwegs. Angemeldet ist ${k!.email} erst nach dem Klick auf den Link.` : `Es ging keine Mail raus. ${o.skipped_text}`) : o.assigned ? `${k!.email} ist wieder angemeldet, ohne Mail. Das steht im Protokoll.` : `Nichts geändert. ${o.skipped_text}`; void laden(); }} />
   <TagAssignDialog bind:open={assigning} contacts={[Number(id)]} count={1} email={k.email} done={(o, confirmation) => { ok = confirmation === 'email' ? (o.queued ? `Die Bestätigungs-Mail für „${o.name}“ ist unterwegs.` : `Es ging keine Mail raus. ${o.skipped_text}`) : o.assigned ? `„${o.name}“ ist zugeordnet, ohne Mail.` : `Nichts geändert. ${o.skipped_text}`; void laden(); }} />
   <Dialog.Root bind:open={mistake}>
     <Dialog.Content class="sm:max-w-md">
