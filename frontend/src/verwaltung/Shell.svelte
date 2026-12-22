@@ -4,7 +4,7 @@
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
@@ -218,24 +218,26 @@
     {/if}
 
     <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
-      {#each ['Newsletter', 'Verwaltung'] as gruppe (gruppe)}
-        {@const liste = eintraege.filter((b) => b.gruppe === gruppe)}
-        {#if liste.length}
-          {#if collapsed}
-            <div class="mx-1 my-2 border-t"><span class="sr-only">{gruppe}</span></div>
-          {:else}
-            <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{gruppe}</div>
-          {/if}
-          {#each liste as b (b.id)}
-            {@const hier = aktiv?.id === b.id}
-            {#snippet entry(props: Record<string, unknown>)}
-              <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
-                <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span class={label}>{b.titel}</span>
-              </a>
-            {/snippet}
-            {@render tip(b.titel, entry)}
-          {/each}
+      {#each MENU_GROUPS as group (group)}
+        {@const list = eintraege.filter((b) => b.group === group)}
+        {#if list.length}
+          <div role={group ? 'group' : undefined} aria-label={group || undefined}>
+            {#if group && collapsed}
+              <div class="mx-1 my-2 border-t"></div>
+            {:else if group}
+              <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground" aria-hidden="true">{group}</div>
+            {/if}
+            {#each list as b (b.id)}
+              {@const hier = aktiv?.id === b.id}
+              {#snippet entry(props: Record<string, unknown>)}
+                <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
+                  <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class={label}>{b.titel}</span>
+                </a>
+              {/snippet}
+              {@render tip(b.titel, entry)}
+            {/each}
+          </div>
         {/if}
       {/each}
     </nav>

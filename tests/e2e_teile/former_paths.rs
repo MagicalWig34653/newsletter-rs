@@ -95,3 +95,31 @@ async fn a_session_from_before_moves_to_the_english_path() {
     let cookies: Vec<_> = r.headers().get_all("set-cookie").iter().collect();
     assert_eq!(cookies.len(), 1, "{cookies:?}");
 }
+
+/// `/admin` opened directly: the browser does not send the old cookie there, so the page asks the former path.
+#[tokio::test]
+async fn a_page_under_the_english_path_can_fetch_a_session_from_before() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let r = app
+        .http
+        .get(format!("{}/verwaltung/move-session", app.base))
+        .header("cookie", format!("nl_verwaltung={}", chef.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 204);
+    let cookies: Vec<&str> = r
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert!(
+        cookies
+            .iter()
+            .any(|c| c.starts_with(&format!("nl_verwaltung={};", chef.token))
+                && c.contains("Path=/admin;")),
+        "{cookies:?}"
+    );
+}

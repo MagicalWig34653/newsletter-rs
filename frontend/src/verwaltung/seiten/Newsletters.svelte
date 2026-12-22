@@ -115,7 +115,7 @@
     await Promise.all([laden(), sitzungLaden()]);
     const saved = (newsletters ?? []).find((k) => k.id === (before?.id ?? r.daten.id));
     if (!before) {
-      meldung = `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
+      meldung = `${neu} ist angelegt und versendet mit dem Standard-Absender. Einen anderen wählen Sie unter „Absender“.`;
     } else if (saved && saved.kennung !== before.kennung) {
       meldung = changedText(saved);
     } else {

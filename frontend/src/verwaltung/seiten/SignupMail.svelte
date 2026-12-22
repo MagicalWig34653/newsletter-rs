@@ -267,7 +267,7 @@
   <LoadError text={loadError} erneut={load} />
 {:else if !mail}
   <PageHeader title="Mails an Leser" description="" />
-  <Loading form="formular" text="Wird geladen …" />
+  <div class="page-wide"><Loading form="formular" text="Wird geladen …" /></div>
 {:else}
   <PageHeader title={isPage ? `Seite „${mail.label}“` : mail.label} description={mail.name !== 'Newsletter' ? `„${mail.name}“: ${intro}` : intro} />
 
@@ -308,7 +308,7 @@
     {#if isPage}
       <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} {width} />
     {:else}
-      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} {textManual} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
@@ -367,7 +367,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
@@ -438,7 +438,7 @@
     {#if isPage}
       <PagePreview pfad="signup-mails/{mailKey}/preview" title={c.subject} blocks={(c.blocks ?? null) as Block[] | null} {width} />
     {:else}
-      <Preview pfad="signup-mails/{mailKey}/preview" betreff={c.subject} text={c.text} html={c.html ?? ''} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="" bare />
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={c.subject} text={c.text} html={c.html ?? ''} blocks={(c.blocks ?? null) as Block[] | null} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="" bare />
     {/if}
   {/snippet}
   <VersionHistory

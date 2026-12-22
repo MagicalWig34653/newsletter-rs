@@ -7,6 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod places;
+pub use places::{change_places, place_counts};
+
 /// Most blocks one mail may have.
 pub const MAX_BLOCKS: usize = 200;
 /// Longest text of one block, in characters.
@@ -349,6 +352,17 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
     )
 }
 
+/// The blocks with every image loading over its link: what a page of the administration can show.
+pub fn linked(blocks: &[Block]) -> Vec<Block> {
+    let mut out = blocks.to_vec();
+    for b in &mut out {
+        if let Block::Image { embed, .. } | Block::Columns { embed, .. } = b {
+            *embed = false;
+        }
+    }
+    out
+}
+
 /// The HTML of one block, as it stands in the mail.
 pub fn render_part(b: &Block, ctx: &Context) -> String {
     block_html(b, ctx)
@@ -528,8 +542,14 @@ fn tight(s: &str) -> bool {
 
 /// Splits a line into plain text, `**bold**`, `*italic*` and `[label](url)`. Markers without an end stay text.
 fn pieces(line: &str) -> Vec<Piece> {
+    pieces_at(line).into_iter().map(|(p, _)| p).collect()
+}
+
+/// Like `pieces`, each with the byte of the line its source starts at.
+fn pieces_at(line: &str) -> Vec<(Piece, usize)> {
     let mut out = Vec::new();
     let mut plain = String::new();
+    let mut plain_at = 0;
     let mut rest = line;
     while let Some(c) = rest.chars().next() {
         let found = if let Some(after) = rest.strip_prefix("**") {
@@ -557,19 +577,22 @@ fn pieces(line: &str) -> Vec<Piece> {
         match found {
             Some((piece, used)) => {
                 if !plain.is_empty() {
-                    out.push(Piece::Plain(std::mem::take(&mut plain)));
+                    out.push((Piece::Plain(std::mem::take(&mut plain)), plain_at));
                 }
-                out.push(piece);
+                out.push((piece, line.len() - rest.len()));
                 rest = &rest[used..];
             }
             None => {
+                if plain.is_empty() {
+                    plain_at = line.len() - rest.len();
+                }
                 plain.push(c);
                 rest = &rest[c.len_utf8()..];
             }
         }
     }
     if !plain.is_empty() {
-        out.push(Piece::Plain(plain));
+        out.push((Piece::Plain(plain), plain_at));
     }
     out
 }

@@ -12,8 +12,8 @@ direkt im Mail-Programm.
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
   Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
-- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
-  direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
+- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
+  eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
 - **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/subscribe` eine Auswahl mit Haken je Newsletter;
   `/subscribe/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
@@ -120,6 +120,13 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
 (`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
 angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+
+Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
+Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
+(`value`: `visible`, `hidden`, `default`) oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
+folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
+eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
+Abschlussmeldung aus, `always` oder `visible` zeigt sie.
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
@@ -150,18 +157,22 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 ### Mailserver und Absender
 
-Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
-Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
-Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
-Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
-ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
-Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
-(`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
-Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
-`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
-Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
+Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
+steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
+und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender zeigt die
+Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
+passt, warnen Test-Mail und Freigabe.
+
+Mailserver und Absender gehören der ganzen Installation: Anlegen, Ändern, Löschen und den Standard wählen darf nur,
+wer alle Newsletter verwaltet. Genau ein Absender ist der Standard; einem Newsletter lässt sich ein anderer zuweisen
+(Recht `mailserver.verwalten`). Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails gehen über Mailserver und
+Absender des Newsletters; ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht
+keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in der Datenbank
+(`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
+Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
+`senders`, `sender_dns`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
 ## Leser-IP hinter Proxys
 
@@ -236,8 +247,8 @@ samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
 auch der Assistent bekommt ihn nicht. Ist eine Adresse falsch, veraltet oder unbekannt, enden Rückmeldung
-und `bericht` mit demselben Hinweis: Adressen lassen sich nicht von Hand eintragen, Leser kommen über die
-Anmeldung auf der Website dazu. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
+und `bericht` mit demselben Hinweis: eine richtige Adresse in der Verwaltung mit „Empfänger hinzufügen“
+eintragen, oder die Person meldet sich selbst über die Website an. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
 dort nicht passt. Die Anleitung des Servers sagt dem Assistenten dasselbe, damit er keinen anderen Weg vorschlägt.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.
@@ -465,7 +476,8 @@ rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme alter `.env`-Werte). Zeilen, die das
-Programm nicht mehr liest, nennt `settings.sh --check`; `settings.sh --unset NAME` entfernt sie.
+Programm nicht mehr liest, nennt `settings.sh --check` als Hinweis; „Alte Zeilen aufräumen“ im Menü (oder `--cleanup`)
+entfernt sie mit Sicherung.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|

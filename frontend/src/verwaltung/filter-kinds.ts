@@ -9,7 +9,7 @@ export const tagBuckets = [
 ];
 export const kindKeys: Record<string, string[]> = {
   Tags: tagBuckets.map((b) => b[0]),
-  Gruppe: ['groups'],
+  Adressgruppe: ['groups'],
   Herkunft: ['sources'],
   Status: ['statuses'],
   Zeitraum: ['signed_up_from', 'signed_up_to'],
@@ -55,7 +55,7 @@ export function kindSentence(kind: string, values: Values, tags: Named[], groups
     if (none.length) required += (required ? ', ' : '') + 'ohne ' + none.join(' und ');
     return 'Tags: ' + required;
   }
-  if (kind === 'Gruppe') return 'Gruppe: ' + ids(values.groups).map((id) => name(groups, id, 'gelöschte Gruppe')).join(' oder ');
+  if (kind === 'Adressgruppe') return 'Adressgruppe: ' + ids(values.groups).map((id) => name(groups, id, 'gelöschte Adressgruppe')).join(' oder ');
   if (kind === 'Herkunft') return 'Herkunft: ' + ids(values.sources).map((id) => options.sources.find((o) => o[0] === id)?.[1] ?? id).join(' oder ');
   if (kind === 'Status') return 'Status: ' + ids(values.statuses).map((id) => label('statuses', id)).join(' oder ');
   if (kind === 'Zeitraum') {

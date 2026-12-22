@@ -207,11 +207,12 @@
   {@render back()}
   <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">
-      <h1 class="break-all">{k.email}</h1>
+      <!-- A long address breaks before the @, not in the middle of the domain. -->
+      <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch neues Vormerken. -->
+      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch eine neue Eintragung. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
           <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; blockedAddress = null; }}>Adresse ändern</Button>
@@ -284,9 +285,9 @@
       {/if}
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="vormerkungen">
-      <h2 id="vormerkungen" class="text-base">Vormerkungen</h2>
+      <h2 id="vormerkungen" class="text-base">Eintragungen zu Tags</h2>
       {#if vormerkungen.length === 0}
-        <p class="m-0 text-sm text-muted-foreground">Keine Vormerkungen über die Website.</p>
+        <p class="m-0 text-sm text-muted-foreground">Keine Eintragungen über die Website.</p>
       {:else}
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
@@ -324,7 +325,7 @@
     <section class="rounded-xl border p-5" aria-labelledby="nachweis">
       <h2 id="nachweis" class="text-base">Einwilligung</h2>
       {#if k.status === 'ohne'}
-        <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Vormerkungen“.</p>
+        <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Eintragungen zu Tags“.</p>
       {:else}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
@@ -374,7 +375,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Empfänger abmelden?</Dialog.Title>
-      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. Wieder anmelden kann sich die Person nur selbst. Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
+      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. {app.darf('kontakte.aendern') ? 'Über „Wieder anmelden“ geht das später auch von hier aus.' : 'Wieder anmelden kann sich die Person selbst über das Anmeldeformular.'} Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>

@@ -3,6 +3,7 @@
 //! into `abos`). A tag without confirmation gets an entry marked `ohne_bestaetigung`, so sends, unsubscribe link
 //! and proof work exactly as for an entry the person made. Nothing here lifts an unsubscribe.
 
+use crate::german_time::german_time;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
 use crate::tags::Tag;
@@ -428,7 +429,10 @@ impl Store {
                 &format!(
                     "{how}: Newsletter „{name}“{}, {}",
                     left.unsubscribed_at
-                        .map(|d| format!(" (abgemeldet seit {})", d.format("%d.%m.%Y")))
+                        .map(|d| format!(
+                            " (abgemeldet seit {})",
+                            german_time(d.and_utc()).format("%d.%m.%Y")
+                        ))
                         .unwrap_or_default(),
                     person.email
                 ),

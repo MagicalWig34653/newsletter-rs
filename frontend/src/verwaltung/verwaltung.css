@@ -432,8 +432,9 @@
   }
 }
 
-/* Pages with the mail editor use the whole width (card 8F14B715). */
-.app-main:has(.mail-editor) {
+/* Pages with the mail editor use the whole width (card 8F14B715). A page that will show it carries `page-wide`
+   already on its loading placeholder, so the width does not change when the content arrives (card 2B88EEE3). */
+.app-main:has(.mail-editor, .page-wide) {
   max-width: none;
 }
 /* Room below the last line for the save button that floats on a phone. */
@@ -526,7 +527,8 @@
   }
 }
 
-/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. */
+/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. The old page is
+   not drawn at all (card 2B88EEE3): cross-fading it lays two pages over each other and scales it to the new width. */
 html[data-slide] .app-main {
   view-transition-name: page;
 }
@@ -534,21 +536,18 @@ html[data-slide] .app-main {
   animation: none;
 }
 ::view-transition-group(root),
-::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
 }
 ::view-transition {
   pointer-events: none;
 }
+::view-transition-old(root),
 ::view-transition-old(page) {
-  animation: 120ms ease-in both page-out-forward;
+  display: none;
 }
 ::view-transition-new(page) {
   animation: 200ms ease-out both page-in-forward;
-}
-html[data-slide='back']::view-transition-old(page) {
-  animation-name: page-out-back;
 }
 html[data-slide='back']::view-transition-new(page) {
   animation-name: page-in-back;
@@ -558,12 +557,6 @@ html[data-slide='back']::view-transition-new(page) {
 }
 @keyframes page-in-back {
   from { opacity: 0; transform: translateX(-28px); }
-}
-@keyframes page-out-forward {
-  to { opacity: 0; transform: translateX(-28px); }
-}
-@keyframes page-out-back {
-  to { opacity: 0; transform: translateX(28px); }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -655,5 +648,24 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
   }
   .page-scroll:has(.mail-editor:not(.editor-fullscreen)) {
     scroll-padding-top: 4.5rem;
+  }
+}
+
+/* Touch devices: controls are at least 44 px high and wide (Apple HIG). The draft editor and the side menu
+   are reworked in their own cards and stay as they are. */
+@media (pointer: coarse) {
+  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .h-auto, .underline), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  /* Text links written as buttons keep their line height (the warning line must not grow while loading); only the
+     touch area is larger. */
+  .app-main button.underline {
+    position: relative;
+  }
+  .app-main button.underline::after {
+    content: '';
+    position: absolute;
+    inset: -0.75rem -0.5rem;
   }
 }

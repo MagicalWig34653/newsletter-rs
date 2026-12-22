@@ -15,6 +15,7 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
@@ -55,13 +56,14 @@ einen neuen Code. \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
 Gibt es mehrere Newsletter, gib bei jedem Werkzeug newsletter an (die Namen zeigt newsletters); frag die Person, \
-für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die ihre \
-Gruppe Rechte hat. \
+für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die sie \
+eine Rolle hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Du selbst kannst keine einzelnen Adressen eintragen oder ändern: Leser \
 kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
-import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
+import_mailchimp). Die Person selbst kann eine neue Adresse in der Verwaltung unter „Empfänger“ mit \
+„Empfänger hinzufügen“ eintragen (mit Bestätigungs-Mail). Schlag \
 keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
@@ -190,6 +192,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
+        | "senders"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -197,7 +200,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_read"
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
-        "entwurf_speichern"
+        // Calls a paid outside API and uses up the daily limit: only with the right to send.
+        "ai_assist"
+        | "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
@@ -240,6 +245,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_delete"
         | "newsletter_settings_save"
         | "signup_protection_save"
+        | "status_line_save"
         | "role_save"
         | "role_delete"
         | "draft_copy"
@@ -252,11 +258,14 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_create_from_template"
         | "contact_delete"
         | "contact_resubscribe"
-        | "mail_server_default"
         | "mail_server_test"
-        | "mail_server_assign"
         | "mail_server_save"
         | "mail_server_delete"
+        | "sender_dns"
+        | "sender_assign"
+        | "sender_save"
+        | "sender_default"
+        | "sender_delete"
         | "signup_mail_save"
         | "signup_mail_test"
         | "signup_mail_publish"
@@ -295,10 +304,13 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_save"
         | "template_rename"
         | "template_delete"
-        | "draft_create_from_template" => Some("versand.bearbeiten"),
+        | "draft_create_from_template"
+        | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
+        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
+            Some("kunde.verwalten")
+        }
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
@@ -312,9 +324,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
-            Some("mailserver.verwalten")
-        }
+        "mail_servers" | "mail_server_check" | "mail_server_test" | "senders" | "sender_dns"
+        | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -343,6 +354,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod ai_assist;
 mod assign;
 mod audit;
 mod contacts;
@@ -354,6 +366,7 @@ mod media;
 mod newsletter_groups;
 mod overview;
 mod people;
+mod senders;
 mod signup_mails;
 mod signup_protection;
 mod tags;
@@ -705,8 +718,10 @@ impl Server {
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
+            "sender_save" => return self.sender_save(args, user).await,
+            "sender_default" => return self.sender_default(args, user).await,
+            "sender_delete" => return self.sender_delete(args, user).await,
             _ => {}
         }
         if scope(name).is_none() {
@@ -762,6 +777,7 @@ impl Server {
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
+            "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
             "role_save" => s.role_save(args, user).await,
             "role_delete" => s.role_delete(args, user).await,
@@ -769,6 +785,7 @@ impl Server {
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "ai_assist" => s.ai_assist(args, user).await,
             "template_save" => s.template_save(args, &u, user).await,
             "template_list" => s.template_list(&u).await,
             "template_rename" => s.template_rename(args, &u, user).await,
@@ -814,7 +831,9 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_assign" => s.mail_server_assign(args, user).await,
+            "senders" => s.senders().await,
+            "sender_dns" => s.sender_dns(args, user).await,
+            "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
@@ -1242,14 +1261,19 @@ impl Server {
             .as_ref()
             .map(|r| format!("\n\n{}", r.summary()))
             .unwrap_or_default();
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w} Versenden geht trotzdem; sag es der Person."))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
                  Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
-                 alle ausdrücklich verlangt und dir den Code nennt.{hints}",
+                 alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment, "sender_warning": warning}),
         ))
     }
 
@@ -1281,7 +1305,7 @@ impl Server {
             .map(|v| {
                 let when = v
                     .edited_at
-                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .map(zeit_de)
                     .unwrap_or_else(|| "ohne Zeit".into());
                 let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
                 format!(
@@ -1294,11 +1318,23 @@ impl Server {
             format!("Entwurf {id} hat noch keine früheren Fassungen.")
         } else {
             format!(
-                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, deutsche Zeit):\n{}",
                 lines.join("\n")
             )
         };
-        Ok((text, json!({"id": id, "versions": v})))
+        // The assistant may read the data instead of the text: a time without an offset would pass for German time.
+        let mut data = json!({"id": id, "versions": v});
+        for (row, v) in data["versions"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .zip(&v)
+        {
+            if let Some(at) = v.edited_at {
+                row["edited_at"] = json!(german_time(at.and_utc()).to_rfc3339());
+            }
+        }
+        Ok((text, data))
     }
 
     async fn draft_version_restore(
@@ -1388,13 +1424,18 @@ impl Server {
                 self.rueckmeldung.join(", ")
             )
         };
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w}"))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
                  Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. {danach}"
+                 Rest. {danach}{sender}"
             ),
-            json!({"id": id, "empfaenger": n}),
+            json!({"id": id, "empfaenger": n, "sender_warning": warning}),
         ))
     }
 
@@ -1615,8 +1656,7 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
-    utc.and_utc()
-        .with_timezone(&chrono_tz::Europe::Berlin)
+    german_time(utc.and_utc())
         .format("%d.%m.%Y %H:%M Uhr")
         .to_string()
 }
@@ -1932,8 +1972,10 @@ fn werkzeuge() -> Value {
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
+        l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(senders::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
             "name": "newsletter_link_check",

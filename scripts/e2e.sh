@@ -42,7 +42,7 @@ fi
 # E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses. E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
-NUR="${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}"
+NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}"
 if [[ -z "$NUR" ]]; then
 echo "Rust-E2E-Tests …"
 cargo build --features e2e
@@ -92,7 +92,8 @@ protection_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PROTECTION:-browser_protection}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/protection.log"
   PROTECTION_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE ADMIN_LINK=$PROTECTION_ADMIN node "$ROOT/e2e/signup-protection.mjs" ||
+  BASE=$BASE ADMIN_LINK=$PROTECTION_ADMIN NEWSLETTER_BIN="$ROOT/target/debug/newsletter" \
+    MCP_DATABASE_URL="$APP_DB_URL" MCP_KEY="$TEST_SCHLUESSEL" node "$ROOT/e2e/signup-protection.mjs" ||
     { tail -40 "$TMP/protection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_PROTECTION:-}" ]]; then protection_browser; echo "E2E (signup protection only) green."; exit 0; fi
@@ -178,6 +179,16 @@ contact_delete_browser() {
     { tail -40 "$TMP/contact-delete.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_CONTACT_DELETE:-}" ]]; then contact_delete_browser; echo "E2E (deleting recipients only) green."; exit 0; fi
+page_loading_browser() {
+  echo "Browser E2E: no page stays in its loading state …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PAGE_LOADING:-browser_page_loading}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/page-loading.log"
+  PAGE_LOADING_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE ADMIN_LINK=$PAGE_LOADING_ADMIN node "$ROOT/e2e/page-loading.mjs" ||
+    { tail -40 "$TMP/page-loading.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_PAGE_LOADING:-}" ]]; then page_loading_browser; echo "E2E (page loading only) green."; exit 0; fi
 access_browser() {
   echo "Browser E2E: access by role …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -214,6 +225,23 @@ mail_editor_browser() {
     { tail -40 "$TMP/mail-editor.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_MAIL_EDITOR:-}" ]]; then mail_editor_browser; echo "E2E (mail editor only) green."; exit 0; fi
+ai_assist_browser() {
+  echo "Browser E2E: AI help in the mail editor …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  # A fake of the Claude API on its own port; the program talks to it (E2E build only), never to the real one.
+  node "$ROOT/e2e/claude-mock.mjs" "$TMP/claude-port" &
+  CLAUDE_PID=$!
+  for _ in $(seq 1 100); do [[ -s "$TMP/claude-port" ]] && break; sleep 0.1; done
+  CLAUDE_MOCK=http://127.0.0.1:$(cat "$TMP/claude-port")
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_AI_ASSIST:-browser_ai_assist}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/ai-assist.log" NEWSLETTER_CLAUDE_API_URL="$CLAUDE_MOCK" NEWSLETTER_CLAUDE_TIMEOUT_MS=4000
+  AI_ASSIST_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
+  BASE=$BASE VERWALTER_LINK=$AI_ASSIST_LINK CLAUDE_MOCK=$CLAUDE_MOCK \
+    DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_AI_ASSIST:-browser_ai_assist} node "$ROOT/e2e/ai-assist.mjs" ||
+    { kill "$CLAUDE_PID" 2>/dev/null || true; tail -40 "$TMP/ai-assist.log"; exit 1; }
+  kill "$CLAUDE_PID" 2>/dev/null || true
+}
+if [[ -n "${E2E_ONLY_AI_ASSIST:-}" ]]; then ai_assist_browser; echo "E2E (AI help only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -451,6 +479,7 @@ overview_browser
 contact_delete_browser
 resubscribe_browser
 access_browser
+page_loading_browser
 mail_editor_browser
 convert_blocks_browser
 echo "E2E grün."

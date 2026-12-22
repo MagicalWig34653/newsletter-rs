@@ -11,10 +11,9 @@
   import Assign from '../Assign.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
-  import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
 
-  type Tag = { id: number; kennung: string; name: string; bestaetigungsmail: boolean; anzahl: number };
+  type Tag = { id: number; kennung: string; name: string; anzahl: number };
 
   // Der neutrale Vorschlag des Programms, wenn die Felder leer bleiben.
 
@@ -37,18 +36,14 @@
   let schritt = $state<'neu' | 'bearbeiten' | 'loeschen'>('neu');
   let gewaehlt = $state<Tag | null>(null);
   let name = $state('');
-  let mailAn = $state(true);
   let nameFehler = $state<string | null>(null);
   let dialogFehler = $state<string | null>(null);
   let laeuft = $state(false);
-  let kopiert = $state(false);
   function oeffnen(t: Tag | null) {
     gewaehlt = t;
     schritt = t ? 'bearbeiten' : 'neu';
     name = t?.name ?? '';
-    mailAn = t?.bestaetigungsmail ?? true;
     nameFehler = dialogFehler = null;
-    kopiert = false;
     offen = true;
   }
 
@@ -68,21 +63,12 @@
   function speichern(e: SubmitEvent) {
     e.preventDefault();
     if (schritt === 'neu') void senden('tags', { name: name.trim() });
-    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim(), bestaetigungsmail: mailAn });
+    else void senden(`tags/${gewaehlt!.id}`, { name: name.trim() });
   }
 
-  async function kopieren() {
-    try {
-      await navigator.clipboard.writeText(gewaehlt!.kennung);
-      kopiert = true;
-    } catch {
-      // Ohne Zwischenablage: markieren, dann kopiert die Person selbst.
-      (document.getElementById('tag-website') as HTMLInputElement | null)?.select();
-    }
-  }
 </script>
 
-<Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf vorgemerkt hat.">
+<Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
     <!-- Ohne Tags steht der Knopf unten bei der Erklärung. -->
     {#if darf && tags?.length}
@@ -128,7 +114,7 @@
           <tbody>
             {#each tags as t (t.id)}
               <tr class="list-row border-t">
-                <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
+                <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
                   <td class="px-4 py-2">
@@ -148,7 +134,6 @@
           <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">
               <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
-              {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}
               {@render people(t, 'inline-block py-1.5 text-sm')}
             </div>
             {#if darf}
@@ -185,20 +170,6 @@
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>
-        {#if schritt === 'bearbeiten' && gewaehlt}
-          <Feld id="tag-website" titel="Für die Website" hinweis="Damit trägt Ihre Website Personen ein. Bleibt beim Umbenennen gleich.">
-            <div class="flex gap-2">
-              <Input id="tag-website" class="h-10 min-w-0 flex-1" readonly value={gewaehlt.kennung} aria-describedby="tag-website-hinweis" />
-              <Button type="button" variant="outline" class="h-10" onclick={kopieren}>{kopiert ? 'Kopiert' : 'Kopieren'}</Button>
-            </div>
-          </Feld>
-          <MailSchalter
-            id="tag-mail"
-            bind:an={mailAn}
-            wenn_an="Wer sich über die Website einträgt, bestätigt die Anmeldung zum Newsletter in einer kurzen Mail mit festem Text; der Tag gilt danach. Der Tag hat keine eigene Bestätigung. Wer schon Abonnent ist, bekommt ihn sofort."
-            wenn_aus="Wer sich über die Website einträgt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail."
-          />
-        {/if}
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
         <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>
           {#if schritt === 'bearbeiten'}

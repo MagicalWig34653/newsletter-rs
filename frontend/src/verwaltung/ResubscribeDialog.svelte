@@ -5,6 +5,7 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, zahl } from './api.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
   import type { Confirmation, Outcome } from './TagAssignDialog.svelte';
@@ -43,16 +44,20 @@
   });
 
   let latest = 0;
+  let checkFailed = $state<string | null>(null);
+  let again = $state(0);
   $effect(() => {
     if (!open) return;
+    void again;
     const payload = body;
     const mine = ++latest;
     preview = null;
     error = null;
+    checkFailed = null;
     void anfrage<Outcome>('POST', 'resubscribe/preview', payload).then((r) => {
       if (mine !== latest) return;
       if (r.status === 200) preview = r.daten;
-      else error = r.fehler;
+      else checkFailed = r.fehler;
     });
   });
 
@@ -105,6 +110,8 @@
       <div aria-live="polite">
         {#if error}
           <Meldung>{error}</Meldung>
+        {:else if checkFailed}
+          <Ladefehler message={checkFailed} retry={() => again++} />
         {:else if !preview}
           <Laden form="liste" rows={1} text="Wird geprüft …" />
         {:else if preview.eligible === 0}

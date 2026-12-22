@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: signup-address-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
+.PHONY: signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -101,6 +101,11 @@ template-images: frontend
 access-images: frontend
 	E2E_ONLY_ACCESS=1 ACCESS_IMAGES=$(CURDIR)/target/access-images scripts/e2e.sh
 
+# No page stays in its loading state: message with „Erneut versuchen“ (390 px and desktop, light and dark) to
+# target/page-loading-images/ (not committed: attach to the card), also a browser test.
+page-loading-images: frontend
+	E2E_ONLY_PAGE_LOADING=1 PAGE_LOADING_IMAGES=$(CURDIR)/target/page-loading-images scripts/e2e.sh
+
 # Resubscribing unsubscribed addresses: list, dialog with and without a mail, one recipient, nobody to resubscribe,
 # without the right (390 px and desktop, light and dark) to target/resubscribe-images/ (not committed: attach to the
 # card), also a browser test.
@@ -111,6 +116,13 @@ resubscribe-images: frontend
 # light and dark) to target/contact-delete-images/ (not committed: attach to the card), also a browser test.
 contact-delete-images: frontend
 	E2E_ONLY_CONTACT_DELETE=1 CONTACT_DELETE_IMAGES=$(CURDIR)/target/contact-delete-images scripts/e2e.sh
+
+# AI help in the mail editor: locked without a key, set up, proposals with before and after, errors, daily limit,
+# a fake Claude instead of the real API (docs/bilder/ai-assist/, WebP; needs cwebp), also a browser test.
+ai-assist-images: frontend
+	E2E_ONLY_AI_ASSIST=1 AI_ASSIST_IMAGES=$(CURDIR)/target/ai-assist-images scripts/e2e.sh
+	mkdir -p docs/bilder/ai-assist
+	for f in target/ai-assist-images/*.png; do cwebp -quiet -q 88 "$$f" -o "docs/bilder/ai-assist/$$(basename "$$f" .png).webp"; done
 
 # Mail editor (blocks, image from „Medien“, HTML): all states, 390 px and desktop, light and dark
 # (docs/bilder/mail-editor/, WebP: several pictures are over 200 KB as PNG; needs cwebp), also a browser test.

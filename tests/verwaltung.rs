@@ -454,8 +454,12 @@ const SUPERADMIN: &[(&str, &str)] = &[
     // Mail servers belong to the installation (card 9BF35111).
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
-    ("POST", "/admin/api/mail-servers/{id}/default"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    // Senders and their keys belong to the installation as well (card CE415332).
+    ("POST", "/admin/api/senders"),
+    ("POST", "/admin/api/senders/{id}"),
+    ("POST", "/admin/api/senders/{id}/delete"),
+    ("POST", "/admin/api/senders/{id}/default"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -508,6 +512,12 @@ async fn jede_route_genau_ein_recht() {
             &newsletter::schluessel::test_schluessel(),
             e.t(),
         )
+        .await
+        .unwrap();
+    // The server's first sender, made together with it from the sender fields.
+    let sender2: u64 = sqlx::query_scalar("SELECT id FROM senders WHERE mail_server_id = ?")
+        .bind(ms2)
+        .fetch_one(e.st.pool())
         .await
         .unwrap();
     let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
@@ -602,6 +612,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
@@ -668,6 +680,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
+        ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
@@ -677,7 +690,10 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/admin/api/mail-servers/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
+        ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -1004,6 +1020,12 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
+    (
+        "/admin/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
     (
         "/admin/api/roles/{id}/delete",
         "role_api_creates_shows_changes_and_deletes",
@@ -2287,8 +2309,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
-        ("POST", "/admin/api/mail-servers/1/default".into()),
-        ("POST", "/admin/api/mail-servers/assignment".into()),
+        ("POST", "/admin/api/senders".into()),
+        ("POST", "/admin/api/senders/1".into()),
+        ("POST", "/admin/api/senders/1/delete".into()),
+        ("POST", "/admin/api/senders/1/default".into()),
+        ("POST", "/admin/api/senders/assignment".into()),
         ("POST", "/admin/api/settings".into()),
         ("POST", "/admin/api/installation".into()),
         ("POST", "/admin/api/customers".into()),
@@ -3712,6 +3737,127 @@ impl Env {
             .await;
         assert_eq!(solved.status, StatusCode::OK, "{}", solved.body);
         solved.json()["token"].as_str().unwrap().to_string()
+    }
+}
+
+/// Card 4E74AE45: whether the status line of the check shows ("Sicherheitsprüfung abgeschlossen.") is kept for the
+/// newsletter and per place it is embedded; the widget asks for it, so no embed code changes.
+#[tokio::test]
+async fn status_line_for_the_newsletter_and_per_embed() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let save = "/admin/api/signup-protection/status-line";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    for name in ["Fußzeile", "Messe"] {
+        let way = newsletter::ways::WayInput {
+            name: name.into(),
+            tag_id: Some(tag),
+            ..Default::default()
+        };
+        e.st.way_create(&way).await.unwrap();
+    }
+    let footer = e.st.way_find("Fußzeile").await.unwrap();
+    let fair = e.st.way_find("Messe").await.unwrap();
+    // What the widget on a customer's website is told, from any origin and never from a cache.
+    let asked = async |public_id: &str| {
+        let r = e
+            .get(
+                None,
+                &format!("/protection/v1/status-line?form={public_id}"),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.headers["access-control-allow-origin"], "*");
+        assert_eq!(r.headers["cache-control"], "no-store");
+        r.json()["visible"].as_bool().unwrap()
+    };
+
+    // Hidden unless somebody says otherwise.
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["value"], "hidden", "{line}");
+    assert_eq!(
+        line["signup_page"],
+        json!({"value": "default", "effective": "hidden"})
+    );
+    assert_eq!(
+        line["forms"][0],
+        json!({"id": footer.id, "name": "Fußzeile", "value": "default", "effective": "hidden"})
+    );
+    assert!(!asked(&footer.public_id).await);
+    assert!(!asked("unknownunknownunknown0").await);
+
+    // For the whole newsletter; one form keeps its own value.
+    let r = e
+        .post(Some(&w), save, json!({"value": "visible"}))
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["value"], "visible");
+    assert!(asked(&footer.public_id).await && asked(&fair.public_id).await);
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": fair.id.to_string(), "value": "hidden"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    assert!(!asked(&fair.public_id).await);
+    // ... and the other way round, back to the newsletter's value with "default".
+    e.post(Some(&w), save, json!({"value": "hidden"}))
+        .await
+        .ok();
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "Fußzeile", "value": "visible"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    let r = e
+        .post(
+            Some(&w),
+            save,
+            json!({"embed": "Fußzeile", "value": "default"}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["forms"][0]["value"], "default");
+    assert!(!asked(&footer.public_id).await);
+
+    // The signup page is told with its own settings.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], false, "{page}");
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "signup_page", "value": "visible"}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], true, "{page}");
+    // Saving the switches of the protection leaves the status line as it is.
+    e.post(Some(&w), path, json!({"enabled": false})).await.ok();
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["signup_page"]["value"], "visible", "{line}");
+
+    for wrong in [
+        json!({"value": "sometimes"}),
+        json!({"value": "default"}),
+        json!({"embed": "Gibt es nicht", "value": "visible"}),
+    ] {
+        let r = e.post(Some(&w), save, wrong).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     }
 }
 

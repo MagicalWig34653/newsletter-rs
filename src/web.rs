@@ -150,17 +150,7 @@ impl App {
     /// Absendername eines Kunden für die Seiten: der seines Standard-Mailservers, ohne ihn der Name des
     /// Kunden (beim ersten Kunden leer, er hat noch keinen eigenen Namen).
     pub(crate) async fn absender_name(&self, mandant: u64) -> String {
-        match self.o.store.mailserver_standard(mandant).await {
-            Ok(Some(m)) => m.absender_name,
-            Ok(None) => match self.o.store.fuer(mandant).kunde().await {
-                Ok(m) if m.kennung.is_some() => m.name,
-                _ => String::new(),
-            },
-            Err(e) => {
-                tracing::error!("Absender lesen: {e}");
-                String::new()
-            }
-        }
+        sender_name(&self.o.store, mandant).await
     }
 
     /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
@@ -312,6 +302,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/ways/{public_id}", post(way_signup))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
+        .route("/protection/v1/status-line", get(protection_status_line))
         .route(
             "/protection/v1/challenge",
             post(protection_challenge).options(protection_preflight),
@@ -341,6 +332,17 @@ pub fn router(o: Options) -> Router {
             crate::legacy_paths::gate,
         ))
         .layer(axum::middleware::map_response(security_headers))
+        // Outermost: everything above may read the database.
+        .layer(axum::middleware::from_fn(run_to_the_end))
+}
+
+/// A request runs to its end even when the browser gives it up (reload, closed tab). Dropped in the middle of an answer
+/// of the database, its connection would never come back to the pool: after ten of them no page loads any more.
+async fn run_to_the_end(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    match tokio::spawn(next.run(req)).await {
+        Ok(res) => res,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 /// Server-to-server API of the customer's website (signed, see [`crate::website`]).
@@ -516,18 +518,19 @@ async fn health() -> Response {
 
 /// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
 async fn ready(State(a): St) -> Response {
-    let pruefung = async {
+    // As its own task: running out of time must not cut it off while it reads (see `run_to_the_end`).
+    let check = tokio::spawn(async move {
         a.o.store.ping().await?;
         a.o.store.schema_aktuell().await
-    };
-    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), pruefung).await;
+    });
+    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), check).await;
     match ok {
-        Ok(Ok(true)) => (
+        Ok(Ok(Ok(true))) => (
             StatusCode::OK,
             Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
         )
             .into_response(),
-        Ok(Ok(false)) => (
+        Ok(Ok(Ok(false))) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"status": "error", "schema": "veraltet"})),
         )
@@ -896,7 +899,13 @@ async fn settings(
     match a.protection().await {
         Ok(module) => {
             if let Some(sitekey) = module.sitekey(m.id, way) {
+                let status_line =
+                    match crate::status_line::on_signup_page(&a.o.store.fuer(m.id)).await {
+                        Ok(visible) => visible,
+                        Err(e) => return failure("Read status line setting", e),
+                    };
                 v["protection"] = json!({
+                    "status_line": status_line,
                     "sitekey": sitekey,
                     "action": crate::signup_guard::ACTION,
                     "script": crate::signup_guard::SCRIPT_PATH,
@@ -1204,9 +1213,10 @@ async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         format!(
-            "{}\n{} = window.turnstile;\n",
+            "{}\n{} = window.turnstile;\n{}",
             verification::WIDGET,
-            crate::signup_guard::SCRIPT_GLOBAL
+            crate::signup_guard::SCRIPT_GLOBAL,
+            include_str!("status_line.js")
         )
     });
     let mut r = (
@@ -1245,6 +1255,25 @@ fn protection_answer(
         );
     }
     r
+}
+
+/// Whether the widget of the form shows its status line; any website may ask (card 4E74AE45).
+async fn protection_status_line(
+    State(a): St,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let form = q.get("form").map_or("", String::as_str);
+    match crate::status_line::on_form(&a.o.store, form).await {
+        Ok(visible) => (
+            [
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            Json(json!({"visible": visible})),
+        )
+            .into_response(),
+        Err(e) => failure("Read status line setting", e),
+    }
 }
 
 async fn protection_preflight() -> Response {
@@ -1921,7 +1950,7 @@ async fn store_interest(
         }
         crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
     }
-    Ok(!tag.bestaetigungsmail)
+    Ok(!tag.confirmation_mail)
 }
 
 #[derive(Deserialize, Default)]
@@ -2187,7 +2216,7 @@ async fn submit_way(
         Ok(tag) => tag,
         Err(error) => return failure("Read opt-in form tag", error),
     };
-    tag.bestaetigungsmail = way.confirmation_mail;
+    tag.confirmation_mail = way.confirmation_mail;
     let address = email.clone();
     let wording: String = entry.consent_text.trim().chars().take(1000).collect();
     let record = crate::tags::Vormerkung {
@@ -2878,6 +2907,21 @@ async fn one_click(
                 "Das hat leider nicht geklappt",
                 "Bitte versuchen Sie es später noch einmal.",
             )
+        }
+    }
+}
+
+/// The sender name readers see for a newsletter: the one of its default mail server, otherwise its own name.
+pub(crate) async fn sender_name(store: &Store, mandant: u64) -> String {
+    match store.mailserver_standard(mandant).await {
+        Ok(Some(m)) => m.absender_name,
+        Ok(None) => match store.fuer(mandant).kunde().await {
+            Ok(m) if m.kennung.is_some() => m.name,
+            _ => String::new(),
+        },
+        Err(e) => {
+            tracing::error!("Absender lesen: {e}");
+            String::new()
         }
     }
 }
