@@ -24,7 +24,7 @@
   };
   const setupTasks = {
     mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mail-servers', label: 'Mailserver einrichten' },
-    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mail-servers', label: 'Mailserver für Test-Mail öffnen' },
+    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Mailserver des Standard-Absenders und prüfen Sie Ihr Postfach.', path: '/mail-servers', label: 'Mailserver für Test-Mail öffnen' },
     assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/settings', label: 'Adresse für Test-Mails eintragen' },
     report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/settings', label: 'Adresse für Versandberichte eintragen' },
     backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/account', label: 'Zweiten Passkey hinzufügen' },
@@ -170,7 +170,7 @@
           <Meldung art="warnung">
             {w.text}
             {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
-              <a class="ml-1 font-medium underline underline-offset-4" href={href('/mail-servers')}>Zu den Mailservern</a>
+              <a class="ml-1 font-medium underline underline-offset-4" href={href('/senders')}>Zu den Absendern</a>
             {/if}
             {#if w.versand && app.darf('versand.lesen')}
               <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>

@@ -1,4 +1,4 @@
-import { BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
+import { AtSign, BookUser, Building2, FileCode, History, House, Image, LayoutTemplate, MailCheck, PencilLine, Send, Server, ServerCog, Settings, Tag, Upload, UsersRound } from '@lucide/svelte';
 
 export type Bereich = {
   id: string;
@@ -22,8 +22,9 @@ export const BEREICHE: Bereich[] = [
   { id: 'versaende', pfad: '/campaigns', titel: 'Versände', beschreibung: 'Was verschickt wurde: Stand und Berichte', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Send },
   { id: 'media', pfad: '/media', titel: 'Medien', beschreibung: 'Bilder für Mails, jedes mit festem Link', gruppe: 'Newsletter', recht: 'versand.lesen', icon: Image },
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
+  { id: 'senders', pfad: '/senders', titel: 'Absender', beschreibung: 'Name, Adresse und DNS-Einträge der Domain', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: AtSign },
   { id: 'personen', pfad: '/people', titel: 'Personen & Rechte', beschreibung: 'Wer die Verwaltung nutzt und was er darf', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
-  { id: 'mailserver', pfad: '/mail-servers', titel: 'Mailserver', beschreibung: 'Postausgang und Absender', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
+  { id: 'mailserver', pfad: '/mail-servers', titel: 'Mailserver', beschreibung: 'Postausgang: Server, Zugang, Grenzen', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
   { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Namen, Anlegen und Stilllegen', gruppe: 'Verwaltung', recht: 'newsletter.bearbeiten', icon: Building2 },
   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', gruppe: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },

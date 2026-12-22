@@ -138,3 +138,67 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
             .unwrap();
     assert_eq!(visible, 5);
 }
+
+/// State of release v0.23.0 (schema 0071) with data: the sender migration keeps every sender, the default and the
+/// choice per newsletter.
+const BEFORE_SENDERS: &str = "
+INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden');
+INSERT INTO mailserver (id, mandant_id, bezeichnung, host, port, tls, benutzer, passwort, absender_name,
+    absender_adresse, antwort_an, pro_minute, pro_stunde, pro_tag, standard, all_customers) VALUES
+  (11, NULL, 'Praxis', 'smtp.example.test', 587, 'required', 'praxis', 'encrypted-1', 'Beispielpraxis',
+      'praxis@example.test', 'antwort@example.test', 10, 60, 500, 1, 0),
+  (14, NULL, 'Relay', 'relay.example.test', 587, 'required', 'relay', 'encrypted-4', 'Beispiel Versand',
+      'versand@example.test', '', 0, 0, 0, NULL, 0);
+UPDATE mandanten SET default_global_mailserver_id = 14 WHERE id = 3;
+";
+
+#[tokio::test]
+async fn update_from_v0_23_keeps_senders_default_and_choice_per_newsletter() {
+    let url = testdb::fresh_url().await;
+    let pool = MySqlPoolOptions::new()
+        .max_connections(4)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations")
+        .run_to(71, &pool)
+        .await
+        .expect("migrations of v0.23.0");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(BEFORE_SENDERS.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let chosen = "SELECT customer_id, id, sender_name, sender_address, reply_to FROM customer_mailservers \
+                  WHERE is_default ORDER BY customer_id";
+    type Row = (u64, u64, String, String, String);
+    let before: Vec<Row> = sqlx::query_as(chosen).fetch_all(&pool).await.unwrap();
+
+    Store::connect(&url).await.expect("update to the new state");
+
+    let after: Vec<Row> = sqlx::query_as(chosen).fetch_all(&pool).await.unwrap();
+    assert_eq!(after, before);
+    assert_eq!(after.iter().map(|r| r.1).collect::<Vec<_>>(), [11, 11, 14]);
+    let senders: Vec<(String, String, u64, Option<i8>)> = sqlx::query_as(
+        "SELECT name, address, mail_server_id, is_default FROM senders ORDER BY mail_server_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        senders,
+        [
+            (
+                "Beispielpraxis".into(),
+                "praxis@example.test".into(),
+                11,
+                Some(1)
+            ),
+            (
+                "Beispiel Versand".into(),
+                "versand@example.test".into(),
+                14,
+                None
+            ),
+        ]
+    );
+}

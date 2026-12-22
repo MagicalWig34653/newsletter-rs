@@ -81,8 +81,6 @@ if (PHASE === 'gesperrt') {
     await p.locator('#ms-host').fill('10.0.0.25');
     await p.locator('#ms-port').fill('25');
     await p.getByLabel('Verschlüsselung').selectOption('none');
-    await p.locator('#ms-absender-name').fill('Praxis am Beispielweg');
-    await p.locator('#ms-absender-adresse').fill('relay@example.test');
     await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await p.getByRole('dialog').getByRole('alert').filter({ hasText: 'privaten Netz' }).waitFor();
     await p.getByRole('dialog').getByRole('alert').filter({ hasText: '„Server“' }).waitFor();
@@ -150,7 +148,9 @@ for (const [modus, geraet] of alle) {
   await p.context().close();
 }
 
-// 2) Zwei Mailserver: das Praxis-Postfach (Mailpit, Standard) und ein altes Postfach, das nicht antwortet.
+// 2) Zwei Mailserver: das Praxis-Postfach (Mailpit) und ein altes Postfach, das nicht antwortet. Jeder bekommt über die
+// Schnittstelle gleich seinen ersten Absender (der des Praxis-Postfachs ist der Standard); Name und Adresse stehen
+// auf der Seite „Absender“, nicht im Dialog des Mailservers.
 const [host, port] = [SMTP_ADDR.replace(/:\d+$/, ''), Number(SMTP_ADDR.replace(/^.*:/, ''))];
 const eingabe = (e) => ({ tls: 'none', benutzer: '', passwort: null, antwort_an: '', pro_minute: 10, pro_stunde: 60, pro_tag: 500, standard: false, ...e });
 await post('mail-servers', eingabe({ bezeichnung: 'Praxis-Postfach', host, port, absender_name: 'Praxis am Beispielweg', absender_adresse: 'newsletter@example.test', antwort_an: 'empfang@example.test', standard: true }));
@@ -181,16 +181,16 @@ for (const [modus, geraet] of alle) {
   await p.getByRole('button', { name: 'Altes Postfach bearbeiten' }).click();
   await p.getByRole('dialog').waitFor();
   await bild(p, 'bearbeiten', modus, geraet, false);
-  // Untere Hälfte: Passwort gespeichert, Grenzen, Standard-Kästchen und die Knopfleiste.
+  // Untere Hälfte: Passwort gespeichert, Grenzen und die Knopfleiste.
   await p.locator('[data-slot="dialog-content"]').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await p.getByText('Leer lassen, um es zu behalten.').waitFor();
   await bild(p, 'bearbeiten-unten', modus, geraet, false);
   await p.keyboard.press('Escape');
   await p.getByRole('dialog').waitFor({ state: 'detached' });
-  await p.getByRole('button', { name: 'Test-Mail über Praxis-Postfach an mich schicken' }).click();
+  await p.getByRole('button', { name: 'Test-Mail an mich (Praxis-Postfach)', exact: true }).click();
   await p.getByText('Die Test-Mail über „Praxis-Postfach“ ist an').waitFor();
   await bild(p, 'test-erfolg', modus, geraet);
-  await p.getByRole('button', { name: 'Test-Mail über Altes Postfach an mich schicken' }).click();
+  await p.getByRole('button', { name: 'Test-Mail an mich (Altes Postfach)', exact: true }).click();
   await p.getByText('Test-Mail über „Altes Postfach“ hat nicht geklappt').waitFor({ timeout: 60_000 });
   await bild(p, 'test-fehler', modus, geraet);
   await p.getByRole('button', { name: 'Altes Postfach löschen' }).click();
@@ -198,11 +198,15 @@ for (const [modus, geraet] of alle) {
   await bild(p, 'loeschen-rueckfrage', modus, geraet, false);
   await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
   await p.getByRole('dialog').waitFor({ state: 'detached' });
-  await p.getByRole('button', { name: 'Altes Postfach zum Standard machen' }).click();
-  await p.getByText('„Altes Postfach“ ist jetzt der Standard.').waitFor();
+  // Der Standard wechselt beim Absender, nicht mehr beim Mailserver (Seite „Absender“).
+  await geh(p, '/senders', 'Absender');
+  await p.getByRole('button', { name: 'Förderverein Beispielweg zum Standard machen' }).click();
+  await p.getByText('„Förderverein Beispielweg“ ist jetzt der Standard.').waitFor();
   await bild(p, 'standard-gewechselt', modus, geraet);
-  await p.getByRole('button', { name: 'Praxis-Postfach zum Standard machen' }).click();
-  await p.getByText('„Praxis-Postfach“ ist jetzt der Standard.').waitFor();
+  await p.getByRole('button', { name: 'Praxis am Beispielweg zum Standard machen' }).click();
+  await p.getByText('„Praxis am Beispielweg“ ist jetzt der Standard.').waitFor();
+  await geh(p, '/mailserver', 'Mailserver');
+  await p.getByText('Praxis-Postfach').first().waitFor();
 
   // Ziel geändert (hier: anderer Benutzer): das gespeicherte Passwort gilt nur für das alte Ziel. Die Maske sagt
   // „bitte neu eingeben“ (nicht „Leer lassen“, kein „gespeichert“ im Feld), Speichern ohne Passwort bleibt aus.

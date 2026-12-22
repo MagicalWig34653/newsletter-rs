@@ -59,6 +59,7 @@
   let choices = $state<TagChoice[]>([]);
   let feldFehler = $state<Record<string, string>>({});
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
+  let senderWarning = $state<string | null>(null);
   let busy = $state(false);
   let code = $state('');
   // Said by the page before ("copied as a new draft").
@@ -289,10 +290,11 @@
       if (dirty() && (await save()) !== 'saved') return void (busy = false);
     } else if (!(await autosave.flush())) return void (busy = false);
     message = null;
-    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `campaigns/${id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean; sender_warning?: string | null }>('POST', `campaigns/${id}/test`);
     busy = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
+      senderWarning = r.daten.sender_warning ?? null;
       const what = resume ? 'zum Fortsetzen' : 'für die Freigabe';
       message = r.daten.doppelt
         ? { art: 'ok', text: `Die Test-Mail ist schon unterwegs. Darin steht der Code ${what}.` }
@@ -500,7 +502,7 @@
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved} {busy} {message} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
+              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>
