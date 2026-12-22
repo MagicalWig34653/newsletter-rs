@@ -584,6 +584,19 @@ fn generic_sender(sender: &str) -> bool {
     s.is_empty() || s.eq_ignore_ascii_case("newsletter")
 }
 
+/// The `tel:` address of a phone number. "+49 (0)30" is written for people; the zero is not dialled after "+49".
+fn dial(phone: &str) -> String {
+    let phone = match phone.trim_start().starts_with('+') {
+        true => phone.replace("(0)", ""),
+        false => phone.to_string(),
+    };
+    let digits: String = phone
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '+')
+        .collect();
+    format!("tel:{digits}")
+}
+
 fn sender_name(sender: &str, contact: &Contact) -> String {
     match &contact.name {
         Some(name) if generic_sender(sender) => name.clone(),
@@ -665,11 +678,7 @@ impl Footer {
             .map(|l| html_escape(l))
             .collect();
         if let Some(p) = &c.phone {
-            let dial: String = p
-                .chars()
-                .filter(|c| c.is_ascii_digit() || *c == '+')
-                .collect();
-            address.push(format!("Telefon: {}", a(&format!("tel:{dial}"), p)));
+            address.push(format!("Telefon: {}", a(&dial(p), p)));
         }
         if let Some(e) = &c.email {
             address.push(format!("E-Mail: {}", a(&format!("mailto:{e}"), e)));
@@ -1723,6 +1732,12 @@ pub fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_link_drops_the_national_zero_after_a_country_code() {
+        assert_eq!(dial("+49 (0)30 1234567"), "tel:+49301234567");
+        assert_eq!(dial("(030) 123-45 67"), "tel:0301234567");
+    }
 
     fn values() -> Values {
         Values {

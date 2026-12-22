@@ -105,7 +105,7 @@
   type Contact = Partial<Record<'name' | 'street' | 'city' | 'phone' | 'email' | 'website', string>>;
   let logo = $state<Logo | null>(null);
   let contact = $state<Contact>({});
-  const dial = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;
+  const dial = (phone: string) => `tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
   // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
   const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
