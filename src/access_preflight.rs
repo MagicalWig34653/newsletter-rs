@@ -121,6 +121,7 @@ mod tests {
     #[test]
     fn one_preregistered_person_reads_as_one() {
         let p = Preflight {
+            converted: false,
             newsletters: vec![NewsletterCheck {
                 name: "Beispielverein".into(),
                 inner_lists: 1,
