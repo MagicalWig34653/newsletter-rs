@@ -609,8 +609,8 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
     assert_eq!(contact["email"], "Praxis@example.test", "{contact}");
 
     for (field, value, named) in [
-        ("contact_email", "praxis", "Kontakt-E-Mail"),
-        ("contact_website", "javascript:alert(1)", "Kontakt-Website"),
+        ("contact_email", "praxis", "E-Mail:"),
+        ("contact_website", "javascript:alert(1)", "Website:"),
         ("contact_phone", "+49\n30", "Telefon"),
         ("contact_phone", "no number", "Telefon"),
         ("contact_street", "a\nb", "Straße"),

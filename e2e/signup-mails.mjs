@@ -181,8 +181,8 @@ async function refused(name, wrong, right, message, shot) {
   await field(name).fill(right);
 }
 await refused('Telefon', 'bitte anrufen', '+49 30 1234567', /Telefon: bitte eine Telefonnummer/, 'contact-phone-error');
-await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /Kontakt-E-Mail: bitte eine gültige/, 'contact-email-error');
-await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /Kontakt-Website: bitte die ganze Adresse/, 'contact-website-error');
+await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /^E-Mail: bitte eine gültige/, 'contact-email-error');
+await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /^Website: bitte die ganze Adresse/, 'contact-website-error');
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
 await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.'), mark: p.getByText('Gespeichert.') });
@@ -435,6 +435,8 @@ await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
 assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/anmelden'), true);
 await shoot(reader, 'reader-expired');
+// Reader pages list the legal links in the same order as the mails.
+assert.deepEqual(await reader.getByRole('link', { name: /^(Impressum|Datenschutz)$/ }).allInnerTexts(), ['Impressum', 'Datenschutz']);
 
 await nav(p, 'Mails an Leser');
 await row('Bestätigungs-Mail').getByText('Eigener Text').waitFor();

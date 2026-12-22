@@ -535,7 +535,7 @@ mod tests {
             .into_iter()
             .map(|(l, _)| l)
             .collect();
-        assert_eq!(names, ["Datenschutz", "Impressum"]);
+        assert_eq!(names, ["Impressum", "Datenschutz"]);
     }
 
     #[test]
