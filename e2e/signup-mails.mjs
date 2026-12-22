@@ -22,7 +22,10 @@ const HINTS = {
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
   list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
-  editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen, Textfassung und Platzhaltern, darunter die Vorschau mit festem Fuß; Prüfen und Übernehmen daneben.',
+  editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
+  'preview-confirm': 'Hier prüfen: Vorschau der Bestätigungs-Mail; gleich wie die Test-Mail: Logo, Ersatz-Link unter dem Knopf, Fuß in der Karte.',
+  'preview-welcome': 'Hier prüfen: Vorschau der Willkommens-Mail; gleich wie die Test-Mail: Logo und Fuß in der Karte.',
+  'test-mail-welcome': 'Hier prüfen: Test-Mail der Willkommens-Mail im Postfach; gleich wie die Vorschau.',
   'field-error': 'Hier prüfen: Fehlt der Bestätigungslink, sperrt die Seite Test-Mail und Übernehmen und sagt am Feld, was hinein muss.',
   draft: 'Hier prüfen: Gespeichert, aber noch nicht übernommen; „Übernehmen“ geht erst nach der Test-Mail.',
   tested: 'Hier prüfen: Nach der Test-Mail lässt sich übernehmen; die Meldung nennt die Adresse.',
@@ -66,10 +69,13 @@ mailJa(browser);
 const { mail, bekannte: knownMessages } = postfach(API);
 const errors = [];
 async function newPage() {
-  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
+  // The mail preview allows pictures over https only; this run serves plain http, so images are shot without that rule.
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, bypassCSP: Boolean(IMAGES) });
   const p = await ctx.newPage();
   // 4xx/500 are produced on purpose in the error cases.
-  p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)/.test(m.text()) && errors.push(m.text()));
+  // The logo of a mail preview is blocked on the plain http of this run (see above); installations run on https.
+  const expected = /status of (4\d\d|500)|Loading the image 'http:\/\/localhost:\d+\/media\//;
+  p.on('console', (m) => m.type() === 'error' && !expected.test(m.text()) && errors.push(m.text()));
   p.on('pageerror', (e) => errors.push(String(e)));
   return p;
 }
@@ -82,10 +88,12 @@ async function nav(p, name) {
 }
 
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
-async function shoot(p, name, { foreign = false, show = null } = {}) {
-  for (const [device, vp] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+async function shoot(p, name, { foreign = false, show = null, prepare = null, height = 0 } = {}) {
+  for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
     // The editor column scrolls by itself: bring what the image is about into view.
+    if (prepare && IMAGES) await prepare();
     if (show) await show.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     // Mailpit's own page is not ours to check for overflow.
     if (!foreign && !(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))) {
@@ -125,8 +133,60 @@ async function shootMail(to, subject, name) {
   const view = await mailbox.newPage();
   await view.goto(`${API}/view/${id}`);
   await view.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
-  await shoot(view, name, { foreign: true });
+  // Mailpit scrolls the mail inside its own window: tall enough, so the footer is in the image.
+  await shoot(view, name, { foreign: true, height: 1500 });
   await mailbox.close();
+}
+
+/** What a reader sees of a mail: its words and how many pictures. */
+const seen = async (body) => ({
+  text: (await body.innerText()).replace(/\s+/g, ' ').trim(),
+  pictures: await body.locator('img').count(),
+});
+
+/** The preview next to the editor is the mail that was sent as test mail. */
+async function previewIsTheMail(subject, image) {
+  const frame = p.getByRole('region', { name: 'Vorschau' }).last().frameLocator('iframe[title="Vorschau der Mail (HTML)"]');
+  const [id] = await knownMessages('chef@example.test', `[Test] ${subject}`);
+  const sent = await (await fetch(`${API}/api/v1/message/${id}`)).json();
+  const mailbox = await newPage();
+  // Embedded pictures (cid:) only resolve in a mail program.
+  await mailbox.setContent(sent.HTML.replaceAll('src="cid:', 'data-src="cid:'));
+  const expected = await seen(mailbox.locator('body'));
+  await mailbox.context().close();
+  assert.equal(expected.pictures, 1, 'the test mail carries the logo');
+  // The preview follows the fields after a short pause.
+  let shown;
+  for (let i = 0; i < 40; i++) {
+    shown = await seen(frame.locator('body')).catch(() => null);
+    if (JSON.stringify(shown) === JSON.stringify(expected)) break;
+    await p.waitForTimeout(250);
+  }
+  assert.deepEqual(shown, expected, 'preview differs from the sent mail');
+  // On a phone the whole width of the mail is in the preview, nothing cut off at the right.
+  await p.setViewportSize(PHONE);
+  const own = p.getByTestId('mail-editor').getByRole('button', { name: 'Vorschau', exact: true });
+  await own.click();
+  await frame.getByText(/Sie erhalten diese E-Mail/).waitFor();
+  const cut = await frame.locator('html').evaluate((h) => h.scrollWidth - h.clientWidth);
+  assert.equal(cut, 0, `preview on a phone cuts off ${cut} px of the mail`);
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
+  await p.setViewportSize(DESKTOP);
+  if (!IMAGES) return;
+  const toggle = (name) => p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
+  // Below 1280 px the preview is behind the editor's own switch; the frame is made tall so the footer is in the image.
+  const prepare = async () => {
+    await p.waitForTimeout(400);
+    if (await toggle('Vorschau').isVisible()) await toggle('Vorschau').click();
+    const iframe = p.locator('iframe[title="Vorschau der Mail (HTML)"]').filter({ visible: true }).last();
+    await iframe.waitFor();
+    await iframe.evaluate((f) => {
+      f.style.height = '1000px';
+      f.scrollIntoView({ block: 'center' });
+    });
+  };
+  await shoot(p, image, { prepare });
+  if (await toggle('Gestalten').isVisible()) await toggle('Gestalten').click();
 }
 
 const p = await newPage();
@@ -259,6 +319,10 @@ assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /autom
 await p.locator('#text-version-hinweis').getByText(/Entsteht automatisch aus der Mail/).waitFor();
 /** The default mail is built from blocks and its text version follows them; one's own text needs the switch. */
 const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schreiben').check();
+// Placeholders stand in the mail as named marks, not as codes.
+const canvas = p.getByTestId('mail-canvas');
+await canvas.locator('.placeholder-mark').filter({ hasText: 'Absender' }).first().waitFor({ timeout: 10000 });
+assert.doesNotMatch(await canvas.innerText(), /\{\{/, 'codes on the canvas');
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
@@ -278,7 +342,8 @@ assert.equal(await textField.getAttribute('aria-invalid'), 'true');
 await shoot(p, 'field-error', { show: fieldError });
 
 // ---------------------------------------------------------------- draft, test mail, publish
-const subject = `Fast geschafft ${run}`;
+// Images show a plain subject; other runs keep it unique.
+const subject = IMAGES ? 'Fast geschafft' : `Fast geschafft ${run}`;
 const text = 'Guten Tag,\n\nein Klick fehlt noch für den Newsletter von {{customer}}:\n{{confirm_link}}\n\nDer Link gilt {{valid_days}}.';
 await subjectField.fill(subject);
 await textField.fill(text);
@@ -295,6 +360,7 @@ const testMail = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(testMail, /Der Link gilt 7 Tage\./);
 assert.match(testMail, /Impressum: https:\/\/praxis\.example\.test\/impressum/);
 await shootMail('chef@example.test', `[Test] ${subject}`, 'test-mail');
+await previewIsTheMail(subject, 'preview-confirm');
 const testLink = link(testMail, '/test-mail');
 const reader = await newPage();
 await reader.goto(testLink);
@@ -514,6 +580,12 @@ await dialog(p).waitFor({ state: 'hidden' });
 // ---------------------------------------------------------------- welcome switch
 await open('Willkommens-Mail');
 await h1(p, 'Willkommens-Mail');
+const welcomeSubject = IMAGES ? 'Schön, dass Sie dabei sind' : `Schön, dass Sie dabei sind ${run}`;
+await subjectField.fill(welcomeSubject);
+await sendTest.click();
+await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+await shootMail('chef@example.test', `[Test] ${welcomeSubject}`, 'test-mail-welcome');
+await previewIsTheMail(welcomeSubject, 'preview-welcome');
 const welcomeSwitch = p.getByRole('switch', { name: 'Willkommens-Mail senden' });
 assert.equal(await welcomeSwitch.getAttribute('aria-checked'), 'true');
 await welcomeSwitch.focus();
