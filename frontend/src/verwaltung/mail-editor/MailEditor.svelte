@@ -8,6 +8,8 @@
     disabled: boolean;
     /** Everything is stored. */
     done: boolean;
+    /** Saved already: pressing keeps this state as an earlier version. */
+    keeps?: boolean;
     /** Saving failed or somebody else changed it: the page explains. */
     problem: boolean;
     onsave: () => void;
@@ -16,7 +18,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
@@ -24,7 +26,7 @@
   import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
-  import { mailPart } from './mail-part';
+  import { markedMailPart } from './mail-part';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -47,6 +49,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    marks = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -74,6 +77,8 @@
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    /** Placeholders the canvas shows by name. */
+    marks?: { code: string; label: string }[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -430,8 +435,8 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
-          {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
+        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(save.disabled || save.done) && !save.answered ? 'mail-save-quiet' : ''} {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+          {#if save.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}
     </div>
@@ -497,7 +502,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:mailPart={parts[i]}></div>
+                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -590,6 +595,15 @@
   .mail-card :global(a) {
     pointer-events: none;
   }
+  .mail-card :global(.placeholder-mark) {
+    display: inline-block;
+    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+    line-height: 1.5;
+  }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
   .mail-card :global(img) {
@@ -620,13 +634,29 @@
   @media (max-width: 639px) {
     .mail-toolbar :global(.mail-save) {
       position: fixed;
+      /* A bar across the bottom instead of a button floating over the content. */
+      left: 0.75rem;
       right: 0.75rem;
       bottom: 0.75rem;
       z-index: 30;
-      box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+      box-shadow: 0 0 0 0.75rem var(--background), 0 -1px 0 0.75rem var(--border);
     }
-    .mail-toolbar :global(.mail-save:disabled) {
+    /* A tap leaves "hover" behind on a phone; the filled button stays solid there too. */
+    .mail-toolbar :global(.mail-save:not(.mail-save-quiet):hover) {
+      background: var(--primary);
+    }
+    /* The quiet (outline) look is see-through in dark mode; on the bar it has to cover what scrolls behind. */
+    .mail-toolbar :global(.mail-save.mail-save-quiet) {
       background: var(--background);
+    }
+  }
+  /* Room under the end of the page and of the fullscreen editor for that bar. */
+  @media (max-width: 639px) {
+    :global(body:has(.mail-toolbar .mail-save)) {
+      padding-bottom: 4.5rem;
+    }
+    .editor-fullscreen {
+      padding-bottom: 4.5rem;
     }
   }
   .editor-fullscreen .mail-toolbar {
