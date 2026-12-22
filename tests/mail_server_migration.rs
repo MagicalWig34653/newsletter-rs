@@ -139,7 +139,7 @@ async fn every_customer_sends_as_before_over_one_default_and_assignments() {
     assert_eq!(visible, 5);
 }
 
-/// State of release v0.23.0 (schema 0071) with data: the sender migration keeps every sender, the default and the
+/// State of releases v0.23.0 and v0.24.0 (both schema 0071) with data: the sender migration keeps every sender, the default and the
 /// choice per newsletter.
 const BEFORE_SENDERS: &str = "
 INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein'), (3, 'Beispielladen', 'laden');
@@ -153,7 +153,7 @@ UPDATE mandanten SET default_global_mailserver_id = 14 WHERE id = 3;
 ";
 
 #[tokio::test]
-async fn update_from_v0_23_keeps_senders_default_and_choice_per_newsletter() {
+async fn update_from_v0_23_and_v0_24_keeps_senders_default_and_choice_per_newsletter() {
     let url = testdb::fresh_url().await;
     let pool = MySqlPoolOptions::new()
         .max_connections(4)
@@ -163,7 +163,7 @@ async fn update_from_v0_23_keeps_senders_default_and_choice_per_newsletter() {
     sqlx::migrate!("./migrations")
         .run_to(71, &pool)
         .await
-        .expect("migrations of v0.23.0");
+        .expect("migrations of v0.24.0");
     sqlx::raw_sql(sqlx::AssertSqlSafe(BEFORE_SENDERS.to_string()))
         .execute(&pool)
         .await

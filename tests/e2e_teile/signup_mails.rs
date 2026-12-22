@@ -726,6 +726,16 @@ fn assert_frame(mail: &serde_json::Value, what: &str) {
         "{what}: {mail}"
     );
     assert!(html.contains("<h1"), "{what}: {html}");
+    // Text, button and footer are inset like on the reader pages: 48 px, on a phone 24 px.
+    for part in [
+        "padding:32px 48px 8px",
+        "padding:8px 48px 20px",
+        "@media (max-width:480px){.nl-text,.nl-footer{padding-left:24px!important;padding-right:24px!important}}",
+    ] {
+        assert!(html.contains(part), "{what} {part}: {html}");
+    }
+    assert!(!text.contains("von Beispielpraxis"), "{what}: {text}");
+    assert!(!text.contains("bei Beispielpraxis"), "{what}: {text}");
     for part in [
         "Beispielpraxis am Markt",
         "Musterweg 1",
@@ -770,6 +780,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     let html = confirm_mail["HTML"].as_str().unwrap();
     assert!(html.contains("Fast geschafft!"), "{html}");
     assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+    assert!(html.contains("von der Beispielpraxis"), "{html}");
     let text = confirm_mail["Text"].as_str().unwrap();
     assert!(
         text.contains("Nicht angemeldet? Dann tun Sie einfach nichts."),

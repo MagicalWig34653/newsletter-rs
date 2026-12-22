@@ -31,6 +31,15 @@ pub struct Aenderung {
     pub interne_mailserver: Option<bool>,
 }
 
+impl Aenderung {
+    pub fn is_empty(&self) -> bool {
+        self.mcp_http.is_none()
+            && self.foto_quellen.is_none()
+            && self.proxys.is_none()
+            && self.interne_mailserver.is_none()
+    }
+}
+
 /// Stand der Einstellungen im Speicher des laufenden Prozesses.
 #[derive(Debug, Default)]
 pub struct Installation {
@@ -46,6 +55,9 @@ pub struct Installation {
     dns_server: RwLock<Option<std::net::SocketAddr>>,
     /// Test hook of the E2E build (`NEWSLETTER_SMTP_TEST_ROOT`): one more trusted root for the connection check.
     smtp_test_root: RwLock<Option<Vec<u8>>>,
+    /// Where the AI help calls the Claude API; test hooks of the E2E build (`NEWSLETTER_CLAUDE_API_URL`,
+    /// `NEWSLETTER_CLAUDE_TIMEOUT_MS`) change it.
+    claude_api: RwLock<crate::ai_assist::Endpoint>,
     foto_quellen: RwLock<Vec<String>>,
     /// Zusätze zu den automatisch erkannten privaten Netzen.
     zusatz: RwLock<TrustedProxies>,
@@ -61,6 +73,7 @@ impl Installation {
             link_check_local: RwLock::new(None),
             dns_server: RwLock::new(None),
             smtp_test_root: RwLock::new(None),
+            claude_api: RwLock::new(crate::ai_assist::Endpoint::default()),
             foto_quellen: RwLock::new(foto_quellen),
             zusatz: RwLock::new(zusatz),
         })
@@ -125,6 +138,22 @@ impl Installation {
 
     pub fn smtp_test_root(&self, pem: Option<Vec<u8>>) {
         *self.smtp_test_root.write().expect("lock") = pem;
+    }
+
+    /// Test hooks: another address and time limit for the Claude API (E2E build only).
+    pub fn claude_api(&self, url: Option<String>, timeout_ms: Option<u64>) {
+        let mut e = crate::ai_assist::Endpoint::default();
+        if let Some(u) = url {
+            e.base = u;
+        }
+        if let Some(ms) = timeout_ms {
+            e.timeout = std::time::Duration::from_millis(ms);
+        }
+        *self.claude_api.write().expect("lock") = e;
+    }
+
+    pub fn claude_endpoint(&self) -> crate::ai_assist::Endpoint {
+        self.claude_api.read().expect("lock").clone()
     }
 
     /// Where the mail server check looks up DNS records; `None` is the system's resolver.

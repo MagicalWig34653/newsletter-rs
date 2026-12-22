@@ -9,6 +9,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
 
+### KI-Hilfe im Mail-Editor
+- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
+  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
+
+## [0.25.0] – 2026-12-22
+
 ### Absender und Domains
 - **Neue Seite „Absender“** (Verwaltung): Name, Adresse, Antwort-Adresse, Mailserver und DKIM-Weg („Newslettersystem
   signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender die DNS-Einträge (SPF, DKIM, DMARC, MX) zum
@@ -194,6 +200,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Wer sich abgemeldet hatte, meldet sich auch bei mehreren Newslettern wieder bei dem an, den er verlassen hat.
+- Die Rückfrage beim Abmelden nennt den Weg zurück, statt ihn auszuschließen.
 - Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
   anzeigen“ fehl.
 - Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
