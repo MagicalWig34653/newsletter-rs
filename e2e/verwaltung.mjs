@@ -1770,7 +1770,7 @@ const msVorschau = p.getByRole('region', { name: 'Vorschau' });
 await art('HTML').click();
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
 await msVorschau.getByRole('button', { name: 'Text' }).click();
-await msVorschau.locator('pre').getByText('Newsletter von Verein am Beispielweg abonniert', { exact: false }).waitFor();
+await msVorschau.locator('pre').getByText('Newsletter vom Verein am Beispielweg abonniert', { exact: false }).waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 await mail(CHEF, msBetreff);

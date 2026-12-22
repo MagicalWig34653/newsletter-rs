@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### KI-Hilfe im Mail-Editor
+- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
+  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
+
 ### Editor: Frühere Fassungen
 - **Vergleich zeigt Bilder als kleines Vorschaubild** mit kurzer Angabe („Bild geändert“, „Bild eingebettet“) statt
   interner Adressen. Unveränderte Bilder gelten nicht als Änderung.
