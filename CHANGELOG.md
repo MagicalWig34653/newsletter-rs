@@ -7,6 +7,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [0.26.0] – 2026-12-22
 
+### Editor
+- „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
+- „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
+
 ### KI-Hilfe im Mail-Editor
 - **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
   Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
