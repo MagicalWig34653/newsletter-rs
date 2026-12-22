@@ -179,3 +179,40 @@ async fn sd_own_key_signature_passes_a_foreign_verifier_after_smtp() {
         .await
         .unwrap_or_else(|e| panic!("{e}\n{text}"));
 }
+
+/// The probe of the page „Absender“ (card F3B00450): a test mail really goes out over this sender, and the mail
+/// that arrived, handed back, gets a plain verdict on its signature.
+#[tokio::test]
+async fn sd_probe_mail_says_whether_the_own_signature_arrives_valid() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = sender_on_mailpit(&app, &chef, "probe@example.test", "own", "").await;
+    let (s, r) = app
+        .v_post(&chef, &format!("senders/{id}/check"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+
+    let (s, r) = app
+        .v_post(&chef, &format!("senders/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let to = r["an"].as_str().unwrap().to_string();
+    let mail = app.mail_id(&to, "Test-Mail von").await;
+    let raw = String::from_utf8(raw_mail(&app, &mail).await).unwrap();
+    assert!(raw.contains("probe@example.test"), "{raw}");
+    assert!(raw.contains(&format!("s=nl{id}")), "{raw}");
+
+    // The test server has no DNS for the domain: the published key is missing, said in plain words.
+    let path = format!("senders/{id}/signature");
+    let check = |mail: String| app.v_post(&chef, &path, json!({"mail": mail}));
+    let (s, r) = check(raw.clone()).await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("noch nicht"), "{r}");
+
+    // Something that is no mail at all.
+    let (s, r) = check("Guten Tag".into()).await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("Original"), "{r}");
+}
