@@ -696,7 +696,7 @@ async fn form_moves_and_the_old_website_may_submit_for_30_days() {
         .header("x-newsletter-time", now.to_string())
         .header(
             "x-newsletter-signature",
-            newsletter::website::signatur(key, now, body.as_bytes()),
+            newsletter::website::signature(key, now, body.as_bytes()),
         )
         .body(Body::from(body))
         .unwrap();

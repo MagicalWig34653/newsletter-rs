@@ -1552,7 +1552,7 @@ async fn website_tor(
     uri: axum::http::Uri,
     headers: &HeaderMap,
     body: &Bytes,
-) -> Result<(Mandant, crate::website::Zugang, DateTime<Utc>), Response> {
+) -> Result<(Mandant, crate::website::Access, DateTime<Utc>), Response> {
     // Jeder Kunde hat seinen eigenen Schlüssel: wessen Schlüssel zur Signatur passt, dem gehört die Anmeldung.
     let kunden = match mandanten::liste(&a.o.store).await {
         Ok(l) => l,
@@ -1578,13 +1578,13 @@ async fn website_tor(
     let signature = kopf("x-newsletter-signature").or_else(|| kopf("x-newsletter-signatur"));
     let Some((kunde, schluessel)) = zugaenge
         .into_iter()
-        .find(|(_, k)| crate::website::pruefen(k, time, signature, body, now.timestamp()))
+        .find(|(_, k)| crate::website::verify(k, time, signature, body, now.timestamp()))
     else {
         tracing::warn!("Website-Anmeldung mit ungültiger Signatur abgewiesen");
         return Err(api(StatusCode::UNAUTHORIZED, json!({"fehler": "signatur"})));
     };
-    let z = crate::website::Zugang {
-        schluessel,
+    let z = crate::website::Access {
+        key: schluessel,
         // Ohne eigenes Geheimnis besteht keine Prüfung.
         turnstile_secret: lesen(&kunde.turnstile_secret).unwrap_or_default(),
         turnstile_url: a.o.turnstile_url.clone(),
@@ -1621,8 +1621,8 @@ async fn website_form_access(
     a: &App,
     customer: &Mandant,
     form: &str,
-    mut access: crate::website::Zugang,
-) -> Result<crate::website::Zugang, Response> {
+    mut access: crate::website::Access,
+) -> Result<crate::website::Access, Response> {
     let form = form.trim();
     if form.is_empty() {
         return Ok(access);
@@ -1662,18 +1662,18 @@ async fn website_protection(
 }
 
 async fn turnstile_tor(
-    z: &crate::website::Zugang,
+    z: &crate::website::Access,
     antwort: &str,
     ip: &str,
     gestoert: &str,
 ) -> Result<(), Response> {
     match crate::website::turnstile(z, antwort.trim(), ip).await {
-        crate::website::Turnstile::Bestanden => Ok(()),
-        crate::website::Turnstile::NichtBestanden => Err(api(
+        crate::website::Turnstile::Passed => Ok(()),
+        crate::website::Turnstile::Failed => Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"fehler": "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.", "feld": "turnstile"}),
         )),
-        crate::website::Turnstile::NichtErreichbar => Err(api(
+        crate::website::Turnstile::Unavailable => Err(api(
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"fehler": gestoert}),
         )),
@@ -2116,8 +2116,8 @@ async fn submit_way(
         return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
     }
     if !protected && way.turnstile {
-        let access = crate::website::Zugang {
-            schluessel: String::new(),
+        let access = crate::website::Access {
+            key: String::new(),
             // The secret key belongs to the form, next to its site key.
             turnstile_secret: way
                 .turnstile_secret_enc
@@ -2127,14 +2127,14 @@ async fn submit_way(
             turnstile_url: a.o.turnstile_url.clone(),
         };
         match crate::website::turnstile(&access, entry.turnstile.trim(), &ip).await {
-            crate::website::Turnstile::Bestanden => {}
-            crate::website::Turnstile::NichtBestanden => {
+            crate::website::Turnstile::Passed => {}
+            crate::website::Turnstile::Failed => {
                 return form_field_error(
                     "turnstile",
                     "Die Sicherheitsprüfung hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
                 );
             }
-            crate::website::Turnstile::NichtErreichbar => {
+            crate::website::Turnstile::Unavailable => {
                 return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
             }
         }

@@ -5098,7 +5098,7 @@ impl App {
             .header("x-newsletter-zeit", zeit.to_string())
             .header(
                 "x-newsletter-signatur",
-                newsletter::website::signatur(schluessel, zeit, body.as_bytes()),
+                newsletter::website::signature(schluessel, zeit, body.as_bytes()),
             )
             .body(body)
             .send()
