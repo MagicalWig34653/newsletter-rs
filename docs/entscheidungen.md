@@ -2887,11 +2887,38 @@ habe.“
   unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
   `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Torwache-Zeile nur bei Fehlern, ein Fehlerelement unter dem Button (Karte 762A1AFE)
+
+Lino (HITL 19:51): Die Meldung „Sicherheitsprüfung abgeschlossen“ abschalten und nur bei Fehlern zeigen; bei den
+Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bleibt; wenn möglich nur ein Element.
+
+- **Entscheidung:** Das Newsletter-Formular und der Einbau-Code stellen das Torwache-Widget auf `status: "screen-reader"`
+  (Option gibt es seit torwache #35, Pin auf `657ea25`). Erfolg bleibt als `aria-live` für Screenreader, nichts ist sichtbar.
+  Das Widget selbst wird nicht verändert; die Newsletter-Seite spiegelt seine Fehler (`retry`, `unavailable`, `blocked`,
+  `resubmit`) per MutationObserver in ihre eigene Meldungszeile und schaltet dabei dessen Live-Region ab (keine doppelte
+  Ansage). **Grund:** Karte verlangt es; ein Schalter im Widget existierte schon, eine zweite Lösung dort war unnötig.
+- **Ein Element:** Anmeldeseite und Einbau-Code haben genau eine Meldungszeile unter dem Absenden-Button (`role="alert"`)
+  für Feldfehler, Serverantworten und Torwache-Fehler. Der Platz ist fest reserviert (Seite: `min-h-28` am Handy,
+  `sm:min-h-20`; Einbau-Code: drei Zeilen), die Formularhöhe ändert sich nicht. Im Einbau-Code ist die Zeile bei Erfolg
+  `role="status"`, bei Fehlern `role="alert"`.
+- **Nicht umgesetzt:** Der Schalter für die Darstellung auf der Torwache-Seite (Karte 93BCF6BA). Der Standard ist „nur bei Fehlern“.
+- **Cloudflare Turnstile:** unverändert; sein eigenes Widget bringt keine Statuszeile mit.
+- **Nachforderung der Abnahme (21.12.):** Die Meldungszeile im Einbau-Code ist ein `<div class="nl-status">` und das Feld
+  trägt `placeholder="Ihre E-Mail"` (Linos Nachträge 20:32 und 20:34; `aria-label` bleibt). Die Meldungen „Noch nicht
+  gesendet …“ und „bitte noch einmal absenden“ sind keine Fehler und erscheinen nicht rot; nur `retry` und `unavailable`
+  kommen in die Zeile. Das Feld der Prüfung ist von Anfang an unsichtbar (Inline-Stil im Code), damit sich beim ersten Klick nichts
+  verschiebt; die reservierte Höhe der Anmeldeseite deckt den längsten Text bei 320 px ab.
+
 ## 2026-12-21 – Test-Mail: Hinweis zum Freigabe-Code je nach Weg (CBE35A29)
 
 - **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
   beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
   Verwaltung gibt es keinen Chat.
+- **Abnahme Runde 2 (Screenreader):** Die eigene Live-Region der Torwache ist ganz abgeschaltet (`aria-live="off"`); sie sagte
+  auch „Noch nicht gesendet“ und „Bitte noch einmal senden“, obwohl das Formular von selbst sendet. Eine eigene unsichtbare
+  Region der Seite (Anmeldeseite und Einbau-Code) sagt nur „Sicherheitsprüfung abgeschlossen.“ an. Der Test liest alle
+  nicht abgeschalteten Live-Regionen mit.
+
 
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
@@ -2957,6 +2984,19 @@ HTML-Stück.
 Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und
+  die Leiste nennt den Grund; das gilt für neue Entwürfe, angehaltenen Versand und „Mails an Leser“.
+- **Entscheidung:** Der Vergleich liest HTML-Mails wie der Empfänger (Wörter des HTML, Textfassung nur, wenn sie etwas
+  Eigenes sagt). Sind die Wörter gleich und nur das HTML anders, sagt er das.
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den Stand davor immer als Fassung fest (`pressed`); nur das
+  automatische Speichern bleibt bei höchstens einer Fassung je zwei Minuten. Fassungen sind nummeriert.
+- **Entscheidung:** „Frühere Fassungen“ und „Vollbild“ tragen immer Text. Dafür steht der Satz „Zuletzt gespeichert …“ unter
+  1536 px nur für Screenreader da (Knopf zeigt Speichern/Gespeichert); Probleme bleiben sichtbar.
+- **Entscheidung:** Die Werkzeugleiste klebt am Handy und in kleinen Fenstern unter der Kopfleiste (60 px), auf dem Laptop
+  an ihrer eigenen Spalte. **Offen für Lino:** Soll die Vorschau im Vollbild neben dem HTML stehen (Feld dort schmaler)?
 
 ## 2026-12-22 – Eingefügte Mails am Handy (Karte C67540B4)
 

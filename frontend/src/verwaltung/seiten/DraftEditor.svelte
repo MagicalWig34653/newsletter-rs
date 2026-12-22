@@ -133,15 +133,20 @@
   // The one save button of the page, in the editor's toolbar. A draft also saves by itself; the button and
   // Ctrl/Cmd+S save at once. A new draft is created with it, a paused send is saved only with it.
   const editorSave = $derived.by((): EditorSave => {
-    if (neu) return { label: 'Entwurf anlegen', status: '', disabled: busy || mayChoose === null, done: false, problem: false, onsave: () => void submit() };
+    // A refused save is explained beside the editor, so it must leave fullscreen (`problem`).
+    const refused = Object.keys(feldFehler).length > 0 || message?.art === 'fehler';
+    if (neu) return { label: 'Entwurf anlegen', status: refused ? 'Nicht angelegt, Hinweis siehe unten' : '', disabled: busy || mayChoose === null, done: false, problem: refused, onsave: () => void submit() };
     const open = resume ? dirty() : autosave.state !== 'saved' && autosave.state !== 'saving' && autosave.state !== 'conflict';
     return {
       label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : 'Gespeichert',
-      status: saveText,
+      status: resume && refused ? 'Nicht gespeichert' : saveText,
       disabled: busy || !open,
       done: !open && autosave.state === 'saved',
-      problem: resume ? false : unsaved,
-      onsave: () => void (resume ? submit() : autosave.run()),
+      problem: resume ? refused : unsaved,
+      onsave: () => {
+        pressed = true;
+        void (resume ? submit() : autosave.run());
+      },
     };
   });
 
@@ -204,11 +209,15 @@
   const payload = () => ({ betreff, text, html: blocks ? null : htmlContent(), blocks, text_manual: textManual });
   const audience = () => ({ tags_all: picked.all, tags_any: picked.any, tags_none: picked.none });
 
+  // Set by the save button and Ctrl/Cmd+S: that save keeps the earlier state as a version (`draft_versions`).
+  let pressed = false;
   async function save(): Promise<SaveResult> {
+    const wasPressed = pressed || resume;
+    pressed = false;
     const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
     const tags = audienceChanged ? audience() : {};
-    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision });
+    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
     if (r.status === 200) {
       base = audienceChanged ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
