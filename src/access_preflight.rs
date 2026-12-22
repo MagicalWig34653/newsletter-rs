@@ -30,7 +30,7 @@ pub async fn run(pool: &MySqlPool) -> Result<Preflight, sqlx::Error> {
         return Ok(Preflight::default());
     }
     let newsletters = sqlx::query_as(
-        // nl-frei: system check before the conversion, counts per customer only
+        // nl-frei: Systemlauf: check before the conversion, counts per newsletter only
         "SELECT m.name, (SELECT COUNT(*) FROM newsletters n WHERE n.mandant_id = m.id) AS inner_lists, \
          (SELECT COUNT(*) FROM contacts c WHERE c.mandant_id = m.id AND c.status = 'ohne') AS preregistered_only \
          FROM mandanten m ORDER BY m.id",
