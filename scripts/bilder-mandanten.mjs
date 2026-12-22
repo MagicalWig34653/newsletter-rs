@@ -27,7 +27,8 @@ const { id: vereinServer } = await post('mail-servers', {
   absender_name: 'Beispielverein', absender_adresse: 'verein@example.test', antwort_an: '',
   pro_minute: 0, pro_stunde: 0, pro_tag: 0, standard: false,
 }, verein);
-await post('mail-servers/assignment', { mailserver: vereinServer }, verein);
+const vereinSender = (await api.get('senders')).senders.find((x) => x.mail_server.id === vereinServer).id;
+await post('senders/assignment', { sender: vereinSender }, verein);
 await post('settings', {
   akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
   knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
@@ -163,7 +164,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
-    await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();
+    await s.getByText(`${neu} ist angelegt und versendet mit dem Standard-Absender.`).waitFor();
     await bild('kunde-angelegt');
     await wechseln(neu);
     await bild('kunde-neu-leer');

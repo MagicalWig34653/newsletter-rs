@@ -791,7 +791,7 @@ async fn domain_and_website_connection_but_no_mail_server() {
     // Mail servers belong to the whole installation and are assigned per newsletter on their own
     // page (card 9BF35111): moving one to another customer is no longer a way.
     let own = e
-        .number("SELECT CAST(id AS SIGNED) FROM mailserver WHERE standard = 1")
+        .number("SELECT CAST(mail_server_id AS SIGNED) FROM senders WHERE is_default = 1")
         .await as u64;
     let r = e
         .post(
