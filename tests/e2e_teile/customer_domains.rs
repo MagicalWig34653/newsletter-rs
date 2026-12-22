@@ -44,7 +44,7 @@ impl App {
     ) -> (u16, Value) {
         let r = self
             .http
-            .get(format!("{}/verwaltung/api/{path}", self.base))
+            .get(format!("{}/admin/api/{path}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-mandant", customer.to_string())
             .send()
@@ -71,7 +71,7 @@ async fn without_system_address(app: &App, id: &str) {
     let raw = app.mail_raw(id).await;
     let system = app.base.trim_start_matches("http://");
     assert!(!raw.contains(system), "system address in mail:\n{raw}");
-    assert!(!raw.contains("/k/"), "customer path in mail:\n{raw}");
+    assert!(!raw.contains("/c/"), "customer path in mail:\n{raw}");
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn cd_two_customers_with_own_addresses() {
     .await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
-        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .v_post(&chef, "customers", json!({"name": "Beispielverein"}))
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
@@ -95,17 +95,17 @@ async fn cd_two_customers_with_own_addresses() {
         .k_post(
             &chef,
             verein,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Beispielverein", "verein@example.test", true),
         )
         .await;
     assert_eq!(s, 200, "{a}");
 
-    // A link sent before the setup (system address with /k/…) has to keep working afterwards.
+    // A link sent before the setup (system address with /c/…) has to keep working afterwards.
     let early = unique("frueh");
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": early, "einwilligung": true, "kunde": "beispielverein"}),
         )
         .await;
@@ -113,12 +113,12 @@ async fn cd_two_customers_with_own_addresses() {
     let early_link = link(
         &app.mail_text(&app.mail_id(&early, "Bitte bestätigen Sie").await)
             .await,
-        "/k/beispielverein/bestaetigen",
+        "/c/beispielverein/confirm",
     );
 
     // As long as nobody has a customer address, every host works as before.
     assert_eq!(
-        app.host_get("irgendwas.example.test", "/anmelden")
+        app.host_get("irgendwas.example.test", "/subscribe")
             .await
             .status(),
         200
@@ -166,19 +166,19 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(s, 200, "{a}");
 
     // Settings and the customer list show the address.
-    let (s, e) = app.customer_get(&chef, verein, "einstellungen").await;
+    let (s, e) = app.customer_get(&chef, verein, "settings").await;
     assert_eq!(s, 200, "{e}");
     assert_eq!(e["link_address"]["mode"], "subdomain", "{e}");
     assert_eq!(e["link_address"]["host"], VEREIN_HOST, "{e}");
     assert_eq!(
         e["kunde"]["anmeldeseite"],
-        format!("https://{VEREIN_HOST}/anmelden"),
+        format!("https://{VEREIN_HOST}/subscribe"),
         "{e}"
     );
 
     // Signup on the customer's own address: the contact belongs to that customer, the link uses the address.
     let member = unique("mitglied");
-    let page = app.host_get(VEREIN_HOST, "/anmelden").await;
+    let page = app.host_get(VEREIN_HOST, "/subscribe").await;
     assert_eq!(page.status(), 200);
     let html = page.text().await.unwrap();
     assert!(
@@ -188,7 +188,7 @@ async fn cd_two_customers_with_own_addresses() {
     let r = app
         .host_post_json(
             VEREIN_HOST,
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": member, "einwilligung": true}),
         )
         .await;
@@ -196,16 +196,16 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(app.customer_of(&member).await, verein);
     let id = app.mail_id(&member, "Bitte bestätigen Sie").await;
     without_system_address(&app, &id).await;
-    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let l = link(&app.mail_text(&id).await, "/confirm");
     assert!(
-        l.starts_with(&format!("https://{VEREIN_HOST}/bestaetigen?token=")),
+        l.starts_with(&format!("https://{VEREIN_HOST}/confirm?token=")),
         "{l}"
     );
     // The link from the mail, opened and confirmed on the customer's address.
     let path = l.trim_start_matches(&format!("https://{VEREIN_HOST}"));
     assert_eq!(app.host_get(VEREIN_HOST, path).await.status(), 200);
     let r = app
-        .host_post_json(VEREIN_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .host_post_json(VEREIN_HOST, "/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&member, verein).await, "subscribed");
@@ -220,7 +220,7 @@ async fn cd_two_customers_with_own_addresses() {
         .trim_matches(['<', '>'])
         .to_string();
     assert!(
-        lu.starts_with(&format!("https://{VEREIN_HOST}/abmelden?token=")),
+        lu.starts_with(&format!("https://{VEREIN_HOST}/unsubscribe?token=")),
         "{lu}"
     );
     let r = app
@@ -237,7 +237,7 @@ async fn cd_two_customers_with_own_addresses() {
         .unwrap();
     assert_eq!(r.status(), 200);
     let body = r.text().await.unwrap();
-    assert!(!body.contains("/k/"), "{body}");
+    assert!(!body.contains("/c/"), "{body}");
     assert_eq!(app.status_von(&member, verein).await, "unsubscribed");
 
     // The first customer on its own address.
@@ -245,7 +245,7 @@ async fn cd_two_customers_with_own_addresses() {
     let r = app
         .host_post_json(
             PRAXIS_HOST,
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": patient, "einwilligung": true}),
         )
         .await;
@@ -253,19 +253,19 @@ async fn cd_two_customers_with_own_addresses() {
     assert_eq!(app.customer_of(&patient).await, 1);
     let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
     without_system_address(&app, &id).await;
-    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let l = link(&app.mail_text(&id).await, "/confirm");
     assert!(
-        l.starts_with(&format!("https://{PRAXIS_HOST}/bestaetigen?token=")),
+        l.starts_with(&format!("https://{PRAXIS_HOST}/confirm?token=")),
         "{l}"
     );
     // A token only counts on its own customer's address (or the system address).
     let r = app
-        .host_post_json(VEREIN_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .host_post_json(VEREIN_HOST, "/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 404);
     assert_eq!(app.status_von(&patient, 1).await, "pending");
     let r = app
-        .host_post_json(PRAXIS_HOST, "/api/bestaetigen", json!({"token": token(&l)}))
+        .host_post_json(PRAXIS_HOST, "/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
 
@@ -312,40 +312,40 @@ async fn cd_two_customers_with_own_addresses() {
         without_system_address(&app, &id).await;
         let text = app.mail_text(&id).await;
         // A tag has no confirmation of its own: the one mail is the newsletter's, on the form's address.
-        let confirm = link(&text, "/bestaetigen");
+        let confirm = link(&text, "/confirm");
         assert!(
-            confirm.starts_with(&format!("https://{confirm_host}/bestaetigen?token=")),
+            confirm.starts_with(&format!("https://{confirm_host}/confirm?token=")),
             "{confirm}"
         );
         let r = app
             .host_post_json(
                 confirm_host,
-                "/api/bestaetigen",
+                "/api/confirm",
                 json!({"token": token(&confirm)}),
             )
             .await;
         assert_eq!(r.status(), 200, "{confirm_host}");
     }
     // The form's address belongs to the customer and serves its pages.
-    assert_eq!(app.host_get(own, "/anmelden").await.status(), 200);
+    assert_eq!(app.host_get(own, "/subscribe").await.status(), 200);
     drop(mcp);
 
     // On a customer address only the public pages exist; administration, MCP and website API are 404.
     for p in [
-        "/verwaltung",
-        "/verwaltung/api/sitzung",
+        "/admin",
+        "/admin/api/session",
         "/mcp",
         "/api/website/anmelden",
-        "/k/beispielverein/anmelden",
+        "/c/beispielverein/subscribe",
     ] {
         assert_eq!(app.host_get(VEREIN_HOST, p).await.status(), 404, "{p}");
     }
     let r = app.host_get(VEREIN_HOST, "/").await;
     assert_eq!(r.status(), 303);
-    assert_eq!(r.headers()["location"], "/anmelden");
+    assert_eq!(r.headers()["location"], "/subscribe");
 
     // Unknown host: 404 without names or links; health checks stay open.
-    let r = app.host_get("fremd.example.test", "/anmelden").await;
+    let r = app.host_get("fremd.example.test", "/subscribe").await;
     assert_eq!(r.status(), 404);
     let body = r.text().await.unwrap();
     assert!(
@@ -361,11 +361,11 @@ async fn cd_two_customers_with_own_addresses() {
         200
     );
 
-    // The system address works as before, including the old link with /k/….
-    assert_eq!(app.get("/anmelden").await.status(), 200);
-    assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
+    // The system address works as before, including the old link with /c/….
+    assert_eq!(app.get("/subscribe").await.status(), 200);
+    assert_eq!(app.get("/c/beispielverein/subscribe").await.status(), 200);
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&early_link)}))
+        .post_json("/api/confirm", json!({"token": token(&early_link)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&early, verein).await, "subscribed");
@@ -379,7 +379,7 @@ async fn cd_two_customers_with_own_addresses() {
     // Another reader (the signup limit counts per IP and minute).
     let r = app
         .http
-        .post(format!("{}/api/anmelden", app.base))
+        .post(format!("{}/api/subscribe", app.base))
         .header("x-forwarded-for", "198.51.100.40")
         .json(&json!({"email": again, "einwilligung": true, "kunde": "beispielverein"}))
         .send()
@@ -389,9 +389,9 @@ async fn cd_two_customers_with_own_addresses() {
     link(
         &app.mail_text(&app.mail_id(&again, "Bitte bestätigen Sie").await)
             .await,
-        "/k/beispielverein/bestaetigen",
+        "/c/beispielverein/confirm",
     );
-    assert_eq!(app.host_get(VEREIN_HOST, "/anmelden").await.status(), 200);
+    assert_eq!(app.host_get(VEREIN_HOST, "/subscribe").await.status(), 200);
 
     // The assistant names the address and can check it.
     let mut m = app.mcp(&[
@@ -456,7 +456,7 @@ async fn cd_way_a_page_on_the_website_confirms_and_unsubscribes() {
     .await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
-        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .v_post(&chef, "customers", json!({"name": "Beispielverein"}))
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
@@ -531,7 +531,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
         .k_post(
             &chef,
             1,
-            "einstellungen",
+            "settings",
             json!({"ueberschrift": "Neue Überschrift"}),
         )
         .await;
@@ -559,7 +559,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
         .k_post(
             &chef,
             1,
-            "einstellungen",
+            "settings",
             json!({"website_schluessel": "typed-key-0123456789abcdef0123456789"}),
         )
         .await;
@@ -574,7 +574,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
     // Removing the connection stays possible.
     let (s, a) = app
-        .k_post(&chef, 1, "einstellungen", json!({"website_schluessel": ""}))
+        .k_post(&chef, 1, "settings", json!({"website_schluessel": ""}))
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, _) = app
@@ -700,7 +700,7 @@ async fn cd_way_a_links_from_the_mail_on_the_website_page() {
     let reader = unique("website-a");
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": reader, "einwilligung": true}),
         )
         .await;
@@ -1001,7 +1001,7 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     let chef = app.verwalter(&["Verwaltung"]).await;
     let r = app
         .http
-        .get(format!("{}/verwaltung/api/website-files", app.base))
+        .get(format!("{}/admin/api/website-files", app.base))
         .header("cookie", format!("nl_verwaltung={}", chef.token))
         .send()
         .await
@@ -1052,7 +1052,7 @@ async fn cd_website_files_can_be_downloaded_in_the_administration() {
     // Only for people who may read the settings.
     let r = app
         .http
-        .get(format!("{}/verwaltung/api/website-files", app.base))
+        .get(format!("{}/admin/api/website-files", app.base))
         .send()
         .await
         .unwrap();
@@ -1066,7 +1066,7 @@ async fn start_with_taken_host() -> (App, Verwalter) {
     let app = start_with(None, None, &[("NEWSLETTER_LINK_CHECK_LOCAL", "on")]).await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
-        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .v_post(&chef, "customers", json!({"name": "Beispielverein"}))
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, a) = app
@@ -1093,7 +1093,7 @@ async fn cd_customer_address_of_another_customer_is_refused() {
         )
         .await;
     assert_eq!((s, a["error"].as_str()), (422, Some(TAKEN)), "{a}");
-    let (_, e) = app.customer_get(&chef, 1, "einstellungen").await;
+    let (_, e) = app.customer_get(&chef, 1, "settings").await;
     assert_eq!(e["link_address"]["mode"], "system", "{e}");
 }
 
@@ -1355,7 +1355,7 @@ async fn cd_way_a_mail_with_photo_shows_only_the_website() {
     let system = app.base.trim_start_matches("http://");
     for part in [&html, &text, &headers] {
         assert!(!part.contains(system), "system address in mail:\n{part}");
-        assert!(!part.contains("/k/"), "customer path in mail:\n{part}");
+        assert!(!part.contains("/c/"), "customer path in mail:\n{part}");
     }
     without_system_address(&app, &id).await;
     assert!(

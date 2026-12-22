@@ -63,7 +63,7 @@
     countFailed = false;
     if (!query) return;
     let current = true;
-    void anfrage<{ selection: AudienceCount }>('GET', `versaende/tags?${query}`).then((r) => {
+    void anfrage<{ selection: AudienceCount }>('GET', `campaigns/tags?${query}`).then((r) => {
       if (!current) return;
       if (r.status === 200) selection = r.daten.selection;
       else countFailed = true;
@@ -97,7 +97,7 @@
     listBusy = true;
     const stored = await beforeList();
     listBusy = false;
-    if (stored) geheZu(`/empfaenger?campaign=${draftId}&campaign_part=${part}`);
+    if (stored) geheZu(`/recipients?campaign=${draftId}&campaign_part=${part}`);
   }
   const linkClass = 'cursor-pointer border-0 bg-transparent p-0 py-1 text-sm underline underline-offset-4 disabled:opacity-60';
   const rule = $derived(savedSentence ? `Personen ${savedSentence}.` : 'Alle, die den Newsletter abonniert haben.');

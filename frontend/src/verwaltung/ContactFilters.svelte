@@ -105,7 +105,7 @@
     }
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const result = await anfrage<Preview>('GET', 'empfaenger?' + url);
+      const result = await anfrage<Preview>('GET', 'recipients?' + url);
       if (cancelled) return;
       if (result.status === 200) preview = result.daten;
       else error = result.fehler ?? 'Die Treffer konnten nicht geladen werden.';

@@ -9,10 +9,10 @@ pub fn new_token() -> String {
 
 /// Action names of the page on the customer's website (way A, `newsletter.php?action=…`) for the reader paths.
 const WEBSITE_ACTIONS: [(&str, &str); 4] = [
-    ("/bestaetigen", "confirm"),
-    ("/abmelden", "unsubscribe"),
-    ("/vormerkung/bestaetigen", "preregister-confirm"),
-    ("/vormerkung/abmelden", "preregister-remove"),
+    ("/confirm", "confirm"),
+    ("/unsubscribe", "unsubscribe"),
+    ("/preregistration/confirm", "preregister-confirm"),
+    ("/preregistration/unsubscribe", "preregister-remove"),
 ];
 
 /// Is `base` a page on the customer's website (way A) instead of a site of this program?
@@ -32,7 +32,7 @@ fn link(public_url: &str, path: &str, token: &str) -> String {
 
 /// Link zur Bestätigungsseite.
 pub fn confirm_link(public_url: &str, token: &str) -> String {
-    link(public_url, "/bestaetigen", token)
+    link(public_url, "/confirm", token)
 }
 
 /// Targets of the links in the pre-registration mail: confirm (address of the form) and unsubscribe (address of the
@@ -43,26 +43,26 @@ pub fn preregistration_links(
     token: &str,
 ) -> (String, String) {
     (
-        link(confirm_base, "/vormerkung/bestaetigen", token),
-        link(unsubscribe_base, "/vormerkung/abmelden", token),
+        link(confirm_base, "/preregistration/confirm", token),
+        link(unsubscribe_base, "/preregistration/unsubscribe", token),
     )
 }
 
 /// Einrichtungslink der Verwalter-Oberfläche (erster Verwalter, Einladung, Wiederherstellung): Über ihn
 /// registriert die Person einen Passkey.
 pub fn einrichten_link(public_url: &str, token: &str) -> String {
-    link(public_url, "/verwaltung/einrichten", token)
+    link(public_url, "/admin/setup", token)
 }
 
 /// Bestätigungslink für eine neue Anmelde-Adresse der Verwaltung.
 pub fn anmeldeadresse_link(public_url: &str, token: &str) -> String {
-    link(public_url, "/verwaltung/adresse", token)
+    link(public_url, "/admin/address", token)
 }
 
 /// Abmelde-Link und die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058)
 /// für einen Kontakt. Für jede Mail an Abonnenten zu verwenden.
 pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, String)>) {
-    with_one_click(link(public_url, "/abmelden", token))
+    with_one_click(link(public_url, "/unsubscribe", token))
 }
 
 /// The same for a mail to a tag: the link removes the entry for the tag.
@@ -70,7 +70,7 @@ pub fn preregistration_unsubscribe(
     public_url: &str,
     token: &str,
 ) -> (String, Vec<(String, String)>) {
-    with_one_click(link(public_url, "/vormerkung/abmelden", token))
+    with_one_click(link(public_url, "/preregistration/unsubscribe", token))
 }
 
 fn with_one_click(l: String) -> (String, Vec<(String, String)>) {
@@ -103,13 +103,13 @@ mod tests {
     #[test]
     fn abmelde_link_und_kopfzeilen() {
         let (link, h) = unsubscribe("https://news.example.test", "abc-_123");
-        assert_eq!(link, "https://news.example.test/abmelden?token=abc-_123");
+        assert_eq!(link, "https://news.example.test/unsubscribe?token=abc-_123");
         assert_eq!(
             h,
             vec![
                 (
                     "List-Unsubscribe".to_string(),
-                    "<https://news.example.test/abmelden?token=abc-_123>".to_string()
+                    "<https://news.example.test/unsubscribe?token=abc-_123>".to_string()
                 ),
                 (
                     "List-Unsubscribe-Post".to_string(),
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn token_wird_kodiert_und_schraegstrich_entfernt() {
         let (link, _) = unsubscribe("http://localhost:8080/", "a b>");
-        assert_eq!(link, "http://localhost:8080/abmelden?token=a+b%3E");
+        assert_eq!(link, "http://localhost:8080/unsubscribe?token=a+b%3E");
     }
 
     #[test]
@@ -148,7 +148,7 @@ mod tests {
     fn bestaetigungs_link() {
         assert_eq!(
             confirm_link("http://localhost:8080", "xyz"),
-            "http://localhost:8080/bestaetigen?token=xyz"
+            "http://localhost:8080/confirm?token=xyz"
         );
     }
 }

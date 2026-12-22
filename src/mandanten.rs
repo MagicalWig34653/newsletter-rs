@@ -14,7 +14,7 @@ pub const STANDARD_FARBE: &str = "#0054a3";
 pub struct Mandant {
     pub id: u64,
     pub name: String,
-    /// Teil der Adressen (`/k/<kennung>/…`); beim ersten Kunden leer. Bleibt beim Umbenennen gleich, damit
+    /// Teil der Adressen (`/c/<kennung>/…`); beim ersten Kunden leer. Bleibt beim Umbenennen gleich, damit
     /// Links in verschickten Mails weiter gelten.
     pub kennung: Option<String>,
     pub akzentfarbe: Option<String>,
@@ -76,7 +76,7 @@ pub fn adressen(s: &str) -> Vec<String> {
 
 impl Mandant {
     /// Where the public pages of this customer live: the one place every reader link is built from. The checked
-    /// customer address if there is one, otherwise the system address (`/k/<kennung>` for further customers).
+    /// customer address if there is one, otherwise the system address (`/c/<kennung>` for further customers).
     pub fn basis(&self, public_url: &str) -> String {
         if let Some(url) = &self.link_url {
             return url.clone();
@@ -96,7 +96,7 @@ impl Mandant {
     /// The public pages on the system address; they stay valid for links in older mails.
     pub fn system_basis(&self, public_url: &str) -> String {
         match &self.kennung {
-            Some(k) => format!("{public_url}/k/{k}"),
+            Some(k) => format!("{public_url}/c/{k}"),
             None => public_url.to_string(),
         }
     }

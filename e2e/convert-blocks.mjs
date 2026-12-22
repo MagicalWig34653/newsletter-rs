@@ -79,7 +79,7 @@ p.on('console', (m) => {
   if (failing && /status of 503/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
-  if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+  if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
   errors.push(m.text());
 });
 p.on('pageerror', (e) => errors.push(String(e)));
@@ -140,7 +140,7 @@ async function readable(html) {
 }
 
 // ---------------------------------------------------------------- A pasted mail
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
 await mode('HTML').click();
@@ -148,7 +148,7 @@ await p.locator('#mail-html').fill(PASTED);
 // Pasted HTML has no text version of its own: people write it (Mailchimp offers one to copy).
 await p.locator('#text').fill('Neuigkeiten aus der Beispielpraxis: Sprechzeiten zwischen den Jahren.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
+await p.waitForURL(/\/admin\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
   await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/convert-blocks-failed.png`, fullPage: true });
   throw e;
 });
@@ -250,7 +250,7 @@ assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 
 assert.equal(sql(`SELECT MD5(body_html) FROM campaigns WHERE id = ${id}`), createHash('md5').update(PASTED).digest('hex'), 'the pasted mail is unchanged');
 
 // ---------------------------------------------------------------- Loading, and a server that does not answer
-const CONVERT = '**/verwaltung/api/mail-blocks/convert';
+const CONVERT = '**/admin/api/mail-blocks/convert';
 let release;
 const held = new Promise((r) => (release = r));
 await p.route(CONVERT, async (route) => {
@@ -391,7 +391,7 @@ await versions.waitFor({ state: 'detached' });
 await oldMailShows('restored version', 'nach-wiederherstellen');
 
 // ---------------------------------------------------------------- Nothing to recognise: a plain message
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Zwei Spalten');
 await mode('HTML').click();
@@ -411,7 +411,7 @@ const token = randomBytes(32).toString('base64url');
 sql(`INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, alt_text, data, created_at)
      VALUES (1, '${token}', 'wartezimmer.png', 'image/png', 352, 220, ${ROOM.length}, 'Unser Wartezimmer', X'${ROOM.toString('hex')}', UTC_TIMESTAMP(3))`);
 const WITH_MEDIA = `<h1>Neues Wartezimmer</h1><p>Schauen Sie vorbei.</p><img src="${BASE}/media/${token}/wartezimmer.png" alt="Unser Wartezimmer" width="352">`;
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues Wartezimmer');
 await mode('HTML').click();

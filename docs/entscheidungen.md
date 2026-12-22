@@ -2940,6 +2940,12 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Menügruppen: Vorschlag, Antwort offen (Karte 9F055689)
+
+- **Vorschlag:** Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ (`docs/konzept/menu-groups.md`). Ob die
+  Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
+- **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
@@ -2990,8 +2996,8 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
 - **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
   offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
-- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
-  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+- **Bekannte Grenze** (aufgehoben am 22.12., siehe den nächsten Eintrag zu „Wieder anmelden“): ging nur mit einem
+  Newsletter je Kunde.
 
 ## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
 
@@ -3087,6 +3093,49 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
+## 2026-12-22 – Statuszeile der Sicherheitsprüfung als Einstellung (Karte 4E74AE45, unsichtbarer Teil)
+
+- **Entscheidung:** Ein Wert sichtbar/versteckt je Newsletter (Vorgabe versteckt) und je Einbindung eine eigene Wahl
+  (Anmeldeseite, jedes Formular) oder „wie beim Newsletter“. Gespeichert in `signup_guard_settings` und `optin_ways`
+  (Migration 0072, nur zusätzliche Spalten). **Grund:** Lino 22.12. 10:44 Punkt 3; „global“ heißt hier je Newsletter, wie
+  alle Schalter des Anmeldeschutzes. Eine installationsweite Stufe gibt es nicht.
+- **Entscheidung:** Das ausgelieferte Skript `/protection/api.js` (Zusatz `src/status_line.js`) fragt den Wert je Formular
+  unter `/protection/v1/status-line` ab; er steht nicht im Einbau-Code. **Grund:** wirkt ohne neuen Code und ohne die
+  Formulare aller Newsletter in ein gemeinsames Skript zu schreiben. Ohne Antwort bleibt die Zeile versteckt.
+- **Entscheidung:** Sichtbar heißt: der Satz steht in der reservierten Meldungszeile unter dem Knopf (Einbau-Code und
+  Anmeldeseite), nicht über dem Knopf. **Grund:** Ein Element, gleiche Formularhöhe (762A1AFE). Nur Code von vor 0.22
+  zeigt die Zeile der Prüfung an ihrer alten Stelle.
+- **Entscheidung:** Der Einbau-Code setzt kein `data-status` mehr (ändert 762A1AFE); ein eigenes `data-status` der Website
+  hat Vorrang. **Folge:** Mit 0.22.0 bis 0.24.0 kopierter Code trägt `data-status="screen-reader"` und bleibt versteckt, bis er neu
+  eingefügt wird.
+- **Offen:** Der Schalter in der Verwaltung (Karte 93BCF6BA) folgt nach Linos Ja zum gebündelten Konzept
+  (`brain/nl-visible-bundle-concept`); die Route dafür steht. Die eigenständige Torwache bekommt später denselben Wert.
+
+## 22.12.2026 – „Wieder anmelden“ ohne Kunden-Ebene (Karte 3E487ABA, Lino: „Kunden gibt es nicht mehr“)
+
+- **Entscheidung:** Die Zuordnung läuft über den Newsletter der Adresse: angemeldet wird bei dem, von dem sie sich
+  abgemeldet hat (bei mehreren der zuletzt verlassene, den die Person am Knopf ändern darf). Die Meldung „geht noch
+  nicht“ entfällt, in der Verwaltung und im Assistenten (`contact_resubscribe` kennt `newsletter`).
+- **Grund:** Die Funktion setzte noch „ein Newsletter je Kunde“ voraus. Die Kunden-Ebene (`mandanten`, `mandant_id`)
+  steht weiter im Code und wird hier nicht umgebaut.
+- **Folge:** Der Bestätigungs-Versand findet den Newsletter über den offenen Link (`abos.confirm_token`). Das Protokoll
+  nennt den Namen des Newsletters statt „Newsletter“.
+
+## 2026-12-22 – Pfade englisch, alte Adressen bleiben gültig (Karte E6D09A52)
+
+- **Entscheidung:** Alle Pfade sind englisch (`/admin/…`, `/subscribe`, `/confirm`, `/unsubscribe`, `/preregistration/…`,
+  `/c/<kennung>/…`, `/photos/…`, `/theme.css`, `/api/…` samt Verwaltungs-Schnittstelle; `mandanten` heißt `customers`,
+  `versaende` in der Schnittstelle `campaigns`). Die früheren Namen stehen nur noch in `src/legacy_paths.rs`.
+  `/mcp`, `/.well-known/…`, OAuth, `/health`, `/healthz`, `/ready` sind unverändert. Query-Parameter, JSON-Felder,
+  Werkzeug- und Befehlsnamen folgen mit Karte 94EAB215.
+- **Alte Adressen:** Seitenaufrufe werden mit 307 samt Token weitergeleitet; POSTs und Dateien (Fotos, Farben, Icon)
+  werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
+  ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
+  ersten Aufruf auf den Cookie-Pfad `/admin` um.
+- **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
+  PHP-Kopien dürfen nie brechen.
+- **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 

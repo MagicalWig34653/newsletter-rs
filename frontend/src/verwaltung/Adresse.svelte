@@ -19,7 +19,7 @@
   async function pruefen() {
     zustand = 'pruefen';
     document.title = 'Neue Anmelde-Adresse · Newsletter-Verwaltung';
-    const r = await anfrage<{ email: string }>('GET', `adresse?token=${encodeURIComponent(token)}`);
+    const r = await anfrage<{ email: string }>('GET', `address?token=${encodeURIComponent(token)}`);
     if (r.status === 200) {
       email = r.daten.email;
       zustand = 'gueltig';
@@ -42,7 +42,7 @@
     if (laeuft) return;
     laeuft = true;
     fehler = null;
-    const r = await anfrage('POST', 'adresse', { token });
+    const r = await anfrage('POST', 'address', { token });
     laeuft = false;
     if (r.status === 200) zustand = 'fertig';
     else fehler = r.fehler;

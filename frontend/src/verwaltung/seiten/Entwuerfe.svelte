@@ -32,7 +32,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ versaende: V[] }>('GET', 'versaende');
+    const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
     // Nur was noch nicht freigegeben ist; neueste zuerst (die Liste kommt so vom Server).
     if (r.status === 200) liste = r.daten.versaende.filter((v) => v.status === 'draft');
     else fehler = r.fehler;
@@ -74,7 +74,7 @@
   {#snippet aktionen()}
     {#if app.darf('versand.bearbeiten')}
       <PickTemplate />
-      <Button href={href('/drafts/neu')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
+      <Button href={href('/drafts/new')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
     {/if}
   {/snippet}
 </Kopf>
