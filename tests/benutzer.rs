@@ -811,3 +811,39 @@ async fn sperren_widerruft_assistenten_zugang() {
             .unwrap();
     assert_eq!(offen, 0, "Assistent getrennt");
 }
+
+/// Reading a page must not wait for a write (card 360BE715): "last used" is stored once a minute, so several requests of
+/// one person do not queue up at the same row of the database.
+#[tokio::test]
+async fn session_reads_do_not_wait_for_each_other() {
+    let st = testdb::fresh().await;
+    let id = person(&st, "anna@example.test", "Anna", &["Verwaltung"]).await;
+    let (token, _) = benutzer::sitzung_anlegen(&st, id, "192.0.2.1", t0())
+        .await
+        .unwrap();
+
+    // Another request holds the row of the session.
+    let mut other = st.pool().begin().await.unwrap();
+    sqlx::query("SELECT id FROM sessions WHERE user_id = ? FOR UPDATE")
+        .bind(id)
+        .fetch_all(&mut *other)
+        .await
+        .unwrap();
+    let read = benutzer::sitzung(&st, &token, t0() + Duration::seconds(59));
+    let s = tokio::time::timeout(std::time::Duration::from_secs(5), read)
+        .await
+        .expect("reading the session waits for another request");
+    assert!(s.unwrap().is_some());
+    other.rollback().await.unwrap();
+
+    // After a minute the time is stored: from here on the eight hours count.
+    let used = t0() + Duration::minutes(1);
+    benutzer::sitzung(&st, &token, used).await.unwrap().unwrap();
+    let later = used + benutzer::sitzung_leerlauf();
+    assert!(
+        benutzer::sitzung(&st, &token, later)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

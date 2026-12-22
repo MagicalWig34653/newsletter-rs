@@ -8,6 +8,7 @@
   import { Input } from '$lib/components/ui/input';
   import { API, anfrage, BASIS } from './api.svelte';
   import Feld from './Feld.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
@@ -40,14 +41,17 @@
     understood = false;
     error = null;
     downloadNote = null;
-    if (!target) return;
-    const id = target.id;
+    if (target) read(target.id);
+  });
+
+  function read(id: number) {
+    loadError = null;
     anfrage<Preview>('GET', `customers/${id}/deletion`).then((r) => {
       if (target?.id !== id) return;
       if (r.status === 200) preview = r.daten;
       else loadError = r.fehler;
     });
-  });
+  }
 
   // While mails are still going out nothing can be deleted: the button waits, the note above says why.
   const ready = $derived(!!preview && preview.mails_in_flight === 0 && typed.trim() === preview.name && understood && !busy);
@@ -108,7 +112,7 @@
       </Dialog.Header>
 
       {#if loadError}
-        <Meldung>{loadError}</Meldung>
+        <Ladefehler message={loadError} retry={() => target && read(target.id)} />
       {:else if !preview}
         <Laden />
       {:else}
