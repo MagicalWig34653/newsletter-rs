@@ -75,9 +75,9 @@ von main (`sha-<kurz>`). Ohne die Zeile gilt bei der Erstinstallation `stable` (
 trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
 `NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
 zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
-`update.sh --tag` geht in beiden Kanälen. Neue Betriebsdateien von Hand holen: `scripts/pull-deploy.sh` (statt `git pull`; nur
-der Branch `deploy`, ohne Geschichte, wechselt unter `stable` vom Release-Tag dorthin). Ordner, die ohne
-`--depth 1` geklont wurden, einmalig verkleinern: Deploy-Anleitung, „Bestehenden Ordner verkleinern“.
+`update.sh --tag` geht in beiden Kanälen. `update.sh` holt die neuen Betriebsdateien selbst, hält den Git-Ordner
+klein und behält lokale Änderungen, die dem neuen Stand nicht widersprechen
+(Deploy-Anleitung, [Betriebsdateien und Git-Ordner](deploy-anleitung.md#betriebsdateien-und-git-ordner)).
 
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.

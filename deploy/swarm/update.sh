@@ -19,13 +19,15 @@
 #   --yes             nicht nachfragen (für CI und Skripte)
 #   --no-tui          Rückfragen als Zeile statt als Dialog
 #   --no-color        ohne Farben (auch NO_COLOR=1)
+#   --no-fetch        Betriebsdateien nicht holen, mit den vorhandenen arbeiten (GitHub nicht erreichbar)
+# Ohne --rollback und --redeploy holt update.sh zuerst selbst die neuen Betriebsdateien (scripts/pull-deploy.sh).
 # Genau eine Bestätigung vor dem Update; sie nennt auch, wie gesichert wird.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$ROOT/.env"
-TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 FORCE=0
+TAG="" STACK_ARG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 FORCE=0 NO_FETCH=0
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 # shellcheck source=deploy/swarm/lib.sh
 source "$SCRIPT_DIR/lib.sh"
@@ -49,8 +51,9 @@ while [[ $# -gt 0 ]]; do
     --force) FORCE=1; shift ;;
     --yes) YES=1; shift ;;
     --no-tui) NO_TUI=1; shift ;;
+    --no-fetch) NO_FETCH=1; shift ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -73,11 +76,27 @@ echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
 echo "Stack:         $STACK"
 
-# Server-Änderungen gehen per PR zurück nach main, nie still auf dem Server liegen lassen.
-if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]]; then
-    fail "lokale Änderungen im deploy-Checkout: erst als PR zurückgeben (Deploy-Anleitung, Abschnitt Swarm)"
+# Zuerst die neuen Betriebsdateien holen (einmal je Aufruf); geändert = mit dem neuen Skript neu starten.
+AUS_KANAL="${TAG:-kanal}"
+if [[ $ROLLBACK == 0 && $REDEPLOY == 0 && $NO_FETCH == 0 && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]]; then
+  CUR="${NEWSLETTER_IMAGE_TAG:-}"
+  rc=0
+  if [[ "$(kanal)" != stable ]]; then
+    step "Betriebsdateien holen"
+    sync_operating_files "" || rc=$?
+  else
+    ref=""
+    if [[ $AUS_KANAL == kanal ]]; then ziel_tag; [[ "$TAG" == "$CUR" ]] || ref="$TAG"; fi
+    step "Betriebsdateien holen"
+    if [[ -n $ref && $DRY == 1 ]]; then trocken "Betriebsdateien des neuesten Release holen"
+    else sync_operating_files "$ref" || rc=$?; fi
+    [[ $DRY == 0 || $AUS_KANAL != kanal ]] || TAG=""
   fi
+  if [[ $rc == 10 ]]; then
+    sperre_geben
+    NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$0" ${AUFRUF[@]+"${AUFRUF[@]}"}
+  fi
+  [[ $rc == 0 ]] || exit "$rc"
 fi
 
 # Schlüsselwechsel abgeschlossen: die App ist bereit, also hat sie beim Start alles neu verschlüsselt.
@@ -135,17 +154,7 @@ if [[ $ROLLBACK == 1 ]]; then
 fi
 
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
-AUS_KANAL="${TAG:-kanal}"
 ziel_tag
-# Die Skripte passen zum Kanal (stable: Stand des Release; rolling: Branch deploy). Nur ohne --tag, einmal je Aufruf.
-if [[ $AUS_KANAL == kanal && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" && ( "$TAG" != "$CUR" || "$(kanal)" == rolling ) ]]; then
-  rc=0; skripte_zum_kanal "$TAG" || rc=$?
-  if [[ $rc == 10 ]]; then
-    sperre_geben
-    NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$0" ${AUFRUF[@]+"${AUFRUF[@]}"}
-  fi
-  [[ $rc == 0 ]] || exit "$rc"
-fi
 [[ "$TAG" != "$CUR" || $FORCE == 1 ]] || { echo "läuft bereits auf $TAG, nichts zu tun (--force rollt trotzdem aus)"; exit 0; }
 if [[ -z "$CUR" ]]; then
   step "Installation: $IMAGE:$TAG"

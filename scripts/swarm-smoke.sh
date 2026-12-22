@@ -252,14 +252,20 @@ docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre 
 log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
-echo "# smoke: newer operating files" >>"$ORIGIN/README.md"
+# update.sh fetches the newer operating files itself, restarts with them and keeps the operator's change (C8FE5D64).
+"$S" --set NEWSLETTER_RELEASE_CHANNEL=rolling >/dev/null || fehler "Kanal rolling nicht setzbar"
+sed 's/^set -euo pipefail$/set -euo pipefail\necho "smoke: new update.sh"/' "$ORIGIN/deploy/swarm/update.sh" >"$TMP/update.new"
+cat "$TMP/update.new" >"$ORIGIN/deploy/swarm/update.sh"
 go commit -qam "deploy 2"
-ENV_VORHER=$(cat "$P/.env")
-"$P/scripts/pull-deploy.sh" || fehler "pull-deploy.sh scheitert"
-[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "Ordner nicht auf dem neuen deploy-Stand"
-[[ "$(git -C "$P" rev-list --count HEAD)" == 1 && "$(cat "$P/.env")" == "$ENV_VORHER" ]] || fehler "pull-deploy.sh: Geschichte geholt oder .env geändert"
-log "Betriebsdateien nachgezogen: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, .env unverändert"
+echo "# smoke: operator" >>"$P/docs/BETRIEB.md"
 "$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
+[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "update.sh hat den neuen deploy-Stand nicht geholt"
+[[ "$(git -C "$P" rev-list --count HEAD)" == 1 ]] || fehler "update.sh: Geschichte geholt"
+[[ "$(grep -c '^smoke: new update.sh' "$TMP/update.out")" == 1 ]] || fehler "kein einmaliger Neustart mit dem neuen update.sh"
+grep -qx '# smoke: operator' "$P/docs/BETRIEB.md" || fehler "lokale Änderung verloren"
+grep -q 'Lokale Änderungen bleiben: docs/BETRIEB.md' "$TMP/update.out" || fehler "lokale Änderung nicht genannt"
+git -C "$P" checkout -q docs/BETRIEB.md
+log "update.sh holte selbst: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, lokale Änderung blieb"
 grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
 VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)
 grep -qF "$ADRESSE" "$VOR_UPDATE/database.sql" 2>/dev/null || fehler "Update ohne Sicherung der Datenbank"

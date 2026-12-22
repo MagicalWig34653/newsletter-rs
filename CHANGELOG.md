@@ -6,6 +6,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
+  dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 - Ein Tag hat nie eine eigene Bestätigung: Wer sich über ein Formular oder die Schnittstelle mit einem Tag einträgt und den
   Newsletter schon bestätigt hat, bekommt den Tag sofort (kurze Info-Mail „Sie sind bereits angemeldet“); alle anderen
   bekommen die eine Bestätigungs-Mail zum Newsletter, und derselbe Klick setzt den Tag. Eine Adresse bekommt pro

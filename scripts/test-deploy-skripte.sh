@@ -1797,8 +1797,8 @@ GO="$WORK/git-origin"; GK="$WORK/git-checkout"
 g() { git -c user.name=t -c user.email=t@example.test "$@"; }
 ( g init -q -b deploy "$GO" && cd "$GO" && echo alt > stand && g add stand && g commit -qm r && g tag deploy-1.2.0 && echo neu > stand && g commit -qam main ) >/dev/null 2>&1
 g clone -q "$GO" "$GK" 2>/dev/null
-kanal_wechsel() { # KANAL TAG -> Rückgabe von skripte_zum_kanal
-  ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
+kanal_wechsel() { # KANAL TAG -> Rückgabe von sync_operating_files
+  ENV_FILE="$WORK/wechsel.env" NEWSLETTER_RELEASE_CHANNEL="$1" "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; sync_operating_files "$3"' _ "$QUELLE/deploy/swarm/lib.sh" "$GK" "$2" >"$WORK/wechsel.out" 2>&1
 }
 : > "$WORK/wechsel.env"
 kanal_wechsel stable 1.2.0; rc=$?
@@ -2009,59 +2009,185 @@ pruefe "  with a message that says why" grep -qi "commit" "$DS/pull.out"
 git -C "$INST" reset -q --hard HEAD~1
 
 upstream checkout -q deploy; upstream tag deploy-9.9.9; upstream checkout -q main; new_deploy README.md
-ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; skripte_zum_kanal 9.9.9' \
+ENV_FILE="$INST/.env" NEWSLETTER_RELEASE_CHANNEL=stable "$B" -c 'set -uo pipefail; source "$1"; ROOT="$2" DRY=0; sync_operating_files 9.9.9' \
   _ "$INST/deploy/swarm/lib.sh" "$INST" >/dev/null 2>&1; rc=$?
 pruefe "stable: the release scripts come without history too" bash -c \
   '[ "$1" = 10 ] && [ "$(git -C "$2" rev-list --count HEAD)" = 1 ]' _ "$rc" "$INST"
 pruefe "  and the folder stays under 1 MB" smaller_than "$INST" 1024
 pruefe "  back to branch deploy afterwards" pull_deploy
 
-# The guide for an existing folder is executed as written: first fenced block below its heading.
-OLD="$DS/old"
-g clone -q --branch deploy "$URL" "$OLD" 2>/dev/null
-printf 'SECRET=keep-me\n' > "$OLD/.env"; mkdir -p "$OLD/backups"; echo dump > "$OLD/backups/one"
-g -C "$OLD" branch main origin/main; g -C "$OLD" branch server/host-local
-g -C "$OLD" checkout -qb server/own; echo "# own" >> "$OLD/CHANGELOG.md"; g -C "$OLD" commit -qam own
-g -C "$OLD" checkout -q deploy; echo "# parked" >> "$OLD/CHANGELOG.md"; g -C "$OLD" stash -q
-pruefe "existing folder as cloned before is big" nicht smaller_than "$OLD/.git" 3000
-sed -n '/^### Bestehenden Ordner verkleinern/,$p' "$QUELLE/docs/deploy-anleitung.md" | sed -n '/^```sh/,/^```$/{/^```/!p;/^```$/q;}' \
-  > "$DS/shrink.sh"
-pruefe "guide: shrink the existing folder" bash -c \
-  '[ -s "$1" ] && sed "s#^cd /srv/newsletter.*#cd $2#" "$1" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash -e' _ "$DS/shrink.sh" "$OLD"
-pruefe "  .git is under 1 MB afterwards" smaller_than "$OLD/.git" 1024
-pruefe "  .env and backups untouched" bash -c 'grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one"' _ "$OLD"
-pruefe "  branch with own commits and stash of the operator stay" bash -c \
-  'git -C "$1" rev-parse -q --verify server/own >/dev/null && [ -n "$(git -C "$1" stash list)" ]' _ "$OLD"
-pruefe "  local branches that GitHub has are gone" gleich \
-  "$(git -C "$OLD" for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' ')" "deploy server/own "
-pruefe "  newest operating files" at_upstream "$OLD"
-new_deploy README.md; big_file video.bin
-g -C "$OLD" pull -q --ff-only >/dev/null 2>&1
-pruefe "  even a plain git pull fetches only deploy from now on" bash -c '[ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$OLD"
+# ---------------------------------------------------------------- update.sh fetches itself (card C8FE5D64)
+# Real git against a throwaway origin, docker is the stub: CUR = --tag, so update.sh ends after the file sync.
+echo "== update.sh: fetches the operating files itself, shrinks .git, keeps local changes"
+server() { # DIR [clone options...]: operations checkout with .env, override file and backups
+  local d="$1"; shift
+  [ $# -gt 0 ] || set -- --depth 1 --single-branch
+  g clone -q "$@" -b deploy "$URL" "$d" 2>/dev/null
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=rolling\nSECRET=keep-me\n' > "$d/.env"; chmod 600 "$d/.env"
+  mkdir -p "$d/backups"; echo dump > "$d/backups/one"; echo "services: {}" > "$d/compose.override.yaml"
+}
+untouched() { grep -qx SECRET=keep-me "$1/.env" && grep -qx dump "$1/backups/one" && grep -qx 'services: {}' "$1/compose.override.yaml"; }
+update() { # DIR swarm|compose [options...]
+  local d="$1" way="$2"; shift 2
+  "$B" "$d/deploy/$way/update.sh" --tag sha-aaaaaaa --yes "$@" > "$DS/update.out" 2>&1 </dev/null
+}
+said() { grep -qF -- "$1" "$DS/update.out"; }
+deploy_commit() { # SHELL-SNIPPET: run inside a checkout of branch deploy, then commit
+  upstream checkout -q deploy; (cd "$SRC" && "$B" -c "$1"); upstream add -A; upstream commit -qm change; upstream checkout -q main
+}
+head_of() { git -C "$1" rev-parse HEAD; }
+snapshot() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 cksum); }
+clean_checkout() { [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ]; }
+script_marker='sed "s/^set -euo pipefail\$/set -euo pipefail\necho NEW-SCRIPT/" deploy/$way/update.sh > x && cat x > deploy/$way/update.sh && rm x'
 
-run_guide() { sed "s#^cd /srv/newsletter.*#cd $1#" "$DS/shrink.sh" | GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test bash; }
+for way in swarm compose; do
+  S="$DS/srv-$way"; server "$S"
+  pruefe "$way: fresh install, nothing to fetch" update "$S" "$way"
+  pruefe "  says the files are current" said "Betriebsdateien sind aktuell"
+  pruefe "  and does not shrink a small folder" nicht said "Git-Ordner"
+  deploy_commit "way=$way; $script_marker"
+  before="$(snapshot "$S")"
+  pruefe "$way: --dry-run with a newer state" update "$S" "$way" --dry-run
+  pruefe "  names the changed file" said "deploy/$way/update.sh"
+  pruefe "  and changes nothing, not even in .git" gleich "$(snapshot "$S")" "$before"
+  pruefe "$way, rolling: update.sh fetches the newest files itself" update "$S" "$way"
+  pruefe "  folder is at the newest deploy commit" at_upstream "$S"
+  pruefe "  names what changed" said "deploy/$way/update.sh"
+  pruefe "  restarts exactly once with the new script" gleich "$(grep -c NEW-SCRIPT "$DS/update.out")" 1
+  pruefe "  and reaches the update itself" said "läuft bereits auf sha-aaaaaaa"
+  pruefe "  .env, override and backups untouched" untouched "$S"
+  deploy_commit "echo '# again' >> README.md"
+  mv "$SRC" "$SRC.gone"; old="$(head_of "$S")"
+  pruefe "$way: GitHub unreachable stops with a clear message" nicht update "$S" "$way"
+  pruefe "  says so" said "GitHub ist nicht erreichbar"
+  pruefe "  and changes nothing" gleich "$(head_of "$S")" "$old"
+  pruefe "  --no-fetch runs with the files at hand" update "$S" "$way" --no-fetch
+  pruefe "  --redeploy needs no GitHub" "$B" "$S/deploy/$way/update.sh" --redeploy --dry-run --yes
+  mv "$SRC.gone" "$SRC"
+  pruefe "  loop guard: no second fetch after a restart" env NEWSLETTER_SKRIPTE_GEWECHSELT=1 "$B" "$S/deploy/$way/update.sh" --tag sha-aaaaaaa --yes
+  pruefe "  folder unchanged by it" gleich "$(head_of "$S")" "$old"
+done
+
+echo "== local changes"
+L="$DS/local"; server "$L"
+deploy_commit "echo '# upstream' >> docs/BETRIEB.md"
+git -C "$SRC" show deploy:docs/BETRIEB.md > "$L/docs/BETRIEB.md"
+pruefe "same content as upstream: taken over" update "$L" swarm
+pruefe "  nothing left modified" clean_checkout "$L"
+pruefe "  newest commit" at_upstream "$L"
+
+echo "# operator" >> "$L/deploy/swarm/stack.yaml"; chmod +x "$L/CHANGELOG.md"
+deploy_commit "echo '# upstream' >> README.md"
+pruefe "change in a file upstream left alone: kept" update "$L" swarm
+pruefe "  still there" grep -qx "# operator" "$L/deploy/swarm/stack.yaml"
+pruefe "  mode change kept" test -x "$L/CHANGELOG.md"
+pruefe "  named in the output" said "deploy/swarm/stack.yaml"
+pruefe "  newest commit" at_upstream "$L"
+pruefe "  and without any newer state it still runs" update "$L" compose
+
+deploy_commit "{ echo '# upstream top'; cat deploy/swarm/stack.yaml; } > x && cat x > deploy/swarm/stack.yaml && rm x"
+pruefe "both changed, different places: merged" update "$L" swarm
+pruefe "  both changes present" bash -c 'grep -qx "# operator" "$1" && grep -qx "# upstream top" "$1"' _ "$L/deploy/swarm/stack.yaml"
+pruefe "  newest commit" at_upstream "$L"
+
+refused() { # NAME FILE: update stops before any change and names the file
+  local old before
+  old="$(head_of "$L")"; before="$(cksum < "$L/$2" 2>/dev/null || echo gone)"
+  pruefe "$1: stops" nicht update "$L" swarm
+  pruefe "  names $2" said "$2"
+  pruefe "  head unchanged" gleich "$(head_of "$L")" "$old"
+  pruefe "  file unchanged" gleich "$(cksum < "$L/$2" 2>/dev/null || echo gone)" "$before"
+  pruefe "  other local change unchanged" grep -qx "# operator" "$L/deploy/swarm/stack.yaml"
+}
+echo "# mine" >> "$L/README.md"; deploy_commit "echo '# theirs' >> README.md"
+refused "conflicting change" README.md
+git -C "$L" checkout -q README.md
+pruefe "  after undoing it the update works" update "$L" swarm
+
+rm "$L/README.md"; deploy_commit "echo '# theirs 2' >> README.md"
+refused "deleted here, changed upstream" README.md
+git -C "$L" checkout -q README.md; update "$L" swarm
+
+echo "# staged" >> "$L/README.md"; git -C "$L" add README.md; git -C "$L" show HEAD:README.md > "$L/README.md"
+deploy_commit "echo '# x' >> CHANGELOG.md"
+refused "change only staged" README.md
+git -C "$L" reset -q --hard; echo "# operator" >> "$L/deploy/swarm/stack.yaml"
+
+echo mine > "$L/docs/new.md"; deploy_commit "echo theirs > docs/new.md"
+refused "own file where upstream adds another one" docs/new.md
+echo theirs > "$L/docs/new.md"
+pruefe "  same content: taken over" update "$L" swarm
+pruefe "  and tracked now" git -C "$L" ls-files --error-unmatch docs/new.md
+pruefe "  .env, override and backups untouched" untouched "$L"
+
+echo "== shrinking the git folder"
+big() { ! smaller_than "$1/.git" 3000; }
+F="$DS/full"; server "$F" --no-single-branch
+g -C "$F" branch main origin/main; g -C "$F" branch server/host-local
+pruefe "old full clone is big" big "$F"
+pruefe "  update.sh shrinks it" update "$F" swarm
+pruefe "  .git under 1 MB" smaller_than "$F/.git" 1024
+pruefe "  only branch deploy and origin/deploy, no tags" gleich \
+  "$(git -C "$F" for-each-ref --format='%(refname)' | tr '\n' ' ')" "refs/heads/deploy refs/remotes/origin/deploy "
+pruefe "  one commit" gleich "$(git -C "$F" rev-list --count --all)" 1
+pruefe "  names size before and after" bash -c 'grep -q "Git-Ordner verkleinert: vorher .*, nachher " "$1"' _ "$DS/update.out"
+pruefe "  .env, override and backups untouched" untouched "$F"
+deploy_commit "echo '# after shrinking' >> README.md"; big_file later.bin
+pruefe "  next update works and stays small" update "$F" compose
+pruefe "  newest commit" at_upstream "$F"
+pruefe "  still under 1 MB" smaller_than "$F/.git" 1024
+pruefe "  plain git pull stays small too" bash -c 'git -C "$1" pull -q --ff-only && [ "$(du -sk "$1/.git" | cut -f1)" -lt 1024 ]' _ "$F"
+
+not_shrunk() { # NAME DIR WORD: update runs, folder stays, output says what was found
+  pruefe "$1: update runs" update "$2" swarm
+  pruefe "  newest commit" at_upstream "$2"
+  pruefe "  not shrunk" big "$2"
+  pruefe "  says what it found" said "$3"
+}
+O="$DS/own-branch"; server "$O" --no-single-branch
+g -C "$O" checkout -qb server/own; echo "# own" >> "$O/CHANGELOG.md"; g -C "$O" commit -qam own; g -C "$O" checkout -q deploy
+deploy_commit "echo '# o' >> README.md"
+not_shrunk "own commit on another branch" "$O" server/own
+pruefe "  branch still there" git -C "$O" rev-parse -q --verify server/own
+T="$DS/own-stash"; server "$T" --no-single-branch
+echo "# parked" >> "$T/CHANGELOG.md"; g -C "$T" stash -q
+deploy_commit "echo '# t' >> README.md"
+not_shrunk "stash" "$T" Stash
+pruefe "  stash still there" bash -c '[ -n "$(git -C "$1" stash list)" ]' _ "$T"
+W="$DS/own-worktree"; server "$W" --no-single-branch
+g -C "$W" worktree add -q --detach "$DS/extra-worktree"
+deploy_commit "echo '# w' >> README.md"
+not_shrunk "second worktree" "$W" Worktree
+G="$DS/own-tag"; server "$G" --no-single-branch
+g -C "$G" checkout -q --detach; echo "# tagged" >> "$G/CHANGELOG.md"; g -C "$G" commit -qam tagged; g -C "$G" tag keep-me; g -C "$G" checkout -q deploy
+deploy_commit "echo '# g' >> README.md"
+not_shrunk "own commit held by a tag" "$G" keep-me
+
+DEV="$DS/dev"; g clone -q "$URL" "$DEV" 2>/dev/null; g -C "$DEV" checkout -q deploy
+: > "$DEV/Cargo.toml"; printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=rolling\n' > "$DEV/.env"
+deploy_commit "echo '# d' >> README.md"; old="$(head_of "$DEV")"
+pruefe "development folder: update runs" update "$DEV" swarm
+pruefe "  nothing fetched or checked out" gleich "$(head_of "$DEV")" "$old"
+pruefe "  not shrunk" big "$DEV"
+pruefe "  says why" said "kein Betriebs-Checkout"
+
 # The state found on a real server: full clone, only remote refs removed, shallow fetch after deploy had moved on.
-# Release tags keep the whole history of main, and the cut history looks like local commits.
 half_shrunk() { # DIR
-  g clone -q --branch deploy "$URL" "$1" 2>/dev/null; g -C "$1" branch main v0.1.0
-  new_deploy README.md
+  server "$1" --no-single-branch; g -C "$1" branch main v0.1.0
+  deploy_commit "echo '# h' >> README.md"
   g -C "$1" config remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
   git -C "$1" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$1" update-ref --no-deref --stdin
   g -C "$1" fetch -q --depth 1 origin +refs/heads/deploy:refs/remotes/origin/deploy
   g -C "$1" reflog expire --expire=now --all; g -C "$1" gc -q --prune=now
 }
 HALF="$DS/half"; half_shrunk "$HALF"
-pruefe "half shrunk folder is still big" nicht smaller_than "$HALF/.git" 3000
-pruefe "  guide finishes it, without a false stop" run_guide "$HALF"
-pruefe "  .git is under 1 MB" smaller_than "$HALF/.git" 1024
+pruefe "half shrunk folder is still big" big "$HALF"
+pruefe "  update.sh finishes it, without a false stop" update "$HALF" swarm
+pruefe "  .git under 1 MB" smaller_than "$HALF/.git" 1024
 pruefe "  newest operating files" at_upstream "$HALF"
 HALF2="$DS/half2"; half_shrunk "$HALF2"
 pruefe "pull-deploy.sh also works after a shallow fetch by hand" "$B" "$HALF2/scripts/pull-deploy.sh"
 pruefe "  newest operating files" at_upstream "$HALF2"
-OWN="$DS/own"; g clone -q --branch deploy "$URL" "$OWN" 2>/dev/null
-echo "# server" >> "$OWN/CHANGELOG.md"; g -C "$OWN" commit -qam "server change"; mine="$(git -C "$OWN" rev-parse deploy)"
-pruefe "guide, pasted without bash -e, stops at local commits" nicht run_guide "$OWN"
-pruefe "  and leaves them on the branch" gleich "$(git -C "$OWN" rev-parse deploy)" "$mine"
 g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
 pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
   '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"

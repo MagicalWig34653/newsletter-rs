@@ -1869,7 +1869,7 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
   `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
   Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
-- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+- **Bestand:** an Ort und Stelle (seit 22.12. macht das `update.sh` selbst, siehe unten). Grund: `.env`,
   `backups/` und eigene Branches müssen nicht umziehen.
 - **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
   flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
@@ -2931,3 +2931,32 @@ HTML-Stück.
 Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 2026-12-22 – update.sh holt selbst, hält den Git-Ordner klein und gleicht lokale Änderungen ab (Karte C8FE5D64)
+
+- **Eine Quelle:** Alles rund um Git steht in `scripts/pull-deploy.sh`; `update.sh` beider Wege ruft es auf und startet
+  sich bei geänderten Dateien einmal neu (`NEWSLETTER_SKRIPTE_GEWECHSELT`). **Grund:** ein Weg für beide Kanäle, und
+  das Skript lässt sich unverändert in andere Projekte übernehmen.
+- **Erst ansehen, dann ändern:** Der neue Stand wird in ein Wegwerf-Repo geholt und verglichen; bei einem Widerspruch
+  bleibt der Ordner samt `.git` unverändert. **Grund:** „vor jeder Änderung anhalten“.
+- **Lokale Änderungen** ohne Widerspruch bleiben (ersetzt „update.sh verweigert bei lokalen Änderungen“). Sie werden
+  bei jedem Lauf genannt; der Weg zurück nach `main` per Pull Request bleibt. **Grund:** Vorgabe Lino 21.12.
+- **`--rollback` und `--redeploy` holen nichts; `--no-fetch` für den Notfall.** **Grund:** Rückweg und neue
+  Einstellungen dürfen nicht an GitHub hängen.
+- **`stable` mit `--tag` wechselt die Skripte nicht** (wie bisher). **Grund:** Ein gezielter Stand ist ein Handgriff;
+  ein Skriptstand von vor diesem Ablauf soll dabei nicht zurückkommen.
+- **Verkleinert wird nur ein Betriebs-Checkout:** Branch `deploy` bzw. Stand `deploy-*`, mit `.env`, ohne
+  Quellcode-Dateien, ohne eigene Commits, Stash, Worktree oder weiteres Remote.
+
+### Gemeinsame Vorlage für die übrigen Server-Projekte
+
+Für torwache, thermoctl-fleet, turaco, weather-backend, form-backend, lab-hub, timetrack-backend und todo:
+
+- **Unverändert übernehmen:** `scripts/pull-deploy.sh` (keine Projektnamen darin; Schalter `--dry-run`, `--tag`,
+  `--shrink-only`, `--report-change`, `--dir`). Voraussetzung im Projekt: Branch `deploy` mit fester Dateiliste, je
+  Release ein Tag `deploy-<Version>`, `.env` im Projektordner.
+- **Je Projekt:** der Aufruf am Anfang von `update.sh` samt Neustart mit Schleifenschutz (Variable
+  `<PROJEKT>_SKRIPTE_GEWECHSELT`), Schalter `--no-fetch`, die Proben aus `scripts/test-deploy-skripte.sh`
+  (Abschnitt „update.sh: fetches the operating files itself“).
+- **Offen:** Die Abweichungs-Prüfung (Vergleich der Kopie mit dieser Quelle in der CI der anderen Projekte) kommt
+  mit der Übernahme dort.

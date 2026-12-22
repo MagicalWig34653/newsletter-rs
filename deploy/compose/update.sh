@@ -17,13 +17,15 @@
 #   --yes             nicht nachfragen (für CI und Skripte)
 #   --no-tui          Rückfrage als Zeile statt als Dialog
 #   --no-color        ohne Farben (auch NO_COLOR=1)
+#   --no-fetch        Betriebsdateien nicht holen, mit den vorhandenen arbeiten (GitHub nicht erreichbar)
+# Ohne --rollback und --redeploy holt update.sh zuerst selbst die neuen Betriebsdateien (scripts/pull-deploy.sh).
 set -euo pipefail
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=deploy/swarm/lib.sh
 source "$BASE/../swarm/lib.sh"
 # shellcheck source=deploy/swarm/secrets.sh
 source "$BASE/../swarm/secrets.sh"
-TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
+TAG="" DRY=0 ROLLBACK=0 REDEPLOY=0 SKIP_BACKUP=0 YES=0 NO_FETCH=0 ENV_FILE="" NO_PULL="${NEWSLETTER_NO_PULL:-0}"
 CHANGELOG_PFAD=/usr/share/newsletter/CHANGELOG.md
 AUFRUF=("$@")
 while [ $# -gt 0 ]; do
@@ -37,8 +39,9 @@ while [ $# -gt 0 ]; do
     --no-pull) NO_PULL=1; shift ;;
     --yes) YES=1; shift ;;
     --no-tui) NO_TUI=1; shift ;;
+    --no-fetch) NO_FETCH=1; shift ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -47,9 +50,23 @@ IMAGE="ghcr.io/magicalwig34653/newsletter-rs"  # fest: das Abbild ist das Produk
 CUR="${NEWSLETTER_IMAGE_TAG:-}"
 echo "Projektordner: $ROOT"
 echo "Env-Datei:     $ENV_FILE"
-if command -v git >/dev/null && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 &&
-  [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
-  fail "lokale Änderungen im deploy-Checkout: erst als PR zurückgeben (docs/deploy-anleitung.md)"
+# Zuerst die neuen Betriebsdateien holen (einmal je Aufruf); geändert = mit dem neuen Skript neu starten.
+AUS_KANAL="${TAG:-kanal}"
+if [ "$ROLLBACK" = 0 ] && [ "$REDEPLOY" = 0 ] && [ "$NO_FETCH" = 0 ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]; then
+  rc=0
+  if [ "$(kanal)" != stable ]; then
+    step "Betriebsdateien holen"
+    sync_operating_files "" || rc=$?
+  else
+    ref=""
+    if [ "$AUS_KANAL" = kanal ]; then ziel_tag; [ "$TAG" = "$CUR" ] || ref="$TAG"; fi
+    step "Betriebsdateien holen"
+    if [ -n "$ref" ] && [ "$DRY" = 1 ]; then trocken "Betriebsdateien des neuesten Release holen"
+    else sync_operating_files "$ref" || rc=$?; fi
+    [ "$DRY" = 0 ] || [ "$AUS_KANAL" != kanal ] || TAG=""
+  fi
+  [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
+  [ "$rc" = 0 ] || exit "$rc"
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }
@@ -105,13 +122,7 @@ if [ "$ROLLBACK" = 1 ]; then
   exit 0
 fi
 
-AUS_KANAL="${TAG:-kanal}"
 ziel_tag
-if [ "$AUS_KANAL" = kanal ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && { [ "$TAG" != "$CUR" ] || [ "$(kanal)" = rolling ]; }; then
-  rc=0; skripte_zum_kanal "$TAG" || rc=$?
-  [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
-  [ "$rc" = 0 ] || exit "$rc"
-fi
 [ "$TAG" != "$CUR" ] || { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
 if [ -z "$CUR" ]; then
   step "Installation: $IMAGE:$TAG"
