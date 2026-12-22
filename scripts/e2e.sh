@@ -81,7 +81,8 @@ protection_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PROTECTION:-browser_protection}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/protection.log"
   PROTECTION_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
-  BASE=$BASE ADMIN_LINK=$PROTECTION_ADMIN node "$ROOT/e2e/signup-protection.mjs" ||
+  BASE=$BASE ADMIN_LINK=$PROTECTION_ADMIN NEWSLETTER_BIN="$ROOT/target/debug/newsletter" \
+    MCP_DATABASE_URL="$APP_DB_URL" MCP_KEY="$TEST_SCHLUESSEL" node "$ROOT/e2e/signup-protection.mjs" ||
     { tail -40 "$TMP/protection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_PROTECTION:-}" ]]; then protection_browser; echo "E2E (signup protection only) green."; exit 0; fi
