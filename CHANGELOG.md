@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Unterschrift mit eigenem DKIM-Schlüssel
+- Behoben: Mails mit eigenem DKIM-Schlüssel hatten beim Empfänger eine ungültige Unterschrift („body hash did not
+  verify“), sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+
 ### „Text ändern“ auch in Mails aus Bausteinen
 - **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
   Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen

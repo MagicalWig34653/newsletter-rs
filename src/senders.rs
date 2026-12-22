@@ -351,15 +351,18 @@ mod dkim {
         format!("{}:{}", name.trim().to_ascii_lowercase(), value.join(" "))
     }
 
-    /// Relaxed body canonicalization: whitespace runs to one space, none at line ends, no empty lines at the end.
+    /// Relaxed body canonicalization (RFC 6376 §3.4.4): whitespace runs to one space (also at the start of a line),
+    /// none at line ends, no empty lines at the end.
     fn relaxed_body(body: &str) -> String {
         let mut lines: Vec<String> = body
             .split("\r\n")
             .map(|l| {
-                l.split([' ', '\t'])
-                    .filter(|w| !w.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
+                let l = l.trim_end_matches([' ', '\t']);
+                let mut words: Vec<&str> = l.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
+                if l.starts_with([' ', '\t']) {
+                    words.insert(0, "");
+                }
+                words.join(" ")
             })
             .collect();
         while lines.last().is_some_and(String::is_empty) {
@@ -369,22 +372,6 @@ mod dkim {
             String::new()
         } else {
             format!("{}\r\n", lines.join("\r\n"))
-        }
-    }
-
-    #[cfg(test)]
-    mod rfc {
-        /// The example of RFC 6376 §3.4.5 (relaxed), and whitespace at the start of body lines.
-        #[test]
-        fn canonicalization_follows_rfc_6376() {
-            assert_eq!(super::relaxed_header("A", " X"), "a:X");
-            assert_eq!(super::relaxed_header("B ", " Y\t\r\n\tZ  "), "b:Y Z");
-            assert_eq!(
-                super::relaxed_body(" C \r\nD \t E\r\n\r\n\r\n"),
-                " C\r\nD E\r\n"
-            );
-            assert_eq!(super::relaxed_body("\t\t <p>\r\n   \r\n"), " <p>\r\n");
-            assert_eq!(super::relaxed_body("\r\n  \r\n"), "");
         }
     }
 
@@ -443,6 +430,22 @@ mod dkim {
         )
         .map_err(|_| "DKIM: Unterschrift fehlgeschlagen.".to_string())?;
         Ok(format!("{unsigned}{}", b64.encode(sig)))
+    }
+
+    #[cfg(test)]
+    mod rfc {
+        /// The example of RFC 6376 §3.4.5 (relaxed), and whitespace at the start of body lines.
+        #[test]
+        fn canonicalization_follows_rfc_6376() {
+            assert_eq!(super::relaxed_header("A", " X"), "a:X");
+            assert_eq!(super::relaxed_header("B ", " Y\t\r\n\tZ  "), "b:Y Z");
+            assert_eq!(
+                super::relaxed_body(" C \r\nD \t E\r\n\r\n\r\n"),
+                " C\r\nD E\r\n"
+            );
+            assert_eq!(super::relaxed_body("\t\t <p>\r\n   \r\n"), " <p>\r\n");
+            assert_eq!(super::relaxed_body("\r\n  \r\n"), "");
+        }
     }
 }
 
@@ -1009,10 +1012,10 @@ mod tests {
         };
         let mut msg = crate::mailer::build(&from, None, &mail).expect("build");
         sign(&mut msg, &ms, &k).expect("sign");
-        (
-            String::from_utf8(msg.formatted()).expect("utf8"),
-            dkim_value(&public),
-        )
+        let raw = String::from_utf8(msg.formatted()).expect("utf8");
+        // A bare line feed would be rewritten on the way and break the body hash.
+        assert!(!raw.replace("\r\n", "").contains('\n'), "{raw}");
+        (raw, dkim_value(&public))
     }
 
     async fn check(raw: &str, record: &str) {
