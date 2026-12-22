@@ -8,6 +8,8 @@
     disabled: boolean;
     /** Everything is stored. */
     done: boolean;
+    /** Saved already: pressing keeps this state as an earlier version. */
+    keeps?: boolean;
     /** Saving failed or somebody else changed it: the page explains. */
     problem: boolean;
     onsave: () => void;
@@ -16,7 +18,7 @@
 
 <script lang="ts">
   import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
@@ -433,8 +435,8 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
-          {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
+        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(save.disabled || save.done) && !save.answered ? 'mail-save-quiet' : ''} {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+          {#if save.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}
     </div>
@@ -632,13 +634,29 @@
   @media (max-width: 639px) {
     .mail-toolbar :global(.mail-save) {
       position: fixed;
+      /* A bar across the bottom instead of a button floating over the content. */
+      left: 0.75rem;
       right: 0.75rem;
       bottom: 0.75rem;
       z-index: 30;
-      box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+      box-shadow: 0 0 0 0.75rem var(--background), 0 -1px 0 0.75rem var(--border);
     }
-    .mail-toolbar :global(.mail-save:disabled) {
+    /* A tap leaves "hover" behind on a phone; the filled button stays solid there too. */
+    .mail-toolbar :global(.mail-save:not(.mail-save-quiet):hover) {
+      background: var(--primary);
+    }
+    /* The quiet (outline) look is see-through in dark mode; on the bar it has to cover what scrolls behind. */
+    .mail-toolbar :global(.mail-save.mail-save-quiet) {
       background: var(--background);
+    }
+  }
+  /* Room under the end of the page and of the fullscreen editor for that bar. */
+  @media (max-width: 639px) {
+    :global(body:has(.mail-toolbar .mail-save)) {
+      padding-bottom: 4.5rem;
+    }
+    .editor-fullscreen {
+      padding-bottom: 4.5rem;
     }
   }
   .editor-fullscreen .mail-toolbar {
