@@ -2924,6 +2924,25 @@ habe.“
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
 
+## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
+
+- **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
+  eine Stelle: `Store::resubscribe` (`src/assignments.rs`). Standard ist die Bestätigungs-Mail über dieselbe Warteschlange
+  wie beim Zuordnen; bis zum Klick ändert sich nichts (ADR 15.12. bleibt). **Grund:** kein zweiter Weg neben dem
+  Zuordnen.
+- **Entscheidung:** „Ohne Bestätigung“ gibt es nur mit dem eigenen Recht `contacts.resubscribe_unconfirmed` (Migration 0068:
+  an die Gruppen, die Gruppen verwalten). Der Dialog nennt die Einwilligung und das Protokoll
+  (`kontakt.wieder_anmelden_ohne_bestaetigung`). Wer die Adresse nie selbst bestätigt hat, wird dabei übersprungen.
+- **Ändert die Entscheidung vom 19.12.** („aufheben kann eine Abmeldung nur die Person selbst“, Tags): Linos Wunsch vom
+  21.12. (HITL, Punkt 11) erlaubt es für den Newsletter ausdrücklich, mit Recht und Protokoll. Tags heben eine
+  Abmeldung weiterhin nie auf.
+- **Nie:** unzustellbare („dauerhaft ausgeschlossen“) Adressen; gelöschte stehen nicht in der Liste, Assistent und
+  Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
+- **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
+  offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
+- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
+  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+
 ## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
 
 Entscheidung: Der Dialog unterscheidet: Bilder aus „Medien“ werden „Bild“-Bausteine, andere Bilder bleiben im

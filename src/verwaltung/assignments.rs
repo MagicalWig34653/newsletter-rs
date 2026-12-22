@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const RIGHT: &str = "kontakte.aendern";
+use crate::benutzer::RESUBSCRIBE_UNCONFIRMED;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -149,6 +150,67 @@ async fn run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
 fn confirmed_header(h: &HeaderMap) -> bool {
     h.get("x-mail-bestaetigt")
         .is_some_and(|v| v.as_bytes() == b"ja")
+}
+
+/// Resubscribe: only the ticked addresses that unsubscribed; with a mail unless the person may do without.
+async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
+    let State(a) = a;
+    let s = tor!(a, h, true, Some(RIGHT));
+    let b: Body = koerper!(body);
+    let confirmation = match b.confirmation.as_str() {
+        "email" => Confirmation::Email,
+        "none" => Confirmation::None,
+        _ => {
+            return fehler(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Bitte wählen: mit Bestätigungs-Mail oder ohne Bestätigung.",
+            );
+        }
+    };
+    if confirmation == Confirmation::None && !s.zugriff.hat(RESUBSCRIBE_UNCONFIRMED) {
+        return fehler(
+            StatusCode::FORBIDDEN,
+            "Ohne Bestätigung dürfen nur Personen mit dem Recht „Abgemeldete Adressen ohne Bestätigung wieder anmelden“. Bitte mit Bestätigungs-Mail anmelden.",
+        );
+    }
+    if let Err(r) = target_gate(&a, &s, Target::Newsletter, RIGHT).await {
+        return r;
+    }
+    if !dry_run && confirmation == Confirmation::Email && !confirmed_header(&h) {
+        return fehler(
+            StatusCode::PRECONDITION_REQUIRED,
+            "Bitte bestätigen, dass Mails verschickt werden sollen.",
+        );
+    }
+    let st = a.o.store.fuer(s.mandant);
+    let ids = match selected(&st, &s, RIGHT, &b.contacts, b.filter.as_ref()).await {
+        Ok(ids) => ids,
+        Err(r) => return r,
+    };
+    let actor = Actor {
+        user: Some(s.benutzer.id),
+        channel: "verwaltung",
+    };
+    match st
+        .resubscribe(confirmation, &ids, actor, dry_run, (a.o.clock)())
+        .await
+    {
+        Ok(o) => {
+            let mut v = json!(o);
+            v["skipped_text"] = o.skipped.text().into();
+            ok(v)
+        }
+        Err(StoreError::State(t)) => fehler(StatusCode::CONFLICT, &t),
+        Err(e) => store_fehler("Wieder anmelden", e),
+    }
+}
+
+pub(super) async fn resubscribe_preview(a: St, h: HeaderMap, body: Bytes) -> Response {
+    resubscribe_run(a, h, body, true).await
+}
+
+pub(super) async fn resubscribe(a: St, h: HeaderMap, body: Bytes) -> Response {
+    resubscribe_run(a, h, body, false).await
 }
 
 pub(super) async fn preview(a: St, h: HeaderMap, body: Bytes) -> Response {

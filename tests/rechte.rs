@@ -1258,7 +1258,7 @@ async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
         // Tags, Interessenten und Formulare gehören zum Kunden, nicht zu einem Newsletter.
         if matches!(
             name,
-            "newsletters" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "interessenten"
+            "newsletters" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "contact_resubscribe" | "interessenten"
                 | "newsletter_link_check"
                 | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
                 | "media_restore_previous" | "media_delete"
@@ -1703,6 +1703,7 @@ const KUNDENRECHTE: &[&str] = &[
     "mailserver.verwalten",
     "einstellungen.lesen",
     "kunde.verwalten",
+    "contacts.resubscribe_unconfirmed",
 ];
 
 #[test]
@@ -2724,6 +2725,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "contact_delete",
         "assistent.versenden",
         Some("kontakte.loeschen"),
+    ),
+    (
+        "contact_resubscribe",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
     ),
 ];
 
