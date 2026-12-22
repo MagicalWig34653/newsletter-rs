@@ -188,7 +188,6 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   // The address API answers `error`, the older routes `fehler`.
   const code = daten.error ?? daten.fehler;
   const f = typeof code === 'string' ? code : '';
-  if (status === 0) return 'Keine Verbindung zum Server. Bitte später noch einmal versuchen.';
   if (f === 'recht') return 'Dafür fehlt Ihnen die Berechtigung.';
   if (f === 'csrf') return 'Die Anfrage wurde aus Sicherheitsgründen abgelehnt. Bitte die Seite neu laden.';
   if (f === 'sitzung') return 'Bitte neu anmelden.';
@@ -198,6 +197,47 @@ function fehlertext(status: number, daten: Record<string, unknown>): string | nu
   if (f === 'stoerung' || (status >= 500 && !f)) return 'Das hat nicht geklappt. Bitte später noch einmal versuchen.';
   return f || 'Das hat nicht geklappt.';
 }
+
+/** How long a page waits for an answer. A read is then asked once more, so a message stands there after twice the time. */
+const READ_TIMEOUT_MS = 10_000;
+/** Previews only read as well, but they carry the whole mail with them: more time, never repeated. */
+const PREVIEW = /(^|\/)(preview|mail-blocks\/render)$/;
+
+const LATER = ' Bitte später noch einmal versuchen.';
+const TROUBLE = {
+  connection: `Keine Verbindung zum Server.${LATER}`,
+  timeout: `Der Server antwortet gerade nicht.${LATER}`,
+  unreadable: `Die Antwort des Servers kam nicht vollständig an.${LATER}`,
+};
+/** `trouble`: no answer came that the page can use; what the server itself says about an error is none. */
+type Reply = { status: number; data: Record<string, unknown>; trouble: keyof typeof TROUBLE | null };
+
+/** One request with its answer. `limit` in milliseconds, `left` ends it early (the page was left). */
+async function ask(url: string, init: RequestInit, limit?: number, left?: AbortSignal): Promise<Reply> {
+  const stop = new AbortController();
+  let late = false;
+  const timer = limit ? setTimeout(() => ((late = true), stop.abort()), limit) : undefined;
+  const leave = () => stop.abort();
+  left?.addEventListener('abort', leave);
+  let status = 0;
+  try {
+    const r = await fetch(url, { cache: 'no-store', credentials: 'same-origin', ...init, signal: stop.signal });
+    status = r.status;
+    const data: unknown = await r.json();
+    if (typeof data === 'object' && data !== null) return { status, data: data as Record<string, unknown>, trouble: null };
+  } catch {
+    if (late) return { status: 0, data: {}, trouble: 'timeout' };
+    if (!status) return { status: 0, data: {}, trouble: 'connection' };
+  } finally {
+    clearTimeout(timer);
+    left?.removeEventListener('abort', leave);
+  }
+  // An error without JSON (a proxy in between) keeps its status and the general sentence.
+  return status >= 200 && status < 300 ? { status: 0, data: {}, trouble: 'unreadable' } : { status, data: {}, trouble: status >= 500 ? 'unreadable' : null };
+}
+
+/** Requests of the page that is open. Leaving it gives them up: a slow one must not hold up the pages after it. */
+let pageReads = new AbortController();
 
 export async function anfrage<T = Record<string, unknown>>(
   methode: 'GET' | 'POST',
@@ -216,25 +256,20 @@ export async function anfrage<T = Record<string, unknown>>(
     if (app.sitzung) kopf['X-CSRF-Token'] = app.sitzung.csrf;
     if (mailOk) kopf['X-Mail-Bestaetigt'] = 'ja';
   }
-  let status = 0;
-  let daten: Record<string, unknown> = {};
-  try {
-    const r = await fetch(`${API}/${pfad}`, {
-      method: methode,
-      headers: kopf,
-      body: methode === 'POST' ? JSON.stringify(inhalt ?? {}) : undefined,
-      cache: 'no-store',
-      credentials: 'same-origin',
-    });
-    status = r.status;
-    try {
-      daten = await r.json();
-    } catch {
-      /* keine JSON-Antwort */
-    }
-  } catch {
-    status = 0;
+  const url = `${API}/${pfad}`;
+  const init: RequestInit = { method: methode, headers: kopf, body: methode === 'POST' ? JSON.stringify(inhalt ?? {}) : undefined };
+  let reply: Reply;
+  if (methode === 'GET') {
+    // The session belongs to every page.
+    const left = pfad === 'session' ? undefined : pageReads.signal;
+    reply = await ask(url, init, READ_TIMEOUT_MS, left);
+    // Once more without a word. Only reads: a change could otherwise happen twice.
+    if (reply.trouble && !left?.aborted) reply = await ask(url, init, READ_TIMEOUT_MS, left);
+    if (left?.aborted) return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
+  } else {
+    reply = await ask(url, init, PREVIEW.test(pfad) ? 2 * READ_TIMEOUT_MS : undefined);
   }
+  const { status, data: daten, trouble } = reply;
   const code = daten.error ?? daten.fehler;
   // Der gemerkte Kunde ist nicht (mehr) erlaubt, z. B. nach einem Wechsel der Person: ohne ihn neu laden.
   if (status === 403 && code === 'kunde' && kunde && !forNewsletter) {
@@ -255,6 +290,10 @@ export async function anfrage<T = Record<string, unknown>>(
     if (await mailfrage.fragen(daten.mail as MailAngaben)) return anfrage<T>(methode, pfad, inhalt, bestaetigt, true, forNewsletter);
     return { status: 0, daten: {} as T, fehler: null, abgebrochen: true };
   }
+  if (status === 0 && trouble) {
+    const unsure = trouble === 'unreadable' && methode === 'POST' && !PREVIEW.test(pfad);
+    return { status, daten: daten as T, fehler: unsure ? 'Die Antwort des Servers kam nicht vollständig an. Bitte die Seite neu laden und prüfen, ob die Änderung gespeichert ist.' : TROUBLE[trouble] };
+  }
   return { status, daten: daten as T, fehler: fehlertext(status, daten) };
 }
 
@@ -262,7 +301,7 @@ export async function sitzungLaden() {
   let r = await anfrage<Sitzung>('GET', 'session');
   // A session from before the paths became English has a cookie for the former path only: have it handed on.
   if (r.status === 401) {
-    await fetch(`${FORMER_BASE}/move-session`).catch(() => null);
+    await ask(`${FORMER_BASE}/move-session`, {}, READ_TIMEOUT_MS);
     r = await anfrage<Sitzung>('GET', 'session');
   }
   // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
@@ -317,21 +356,32 @@ export function href(p: string): string {
 /** A page with unsaved content sets `ask`; `false` keeps the person on it. Redirects (`ersetzen`) do not ask. */
 export const leave: { ask: (() => boolean) | null } = { ask: null };
 
+/**
+ * Shows the page of the current address. It reads the address only when it runs: with page transitions a change can run
+ * late, and an older one must not bring its page back over a newer one.
+ */
+function showAddress() {
+  if (location.pathname !== app.pfad) {
+    app.detail = null;
+    pageReads.abort();
+    pageReads = new AbortController();
+  }
+  app.pfad = location.pathname;
+  app.suche = location.search;
+}
+
 export function geheZu(p: string, ersetzen = false) {
   if (!ersetzen && leave.ask && !leave.ask()) return;
   const ziel = p.startsWith(BASIS) ? p : href(p);
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
-  const u = new URL(ziel, location.origin);
   const swap = async () => {
-    if (u.pathname !== app.pfad) app.detail = null;
-    app.pfad = u.pathname;
-    app.suche = u.search;
+    showAddress();
     window.scrollTo({ top: 0 });
     await tick();
   };
   if (ersetzen) void swap();
-  else withSlide(app.pfad, u.pathname, swap);
+  else withSlide(app.pfad, location.pathname, swap);
 }
 
 /** Klicks auf eigene Verweise ohne Neuladen behandeln. */
@@ -348,9 +398,7 @@ export function verweiseAbfangen(event: MouseEvent) {
 
 window.addEventListener('popstate', (event) => {
   const swap = async () => {
-    if (location.pathname !== app.pfad) app.detail = null;
-    app.pfad = location.pathname;
-    app.suche = location.search;
+    showAddress();
     await tick();
   };
   // A swipe back in the browser already animates itself.
