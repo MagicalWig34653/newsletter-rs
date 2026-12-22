@@ -3060,3 +3060,9 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
   folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
 - **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
   die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
+
+## 2026-12-22 – Bilder der Einstellungen zeigen die gemeinte Stelle (Karte 055890AC, f-9a985d4f)
+
+- **Entscheidung:** Zustandsbilder der Einstellungen werden auf das Fenster um die gemeinte Stelle geschnitten und diese rosa
+  umrandet; „ausgefüllt“ wird vor den Fehlerfällen aufgenommen. **Grund:** Abnahme f-1596aec6 (N1, N3): ganze Seiten ohne
+  Markierung, und eine alte Fehlermeldung unter einer richtigen Adresse.
