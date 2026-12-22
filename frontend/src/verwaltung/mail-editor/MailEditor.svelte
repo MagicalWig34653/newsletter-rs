@@ -137,6 +137,8 @@
   $effect.pre(() => {
     const has = !!blocks;
     if (hadBlocks && !has && html.trim() && untrack(() => mode) === 'design') mode = textEdit ? 'text' : 'html';
+    // And back again ("Wiederholen"): the blocks show where they were made.
+    if (!hadBlocks && has && untrack(() => mode) === 'text') mode = 'design';
     hadBlocks = has;
   });
 
@@ -396,7 +398,7 @@
   $effect(() => {
     if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
   });
-  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm max-sm:px-2';
+  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm max-sm:flex-auto max-sm:justify-center max-sm:px-1.5 max-sm:text-[13px]';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
