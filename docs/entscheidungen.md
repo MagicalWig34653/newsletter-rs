@@ -2957,3 +2957,11 @@ HTML-Stück.
 Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 2026-12-22 – Zweiter Löschweg entfernt (Karte D5DC4DA1)
+
+- **Entscheidung:** Einen Newsletter löscht nur `customer_lifecycle::delete` über `removal::wipe_customer`.
+  `removal::delete_customer`, `removal::delete_newsletter` und die Test-Kurzformen `check_confirm_token` und
+  `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
+- **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
+  Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.

@@ -789,7 +789,7 @@ mod tests {
     async fn bestaetigen() {
         let s = testdb::fresh().await;
         let tok = signup(&s, "ok@example.test", t0()).await;
-        s.check_confirm_token(&tok, t0() + Duration::hours(1))
+        s.bestaetigung(&tok, t0() + Duration::hours(1))
             .await
             .unwrap();
         assert_eq!(
@@ -827,7 +827,7 @@ mod tests {
         let tok = signup(&s, "spaet@example.test", t0()).await;
         let late = t0() + confirm_ttl() + Duration::seconds(1);
         assert!(matches!(
-            s.check_confirm_token(&tok, late).await,
+            s.bestaetigung(&tok, late).await,
             Err(StoreError::Expired)
         ));
         assert!(matches!(
@@ -842,11 +842,11 @@ mod tests {
             STATUS_PENDING
         );
         assert!(matches!(
-            s.check_confirm_token("unbekannt", t0()).await,
+            s.bestaetigung("unbekannt", t0()).await,
             Err(StoreError::NotFound)
         ));
         assert!(matches!(
-            s.check_confirm_token("", t0()).await,
+            s.bestaetigung("", t0()).await,
             Err(StoreError::NotFound)
         ));
     }
@@ -874,7 +874,7 @@ mod tests {
         let tok = signup(&s, "weg@example.test", t0()).await;
         let c0 = s.confirm(&tok, t0(), "192.0.2.20").await.unwrap();
         let ut = c0.unsubscribe_token.unwrap();
-        s.check_unsubscribe_token(&ut).await.unwrap();
+        s.abmeldung(&ut).await.unwrap();
         let c = s.unsubscribe(&ut, t0() + Duration::hours(1)).await.unwrap();
         assert_eq!(c.status, STATUS_UNSUBSCRIBED);
         assert_eq!(c.unsubscribed_at, ts("2026-12-03 11:00:00"));
@@ -887,10 +887,7 @@ mod tests {
             s.unsubscribe("unbekannt", t0()).await,
             Err(StoreError::NotFound)
         ));
-        assert!(matches!(
-            s.check_unsubscribe_token("").await,
-            Err(StoreError::NotFound)
-        ));
+        assert!(matches!(s.abmeldung("").await, Err(StoreError::NotFound)));
     }
 
     #[tokio::test]
