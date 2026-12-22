@@ -128,6 +128,16 @@ async fn nobody_gains_or_loses_a_right() {
             "Verwaltung (Beispielladen)"
         ]
     );
+    // The seeded text named the old rights groups; „Gruppen“ now means newsletter groups.
+    let seeded: String =
+        sqlx::query_scalar("SELECT description FROM roles WHERE name = 'Verwaltung'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        seeded.contains("Rollen") && !seeded.contains("Gruppen"),
+        "{seeded}"
+    );
 
     // A second start converts nothing again.
     let grants = "SELECT COUNT(*) FROM access_grants";

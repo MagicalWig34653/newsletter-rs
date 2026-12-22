@@ -278,10 +278,10 @@ await tiles.filter({ hasText: 'In 2 Newslettern' }).waitFor();
 await shoot('media-tiles');
 
 // ---------------------------------------------------------------- without the right to edit: view and copy only
-await admin.post('gruppen', {
-  name: 'Nur ansehen', beschreibung: 'Versände und Medien ansehen', rechte: ['kontakte.lesen', 'versand.lesen'],
+await admin.post('roles', {
+  name: 'Nur ansehen', description: 'Versände und Medien ansehen', rights: ['kontakte.lesen', 'versand.lesen'],
 });
-await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', gruppen: ['Nur ansehen'] });
+await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', roles: ['Nur ansehen'] });
 const viewerContext = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
 const viewer = await viewerContext.newPage();
 viewer.on('pageerror', (e) => errors.push(e.message));

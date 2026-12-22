@@ -5599,10 +5599,10 @@ async fn server_aenderung_gilt_in_der_zweiten_replik() {
     }
 }
 
-/// Installation switches, customers and a group's rights with its newsletters need the same fresh confirmation as
-/// every sensitive change; rights and newsletters are saved together or not at all (card 043A3814).
+/// Installation switches, customers and a role's rights need the same fresh confirmation as
+/// every sensitive change; an unknown right saves nothing (card 043A3814).
 #[tokio::test]
-async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
+async fn sensitive_server_customer_and_role_changes_need_fresh_confirmation() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let pool = app.store.pool();
@@ -5612,20 +5612,12 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
         .await
         .unwrap();
     let (s, r) = app
-        .v_post(&w, "gruppen", json!({"name": "Redaktion", "rechte": []}))
+        .v_post(&w, "roles", json!({"name": "Redaktion", "rights": []}))
         .await;
     assert_eq!(s, 200, "{r}");
-    let group = r["id"].as_u64().unwrap();
-    let second = sqlx::query(
-        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter Newsletter')",
-    )
-    .execute(pool)
-    .await
-    .unwrap()
-    .last_insert_id();
-    let rights_path = format!("gruppen/{group}/rechte");
-    let choice =
-        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [second]}});
+    let role = r["id"].as_u64().unwrap();
+    let rights_path = format!("roles/{role}/rights");
+    let choice = json!({"rights": ["kontakte.lesen"]});
     let changes = [
         (
             "installation",
@@ -5638,11 +5630,11 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
     let state = || async {
         let (_, installation) = app.v_get(&w, "installation").await;
         let (_, customers) = app.v_get(&w, "mandanten").await;
-        let (_, groups) = app.v_get(&w, "gruppen").await;
+        let (_, roles) = app.v_get(&w, "roles").await;
         json!([
             installation["foto_quellen"],
             customers["mandanten"],
-            groups["gruppen"]
+            roles["roles"]
         ])
     };
     let confirmed = |minutes: i64| {
@@ -5660,42 +5652,28 @@ async fn sensitive_server_customer_and_group_changes_need_fresh_confirmation() {
     assert_eq!(state().await, before, "nothing saved without confirmation");
 
     confirmed(0).await.unwrap();
-    // A rejected newsletter choice leaves the rights untouched.
+    // A rejected right leaves the role untouched.
     let (s, r) = app
         .v_post(
             &w,
             &rights_path,
-            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [999999]}}),
+            json!({"rights": ["kontakte.lesen", "no.such.right"]}),
         )
         .await;
     assert_eq!(s, 422, "{r}");
-    assert_eq!(
-        state().await,
-        before,
-        "rights and newsletters are one transaction"
-    );
+    assert_eq!(state().await, before, "all rights or none");
     for (path, body) in &changes {
         let (s, r) = app.v_post(&w, path, body.clone()).await;
         assert_eq!(s, 200, "{path}: {r}");
     }
-    let (_, groups) = app.v_get(&w, "gruppen").await;
-    let saved = groups["gruppen"]
+    let (_, roles) = app.v_get(&w, "roles").await;
+    let saved = roles["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == group)
+        .find(|r| r["id"] == role)
         .unwrap();
-    assert_eq!(saved["rechte"], json!(["kontakte.lesen"]), "{saved}");
-    assert_eq!(saved["newsletter"], json!([second]), "{saved}");
-    // There is no second route for the newsletter choice alone.
-    let (s, _) = app
-        .v_post(
-            &w,
-            &format!("gruppen/{group}/newsletter"),
-            json!({"alle": true}),
-        )
-        .await;
-    assert_eq!(s, 405);
+    assert_eq!(saved["rights"], json!(["kontakte.lesen"]), "{saved}");
 }
 
 /// Mailserver-Ziele: Ohne ausdrücklichen Testschalter lehnt die Verwaltung Adressen im eigenen Rechner und
@@ -7111,7 +7089,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            &format!("benutzer/{reader_id}/gruppen"),
+            &format!("benutzer/{reader_id}/roles"),
             json!({"roles": ["Publisher"]}),
         )
         .await;

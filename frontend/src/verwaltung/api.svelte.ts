@@ -44,6 +44,9 @@ export type Sitzung = {
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
   mandant: NewsletterShort;
   mandanten: NewsletterShort[];
+  /** Deactivated newsletters of the person, and who to ask about them. */
+  paused?: string[];
+  operator?: string;
 };
 
 export type Antwort<T = Record<string, unknown>> = {
@@ -255,8 +258,8 @@ export async function sitzungLaden() {
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
   const gemerkt = chosenNewsletter();
-  if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
-  kundeMerken(s.mandant.id);
+  if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
+  kundeMerken(s.mandant?.id ?? null);
   app.sitzung = s;
 }
 

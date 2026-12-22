@@ -79,7 +79,11 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
                 None => {
                     let id = sqlx::query("INSERT INTO roles (name, description) VALUES (?, ?)")
                         .bind(&name)
-                        .bind(&g.description)
+                        // The seeded text names the rights groups of before; „Gruppen“ now means newsletter groups.
+                        .bind(
+                            g.description
+                                .replace("Benutzer, Gruppen,", "Benutzer, Rollen,"),
+                        )
                         .execute(&mut *tx)
                         .await?
                         .last_insert_id();

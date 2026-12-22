@@ -898,7 +898,7 @@ await ohneKontaktLinks(p);
     ['/drafts', 'versaende', 'Entwürfe', 'liste'],
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
-    ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
+    ['/personen/rollen', 'rollen', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
@@ -1033,7 +1033,7 @@ await ohneKontaktLinks(p);
   // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
   for (const [pfad, api, name] of [
     ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Personen'],
-    ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
+    ['/personen/rollen', /\/verwaltung\/api\/roles(\?|$)/, 'Rollen'],
   ]) {
     let frei;
     const tor = new Promise((ok) => (frei = ok));
@@ -1108,7 +1108,7 @@ await ohneKontaktLinks(p);
   await erneut(`/campaigns/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
-  await erneut('/personen/gruppen', 'gruppen');
+  await erneut('/personen/rollen', 'roles');
   await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
@@ -1375,7 +1375,7 @@ await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();
 
 // Gruppen und Protokoll.
-await p.getByRole('link', { name: 'Gruppen und Rechte' }).click();
+await p.getByRole('link', { name: 'Rollen' }).click();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 // Rechte in Alltagssprache, nach Bereich gegliedert, ohne Kennungen.
 await p.getByText('Empfänger und Übersicht ansehen').first().waitFor();
@@ -1448,7 +1448,7 @@ const logText = await p.locator('main').innerText();
 assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
 assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
 assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
-// Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
+// Konto zeigt dieselben Namen der Rechte wie „Rollen“.
 await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();

@@ -63,6 +63,8 @@
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`
+- `make access-images` – access by role (without a role, granting, taking away, roles page), 390 px and desktop, light
+  and dark (`target/access-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
   die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,

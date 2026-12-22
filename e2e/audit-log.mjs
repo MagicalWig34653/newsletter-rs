@@ -271,7 +271,7 @@ assert.equal(await p.getByRole('navigation', { name: 'Bereiche von Personen & Re
 
 // ---------------------------------------------------------------- Without the right: no menu item, no entries
 const user = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${user.id}/gruppen`, { gruppen: ['Adresspflege'] });
+await post(`benutzer/${user.id}/roles`, { roles: ['Adresspflege'] });
 await m.goto(`${BASE}/verwaltung/`);
 await h1('Übersicht', m);
 assert.equal(await m.getByRole('link', { name: 'Protokoll', exact: true }).count(), 0);

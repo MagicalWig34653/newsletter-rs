@@ -74,10 +74,10 @@ const draft = (await post('versaende', { betreff: subject, text: body, html })).
 await test(draft, subject);
 
 for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('mandanten', { name });
-await post('gruppen', { name: 'Theke', beschreibung: 'Pflegt die Empfängerliste', rechte: ['kontakte.lesen'] });
-await post('gruppen', { name: 'Kursleitung', beschreibung: 'Schreibt die Newsletter', rechte: ['versand.lesen', 'versand.bearbeiten'] });
+await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
+await post('roles', { name: 'Kursleitung', description: 'Schreibt die Newsletter', rights: ['versand.lesen', 'versand.bearbeiten'] });
 for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Paula Pflege', 'paula.pflege@example.test'], ['Tom Theke', 'tom.theke@example.test'], ['Rita Redaktion', 'rita.redaktion@example.test']]) {
-  await post('benutzer', { name, email, gruppen: ['Theke'] });
+  await post('benutzer', { name, email, roles: ['Theke'] });
 }
 
 const firstRecipient = (await get('empfaenger')).zeilen?.[0]?.id ?? 1;
@@ -98,7 +98,7 @@ const ROUTES = [
   ['campaign', `campaigns/${campaign}`],
   ['import', 'import'],
   ['people', 'personen'],
-  ['groups', 'personen/gruppen'],
+  ['groups', 'personen/rollen'],
   ['log', 'audit-log'],
   ['person', `personen/person/${person}`],
   ['mail-servers', 'mailserver'],
