@@ -3064,6 +3064,16 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
 - **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
   die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
 
+## 2026-12-22 – Umbenennen auch in der Verwaltung (Karte AB3A585F, Befund B3)
+
+- **Entscheidung:** Die Seite „Newsletter“ ist auch für Personen mit `newsletter.bearbeiten` sichtbar. Sie sehen dort nur
+  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu „Wechseln“ und die Adresse der Anmeldeseite).
+  Anlegen, Gruppen, Stilllegen und Löschen bleiben Superadmin.
+- **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
+  Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
+  gepflegt, es gibt keine zweite Seite.
+
+
 ## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
 
 Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“

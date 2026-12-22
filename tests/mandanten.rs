@@ -357,10 +357,6 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
     .unwrap();
     let u = e.sitzung(uid).await;
     assert_eq!(
-        e.get(Some(&u), "/verwaltung/api/mandanten").await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
         e.post(Some(&u), "/verwaltung/api/mandanten", json!({"name": "X"}))
             .await
             .status,
@@ -371,6 +367,77 @@ async fn superadmin_legt_kunden_an_benennt_um_und_andere_duerfen_das_nicht() {
             .await
             .status,
         StatusCode::FORBIDDEN
+    );
+}
+
+/// `newsletter.bearbeiten` renames in the UI too, not only in the chat: the page „Newsletter“ lists and renames the
+/// newsletters the person holds the right for, and nothing else (card AB3A585F, finding B3).
+#[tokio::test]
+async fn right_to_edit_renames_own_newsletters_only() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let other = e.kunde(&chef, "Beispielverein").await;
+    for (role, rights) in [
+        ("Rename", &["newsletter.bearbeiten"][..]),
+        ("Read", &["kontakte.lesen"][..]),
+    ] {
+        benutzer::create_role(&e.st, role, "", rights, "web", None, Utc::now())
+            .await
+            .unwrap();
+    }
+    let mut people = vec![];
+    for (email, role) in [
+        ("rename@example.test", "Rename"),
+        ("read@example.test", "Read"),
+    ] {
+        let (id, _) = benutzer::anlegen(
+            &e.st,
+            email,
+            "Beispielperson",
+            &[role],
+            None,
+            benutzer::link_ttl(),
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+        people.push(e.sitzung(id).await);
+    }
+    let (editor, reader) = (&people[0], &people[1]);
+
+    let l = e.get(Some(editor), "/verwaltung/api/mandanten").await.ok();
+    assert_eq!(namen(&l, "mandanten", "name"), ["Standard"]);
+    e.post(
+        Some(editor),
+        "/verwaltung/api/mandanten/1",
+        json!({"name": "Beispielpraxis"}),
+    )
+    .await
+    .ok();
+    let s = e.get(Some(editor), "/verwaltung/api/sitzung").await.ok();
+    assert_eq!(s["mandant"]["name"], "Beispielpraxis", "{s}");
+
+    let foreign = format!("/verwaltung/api/mandanten/{other}");
+    let denied = [
+        e.post(Some(editor), &foreign, json!({"name": "Fremd"}))
+            .await,
+        e.get(Some(reader), "/verwaltung/api/mandanten").await,
+        e.post(
+            Some(reader),
+            "/verwaltung/api/mandanten/1",
+            json!({"name": "Fremd"}),
+        )
+        .await,
+        e.get(Some(editor), "/verwaltung/api/newsletter-groups")
+            .await,
+    ];
+    for r in denied {
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    }
+    let l = e.get(Some(&chef), "/verwaltung/api/mandanten").await.ok();
+    assert_eq!(
+        namen(&l, "mandanten", "name"),
+        ["Beispielpraxis", "Beispielverein"]
     );
 }
 

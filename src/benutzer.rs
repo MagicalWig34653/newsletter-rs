@@ -44,7 +44,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
     (
         "newsletter.bearbeiten",
-        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+        "Name eines Newsletters ändern (im Chat braucht es auch das Chat-Recht zum Schreiben)",
     ),
     (
         "newsletter.verwalten",
