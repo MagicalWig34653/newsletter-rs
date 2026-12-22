@@ -298,8 +298,8 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
 }
 
 const BENUTZER_HILFE: &str = "Aufruf:
-  newsletter benutzer anlegen --email ADRESSE --name NAME [--gruppe GRUPPE …]
-      Legt einen Zugang an (Standard-Gruppe: Verwaltung) und gibt einen einmaligen Einrichtungslink aus,
+  newsletter benutzer anlegen --email ADRESSE --name NAME [--gruppe ROLLE …]
+      Legt einen Zugang an (Standard-Rolle: Verwaltung) und gibt einen einmaligen Einrichtungslink aus,
       über den die Person Passkey oder Passwort einrichtet (60 Minuten gültig). Für den ersten Verwalter.
   newsletter benutzer link --email ADRESSE
       Notweg, wenn kein Mail-Code ankommt oder kein Gerät zur Hand ist: neuer Einrichtungslink (60 Minuten).

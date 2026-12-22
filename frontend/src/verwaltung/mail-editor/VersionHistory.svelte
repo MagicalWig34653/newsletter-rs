@@ -95,24 +95,30 @@
   }
 
   // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
-  /** The words a reader sees in an HTML mail (no styles, no tags). */
+  /** The words a reader sees in an HTML mail, with where its links and pictures lead. */
   function visibleText(html: string): string {
     const doc = new DOMParser().parseFromString(
       html.replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' '),
       'text/html',
     );
+    for (const a of doc.querySelectorAll('a[href]')) a.append(` (Link: ${a.getAttribute('href')})`);
+    for (const img of doc.querySelectorAll('img')) img.replaceWith(`[Bild: ${img.getAttribute('alt') || 'ohne Beschreibung'}, ${img.getAttribute('src') ?? ''}]`);
     return doc.body.textContent ?? '';
   }
   type Line = { kind: 'same' | 'ins' | 'del'; text: string };
   function compare(then: VersionContent, now: VersionContent): Line[] {
     // A mail with HTML is read as the person sees it: the words of the HTML, then the separate plain-text version.
     const clean = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    const lines = (c: VersionContent) => {
-      const seen = c.html?.trim() ? clean(visibleText(c.html)) : [];
-      // The plain-text version only where it says something the HTML does not.
-      const extra = c.html?.trim() ? clean(c.text).filter((l) => !seen.some((h) => h.includes(l) || l.includes(h))).map((l) => `Textfassung: ${l}`) : clean(c.text);
-      return [`Betreff: ${c.subject}`, ...(c.html?.trim() ? seen : []), ...extra];
-    };
+    const words = (c: VersionContent) => (c.html?.trim() ? clean(visibleText(c.html)) : []);
+    const mine = [words(then), words(now)];
+    // The plain-text version is listed unless both HTML versions already say it (then it adds nothing).
+    const lines = (c: VersionContent) => [
+      `Betreff: ${c.subject}`,
+      ...words(c),
+      ...clean(c.text)
+        .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
+        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
+    ];
     const a = lines(now).slice(0, 600);
     const b = lines(then).slice(0, 600);
     // Longest common subsequence.
@@ -203,7 +209,7 @@
                     {/each}
                   </div>
                 {:else}
-                  <p class="m-0 text-sm text-muted-foreground">{onlyLayout ? 'Betreff und Wortlaut sind gleich. Nur die Gestaltung unterscheidet sich, siehe die beiden Ansichten darunter.' : 'Diese Fassung und der jetzige Stand sind gleich.'}</p>
+                  <p class="m-0 text-sm text-muted-foreground">{onlyLayout ? 'Betreff und Wortlaut sind gleich. Nur Farben, Abstände oder Aufbau des HTML unterscheiden sich, siehe die beiden Ansichten darunter.' : 'Diese Fassung und der jetzige Stand sind gleich.'}</p>
                 {/if}
               </div>
               <div class="grid min-w-0 gap-3 lg:grid-cols-2">

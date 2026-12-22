@@ -39,7 +39,7 @@ pub enum Reason {
     /// An ordinary save: kept when the last version is older than [`EVERY`], somebody else saved last, or the
     /// mail is made of blocks before and not after the save or the other way round (`has_blocks`: after).
     Save { by: Option<u64>, has_blocks: bool },
-    /// The person pressed "Speichern" (or Ctrl/Cmd+S): what was there before is kept, whatever the time.
+    /// The person pressed "Speichern" (or Ctrl/Cmd+S): the stored state is kept, whatever the time. Called after the save.
     Pressed,
     /// Before an earlier version is brought back: always.
     Restore,
@@ -57,6 +57,40 @@ type Newest = (
     Option<String>,
     String,
 );
+
+/// The words of an HTML mail as a reader sees them: no styles, no tags, entities decoded.
+fn visible_words(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < html.len() {
+        let Some(open) = html[i..].find('<') else {
+            out.push_str(&html[i..]);
+            break;
+        };
+        out.push_str(&html[i..i + open]);
+        let at = i + open;
+        let skipped = ["style", "script", "head", "title"]
+            .iter()
+            .find(|t| lower[at..].starts_with(&format!("<{t}")))
+            .and_then(|t| {
+                lower[at..]
+                    .find(&format!("</{t}>"))
+                    .map(|e| at + e + t.len() + 3)
+            });
+        i = match skipped {
+            Some(end) => end,
+            None => html[at..].find('>').map_or(html.len(), |c| at + c + 1),
+        };
+        out.push(' ');
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
 
 type Row = (
     String,
@@ -174,7 +208,12 @@ impl Store {
                 } else {
                     "text"
                 };
-                let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                // A pasted HTML mail is told apart by its words, not by the separate plain-text version.
+                let shown = match (kind, html.as_deref()) {
+                    ("html", Some(h)) => visible_words(h),
+                    _ => text,
+                };
+                let flat = shown.split_whitespace().collect::<Vec<_>>().join(" ");
                 let mut excerpt: String = flat.chars().take(120).collect();
                 if flat.chars().count() > 120 {
                     excerpt.push('…');
@@ -270,6 +309,16 @@ mod tests {
             .await
             .unwrap()
             .last_insert_id()
+    }
+
+    #[test]
+    fn words_of_an_html_mail() {
+        let html = "<html><head><style>p{color:red}</style><title>x</title></head><body><p>Erster <b>Wortlaut</b> &amp; mehr</p></body></html>";
+        let words = visible_words(html);
+        assert_eq!(
+            words.split_whitespace().collect::<Vec<_>>().join(" "),
+            "Erster Wortlaut & mehr"
+        );
     }
 
     #[tokio::test]

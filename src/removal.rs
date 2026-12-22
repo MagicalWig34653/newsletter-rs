@@ -64,6 +64,7 @@ pub(crate) async fn wipe_customer(
             // The bytes go with the rows (storage "db"); another storage drops its objects here.
             "DELETE FROM media WHERE customer_id = ?",
             "DELETE FROM user_groups WHERE mandant_id = ?",
+            "DELETE FROM access_grants WHERE newsletter_id = ?",
             "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
             "DELETE FROM audit_log WHERE mandant_id = ?",
             "DELETE FROM customer_delete_codes WHERE customer_id = ?",

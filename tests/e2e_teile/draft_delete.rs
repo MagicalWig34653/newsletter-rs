@@ -89,11 +89,12 @@ async fn draft_delete_needs_the_right_to_edit_the_draft() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     let id = draft(&app, &w, "Nur lesen").await;
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Lesende",
         "",
         &["versand.lesen"],
+        "web",
         None,
         chrono::Utc::now(),
     )

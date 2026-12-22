@@ -140,12 +140,13 @@
     return {
       label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : 'Gespeichert',
       status: resume && refused ? 'Nicht gespeichert' : saveText,
-      disabled: busy || !open,
+      // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
+      disabled: busy || autosave.state === 'saving' || (resume && !open),
       done: !open && autosave.state === 'saved',
       problem: resume ? refused : unsaved,
       onsave: () => {
         pressed = true;
-        void (resume ? submit() : autosave.run());
+        void (resume ? submit() : autosave.run(true));
       },
     };
   });

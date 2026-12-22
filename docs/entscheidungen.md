@@ -3001,6 +3001,27 @@ Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach 
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
 
+## 2026-12-22 – Rollen und Zugriff je Newsletter, Umstellung der Rechtegruppen (Karte D3818C8E)
+
+Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „Umstellung des Bestands“.
+
+- **Rollen sind global**, ein Zugang ist Person + Rolle + ein Newsletter oder eine Newsletter-Gruppe
+  (`access_grants`). Eine Rolle ändern darf nur, wer ihre Rechte überall hat, wo sie vergeben ist (Superadmin immer),
+  sonst würde eine Änderung an einem Newsletter Rechte an einem fremden vergeben.
+- Löschen lässt sich nur eine Rolle, die niemand hat.
+- **Die Auswahl einzelner Listen je Rechtegruppe entfällt**: Es gibt nur noch eine Liste je Newsletter. Eine Gruppe, die
+  die Liste nicht abdeckte, verliert bei der Umstellung nur die Rechte an der Liste.
+- **Wer gar kein Recht hatte, sieht den Newsletter nicht mehr** (Konzept: ohne Recht unsichtbar).
+- Die Umstellung ist rein additiv. Die alten Tabellen bleiben für den Rückweg; nach einem Rückweg und erneutem Update wird
+  nicht noch einmal umgestellt, Änderungen aus der alten Version bleiben also aus.
+- **Spätere Migrationen, die ein neues Recht verteilen, schreiben nach `role_rights`**, nicht nach `user_group_rights`.
+- Bereit meldet die Anwendung erst, wenn die Umstellung gelaufen ist, nicht schon mit den Tabellen.
+- **Rollen für eine Newsletter-Gruppe vergibt nur, wer alle Newsletter verwaltet** (Gruppen pflegt ohnehin nur diese
+  Person; sonst müsste man die Grenzen über alle, auch künftige, Newsletter der Gruppe prüfen). Dafür geht keine
+  Hinweis-Mail raus, anders als beim Hinzufügen zu einem einzelnen Newsletter.
+- `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
+  bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
+
 ## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
 
 - **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und
@@ -3019,6 +3040,29 @@ erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML st
 Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
 auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
 Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
+
+## 22.12.2026 – Editor: zweite Nachbesserung nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den gespeicherten Stand immer als Fassung fest, auch wenn der Entwurf
+  sich vorher selbst gespeichert hat. Der Knopf bleibt dafür bedienbar („Gespeichert“, ruhig gestaltet). Der Stand davor
+  folgt weiter der Zwei-Minuten-Regel. **Grund:** Nach dem Selbstspeichern (1 s) war der Knopf gesperrt, Zwischenstände gingen verloren.
+- **Entscheidung:** Der Vergleich nennt Linkziele und Bildadressen; die Textfassung erscheint, wenn nicht beide HTML-Stände
+  sie schon sagen. Die Liste der Fassungen zeigt bei HTML-Mails die Wörter des HTML statt der Textfassung.
+
+## 2026-12-22 – System-Mails und Seiten an Leser neu gestaltet (Karte 055890AC)
+
+- **Entscheidung:** Kontaktdaten (sechs freiwillige Felder) und Logo gehören zum Newsletter (`mandanten`), nicht zur
+  einzelnen Vorlage: Verwaltung „Einstellungen“ und Assistent `newsletter_settings_save`. Leere Felder erscheinen nicht.
+- **Entscheidung:** Ein gemeinsamer Rahmen für die vier System-Mails (Logo, Bausteine, Fuß) statt Logo und Fuß in jeder
+  Vorlage. Die vier Seiten zeigen dieselben Angaben.
+- **Maße:** Logo in höchstens 180×72 Pixel eingepasst, nie vergrößert; oben bündig im Anschnitt, Abstand links die halbe
+  Logobreite; kein Strich darunter. Als feste Pixelwerte, weil Mailprogramme nicht rechnen.
+- **Entscheidung:** Heißt der Absender nur „Newsletter“ oder ist er leer, steht der Kontaktname an seiner Stelle
+  (sonst „Newsletter von Newsletter“).
+- **Entscheidung:** Die Standardvorlagen sind aus Bausteinen gebaut (Überschrift, Satz, Knopf, Hinweis); die Textfassung
+  folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
+- **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
+  die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
 
 ## 2026-12-22 – Zweiter Löschweg entfernt (Karte D5DC4DA1)
 

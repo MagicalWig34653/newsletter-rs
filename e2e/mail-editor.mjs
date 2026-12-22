@@ -440,7 +440,7 @@ const isStored = async (subject) => {
 const subjectField = p.getByRole('textbox', { name: 'Betreff' });
 await mode('Gestalten').click();
 await savedButton.waitFor();
-assert.ok(await savedButton.isDisabled(), 'nothing to save');
+assert.ok(!(await savedButton.isDisabled()), 'a saved draft can still be pressed: it keeps this state as a version');
 // Ctrl/Cmd+S saves at once, without waiting for the pause after typing.
 // The picture of the unsaved state has to be taken before the pause after typing is over: one shot, not all four.
 if (IMAGES) {
@@ -501,7 +501,7 @@ await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
 await versions.getByRole('region', { name: 'Jetzt' }).locator('iframe').waitFor();
 const diff = versions.getByTestId('version-diff');
-await diff.locator('del').filter({ hasText: 'Neue Sprechzeiten' }).waitFor();
+await diff.locator('del').filter({ hasText: 'Neue Sprechzeiten' }).first().waitFor();
 assert.ok((await diff.locator('ins').count()) > 0, 'what comes back is marked');
 await image('fassung-vergleich', null);
 const before = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`));
@@ -555,7 +555,7 @@ await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
 const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
 await mode('HTML').click();
-// Saving with the button keeps the state before it as a version, also within two minutes.
+// Saving with the button keeps the saved state as a version, also within two minutes and after the draft saved itself.
 const pressSave = async (text) => {
   await p.locator('#mail-html').fill(text);
   await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
@@ -567,7 +567,8 @@ await image('vollbild-html', null);
 await p.keyboard.press('Escape');
 await pressSave('<p>Zweiter Wortlaut</p>');
 await pressSave('<p>Dritter Wortlaut</p>');
-assert.equal(Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${htmlId}`)), 2, 'both pressed saves keep the state before');
+const versionCount = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${htmlId}`));
+assert.equal(versionCount(), 3, 'the draft as created and both pressed states');
 await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const first = versions.getByRole('button', { name: /^Fassung / }).last();
 await first.waitFor();
@@ -580,7 +581,30 @@ const htmlDiff = versions.getByTestId('version-diff');
 await htmlDiff.locator('ins').filter({ hasText: 'Erster Wortlaut' }).first().waitFor();
 await htmlDiff.locator('del').filter({ hasText: 'Dritter Wortlaut' }).first().waitFor();
 assert.equal(await htmlDiff.getByText(/sind gleich/).count(), 0, 'different words are not called equal');
+assert.equal(await htmlDiff.locator('del, ins').filter({ hasText: 'Textfassung' }).count(), 0, 'an unchanged text version is neither added nor dropped');
 await image('fassung-vergleich-html', null);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+// The draft saved itself, a few seconds pass, then „Speichern“: this state is in the history all the same.
+await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
+await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await p.waitForTimeout(3000);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Gespeichert', exact: true }).click()]);
+for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));
+assert.equal(versionCount(), 4, 'pressing save after the automatic save keeps this state');
+assert.match(sql(`SELECT body_html FROM campaign_versions WHERE campaign_id = ${htmlId} ORDER BY id DESC LIMIT 1`), /Vierter Wortlaut/);
+// Only a link changed: the comparison finds it.
+await pressSave('<p><a href="https://example.test/alt">Termin</a></p>');
+await pressSave('<p><a href="https://example.test/neu">Termin</a></p>');
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).nth(1).click();
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await htmlDiff.locator('ins').filter({ hasText: 'example.test/alt' }).first().waitFor();
+await htmlDiff.locator('del').filter({ hasText: 'example.test/neu' }).first().waitFor();
+assert.equal(await htmlDiff.getByText(/Nur Farben/).count(), 0, 'a changed link is not called a change of looks');
+await image('fassung-vergleich-link', null);
+// The list tells HTML versions apart by their words.
+assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Vierter Wortlaut/);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 // Phone: scrolled down, the toolbar stays right under the bar at the top, never behind it.

@@ -14,7 +14,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "people",
             "title": "List people and their newsletters",
-            "description": "All people with access to the administration, per person the newsletters and groups. Only for \
+            "description": "All people with access to the administration, per person the newsletters and roles. Only for \
                             people who manage all newsletters.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -22,15 +22,17 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_newsletters",
             "title": "Change a person's newsletters",
-            "description": "Gives a person access to a newsletter, changes their groups there, removes the newsletter or \
-                            unlocks the access. Removing the last newsletter blocks the access: only with block: true and \
+            "description": "Gives a person access to a newsletter, changes their roles there, removes the newsletter or \
+                            unlocks the access; group_roles sets their roles for all newsletters of a newsletter \
+                            group, also ones added later (empty roles take it away). Removing the last newsletter blocks the access: only with block: true and \
                             only after the user explicitly confirmed that. A newly added person gets a hint mail. To \
                             move a person to another newsletter use assign_to_newsletter. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"},
-                "action": {"type": "string", "enum": ["add", "groups", "remove", "unlock"]},
+                "action": {"type": "string", "enum": ["add", "roles", "group_roles", "remove", "unlock"]},
                 "newsletter": {"type": "string", "description": "Name of the newsletter"},
-                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the newsletter"},
+                "group": {"type": "string", "description": "group_roles only: name of the newsletter group (see newsletter_groups)"},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names at the newsletter or group (see roles)"},
                 "block": {"type": "boolean", "description": "Last newsletter only: block the access"}
             }, "required": ["email", "action"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -38,26 +40,24 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "assign_to_newsletter",
             "title": "Assign to another newsletter",
-            "description": "Assigns a person, group, recipients, newsletter, tag, form, campaign, address \
+            "description": "Assigns a person, recipients, newsletter, tag, form, campaign, address \
                             in mails (domain) or website connection to another newsletter. Without confirmation_code \
                             nothing changes: you get the preview and the code. Show the preview to the user and call \
                             again with the code only after they agreed. Set consent_confirmed only if the user \
                             explicitly confirmed that the consent also holds for the new newsletter. Name the objects \
                             with ids, or with names plus source_newsletter.",
             "inputSchema": {"type": "object", "properties": {
-                "object_type": {"type": "string", "enum": ["person", "group", "recipient", "newsletter", "tag", "form",
+                "object_type": {"type": "string", "enum": ["person", "recipient", "newsletter", "tag", "form",
                                 "campaign", "domain", "website_connection"]},
                 "ids": {"type": "array", "items": {"type": "integer"}},
                 "names": {"type": "array", "items": {"type": "string"}, "description": "Instead of ids: e-mail \
-                          addresses (person, recipient), names (group, newsletter, tag, form) or \
+                          addresses (person, recipient), names (newsletter, tag, form) or \
                           subjects (campaign) at source_newsletter"},
                 "source_newsletter": {"type": "string", "description": "Name of the newsletter that has it now; needed for \
                                     names, domain, website_connection and a person with several newsletters"},
                 "target_newsletter": {"type": "string", "description": "Name of the new newsletter"},
-                "groups": {"type": "array", "items": {"type": "string"}, "description": "Person only: group names at \
-                           the new newsletter"},
-                "include_members": {"type": "boolean", "description": "Group only: members then belong to the new \
-                                    newsletter too"},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "Person only: role names at \
+                          the new newsletter"},
                 "target_list": {"type": "string", "description": "Recipients and list: name of the list inside the \
                                       new newsletter; default is its first"},
                 "consent_confirmed": {"type": "boolean"},
@@ -156,7 +156,11 @@ impl Server {
             let member: Vec<_> = p.customers.iter().filter(|k| k.member).collect();
             let names: Vec<String> = member
                 .iter()
-                .map(|k| format!("{} [{}]", k.name, k.selected.join(", ")))
+                .map(|k| {
+                    let mut roles = k.selected.clone();
+                    roles.extend(k.via_group.iter().cloned());
+                    format!("{} [{}]", k.name, roles.join(", "))
+                })
                 .collect();
             let note = match (p.blocked, p.manages_all) {
                 (true, _) => ", gesperrt",
@@ -171,7 +175,8 @@ impl Server {
             ));
             data.push(json!({
                 "id": p.id, "email": p.email, "name": p.name, "blocked": p.blocked, "manages_all": p.manages_all,
-                "newsletters": member.iter().map(|k| json!({"newsletter": k.name, "groups": k.selected}))
+                "newsletters": member.iter().map(|k| json!({"newsletter": k.name, "roles": k.selected,
+                        "group_roles": k.via_group}))
                     .collect::<Vec<_>>(),
             }));
         }
@@ -186,17 +191,26 @@ impl Server {
             .await
             .map_err(message)?;
         let customer = || find(&customers, text(a, "newsletter")?).map(|m| m.id);
-        let groups = strings(a, "groups");
+        let roles = strings(a, "roles");
         let mut new = None;
         let action = match text(a, "action")? {
             "add" => {
                 let customer = customer()?;
                 new = Some(customer);
-                Action::Add { customer, groups }
+                Action::Add { customer, roles }
             }
-            "groups" => Action::Groups {
+            "group_roles" => {
+                let groups = crate::newsletter_groups::list(&self.store)
+                    .await
+                    .map_err(message)?;
+                Action::GroupRoles {
+                    group: super::newsletter_groups::find_group(&groups, text(a, "group")?)?.id,
+                    roles,
+                }
+            }
+            "roles" => Action::Roles {
                 customer: customer()?,
-                groups,
+                roles,
             },
             "remove" => Action::Remove {
                 customer: customer()?,
@@ -239,7 +253,6 @@ impl Server {
                 }
                 return Ok(ids);
             }
-            ObjectType::Group => "SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?",
             ObjectType::Recipient => {
                 // nl-frei: `superadmin_gate`
                 "SELECT id FROM contacts WHERE mandant_id = ? AND email_norm = LOWER(?)"
@@ -296,19 +309,15 @@ impl Server {
                 .ids_of(object_type, source, &strings(a, "names"))
                 .await?;
         }
-        let mut group_ids = Vec::new();
-        for name in strings(a, "groups") {
-            let id: u64 =
-                sqlx::query_scalar("SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?")
-                    .bind(target)
-                    .bind(&name)
-                    .fetch_optional(self.store.pool())
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| {
-                        format!("Die Gruppe „{name}“ gibt es beim neuen Newsletter nicht.")
-                    })?;
-            group_ids.push(id);
+        let mut role_ids = Vec::new();
+        for name in strings(a, "roles") {
+            let id: u64 = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")
+                .bind(&name)
+                .fetch_optional(self.store.pool())
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("Die Rolle „{name}“ gibt es nicht (siehe roles)."))?;
+            role_ids.push(id);
         }
         let target_newsletter = match a["target_list"].as_str() {
             Some(name) => Some(
@@ -327,8 +336,7 @@ impl Server {
             ids,
             target_customer: target,
             source_customer: source,
-            group_ids,
-            include_members: a["include_members"] == json!(true),
+            role_ids,
             target_newsletter,
             consent_confirmed: a["consent_confirmed"] == json!(true),
             confirm_name: a["confirm_name"].as_str().unwrap_or_default().into(),

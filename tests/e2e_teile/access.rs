@@ -54,7 +54,7 @@ async fn access_person_without_mail_gets_a_link_to_hand_over() {
         .v_post_roh(
             &chef,
             "benutzer",
-            json!({"name": "Mia Muster", "email": email, "gruppen": ["Adresspflege"], "send_mail": false}),
+            json!({"name": "Mia Muster", "email": email, "roles": ["Adresspflege"], "send_mail": false}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
@@ -113,7 +113,7 @@ async fn access_link_to_hand_over_has_limits() {
         .ok_post(
             &chef,
             "benutzer",
-            json!({"name": "Bo", "email": boss, "gruppen": ["Verwaltung"], "send_mail": false}),
+            json!({"name": "Bo", "email": boss, "roles": ["Verwaltung"], "send_mail": false}),
         )
         .await;
     assert!(v["link"].is_string(), "{v}");
@@ -134,7 +134,7 @@ async fn access_link_to_hand_over_has_limits() {
     app.ok_post(
         &chef,
         "benutzer",
-        json!({"name": "Lo", "email": locked, "gruppen": ["Adresspflege"], "send_mail": false}),
+        json!({"name": "Lo", "email": locked, "roles": ["Adresspflege"], "send_mail": false}),
     )
     .await;
     let id = person_id(&app, &locked).await;
@@ -153,7 +153,7 @@ async fn access_reset_replaces_password_and_passkeys_only_when_used() {
         .ok_post(
             &chef,
             "benutzer",
-            json!({"name": "Rika", "email": email, "gruppen": ["Adresspflege"], "send_mail": false}),
+            json!({"name": "Rika", "email": email, "roles": ["Adresspflege"], "send_mail": false}),
         )
         .await;
     let (s, v) = set_password(
@@ -217,7 +217,7 @@ async fn access_mail_that_does_not_go_out_is_said() {
         .ok_post(
             &chef,
             "benutzer",
-            json!({"name": "Nico", "email": email, "gruppen": ["Adresspflege"]}),
+            json!({"name": "Nico", "email": email, "roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(v["mail_sent"], false, "{v}");
@@ -241,7 +241,7 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
 
     let (err, text, d) = mcp.werkzeug(
         "person_create",
-        json!({"email": email, "name": "Ada", "newsletter": "Standard", "groups": ["Adresspflege"],
+        json!({"email": email, "name": "Ada", "newsletter": "Standard", "roles": ["Adresspflege"],
                "send_invitation": false}),
     );
     assert!(!err, "{text}");

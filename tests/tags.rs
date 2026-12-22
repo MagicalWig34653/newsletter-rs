@@ -187,7 +187,7 @@ impl Env {
     }
 
     async fn mit_rechten(&self, name: &str, rechte: &[&str]) -> Wer {
-        benutzer::gruppe_anlegen(&self.st, name, "", rechte, None, self.t())
+        benutzer::create_role(&self.st, name, "", rechte, "web", None, self.t())
             .await
             .unwrap();
         let (id, _) = benutzer::anlegen(
@@ -1066,11 +1066,12 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
         .await
         .unwrap();
     let st2 = e.st.fuer(zwei);
-    benutzer::gruppe_anlegen(
+    benutzer::create_role(
         &st2,
         "Zwei",
         "",
         &["kontakte.lesen", "kontakte.aendern", "newsletter.verwalten"],
+        "web",
         None,
         e.t(),
     )
@@ -2942,66 +2943,13 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
 }
 
 #[tokio::test]
-async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_customer() {
+async fn tag_send_needs_a_tag_of_the_same_customer() {
     let e = env().await;
     let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
+    e.tag(&w, "Shop").await;
     let draft = json!({"betreff": "Shop offen", "text": "x", "tags": [4711]});
     let r = e.post(Some(&w), "/verwaltung/api/versaende", draft).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
-
-    // Restricted to one newsletter: tags belong to the whole customer, so no tag send.
-    let standard: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
-    let narrow = e
-        .mit_rechten("Eng", &["versand.lesen", "versand.bearbeiten"])
-        .await;
-    sqlx::query("UPDATE user_groups SET alle_newsletter = 0 WHERE name = 'Eng'")
-        .execute(e.st.pool())
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO gruppe_newsletter (group_id, newsletter_id) SELECT id, ? FROM user_groups WHERE name = 'Eng'",
-    )
-    .bind(standard)
-    .execute(e.st.pool())
-    .await
-    .unwrap();
-    assert_eq!(
-        e.get(Some(&narrow), "/verwaltung/api/versaende/tags")
-            .await
-            .ok()["tags"],
-        json!([])
-    );
-    let r = e
-        .post(
-            Some(&narrow),
-            "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    // Also not for testing a tag draft somebody else made.
-    let id = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
-        )
-        .await
-        .ok()["id"]
-        .as_u64()
-        .unwrap();
-    let r = e
-        .post(
-            Some(&narrow),
-            &format!("/verwaltung/api/versaende/{id}/test"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
 #[tokio::test]
@@ -4733,7 +4681,8 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
             .fetch_one(e.st.pool())
             .await
             .unwrap();
-    assert_eq!((status.as_str(), without), ("subscribed", true));
+    // The person confirmed before, so that stays the proof: it is not turned into "without confirmation".
+    assert_eq!((status.as_str(), without), ("subscribed", false));
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
         1

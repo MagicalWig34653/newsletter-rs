@@ -64,7 +64,7 @@ const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
 await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
 const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Adresspflege'] });
+await post(`benutzer/${mia.id}/roles`, { roles: ['Adresspflege'] });
 
 // Three unsubscribed, one subscribed, one undeliverable.
 const [anna, bernd, carla, david, emma] = ['anna.berger', 'bernd.krause', 'carla.schmidt', 'david.yilmaz', 'emma.wagner'].map((n) => `${n}@example.test`);
@@ -124,7 +124,9 @@ await button('Ohne Mail wieder anmelden', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await p.getByText(`${bernd} ist wieder angemeldet, ohne Mail. Das steht im Protokoll.`, { exact: true }).waitFor();
 assert.equal(status(bernd), 'subscribed');
-assert.equal(sql(`SELECT ohne_bestaetigung FROM contacts WHERE email_norm = '${bernd}'`), '1');
+assert.equal(sql(`SELECT ohne_bestaetigung FROM contacts WHERE email_norm = '${bernd}'`), '0', 'the earlier confirmation stays the proof');
+await p.getByText('Anmeldeseite', { exact: false }).first().waitFor();
+assert.equal(await p.getByText('Ohne Bestätigung zugeordnet', { exact: false }).count(), 0, 'the history keeps the real origin');
 assert.equal(sql(`SELECT confirmed_at IS NOT NULL AND unsubscribed_at IS NULL FROM contacts WHERE email_norm = '${bernd}'`), '1', 'the earlier confirmation stays');
 assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%'")), 1);
 await images('person-after');

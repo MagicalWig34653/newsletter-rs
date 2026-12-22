@@ -523,14 +523,12 @@ async fn md_without_the_edit_right_media_can_only_be_viewed() {
     assert_eq!(s, 200, "{m}");
     let id = m["id"].as_u64().unwrap();
 
+    sqlx::query("INSERT INTO roles (name, description) VALUES ('Nur ansehen', '')")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     sqlx::query(
-        "INSERT INTO user_groups (mandant_id, name, description) VALUES (1, 'Nur ansehen', '')",
-    )
-    .execute(app.store.pool())
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO user_group_rights (group_id, `right`) SELECT id, 'versand.lesen' FROM user_groups WHERE name = 'Nur ansehen'",
+        "INSERT INTO role_rights (role_id, `right`) SELECT id, 'versand.lesen' FROM roles WHERE name = 'Nur ansehen'",
     )
     .execute(app.store.pool())
     .await

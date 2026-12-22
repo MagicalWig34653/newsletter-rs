@@ -349,7 +349,7 @@ async fn anmeldung_neue_adresse() {
     assert_eq!(sent[0].to, "neu@example.test");
     for s in [
         &format!("{PUBLIC}/bestaetigen?token="),
-        "Guten Tag",
+        "Anmeldung bestätigen",
         "Beispielpraxis",
         "7 Tage",
     ] {
@@ -682,7 +682,7 @@ fn expired_page(v: &Value) {
         v["page"]["html"]
             .as_str()
             .unwrap()
-            .contains("Haben Sie Ihre Anmeldung bereits bestätigt?"),
+            .contains("Schon bestätigt?"),
         "{v}"
     );
 }

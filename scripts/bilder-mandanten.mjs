@@ -33,7 +33,7 @@ await post('einstellungen', {
   knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
   pruefadressen: 'vorstand@example.test', website_schluessel: 'nur-ein-testschluessel-0123456789abcdef', turnstile_secret: 'nur-ein-test',
 }, verein);
-await post('benutzer', { name: 'Vera Vorstand', email: 'vera.vorstand@example.test', gruppen: ['Verwaltung'] }, verein);
+await post('benutzer', { name: 'Vera Vorstand', email: 'vera.vorstand@example.test', roles: ['Verwaltung'] }, verein);
 for (const n of ['anna', 'bernd', 'carla']) {
   await rq.post(`${BASE}/api/anmelden`, { data: { email: `${n}.mitglied@example.test`, einwilligung: true, kunde: 'beispielverein' }, headers: { Origin: BASE } });
 }

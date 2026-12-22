@@ -178,7 +178,7 @@ impl Env {
         if rechte.contains(&"assistent.versenden") {
             rechte.extend(["versand.bearbeiten", "versand.freigeben"]);
         }
-        benutzer::gruppe_anlegen(&self.st, &gruppe, "", &rechte, None, now)
+        benutzer::create_role(&self.st, &gruppe, "", &rechte, "web", None, now)
             .await
             .unwrap();
         let (id, g) =
@@ -585,7 +585,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "overview".to_string(),
             "people".to_string(),
             "person".to_string(),
-            "rights_groups".to_string(),
+            "roles".to_string(),
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
@@ -657,11 +657,11 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
     let r = e.refresh(&client, &tok(&t, "refresh_token")).await;
     assert_eq!(r.json()["error"], "invalid_grant");
 
-    // Recht aus der Gruppe genommen: das Werkzeug ist nicht mehr erlaubt.
+    // The right taken out of the role: the tool is not allowed any more.
     let (_, t) = e.tokens("entzug@example.test", ALLE, None).await;
     sqlx::query(
-        "DELETE r FROM user_group_rights r JOIN user_group_members m ON m.group_id = r.group_id \
-         JOIN users u ON u.id = m.user_id WHERE u.email = ? AND r.`right` = 'assistent.versenden'",
+        "DELETE r FROM role_rights r JOIN access_grants a ON a.role_id = r.role_id \
+         JOIN users u ON u.id = a.user_id WHERE u.email = ? AND r.`right` = 'assistent.versenden'",
     )
     .bind("entzug@example.test")
     .execute(e.st.pool())

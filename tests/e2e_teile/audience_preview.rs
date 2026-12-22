@@ -228,11 +228,12 @@ async fn nobody_reached_says_why_and_the_list_needs_the_right_to_read_people() {
     assert_eq!(reasons(&v["excluded"]).get("unsubscribed"), Some(&1), "{v}");
 
     // Reading drafts without reading people: the number and the reasons, but no list.
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Nur Entwürfe",
         "",
         &["versand.lesen"],
+        "web",
         None,
         chrono::Utc::now(),
     )
