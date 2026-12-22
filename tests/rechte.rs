@@ -602,6 +602,21 @@ async fn roles_of_a_person_add_up() {
 }
 
 #[tokio::test]
+async fn roles_gate_senders_like_mail_servers() {
+    let e = Env::neu().await;
+    e.role("Servers", &["mailserver.verwalten"]).await;
+    e.role("Reading", &["kontakte.lesen"]).await;
+    let servers = e.person("servers@example.test", &["Servers"]).await;
+    let reading = e.person("reading@example.test", &["Reading"]).await;
+    let url = "/admin/api/senders";
+    assert_eq!(e.get(&servers, url).await.status, StatusCode::OK);
+    assert_eq!(e.get(&reading, url).await.status, StatusCode::FORBIDDEN);
+    // The right of a role never creates a sender: senders belong to the installation, like mail servers.
+    let r = e.post(&servers, url, json!({})).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+}
+
+#[tokio::test]
 async fn freigabe_geht_nur_an_die_abos_des_newsletters() {
     let w = welt().await;
     let (v1, _) = w.versaende[0];
@@ -2033,8 +2048,14 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.lesen",
         Some("mailserver.verwalten"),
     ),
+    ("senders", "assistent.lesen", Some("mailserver.verwalten")),
     (
-        "mail_server_assign",
+        "sender_dns",
+        "assistent.versenden",
+        Some("mailserver.verwalten"),
+    ),
+    (
+        "sender_assign",
         "assistent.versenden",
         Some("mailserver.verwalten"),
     ),
@@ -2045,9 +2066,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ),
     ("audit_log", "assistent.lesen", Some("benutzer.verwalten")),
     // Mail servers belong to the installation: only the operator manages them, superadmin gate (`tests/mandanten.rs`).
-    ("mail_server_default", "assistent.versenden", None),
     ("mail_server_save", "assistent.versenden", None),
     ("mail_server_delete", "assistent.versenden", None),
+    ("sender_save", "assistent.versenden", None),
+    ("sender_default", "assistent.versenden", None),
+    ("sender_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("newsletter_rename", "assistent.versenden", None),
     ("newsletter_groups", "assistent.lesen", None),

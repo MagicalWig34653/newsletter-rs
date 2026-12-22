@@ -45,6 +45,7 @@ pub mod proxy;
 pub mod rechte;
 pub mod removal;
 pub mod schluessel;
+pub mod senders;
 pub mod signup_guard;
 pub mod signup_mails;
 pub mod spam_check;
