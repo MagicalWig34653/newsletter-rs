@@ -152,3 +152,106 @@ async fn y_update_keeps_every_persons_rights_and_hides_other_newsletters() {
         BTreeSet::from([3])
     );
 }
+
+/// A role for a newsletter group covers every newsletter in it, also one added later, ends at once when taken away,
+/// and deleting the group names who loses access. Only the operator grants it.
+#[tokio::test]
+async fn y_a_group_role_covers_every_newsletter_of_the_group() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let pool = app.store.pool();
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE email = ?")
+        .bind(&chef.email)
+        .execute(pool)
+        .await
+        .unwrap();
+    let ok = async |w: &Verwalter, path: &str, body: Value| -> Value {
+        let (status, v) = app.v_post(w, path, body).await;
+        assert_eq!(status, 200, "{path}: {v}");
+        v
+    };
+    let group = ok(&chef, "newsletter-groups", json!({"name": "Vereine"})).await["id"]
+        .as_u64()
+        .unwrap();
+    let north = ok(&chef, "mandanten", json!({"name": "Verein Nord"})).await["id"]
+        .as_u64()
+        .unwrap();
+    sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")
+        .bind(group)
+        .bind(north)
+        .execute(pool)
+        .await
+        .unwrap();
+    let person = app.verwalter(&["Adresspflege"]).await;
+    let id: u64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&person.email)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let names = async || -> Vec<String> {
+        let (status, v) = app.v_get(&person, "sitzung").await;
+        assert_eq!(status, 200, "{v}");
+        v["mandanten"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names().await, ["Standard"]);
+
+    let path = format!("people/{id}/customers");
+    let grant = json!({"action": "group_roles", "group": group, "roles": ["Adresspflege"]});
+    let (status, v) = app.v_post(&person, &path, grant.clone()).await;
+    assert_eq!(status, 403, "only the operator: {v}");
+    ok(&chef, &path, grant).await;
+    assert_eq!(names().await, ["Standard", "Verein Nord"]);
+    let (_, page) = app.v_get(&chef, &format!("people/{id}")).await;
+    assert_eq!(page["groups"][0]["name"], "Vereine", "{page}");
+    assert_eq!(
+        page["groups"][0]["selected"],
+        json!(["Adresspflege"]),
+        "{page}"
+    );
+    assert_eq!(page["groups"][0]["newsletters"], json!(["Verein Nord"]));
+
+    // A newsletter added to the group later is covered.
+    let south = ok(&chef, "mandanten", json!({"name": "Verein Süd"})).await["id"]
+        .as_u64()
+        .unwrap();
+    sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")
+        .bind(group)
+        .bind(south)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(names().await, ["Standard", "Verein Nord", "Verein Süd"]);
+
+    // Taken away: gone at once. Then granted again through the assistant, only after a yes.
+    ok(
+        &chef,
+        &path,
+        json!({"action": "group_roles", "group": group, "roles": []}),
+    )
+    .await;
+    assert_eq!(names().await, ["Standard"]);
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug(
+        "person_newsletters",
+        json!({"email": person.email, "action": "group_roles", "group": "Vereine", "roles": ["Adresspflege"]}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(names().await, ["Standard", "Verein Nord", "Verein Süd"]);
+
+    // Deleting the group ends the access; who loses it is named before.
+    let (_, list) = app.v_get(&chef, "newsletter-groups").await;
+    assert_eq!(list["groups"][0]["people"], json!(["Leitung"]), "{list}");
+    let (err, text, d) = mcp.werkzeug("newsletter_group_delete", json!({"group": "Vereine"}));
+    assert!(!err && text.contains("Leitung"), "{text}");
+    let (err, text, _) = mcp.werkzeug(
+        "newsletter_group_delete",
+        json!({"group": "Vereine", "confirmation_code": d["confirmation_code"].clone()}),
+    );
+    assert!(!err, "{text}");
+    assert_eq!(names().await, ["Standard"]);
+}
