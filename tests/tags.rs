@@ -2946,7 +2946,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
 async fn tag_send_needs_a_tag_of_the_same_customer() {
     let e = env().await;
     let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
+    e.tag(&w, "Shop").await;
     let draft = json!({"betreff": "Shop offen", "text": "x", "tags": [4711]});
     let r = e.post(Some(&w), "/verwaltung/api/versaende", draft).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
@@ -4562,4 +4562,142 @@ async fn assistant_asks_before_switching_off_the_confirmation_mail() {
         assert!(!err, "{tool}: {text}");
         assert_eq!(e.zahl(state).await, 0, "{tool}");
     }
+}
+
+// Resubscribe addresses that unsubscribed (card 3E487ABA): by default with a confirmation mail, without one only
+// with its own right; blocked, undeliverable and deleted addresses never.
+
+const RESUBSCRIBE: &str = "/verwaltung/api/resubscribe";
+
+#[tokio::test]
+async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let ids = mixed(&e).await; // ok, never, left, dead
+    let left2 = e.subscriber("left2@example.test").await;
+    e.st.abmelden_im_umfang(left2, &newsletter::rechte::Umfang::Alle, e.t())
+        .await
+        .unwrap();
+    let left = e.id("left@example.test").await;
+    let mut all = ids.clone();
+    all.push(left2);
+    e.weiter(Duration::minutes(16));
+    let body = json!({"confirmation": "email", "contacts": all});
+
+    let preview = e
+        .post(Some(&w), &format!("{RESUBSCRIBE}/preview"), body.clone())
+        .await
+        .ok();
+    assert_eq!(preview["eligible"], 2, "{preview}");
+    assert_eq!(preview["skipped"]["not_unsubscribed"], 2, "{preview}");
+    assert_eq!(preview["skipped"]["undeliverable"], 1, "{preview}");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM confirmation_queue").await,
+        0,
+        "preview writes nothing"
+    );
+
+    let done = e.post(Some(&w), RESUBSCRIBE, body.clone()).await.ok();
+    assert_eq!(done["queued"], 2, "{done}");
+    assert_eq!(done["assigned"], 0, "{done}");
+    // Nothing changes until the person clicks.
+    let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+        .bind(left)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "unsubscribed");
+    let mails = e.delivered().await;
+    let mail = mails
+        .iter()
+        .find(|m| m.to == "left@example.test")
+        .expect("confirmation mail");
+    e.st.confirm(&confirm_token(&mail.body), e.t(), "192.0.2.9")
+        .await
+        .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM contacts WHERE id = ?")
+        .bind(left)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "subscribed");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%left@example.test%'").await,
+        1
+    );
+    // The one that did not click is still unsubscribed; asking again at once sends nothing new.
+    let again = e.post(Some(&w), RESUBSCRIBE, body).await.ok();
+    assert_eq!(again["queued"], 0, "{again}");
+}
+
+#[tokio::test]
+async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let plain = e
+        .mit_rechten("Plain", &["kontakte.lesen", "kontakte.aendern"])
+        .await;
+    let ids = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    e.weiter(Duration::minutes(16));
+    let body = json!({"confirmation": "none", "contacts": ids});
+
+    let refused = e.post(Some(&plain), RESUBSCRIBE, body.clone()).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM contacts WHERE status = 'unsubscribed'")
+            .await,
+        1
+    );
+
+    let before = e.delivered().await.len();
+    let done = e.post(Some(&w), RESUBSCRIBE, body).await.ok();
+    assert_eq!(done["assigned"], 1, "{done}");
+    assert_eq!(done["skipped"]["undeliverable"], 1, "{done}");
+    assert_eq!(e.delivered().await.len(), before, "no mail");
+    let (status, without): (String, bool) =
+        sqlx::query_as("SELECT status, ohne_bestaetigung FROM contacts WHERE id = ?")
+            .bind(left)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!((status.as_str(), without), ("subscribed", true));
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let _ = mixed(&e).await;
+    e.weiter(Duration::minutes(16));
+    let (error, d, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"addresses": ["left@example.test", "gone@example.test"]}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(d["queued"], 1, "{d}");
+    assert_eq!(d["unknown"], json!(["gone@example.test"]), "{d}");
+    assert!(text.contains("Bestätigung"), "{text}");
+    let (error, _, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"addresses": ["dead@example.test"], "confirmation": "none"}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(
+        e.zahl(
+            "SELECT COUNT(*) FROM contacts WHERE email = 'dead@example.test' AND status = 'cleaned'"
+        )
+        .await,
+        1
+    );
 }

@@ -194,6 +194,76 @@ impl Server {
         ))
     }
 
+    /// Subscribes addresses that unsubscribed again: by default with a confirmation mail (only the click subscribes),
+    /// without one only for who has the right. Undeliverable and unknown (deleted) addresses never.
+    pub(super) async fn contact_resubscribe(
+        &self,
+        args: &Value,
+        z: &crate::rechte::Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        use crate::assignments::{Actor, Confirmation, Target};
+        let confirmation = match args["confirmation"].as_str() {
+            None | Some("email") => Confirmation::Email,
+            Some("none") => Confirmation::None,
+            _ => {
+                return Err(
+                    "confirmation: email (Vorgabe, mit Bestätigungs-Mail) oder none.".into(),
+                );
+            }
+        };
+        let mut scope = super::tags::umfang(z, "assistent.versenden", "kontakte.aendern")?;
+        if confirmation == Confirmation::None {
+            if !z.hat(crate::benutzer::RESUBSCRIBE_UNCONFIRMED) {
+                return Err("Ohne Bestätigung anmelden darf diese Person nicht. Nimm die Bestätigungs-Mail.".into());
+            }
+            scope = scope.schnitt(&z.umfang("assistent.versenden"));
+        }
+        if self
+            .store
+            .newsletter_target()
+            .await
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            return Err(
+                "Wieder anmelden geht nur, solange es einen einzigen Newsletter gibt.".into(),
+            );
+        }
+        self.target_allowed(Target::Newsletter, &scope).await?;
+        let (ids, unknown) = self.address_ids(args, &scope).await?;
+        let actor = Actor {
+            user,
+            channel: "assistent",
+        };
+        let o = self
+            .store
+            .resubscribe(confirmation, &ids, actor, false, chrono::Utc::now())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut text = if confirmation == Confirmation::Email {
+            format!(
+                "{} Bestätigungs-Mail(s) werden verschickt. Erst nach dem Klick auf den Link bekommen die Personen wieder Newsletter.",
+                o.queued
+            )
+        } else {
+            format!(
+                "{} Adresse(n) ohne Bestätigung wieder angemeldet; die Einwilligung muss schon vorliegen, der Vorgang steht im Protokoll.",
+                o.assigned
+            )
+        };
+        if !o.skipped.text().is_empty() {
+            text.push_str(&format!(" Übersprungen: {}.", o.skipped.text()));
+        }
+        if !unknown.is_empty() {
+            text.push_str(&format!(" Nicht in der Liste: {}.", unknown.join(", ")));
+        }
+        Ok((
+            text,
+            json!({"queued": o.queued, "assigned": o.assigned, "skipped": o.skipped, "unknown": unknown}),
+        ))
+    }
+
     pub(super) async fn contacts(
         &self,
         args: &Value,
@@ -277,6 +347,19 @@ pub(super) fn tool() -> Value {
             "signed_up_from":date,"signed_up_to":date,"deliverable":{"type":"boolean"}
         }},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
+    })
+}
+
+pub(super) fn resubscribe_tool() -> Value {
+    json!({
+        "name":"contact_resubscribe","title":"Abgemeldete Adressen wieder anmelden",
+        "description":"Meldet Adressen wieder an, die sich abgemeldet haben. Standard: jede Adresse bekommt eine Bestätigungs-Mail und ist erst nach dem Klick darauf wieder angemeldet. confirmation=none meldet sofort an, ohne Mail: nur mit dem Recht dafür und nur, wenn die Einwilligung der Person schon vorliegt (steht im Protokoll). Dauerhaft nicht erreichbare Adressen und Adressen, die nicht in der Liste stehen (auch gelöschte), werden nie angemeldet. Nur auf ausdrücklichen Wunsch.",
+        "inputSchema":{"type":"object","properties":{
+            "addresses":{"type":"array","items":{"type":"string"},"maxItems":200,"description":"Adressen der Empfänger"},
+            "email":{"type":"string","description":"Eine Adresse statt addresses"},
+            "confirmation":{"type":"string","enum":["email","none"],"description":"email (Standard): Bestätigungs-Mail; none: ohne Bestätigung, nur mit Recht"}
+        }},
+        "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
     })
 }
 

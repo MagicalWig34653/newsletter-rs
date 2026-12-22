@@ -1210,6 +1210,7 @@ const KUNDENRECHTE: &[&str] = &[
     "mailserver.verwalten",
     "einstellungen.lesen",
     "kunde.verwalten",
+    "contacts.resubscribe_unconfirmed",
 ];
 
 #[test]
@@ -2218,6 +2219,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "contact_delete",
         "assistent.versenden",
         Some("kontakte.loeschen"),
+    ),
+    (
+        "contact_resubscribe",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
     ),
 ];
 

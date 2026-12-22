@@ -117,6 +117,16 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Recipients,
         "Bestätigungs-Mail für Zuordnung angefordert",
     ),
+    (
+        "kontakt.wieder_anmelden_bestaetigung",
+        Area::Recipients,
+        "Bestätigungs-Mail zum Wiederanmelden angefordert",
+    ),
+    (
+        "kontakt.wieder_anmelden_ohne_bestaetigung",
+        Area::Recipients,
+        "Ohne Bestätigung wieder angemeldet",
+    ),
     ("import.ausfuehren", Area::Recipients, "Import ausgeführt"),
     ("tag.anlegen", Area::Tags, "Tag angelegt"),
     ("tag.aendern", Area::Tags, "Tag geändert"),

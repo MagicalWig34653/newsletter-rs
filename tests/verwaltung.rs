@@ -545,6 +545,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k3]});
+    let resubscribe = json!({"confirmation": "email", "contacts": []});
     // A 1×1 PNG, and two media: one to change, one to delete.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let mut media = vec![];
@@ -595,6 +596,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe/preview", 0, "kontakte.aendern", resubscribe.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe", 0, "kontakte.aendern", resubscribe.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
@@ -977,6 +980,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/text-edit",
     "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/resubscribe/preview",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
@@ -1001,6 +1005,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
+    ),
+    (
+        "/verwaltung/api/resubscribe",
+        "resubscribing_without_confirmation_needs_its_own_right_and_is_logged",
     ),
     (
         "/verwaltung/api/tag-assignments/retry",

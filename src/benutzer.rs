@@ -15,6 +15,9 @@ use sqlx::Row;
 
 /// Feste Liste der Rechte mit dem Namen, den die Oberfläche zeigt (Alltagssprache, die einzige
 /// Quelle für diese Namen; Konto und „Gruppen und Rechte“ lesen sie vom Server).
+/// Right to subscribe unsubscribed addresses again without a confirmation mail.
+pub const RESUBSCRIBE_UNCONFIRMED: &str = "contacts.resubscribe_unconfirmed";
+
 pub const RECHTE: &[(&str, &str)] = &[
     ("kontakte.lesen", "Empfänger und Übersicht ansehen"),
     (
@@ -26,6 +29,10 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Adresse eines Empfängers ändern (mit Bestätigungs-Mail)",
     ),
     ("kontakte.abmelden", "Empfänger abmelden"),
+    (
+        "contacts.resubscribe_unconfirmed",
+        "Abgemeldete Adressen ohne Bestätigung wieder anmelden",
+    ),
     (
         "kontakte.loeschen",
         "Empfänger endgültig löschen (mit Verlauf und Einwilligungsnachweis)",
@@ -1998,7 +2005,7 @@ pub const BEREICHE: &[&str] = &["Empfänger", "Newsletter", "Assistent im Chat",
 /// Bereich eines Rechts für die Gliederung in der Oberfläche.
 pub fn bereich(recht: &str) -> &'static str {
     match recht.split('.').next().unwrap_or_default() {
-        "kontakte" | "import" => "Empfänger",
+        "kontakte" | "contacts" | "import" => "Empfänger",
         "versand" | "newsletter" => "Newsletter",
         "assistent" => "Assistent im Chat",
         _ => "Verwaltung",

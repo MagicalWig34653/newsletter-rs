@@ -1,0 +1,136 @@
+<script lang="ts">
+  // „Wieder anmelden“ for addresses that unsubscribed: with a confirmation mail (only the click subscribes) or, with
+  // its own right, at once. The dialog says first what happens and how many are affected.
+  import { Mail } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
+  import { anfrage, app, zahl } from './api.svelte';
+  import Laden from './Laden.svelte';
+  import Meldung from './Meldung.svelte';
+  import type { Confirmation, Outcome } from './TagAssignDialog.svelte';
+
+  let {
+    open = $bindable(false),
+    contacts,
+    filter = undefined,
+    count,
+    email = undefined,
+    done,
+  }: {
+    open?: boolean;
+    contacts: number[];
+    /** All hits of this filter instead of single addresses. */
+    filter?: Record<string, unknown>;
+    count: number;
+    email?: string;
+    done: (o: Outcome, confirmation: Confirmation) => void;
+  } = $props();
+
+  let confirmation = $state<Confirmation>('email');
+  let preview = $state<Outcome | null>(null);
+  let error = $state<string | null>(null);
+  let running = $state(false);
+
+  const withoutAllowed = $derived(app.darf('contacts.resubscribe_unconfirmed'));
+  const body = $derived({ confirmation, contacts, ...(filter ? { filter } : {}) });
+  const addresses = (n: number) => `${zahl(n)} ${n === 1 ? 'Adresse' : 'Adressen'}`;
+
+  $effect(() => {
+    if (!open) return;
+    confirmation = 'email';
+    error = null;
+    preview = null;
+  });
+
+  let latest = 0;
+  $effect(() => {
+    if (!open) return;
+    const payload = body;
+    const mine = ++latest;
+    preview = null;
+    error = null;
+    void anfrage<Outcome>('POST', 'resubscribe/preview', payload).then((r) => {
+      if (mine !== latest) return;
+      if (r.status === 200) preview = r.daten;
+      else error = r.fehler;
+    });
+  });
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!preview?.eligible) return;
+    running = true;
+    error = null;
+    // The number of mails is in the dialog, the button is the confirmation.
+    const r = await anfrage<Outcome>('POST', 'resubscribe', body, false, confirmation === 'email');
+    running = false;
+    if (r.abgebrochen) return;
+    if (r.status !== 200) {
+      error = r.fehler;
+      return;
+    }
+    open = false;
+    done(r.daten, confirmation);
+  }
+</script>
+
+<Dialog.Root bind:open>
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+    <form onsubmit={submit} novalidate class="grid gap-4">
+      <Dialog.Header>
+        <Dialog.Title class="[overflow-wrap:anywhere]">Wieder anmelden: {email ?? addresses(count)}</Dialog.Title>
+        <Dialog.Description>Für Adressen, die sich abgemeldet haben. Wer sich nicht abgemeldet hat oder nicht erreichbar ist, wird übersprungen.</Dialog.Description>
+      </Dialog.Header>
+
+      <fieldset class="m-0 grid gap-2 border-0 p-0">
+        <legend class="mb-2 p-0 text-sm font-medium">Soll die Person vorher zustimmen?</legend>
+        <label class="flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 has-checked:border-foreground has-checked:ring-1 has-checked:ring-foreground">
+          <input type="radio" name="resubscribe-confirmation" value="email" bind:group={confirmation} class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" />
+          <span class="min-w-0">
+            <span class="block text-sm font-medium">Mit Bestätigungs-Mail (empfohlen)</span>
+            <span class="block text-sm text-muted-foreground">Jede Person bekommt eine Mail und ist erst wieder angemeldet, wenn sie auf den Link klickt. Bis dahin bekommt sie keinen Newsletter.</span>
+          </span>
+        </label>
+        {#if withoutAllowed}
+          <label class="flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 has-checked:border-foreground has-checked:ring-1 has-checked:ring-foreground">
+            <input type="radio" name="resubscribe-confirmation" value="none" bind:group={confirmation} class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" />
+            <span class="min-w-0">
+              <span class="block text-sm font-medium">Ohne Bestätigung</span>
+              <span class="block text-sm text-muted-foreground">Gilt sofort, keine Mail. Nur wählen, wenn die Person ausdrücklich zugestimmt hat, wieder Newsletter zu bekommen.</span>
+            </span>
+          </label>
+        {/if}
+      </fieldset>
+
+      <div aria-live="polite">
+        {#if error}
+          <Meldung>{error}</Meldung>
+        {:else if !preview}
+          <Laden form="liste" rows={1} text="Wird geprüft …" />
+        {:else if preview.eligible === 0}
+          <Meldung art="warnung">Keine dieser Adressen lässt sich wieder anmelden.{preview.skipped_text ? ` ${preview.skipped_text}.` : ''}</Meldung>
+        {:else if confirmation === 'email'}
+          <div class="flex items-start gap-2.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+            <Mail size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+            <p class="m-0 font-medium">Beim Absenden {preview.eligible === 1 ? 'geht 1 Mail' : `gehen ${zahl(preview.eligible)} Mails`} raus. Angemeldet {preview.eligible === 1 ? 'ist die Person' : 'sind die Personen'} erst nach dem Klick auf den Link.</p>
+          </div>
+        {:else}
+          <Meldung art="warnung">
+            <strong>Es wird protokolliert:</strong> „Ohne Bestätigung wieder angemeldet von {app.sitzung?.benutzer.name || app.sitzung?.benutzer.email}“, mit Datum und Adresse.
+            {addresses(preview.eligible)} {preview.eligible === 1 ? 'bekommt' : 'bekommen'} sofort wieder den Newsletter. Bitte nur, wenn die Zustimmung vorliegt.
+          </Meldung>
+        {/if}
+        {#if preview?.skipped_text && preview.eligible > 0}
+          <p class="mt-2 mb-0 text-sm text-muted-foreground">Übersprungen: {preview.skipped_text}</p>
+        {/if}
+      </div>
+
+      <Dialog.Footer>
+        <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
+        <Button type="submit" disabled={running || !preview?.eligible}>
+          {confirmation === 'none' ? 'Ohne Mail wieder anmelden' : preview?.eligible === 1 ? '1 Mail senden' : preview?.eligible ? `${zahl(preview.eligible)} Mails senden` : 'Mails senden'}
+        </Button>
+      </Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog.Root>

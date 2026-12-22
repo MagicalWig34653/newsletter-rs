@@ -48,6 +48,7 @@ enum Skip {
     HasTag,
     Waiting,
     Unsubscribed,
+    NotUnsubscribed,
     Undeliverable,
     Unconfirmed,
     RecentlyMailed,
@@ -58,6 +59,7 @@ pub struct Skipped {
     pub has_tag: u64,
     pub waiting: u64,
     pub unsubscribed: u64,
+    pub not_unsubscribed: u64,
     pub undeliverable: u64,
     pub unconfirmed: u64,
     pub recently_mailed: u64,
@@ -69,6 +71,7 @@ impl Skipped {
             Skip::HasTag => &mut self.has_tag,
             Skip::Waiting => &mut self.waiting,
             Skip::Unsubscribed => &mut self.unsubscribed,
+            Skip::NotUnsubscribed => &mut self.not_unsubscribed,
             Skip::Undeliverable => &mut self.undeliverable,
             Skip::Unconfirmed => &mut self.unconfirmed,
             Skip::RecentlyMailed => &mut self.recently_mailed,
@@ -91,6 +94,11 @@ impl Skipped {
                 self.unsubscribed,
                 "hat sich abgemeldet",
                 "haben sich abgemeldet",
+            ),
+            one_or(
+                self.not_unsubscribed,
+                "hat sich nicht abgemeldet",
+                "haben sich nicht abgemeldet",
             ),
             one_or(self.undeliverable, "ist unzustellbar", "sind unzustellbar"),
             one_or(
@@ -258,6 +266,95 @@ impl Store {
                 action,
                 ("contact", Some(person.id)),
                 &format!("{how}: {kind} „{name}“, {}", person.email),
+                now,
+            )
+            .await?;
+            tx.commit().await?;
+        }
+        Ok(outcome)
+    }
+
+    /// Subscribes people who unsubscribed again. With a confirmation mail only the click subscribes (a mail is
+    /// queued, nothing else changes); without one the person is subscribed at once and the entry says so. Undeliverable
+    /// addresses and anybody who did not unsubscribe are left out; deleted addresses are not in the list at all.
+    pub async fn resubscribe(
+        &self,
+        confirmation: Confirmation,
+        contacts: &[u64],
+        actor: Actor,
+        dry_run: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Outcome, StoreError> {
+        let (_, name) = self.newsletter_target().await?.ok_or_else(|| {
+            StoreError::State(
+                "Wieder anmelden geht nur, solange es einen einzigen Newsletter gibt.".into(),
+            )
+        })?;
+        let mut outcome = Outcome {
+            name: name.clone(),
+            ..Outcome::default()
+        };
+        let mut ids = contacts.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            let mut tx = self.pool().begin().await?;
+            // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`), same customer checked here
+            let person: Option<Person> = sqlx::query_as(PERSON)
+                .bind(id)
+                .bind(self.mandant())
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(person) = person else { continue };
+            outcome.matched += 1;
+            let skip = if person.status == "cleaned" {
+                Some(Skip::Undeliverable)
+            } else if person.status != "unsubscribed" {
+                Some(Skip::NotUnsubscribed)
+            } else if confirmation == Confirmation::None {
+                (!confirmed(&mut tx, &person).await?).then_some(Skip::Unconfirmed)
+            } else if person.waiting(now) {
+                Some(Skip::Waiting)
+            } else if self.confirm_blocked(person.id, now).await? {
+                Some(Skip::RecentlyMailed)
+            } else {
+                None
+            };
+            if let Some(skip) = skip {
+                outcome.skipped.count(skip);
+                continue;
+            }
+            outcome.eligible += 1;
+            if dry_run {
+                continue;
+            }
+            let (action, how) = match confirmation {
+                Confirmation::None => {
+                    self.assign_now(&mut tx, &person, None, actor, now).await?;
+                    outcome.assigned += 1;
+                    (
+                        "kontakt.wieder_anmelden_ohne_bestaetigung",
+                        "ohne Bestätigung wieder angemeldet",
+                    )
+                }
+                Confirmation::Email => {
+                    self.request_newsletter(&mut tx, &person, actor, now)
+                        .await?;
+                    outcome.queued += 1;
+                    (
+                        "kontakt.wieder_anmelden_bestaetigung",
+                        "Bestätigungs-Mail zum Wiederanmelden angefordert",
+                    )
+                }
+            };
+            crate::benutzer::protokollieren(
+                &mut *tx,
+                self.mandant(),
+                actor.user,
+                actor.channel,
+                action,
+                ("contact", Some(person.id)),
+                &format!("{how}: Newsletter „{name}“, {}", person.email),
                 now,
             )
             .await?;

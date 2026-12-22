@@ -167,10 +167,12 @@ impl Store {
             sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
                 .fetch_all(&self.pool)
                 .await?;
-        Ok(sqlx::migrate!("./migrations")
+        let migrated = sqlx::migrate!("./migrations")
             .iter()
             .filter(|m| !m.migration_type.is_down_migration())
-            .all(|m| eingespielt.contains(&m.version)))
+            .all(|m| eingespielt.contains(&m.version));
+        // The tables alone grant nothing: rights count as current only once they are converted.
+        Ok(migrated && crate::access_conversion::done(self).await?)
     }
 
     /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
