@@ -2990,8 +2990,8 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
 - **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
   offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
-- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
-  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+- **Bekannte Grenze** (aufgehoben am 22.12., siehe den nächsten Eintrag zu „Wieder anmelden“): ging nur mit einem
+  Newsletter je Kunde.
 
 ## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
 
@@ -3087,3 +3087,13 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
+## 22.12.2026 – „Wieder anmelden“ ohne Kunden-Ebene (Karte 3E487ABA, Lino: „Kunden gibt es nicht mehr“)
+
+- **Entscheidung:** Die Zuordnung läuft über den Newsletter der Adresse: angemeldet wird bei dem, von dem sie sich
+  abgemeldet hat (bei mehreren der zuletzt verlassene, den die Person am Knopf ändern darf). Die Meldung „geht noch
+  nicht“ entfällt, in der Verwaltung und im Assistenten (`contact_resubscribe` kennt `newsletter`).
+- **Grund:** Die Funktion setzte noch „ein Newsletter je Kunde“ voraus. Die Kunden-Ebene (`mandanten`, `mandant_id`)
+  steht weiter im Code und wird hier nicht umgebaut.
+- **Folge:** Der Bestätigungs-Versand findet den Newsletter über den offenen Link (`abos.confirm_token`). Das Protokoll
+  nennt den Namen des Newsletters statt „Newsletter“.
