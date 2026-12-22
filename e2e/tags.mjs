@@ -345,7 +345,7 @@ await filter.waitFor({state:'hidden'});
 // ---------------------------------------------------------------- Empfänger einzeln
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
-const tags = p.getByRole('region', { name: 'Tags' });
+const tags = p.getByRole('region', { name: 'Tags', exact: true });
 const vormerkungen = p.getByRole('region', { name: 'Eintragungen zu Tags' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
