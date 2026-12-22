@@ -10,23 +10,6 @@ use chrono::{DateTime, Utc};
 /// Akzentfarbe, wenn beim Kunden nichts eingetragen ist.
 pub const STANDARD_FARBE: &str = "#0054a3";
 
-/// Gruppen, mit denen ein neuer Kunde beginnt (wie beim ersten, Migration 0010): Name, Beschreibung, Rechte.
-/// Leere Rechteliste: alle.
-const GRUPPEN: &[(&str, &str, &[&str])] = &[
-    ("Verwaltung", "Darf alles", &[]),
-    (
-        "Adresspflege",
-        "Empfänger ansehen, hinzufügen, ändern und abmelden",
-        &[
-            "kontakte.lesen",
-            "kontakte.anlegen",
-            "kontakte.aendern",
-            "kontakte.abmelden",
-            "newsletter.bearbeiten",
-        ],
-    ),
-];
-
 #[derive(Debug, Clone, Default, sqlx::FromRow)]
 pub struct Mandant {
     pub id: u64,
@@ -308,7 +291,7 @@ pub(crate) async fn name_pruefen(
     Ok(name.to_string())
 }
 
-/// Legt einen Kunden samt Gruppen an.
+/// Creates a newsletter. Roles are the same for every newsletter, so there is nothing to set up for rights.
 pub async fn anlegen(
     st: &Store,
     name: &str,
@@ -349,28 +332,6 @@ pub async fn anlegen(
     .await?
     .last_insert_id();
     crate::newsletter::newsletter_1_anlegen(&mut tx, id).await?;
-    for (gruppe, beschreibung, rechte) in GRUPPEN {
-        let gid =
-            sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
-                .bind(id)
-                .bind(gruppe)
-                .bind(beschreibung)
-                .execute(&mut *tx)
-                .await?
-                .last_insert_id();
-        let rechte: Vec<&str> = if rechte.is_empty() {
-            crate::benutzer::RECHTE.iter().map(|(r, _)| *r).collect()
-        } else {
-            rechte.to_vec()
-        };
-        for r in rechte {
-            sqlx::query("INSERT INTO user_group_rights (group_id, `right`) VALUES (?, ?)")
-                .bind(gid)
-                .bind(r)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
     protokollieren(
         &mut *tx,
         id,

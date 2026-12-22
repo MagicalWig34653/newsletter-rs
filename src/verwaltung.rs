@@ -317,10 +317,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/benutzer/{id}/entsperren",
             post(benutzer_entsperren),
         )
-        .route(
-            "/verwaltung/api/benutzer/{id}/gruppen",
-            post(benutzer_gruppen),
-        )
+        .route("/verwaltung/api/benutzer/{id}/roles", post(set_user_roles))
         .route("/verwaltung/api/audit-log", get(audit_log))
         .route("/verwaltung/api/audit-log/export", get(audit_log_export))
         .route("/verwaltung/api/audit-log/last", get(audit_log_last))
@@ -342,12 +339,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/assign/targets", get(assign::targets))
         .route("/verwaltung/api/assign/preview", post(assign::preview))
         .route("/verwaltung/api/assign", post(assign::apply))
-        .route(
-            "/verwaltung/api/gruppen",
-            get(gruppen_liste).post(gruppe_anlegen),
-        )
-        .route("/verwaltung/api/gruppen/{id}", post(group_edit))
-        .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
+        .route("/verwaltung/api/roles", get(role_list).post(role_create))
+        .route("/verwaltung/api/roles/{id}", post(role_edit))
+        .route("/verwaltung/api/roles/{id}/rights", post(role_rights))
+        .route("/verwaltung/api/roles/{id}/delete", post(role_delete))
         .route(
             "/verwaltung/api/newsletter/{id}/kennung",
             post(newsletter_kennung),
@@ -4261,21 +4256,21 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let groups = match benutzer::gruppen(&st).await {
-        Ok(g) => g,
-        Err(e) => return failure("Gruppen lesen", e),
+    let roles = match benutzer::roles(&st).await {
+        Ok(r) => r,
+        Err(e) => return failure("read roles", e),
     };
     let people: Vec<u64> = liste.iter().map(|b| b.id).collect();
-    let group_ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
-    let reach = match benutzer::reach(&st, s.benutzer.id, &people, &group_ids).await {
+    let role_ids: Vec<u64> = roles.iter().map(|r| r.id).collect();
+    let reach = match benutzer::reach(&st, s.benutzer.id, &people, &role_ids).await {
         Ok(r) => r,
         Err(e) => return failure("Rechte lesen", e),
     };
-    let locked: serde_json::Map<String, Value> = groups
+    let locked: serde_json::Map<String, Value> = roles
         .iter()
-        .filter_map(|g| Some((g.name.clone(), json!(reach.locked.get(&g.id)?))))
+        .filter_map(|r| Some((r.name.clone(), json!(reach.locked.get(&r.id)?))))
         .collect();
-    let gruppen: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+    let names: Vec<&str> = roles.iter().map(|r| r.name.as_str()).collect();
     let verwalter = match benutzer::verwalter_ids(&st).await {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
@@ -4309,9 +4304,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             v
         })
         .collect();
-    ok(
-        json!({"benutzer": liste, "gruppen": gruppen, "locked_groups": locked, "ich": s.benutzer.id}),
-    )
+    ok(json!({"benutzer": liste, "roles": names, "locked_roles": locked, "ich": s.benutzer.id}))
 }
 
 #[derive(Deserialize, Default)]
@@ -4319,7 +4312,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
 struct NeuerBenutzer {
     email: String,
     name: String,
-    gruppen: Vec<String>,
+    roles: Vec<String>,
     /// `false`: no mail, the answer carries the link to pass on.
     send_mail: Option<bool>,
 }
@@ -4340,7 +4333,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             json!({"fehler": "Bitte einen Namen eingeben.", "feld": "name"}),
         );
     }
-    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    let g: Vec<&str> = b.roles.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
     if let Err(e) = benutzer::check_grant(&st, s.benutzer.id, &g).await {
         return store_fehler("Benutzer anlegen", e);
@@ -4640,24 +4633,19 @@ async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Gruppenwahl {
-    gruppen: Vec<String>,
+struct RoleChoice {
+    roles: Vec<String>,
 }
 
-async fn benutzer_gruppen(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
+async fn set_user_roles(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Gruppen einer Person.");
-    let b: Gruppenwahl = koerper!(body);
-    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    bestaetigt!(a, s, "Sie ändern die Rollen einer Person.");
+    let b: RoleChoice = koerper!(body);
+    let g: Vec<&str> = b.roles.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
-    match benutzer::gruppen_setzen(&st, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
+    match benutzer::set_person_roles(&st, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Gruppen setzen", e),
+        Err(e) => store_fehler("set roles", e),
     }
 }
 
@@ -4804,92 +4792,56 @@ fn rechte_liste() -> Vec<Value> {
     benutzer::rechte_namen(None)
 }
 
-async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
+async fn role_list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("gruppen.verwalten"));
-    match benutzer::gruppen(&a.o.store.fuer(s.mandant)).await {
-        Ok(g) => {
-            let alle = match crate::rechte::newsletter_im_umfang(
-                &a.o.store.fuer(s.mandant),
-                &Umfang::Alle,
-            )
-            .await
-            {
-                Ok(n) => n,
-                Err(e) => return failure("Newsletter lesen", e),
-            };
-            let newsletter: Vec<Value> = alle
-                .iter()
-                .map(|(id, kennung, name)| json!({"id": id, "kennung": kennung, "name": name}))
-                .collect();
-            let ids: Vec<u64> = g.iter().map(|g| g.id).collect();
-            let reach =
-                match benutzer::reach(&a.o.store.fuer(s.mandant), s.benutzer.id, &[], &ids).await {
-                    Ok(r) => r,
-                    Err(e) => return failure("Rechte lesen", e),
-                };
-            let own: serde_json::Map<String, Value> = reach
-                .own
-                .entries()
-                .map(|(right, scope)| {
-                    let v = match scope {
-                        Umfang::Alle => json!({"alle": true, "ids": []}),
-                        Umfang::Auswahl(ids) => json!({"alle": false, "ids": ids}),
-                    };
-                    (right.clone(), v)
-                })
-                .collect();
-            let g: Vec<Value> = g
-                .into_iter()
-                .map(|g| {
-                    let reason = reach.locked.get(&g.id);
-                    let mut v = json!(g);
-                    v["changeable"] = json!(reason.is_none());
-                    v["locked_reason"] = json!(reason);
-                    v
-                })
-                .collect();
-            ok(json!({
-                "own_rights": own,
-                "gruppen": g,
-                "rechte": rechte_liste(),
-                "newsletter": newsletter,
-                "newsletter_rechte": crate::rechte::NEWSLETTER_RECHTE,
-            }))
-        }
-        Err(e) => failure("Gruppen lesen", e),
-    }
+    let st = a.o.store.fuer(s.mandant);
+    let roles = match benutzer::roles(&st).await {
+        Ok(r) => r,
+        Err(e) => return failure("read roles", e),
+    };
+    let ids: Vec<u64> = roles.iter().map(|r| r.id).collect();
+    let reach = match benutzer::reach(&st, s.benutzer.id, &[], &ids).await {
+        Ok(r) => r,
+        Err(e) => return failure("Rechte lesen", e),
+    };
+    let own: Vec<&String> = reach
+        .own
+        .entries()
+        .filter(|(_, scope)| matches!(scope, Umfang::Alle))
+        .map(|(right, _)| right)
+        .collect();
+    let roles: Vec<Value> = roles
+        .into_iter()
+        .map(|r| {
+            let reason = reach.fixed.get(&r.id);
+            let mut v = json!(r);
+            v["changeable"] = json!(reason.is_none());
+            v["locked_reason"] = json!(reason);
+            v
+        })
+        .collect();
+    ok(json!({"own_rights": own, "roles": roles, "rights": rechte_liste()}))
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct NeueGruppe {
+struct NewRole {
     name: String,
-    beschreibung: String,
-    rechte: Vec<String>,
-    /// Ohne Angabe gelten die Rechte für alle Newsletter.
-    newsletter: Option<NewsletterWahl>,
+    description: String,
+    rights: Vec<String>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct NewsletterWahl {
-    alle: bool,
-    #[serde(default)]
-    ids: Vec<u64>,
-}
-
-async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+async fn role_create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie legen eine Gruppe an.");
-    let b: NeueGruppe = koerper!(body);
-    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
-    let scope = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::create_group_with_scope(
+    bestaetigt!(a, s, "Sie legen eine Rolle an.");
+    let b: NewRole = koerper!(body);
+    let r: Vec<&str> = b.rights.iter().map(String::as_str).collect();
+    match benutzer::create_role(
         &a.o.store.fuer(s.mandant),
         &b.name,
-        &b.beschreibung,
+        &b.description,
         &r,
-        scope,
+        "web",
         Some(s.benutzer.id),
         (a.o.clock)(),
     )
@@ -4897,27 +4849,23 @@ async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     {
         Ok(id) => ok(json!({"id": id})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => store_fehler("Gruppe anlegen", e),
+        Err(e) => store_fehler("create role", e),
     }
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Rechtewahl {
-    rechte: Vec<String>,
-    /// Newsletter-Auswahl der Gruppe; mit den Rechten zusammen in einer Transaktion gespeichert.
-    newsletter: Option<NewsletterWahl>,
+struct RoleRights {
+    rights: Vec<String>,
 }
 
-async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+async fn role_rights(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Rechte einer Gruppe.");
-    let b: Rechtewahl = koerper!(body);
-    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
+    bestaetigt!(a, s, "Sie ändern die Rechte einer Rolle.");
+    let b: RoleRights = koerper!(body);
+    let r: Vec<&str> = b.rights.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
-    let nl = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::gruppe_setzen(&st, id, &r, nl, "web", Some(s.benutzer.id), (a.o.clock)()).await
-    {
+    match benutzer::set_role_rights(&st, id, &r, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
@@ -4926,19 +4874,29 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct GroupText {
+struct RoleText {
     name: String,
-    beschreibung: String,
+    description: String,
 }
 
-async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+async fn role_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    let b: GroupText = koerper!(body);
+    let b: RoleText = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
     let by = Some(s.benutzer.id);
-    match benutzer::edit_group(&st, id, &b.name, &b.beschreibung, "web", by, (a.o.clock)()).await {
+    match benutzer::edit_role(&st, id, &b.name, &b.description, "web", by, (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Edit group", e),
+        Err(e) => store_fehler("edit role", e),
+    }
+}
+
+async fn role_delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    bestaetigt!(a, s, "Sie löschen eine Rolle.");
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::delete_role(&st, id, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gelöscht"})),
+        Err(e) => store_fehler("delete role", e),
     }
 }
 

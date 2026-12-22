@@ -232,11 +232,20 @@ impl Store {
                 }
             );
         }
+        // Before the first change: is the stock fit for roles? If not, the database stays as the previous version
+        // left it, which keeps running.
+        if !crate::access_conversion::done(self).await? {
+            let preflight = crate::access_preflight::run(&self.pool).await?;
+            if !preflight.passes() {
+                return Err(StoreError::State(preflight.report()));
+            }
+        }
         sqlx::migrate!("./migrations")
             .run(&self.pool)
             .await
             .map_err(|e| StoreError::Db(e.into()))?;
         crate::benutzer::mitgliedschaften_nachziehen(self).await?;
+        crate::access_conversion::run(self).await?;
         // Photos of the table `fotos` (also those stored by the previous image after a way back) become media.
         self.adopt_photos().await?;
         self.repair_media_sizes().await?;

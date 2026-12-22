@@ -3351,7 +3351,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             .unwrap();
         }
     }
-    let alle_gruppe = newsletter::benutzer::gruppe_anlegen(
+    let alle_gruppe = newsletter::benutzer::create_role(
         &app.store,
         "AlleNewsletter",
         "",
@@ -3364,6 +3364,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "versand.bearbeiten",
             "versand.freigeben",
         ],
+        "web",
         None,
         chrono::Utc::now(),
     )
@@ -3388,7 +3389,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     .await
     .unwrap();
     // May write in the chat, but lacks the right to release in the administration.
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "DraftsOnly",
         "",
@@ -3398,6 +3399,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
             "versand.lesen",
             "versand.bearbeiten",
         ],
+        "web",
         None,
         chrono::Utc::now(),
     )
@@ -4822,11 +4824,12 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
 #[tokio::test]
 async fn ms_rechte() {
     let app = start().await;
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Redaktion",
         "Newsletter schreiben",
         &["versand.lesen", "versand.bearbeiten"],
+        "web",
         None,
         chrono::Utc::now(),
     )
@@ -6285,7 +6288,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         &app,
         &w,
         "benutzer",
-        json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+        json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         &neu,
     )
     .await;
@@ -6364,7 +6367,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         .v_post_roh(
             &w,
             "benutzer",
-            json!({"email": neu, "name": "Neue Person", "gruppen": ["Adresspflege"]}),
+            json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(s, 409, "{j}");
@@ -7133,11 +7136,12 @@ async fn z_rights_limits_for_granting_and_removing() {
         ("Publisher", &["versand.lesen", "versand.freigeben"][..]),
         ("Reader", &["versand.lesen"][..]),
     ] {
-        newsletter::benutzer::gruppe_anlegen(
+        newsletter::benutzer::create_role(
             &app.store,
             name,
             "",
             rights,
+            "web",
             None,
             chrono::Utc::now(),
         )
@@ -7164,7 +7168,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": guest, "name": "Guest", "gruppen": ["Publisher"]}),
+            json!({"email": guest, "name": "Guest", "roles": ["Publisher"]}),
         )
         .await;
     assert_eq!(status, 403, "{v}");
@@ -7173,7 +7177,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             &format!("benutzer/{reader_id}/gruppen"),
-            json!({"gruppen": ["Publisher"]}),
+            json!({"roles": ["Publisher"]}),
         )
         .await;
     assert_eq!(status, 403, "{v}");
@@ -7197,7 +7201,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": guest, "name": "Guest", "gruppen": ["Reader"]}),
+            json!({"email": guest, "name": "Guest", "roles": ["Reader"]}),
         )
         .await;
     assert_eq!(status, 200, "{v}");
@@ -7205,12 +7209,12 @@ async fn z_rights_limits_for_granting_and_removing() {
 
     // Every locked group says why.
     let (_, list) = app.v_get(&lead, "benutzer").await;
-    let reason = list["locked_groups"]["Publisher"].as_str().unwrap();
+    let reason = list["locked_roles"]["Publisher"].as_str().unwrap();
     assert_eq!(
         reason,
         "Nicht änderbar, weil Sie das selbst nicht dürfen: „Newsletter freigeben, anhalten und fortsetzen“."
     );
-    assert!(list["locked_groups"].get("Reader").is_none(), "{list}");
+    assert!(list["locked_roles"].get("Reader").is_none(), "{list}");
 
     // Removing is its own action; for a person without another customer it ends the access.
     let (status, v) = app
@@ -7232,7 +7236,7 @@ async fn z_rights_limits_for_granting_and_removing() {
         .v_post(
             &lead,
             "benutzer",
-            json!({"email": reader.email, "name": "Again", "gruppen": ["Reader"]}),
+            json!({"email": reader.email, "name": "Again", "roles": ["Reader"]}),
         )
         .await;
     assert_eq!(status, 409, "{v}");

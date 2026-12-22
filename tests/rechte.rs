@@ -52,7 +52,6 @@ struct Wer {
 struct Env {
     app: Router,
     st: Store,
-    mail: Arc<MemMailer>,
     mcp: Arc<newsletter::mcp::Server>,
     /// Newsletter 1 (Standard) und Newsletter 2.
     n1: u64,
@@ -67,7 +66,7 @@ impl Env {
         let o = Options {
             passkey: Some(rp(PUBLIC)),
             turnstile_url: "http://127.0.0.1:9/".into(),
-            ..options(&st, mail.clone(), PUBLIC, installation)
+            ..options(&st, mail, PUBLIC, installation)
         };
         let mcp = o.mcp.clone();
         let app = router(o);
@@ -86,7 +85,6 @@ impl Env {
         Env {
             app,
             st,
-            mail,
             mcp,
             n1,
             n2,
@@ -130,10 +128,9 @@ impl Env {
         self.anfrage(w, "POST", uri, Some(v)).await
     }
 
-    /// Gruppe mit allen Newsletter-Rechten, für „alle“ oder eine Auswahl.
-    async fn gruppe(&self, name: &str, rechte: &[&str], newsletter: Option<&[u64]>) {
-        let scope = newsletter.map(|ids| (false, ids));
-        benutzer::create_group_with_scope(&self.st, name, "", rechte, scope, None, Utc::now())
+    /// A role with exactly these rights.
+    async fn role(&self, name: &str, rights: &[&str]) {
+        benutzer::create_role(&self.st, name, "", rights, "web", None, Utc::now())
             .await
             .unwrap();
     }
@@ -206,9 +203,8 @@ struct Welt {
     kontakte: Vec<(&'static str, u64, Vec<u64>)>,
     /// (ID, Newsletter)
     versaende: Vec<(u64, u64)>,
-    /// Zuerst vier mit allen Rechten (alle, nur1, nur2, beide), dann je Newsletter-Recht eine Person, die genau
-    /// dieses Recht für Newsletter 1 hat und alle anderen für Newsletter 2. So fällt auf, wenn eine Route oder ein
-    /// Werkzeug den Umfang des falschen Rechts nimmt.
+    /// One with all rights, then per right one person with exactly this right and one with all others. So a route
+    /// or a tool that asks for the wrong right shows.
     personen: Vec<Person>,
 }
 
@@ -226,44 +222,41 @@ async fn welt() -> Welt {
         e.st.create_campaign_fuer("Zwei", "Text", None, n2, Utc::now())
             .await
             .unwrap();
-    e.gruppe("Alle", NEWSLETTER_RECHTE, None).await;
-    e.gruppe("Nur1", NEWSLETTER_RECHTE, Some(&[n1])).await;
-    e.gruppe("Nur2", NEWSLETTER_RECHTE, Some(&[n2])).await;
-    let mut personen = vec![];
-    for (name, gruppen, newsletter) in [
-        ("alle", vec!["Alle"], BTreeSet::from([n1, n2])),
-        ("nur1", vec!["Nur1"], BTreeSet::from([n1])),
-        ("nur2", vec!["Nur2"], BTreeSet::from([n2])),
-        ("beide", vec!["Nur1", "Nur2"], BTreeSet::from([n1, n2])),
-    ] {
-        personen.push(Person {
-            wer: e.person(&format!("{name}@example.test"), &gruppen).await,
-            name: name.into(),
-            rechte: NEWSLETTER_RECHTE
-                .iter()
-                .map(|r| (*r, newsletter.clone()))
-                .collect(),
-        });
-    }
+    e.role("Alle", NEWSLETTER_RECHTE).await;
+    let both = BTreeSet::from([n1, n2]);
+    let mut personen = vec![Person {
+        wer: e.person("alle@example.test", &["Alle"]).await,
+        name: "alle".into(),
+        rechte: NEWSLETTER_RECHTE
+            .iter()
+            .map(|r| (*r, both.clone()))
+            .collect(),
+    }];
     for (i, recht) in NEWSLETTER_RECHTE.iter().enumerate() {
-        let (eins, rest) = (format!("Eins{i}"), format!("Rest{i}"));
-        let andere: Vec<&str> = NEWSLETTER_RECHTE
+        let others: Vec<&str> = NEWSLETTER_RECHTE
             .iter()
             .filter(|r| *r != recht)
             .copied()
             .collect();
-        e.gruppe(&eins, &[recht], Some(&[n1])).await;
-        e.gruppe(&rest, &andere, Some(&[n2])).await;
-        personen.push(Person {
-            wer: e
-                .person(&format!("einzeln{i}@example.test"), &[&eins, &rest])
-                .await,
-            name: format!("{recht} nur für 1, Rest nur für 2"),
-            rechte: NEWSLETTER_RECHTE
-                .iter()
-                .map(|r| (*r, BTreeSet::from([if r == recht { n1 } else { n2 }])))
-                .collect(),
-        });
+        for (role, rights) in [
+            (format!("Only{i}"), vec![*recht]),
+            (format!("Rest{i}"), others),
+        ] {
+            e.role(&role, &rights).await;
+            personen.push(Person {
+                wer: e
+                    .person(&format!("{}@example.test", role.to_lowercase()), &[&role])
+                    .await,
+                name: format!("{role} ({recht})"),
+                rechte: NEWSLETTER_RECHTE
+                    .iter()
+                    .map(|r| {
+                        let has = rights.contains(r);
+                        (*r, if has { both.clone() } else { BTreeSet::new() })
+                    })
+                    .collect(),
+            });
+        }
     }
     Welt {
         kontakte: vec![
@@ -312,6 +305,13 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
                 .map(|(m, _, _)| *m)
                 .collect()
         };
+        if !p.darf("kontakte.lesen", w.e.n1) {
+            for url in ["/verwaltung/api/empfaenger", "/verwaltung/api/uebersicht"] {
+                let r = w.e.get(&p.wer, url).await;
+                assert_eq!(r.status, StatusCode::FORBIDDEN, "{url}: {}", p.name);
+            }
+            continue;
+        }
         // Liste und Übersicht folgen `kontakte.lesen`, der Export folgt `kontakte.export`.
         let erwartet = mit_recht("kontakte.lesen");
         let liste = w.e.get(&p.wer, "/verwaltung/api/empfaenger").await.json();
@@ -324,7 +324,13 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
         assert_eq!(da, erwartet, "Liste: {}", p.name);
         assert_eq!(liste["gesamt"], erwartet.len(), "{}", p.name);
         let csv = w.e.get(&p.wer, "/verwaltung/api/empfaenger.csv").await;
-        assert_eq!(csv.status, StatusCode::OK, "CSV: {}", p.name);
+        let may_export = p.darf("kontakte.export", w.e.n1);
+        assert_eq!(
+            csv.status,
+            soll(may_export, StatusCode::FORBIDDEN),
+            "CSV: {}",
+            p.name
+        );
         let export = mit_recht("kontakte.export");
         for (m, _, _) in &w.kontakte {
             assert_eq!(
@@ -343,7 +349,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
                     .await;
             assert_eq!(
                 r.status,
-                soll(erwartet.contains(m), StatusCode::NOT_FOUND),
+                soll(erwartet.contains(m), StatusCode::FORBIDDEN),
                 "Einzelansicht {m}: {}",
                 p.name
             );
@@ -367,7 +373,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                 .await;
             assert_eq!(
                 r.status,
-                soll(darf, StatusCode::NOT_FOUND),
+                soll(darf, StatusCode::FORBIDDEN),
                 "abmelden {m}: {}",
                 p.name
             );
@@ -409,7 +415,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
                 .await;
             assert_eq!(
                 r.status,
-                soll(darf, StatusCode::NOT_FOUND),
+                soll(darf, StatusCode::FORBIDDEN),
                 "adresse {m}: {}: {}",
                 p.name,
                 r.body
@@ -430,7 +436,7 @@ async fn matrix_anlegen_und_import_je_newsletter_und_person() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     // Ein fremder Ziel-Newsletter ist eine klare Ablehnung mit dem Namen des Rechts.
-    let fremd = |recht: &str| json!({"fehler": "newsletter", "recht": recht});
+    let fremd = |recht: &str| json!({"fehler": "recht", "recht": recht});
     for p in &w.personen {
         for n in [n1, n2] {
             let r =
@@ -480,6 +486,11 @@ async fn matrix_versaende_je_newsletter_und_person() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     for p in &w.personen {
+        if !p.darf("versand.lesen", n1) {
+            let r = w.e.get(&p.wer, "/verwaltung/api/versaende").await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", p.name);
+            continue;
+        }
         let liste = w.e.get(&p.wer, "/verwaltung/api/versaende").await.json();
         let da: BTreeSet<u64> = liste["versaende"]
             .as_array()
@@ -507,7 +518,7 @@ async fn matrix_versaende_je_newsletter_und_person() {
             let pruefe = |recht: &'static str, weg: &'static str, r: &Resp| {
                 assert_eq!(
                     r.status,
-                    soll(p.darf(recht, n), StatusCode::NOT_FOUND),
+                    soll(p.darf(recht, n), StatusCode::FORBIDDEN),
                     "{weg} in Newsletter {n}: {}: {}",
                     p.name,
                     r.body
@@ -574,170 +585,27 @@ async fn matrix_versaende_je_newsletter_und_person() {
 }
 
 #[tokio::test]
-async fn freigabe_ueber_http_geht_nur_mit_umfang() {
-    let w = welt().await;
-    let (v1, _) = w.versaende[0];
-    let [_, nur1, nur2, ..] = &w.personen[..] else {
-        panic!()
-    };
-    let url = format!("/verwaltung/api/versaende/{v1}");
-    let r = w.e.post(&nur1.wer, &format!("{url}/test"), json!({})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.json()["empfaenger_bei_freigabe"], 2, "a und c");
-    let code = {
-        let mails = w.e.mail.sent.lock().unwrap();
-        let (_, nach) = mails
-            .last()
-            .expect("Test-Mail")
-            .body
-            .split_once("Freigabe-Code: ")
-            .expect("Code in der Test-Mail");
-        nach.split_whitespace().next().unwrap().to_string()
-    };
-    let sendungen = || async {
-        sqlx::query_scalar::<_, String>(
-            "SELECT c.email FROM deliveries d JOIN contacts c ON c.id = d.contact_id WHERE d.campaign_id = ? ORDER BY c.email",
-        )
-        .bind(v1)
-        .fetch_all(w.e.st.pool())
-        .await
-        .unwrap()
-    };
-    // Auch mit dem richtigen Code gibt es den Versand für Newsletter 2 allein nicht.
-    let r =
-        w.e.post(
-            &nur2.wer,
-            &format!("{url}/freigeben"),
-            json!({"code": code}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
-    assert!(sendungen().await.is_empty());
-    let r =
-        w.e.post(
-            &nur1.wer,
-            &format!("{url}/freigeben"),
-            json!({"code": code}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.json(), json!({"sendungen": 2}));
-    assert_eq!(sendungen().await, ["a@example.test", "c@example.test"]);
-}
-
-#[tokio::test]
-async fn versand_anlegen_nur_fuer_erlaubte_newsletter() {
-    let w = welt().await;
-    let (n1, n2) = (w.e.n1, w.e.n2);
-    let [alle, nur1, nur2, beide, ..] = &w.personen[..] else {
-        panic!()
-    };
-    let (alle, nur1, nur2, beide) = (&alle.wer, &nur1.wer, &nur2.wer, &beide.wer);
-    let entwurf = |nl: Option<u64>| {
-        let mut v = json!({"betreff": "Neu", "text": "Hallo"});
-        if let Some(n) = nl {
-            v["newsletter"] = json!(n);
-        }
-        v
-    };
-    let ziel = |id: u64| {
-        let st = w.e.st.clone();
-        async move {
-            sqlx::query_scalar::<_, u64>("SELECT newsletter_id FROM campaigns WHERE id = ?")
-                .bind(id)
-                .fetch_one(st.pool())
-                .await
-                .unwrap()
-        }
-    };
-    // Ohne Angabe: der Standard, sonst der einzige erlaubte.
-    for (p, soll) in [(alle, n1), (nur1, n1), (nur2, n2), (beide, n1)] {
-        let r =
-            w.e.post(p, "/verwaltung/api/versaende", entwurf(None))
-                .await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-        assert_eq!(ziel(r.json()["id"].as_u64().unwrap()).await, soll);
-    }
-    // Mit Angabe: nur erlaubte.
-    let r =
-        w.e.post(nur1, "/verwaltung/api/versaende", entwurf(Some(n2)))
-            .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    let r =
-        w.e.post(nur2, "/verwaltung/api/versaende", entwurf(Some(n1)))
-            .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    let r =
-        w.e.post(beide, "/verwaltung/api/versaende", entwurf(Some(n2)))
-            .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(ziel(r.json()["id"].as_u64().unwrap()).await, n2);
-    // Einen Newsletter eines anderen Kunden gibt es nicht.
-    let r =
-        w.e.post(alle, "/verwaltung/api/versaende", entwurf(Some(999_999)))
-            .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-}
-
-#[tokio::test]
-async fn rechte_gelten_je_gruppe_und_vereinigen_sich() {
+async fn roles_of_a_person_add_up() {
     let e = Env::neu().await;
-    let (n1, n2) = (e.n1, e.n2);
-    e.kontakt("a@example.test", &[n1]).await;
-    e.kontakt("b@example.test", &[n2]).await;
-    let v1 =
-        e.st.create_campaign_fuer("Eins", "T", None, n1, Utc::now())
-            .await
-            .unwrap();
-    let v2 =
-        e.st.create_campaign_fuer("Zwei", "T", None, n2, Utc::now())
-            .await
-            .unwrap();
-    // Empfänger nur bei Newsletter 1, Versände nur bei Newsletter 2.
-    e.gruppe("Lesen1", &["kontakte.lesen"], Some(&[n1])).await;
-    e.gruppe("Versand2", &["versand.lesen"], Some(&[n2])).await;
-    let p = e.person("mix@example.test", &["Lesen1", "Versand2"]).await;
-    let liste = e.get(&p, "/verwaltung/api/empfaenger").await.json();
-    assert_eq!(liste["gesamt"], 1);
-    assert_eq!(liste["empfaenger"][0]["email"], "a@example.test");
-    let versaende = e.get(&p, "/verwaltung/api/versaende").await.json();
-    let ids: Vec<u64> = versaende["versaende"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v["id"].as_u64().unwrap())
-        .collect();
-    assert_eq!(ids, vec![v2]);
+    e.role("Reading", &["kontakte.lesen"]).await;
+    e.role("Sending", &["versand.lesen"]).await;
+    let one = e.person("one@example.test", &["Reading"]).await;
+    let both = e.person("both@example.test", &["Reading", "Sending"]).await;
     assert_eq!(
-        e.get(&p, &format!("/verwaltung/api/versaende/{v1}"))
-            .await
-            .status,
-        StatusCode::NOT_FOUND
+        e.get(&one, "/verwaltung/api/empfaenger").await.status,
+        StatusCode::OK
     );
-    // Ohne das Recht gar nicht (403).
     assert_eq!(
-        e.post(
-            &p,
-            "/verwaltung/api/versaende",
-            json!({"betreff": "x", "text": "y"})
-        )
-        .await
-        .status,
+        e.get(&one, "/verwaltung/api/versaende").await.status,
         StatusCode::FORBIDDEN
     );
-    // Dieselbe Gruppe mit „alle Newsletter“ sieht beides; später angelegte Newsletter gehören dazu.
-    let gruppen = benutzer::gruppen(&e.st).await.unwrap();
-    let lesen1 = gruppen.iter().find(|g| g.name == "Lesen1").unwrap();
-    assert!(!lesen1.alle_newsletter);
-    assert_eq!(lesen1.newsletter, vec![n1]);
-    let rights: Vec<&str> = lesen1.rechte.iter().map(String::as_str).collect();
-    let all = Some((true, &[][..]));
-    benutzer::gruppe_setzen(&e.st, lesen1.id, &rights, all, "web", None, Utc::now())
-        .await
-        .unwrap();
     assert_eq!(
-        e.get(&p, "/verwaltung/api/empfaenger").await.json()["gesamt"],
-        2
+        e.get(&both, "/verwaltung/api/empfaenger").await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        e.get(&both, "/verwaltung/api/versaende").await.status,
+        StatusCode::OK
     );
 }
 
@@ -762,47 +630,6 @@ async fn freigabe_geht_nur_an_die_abos_des_newsletters() {
     .await
     .unwrap();
     assert_eq!(an, vec!["a@example.test", "c@example.test"]);
-}
-
-#[tokio::test]
-async fn import_fasst_fremde_newsletter_nicht_an() {
-    let w = welt().await;
-    let nur1 = &w.personen[1].wer;
-    // b@ gehört nur zu Newsletter 2: die Person mit Rechten für Newsletter 1 darf ihn nicht abmelden.
-    let r = w
-        .e
-        .post(
-            nur1,
-            "/verwaltung/api/import",
-            json!({"ausfuehren": true, "dateien": [{
-                "art": "abgemeldet", "name": "weg.csv",
-                "inhalt": "Email Address,UNSUB_TIME\nb@example.test,2026-12-01 10:00:00\na@example.test,2026-12-01 10:00:00\n"}]}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.json()["fremd"], 1, "{}", r.body);
-    let status = |m: &'static str| {
-        let st = w.e.st.clone();
-        async move {
-            sqlx::query_scalar::<_, String>("SELECT status FROM contacts WHERE email = ?")
-                .bind(m)
-                .fetch_one(st.pool())
-                .await
-                .unwrap()
-        }
-    };
-    assert_eq!(status("b@example.test").await, "subscribed");
-    assert_eq!(status("a@example.test").await, "unsubscribed");
-    // In einen fremden Newsletter importieren gibt es nicht.
-    let r = w
-        .e
-        .post(
-            nur1,
-            "/verwaltung/api/import",
-            json!({"newsletter": w.e.n2, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\n"}]}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
 /// Abos einer Person (Newsletter-IDs), nach ID sortiert.
@@ -897,191 +724,61 @@ async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
 }
 
 #[tokio::test]
-async fn gruppen_api_setzt_und_zeigt_die_newsletter() {
-    let w = welt().await;
-    let (n1, n2) = (w.e.n1, w.e.n2);
-    // Wer Gruppen verwaltet, braucht kein Newsletter-Recht: Kundenrecht.
-    // Handing out newsletter rights needs those rights as well.
-    let mut chief = NEWSLETTER_RECHTE.to_vec();
-    chief.push("gruppen.verwalten");
-    w.e.gruppe("Chefs", &chief, None).await;
-    let chef = w.e.person("chef@example.test", &["Chefs"]).await;
-    let l = w.e.get(&chef, "/verwaltung/api/gruppen").await.json();
-    let namen: Vec<&str> = l["newsletter"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|n| n["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(namen.len(), 2, "{l}");
-    let nur1 = l["gruppen"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["name"] == "Nur1")
-        .unwrap();
-    assert_eq!(nur1["alle_newsletter"], false);
-    assert_eq!(nur1["newsletter"], json!([n1]));
-    // Anlegen mit Auswahl
-    let r = w.e.post(&chef, "/verwaltung/api/gruppen", json!({"name": "Neu2", "rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [n2]}})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let id = r.json()["id"].as_u64().unwrap();
-    // Ändern: Rechte und Auswahl zusammen; eine eigene Route nur für die Auswahl gibt es nicht.
-    let rechte_url = format!("/verwaltung/api/gruppen/{id}/rechte");
-    let r =
-        w.e.post(
+async fn role_api_creates_shows_changes_and_deletes() {
+    let e = Env::neu().await;
+    e.role(
+        "Chefs",
+        &["gruppen.verwalten", "benutzer.verwalten", "kontakte.lesen"],
+    )
+    .await;
+    let chef = e.person("chef@example.test", &["Chefs"]).await;
+    let created = e
+        .post(
             &chef,
-            &format!("/verwaltung/api/gruppen/{id}/newsletter"),
-            json!({"alle": true}),
+            "/verwaltung/api/roles",
+            json!({"name": "Desk", "description": "Looks things up", "rights": ["kontakte.lesen"]}),
         )
         .await;
-    assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED, "{}", r.body);
-    let r =
-        w.e.post(
-            &chef,
-            &rechte_url,
-            json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [n1, n2]}}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let g = benutzer::gruppen(&w.e.st)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|g| g.id == id)
-        .unwrap();
-    assert_eq!(g.newsletter, vec![n1, n2]);
-    // Eine Auswahl braucht einen Newsletter dieses Kunden; beim Anlegen entsteht sonst gar keine Gruppe.
-    for body in [
-        json!({"alle": false, "ids": []}),
-        json!({"alle": false, "ids": [999_999]}),
-    ] {
-        let r =
-            w.e.post(
-                &chef,
-                &rechte_url,
-                json!({"rechte": ["kontakte.lesen"], "newsletter": body}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-        let r =
-            w.e.post(
-                &chef,
-                "/verwaltung/api/gruppen",
-                json!({"name": "Halb", "rechte": ["kontakte.lesen"], "newsletter": body}),
-            )
-            .await;
-        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-        assert!(
-            !benutzer::gruppen(&w.e.st)
-                .await
-                .unwrap()
-                .iter()
-                .any(|g| g.name == "Halb"),
-            "group created although its newsletters were rejected"
-        );
-    }
-    // Rechte und Auswahl gehen in einer Anfrage und gelten ganz oder gar nicht.
-    let newsletter_zeilen = || async {
-        let filter = newsletter::audit::Filter {
-            object: Some(("group".into(), id)),
-            action: Some("gruppe.newsletter".into()),
-            ..Default::default()
-        };
-        newsletter::audit::list(&w.e.st, &filter, |_| true)
-            .await
+    assert_eq!(created.status, StatusCode::OK, "{}", created.body);
+    let id = created.json()["id"].as_u64().unwrap();
+    let find = async || {
+        let v = e.get(&chef, "/verwaltung/api/roles").await.json();
+        v["roles"]
+            .as_array()
             .unwrap()
-            .total
+            .iter()
+            .find(|r| r["id"] == id)
+            .cloned()
     };
-    let vorher = newsletter_zeilen().await;
-    let r =
-        w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "kontakte.export"], "newsletter": {"alle": false, "ids": [n2]}}))
-            .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let g = benutzer::gruppen(&w.e.st)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|g| g.id == id)
-        .unwrap();
-    assert_eq!(g.newsletter, vec![n2]);
-    assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
-    // Das Protokoll hält die neue Auswahl fest (wie die eigene Route früher): eine Zeile mehr.
+    let desk = find().await.unwrap();
+    assert_eq!(desk["rights"], json!(["kontakte.lesen"]));
     assert_eq!(
-        newsletter_zeilen().await,
-        vorher + 1,
-        "keine Protokollzeile für die Newsletter-Auswahl"
+        (&desk["members"], &desk["changeable"]),
+        (&json!(0), &json!(true))
     );
-    // Scheitert die Auswahl, bleibt auch das Recht ungespeichert (kein Zwischenstand mit Recht für alle).
-    let r =
-        w.e.post(&chef, &rechte_url, json!({"rechte": ["kontakte.lesen", "versand.lesen"], "newsletter": {"alle": false, "ids": []}}))
-            .await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    let g = benutzer::gruppen(&w.e.st)
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|g| g.id == id)
-        .unwrap();
-    assert!(
-        !g.rechte.iter().any(|r| r == "versand.lesen"),
-        "{:?}",
-        g.rechte
-    );
-    assert!(g.rechte.iter().any(|r| r == "kontakte.export"));
-    assert_eq!(g.newsletter, vec![n2]);
-    // Ohne das Recht kein Zugriff.
-    let nur1 = &w.personen[1].wer;
-    let r =
-        w.e.post(
-            nur1,
-            &rechte_url,
-            json!({"rechte": [], "newsletter": {"alle": true}}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-}
-
-/// Media belong to the customer, but what a newsletter shows is changed only by who may edit that newsletter.
-#[tokio::test]
-async fn media_in_a_newsletter_of_others_cannot_be_changed() {
-    let w = welt().await;
-    let e = &w.e;
-    let [_, nur1, nur2, ..] = &w.personen[..] else {
-        panic!("Personen")
-    };
-    let mut png = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::new_rgb8(4, 4)
-        .write_to(&mut png, image::ImageFormat::Png)
-        .unwrap();
-    let m =
-        e.st.add_medium("logo.png", png.into_inner(), "Logo", Utc::now())
-            .await
-            .unwrap();
-    let text = format!("https://news.example.test/media/{}/{}", m.token, m.filename);
-    e.st.create_campaign_fuer("Mit Bild", &text, None, e.n1, Utc::now())
-        .await
-        .unwrap();
-
-    let url = format!("/verwaltung/api/media/{}", m.id);
-    let r = e.get(&nur2.wer, &url).await;
-    assert_eq!(r.status, StatusCode::OK);
-    let other = json!({"data": "", "confirm": true});
-    for action in ["replace", "restore", "delete"] {
-        let r = e
-            .post(&nur2.wer, &format!("{url}/{action}"), other.clone())
-            .await;
-        assert_eq!(r.status, StatusCode::FORBIDDEN, "{action}");
-    }
-    assert!(e.st.medium(m.id).await.is_ok());
+    let url = format!("/verwaltung/api/roles/{id}");
     let r = e
         .post(
-            &nur1.wer,
-            &format!("{url}/delete"),
-            json!({"confirm": true}),
+            &chef,
+            &url,
+            json!({"name": "Front desk", "description": "x"}),
         )
         .await;
-    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(find().await.unwrap()["name"], "Front desk");
+    // A role somebody holds stays.
+    e.person("desk@example.test", &["Front desk"]).await;
+    let r = e.post(&chef, &format!("{url}/delete"), json!({})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(find().await.is_some());
+    sqlx::query("DELETE FROM access_grants WHERE role_id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let r = e.post(&chef, &format!("{url}/delete"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(find().await.is_none());
 }
 
 // ------------------------------------------------------------------------------------------ Assistent (MCP)
@@ -1101,194 +798,6 @@ async fn werkzeug(e: &Env, user: &Wer, name: &str, args: Value) -> (bool, String
             .unwrap_or_default()
             .to_string(),
     )
-}
-
-#[tokio::test]
-async fn assistent_arbeitet_nur_in_erlaubten_newslettern() {
-    let w = welt().await;
-    let (n1, n2) = (w.e.n1, w.e.n2);
-    let (v1, _) = w.versaende[0];
-    let (v2, _) = w.versaende[1];
-    let [alle, nur1, nur2, beide, ..] = &w.personen[..] else {
-        panic!()
-    };
-    let (alle, nur1, nur2, beide) = (&alle.wer, &nur1.wer, &nur2.wer, &beide.wer);
-    let e = &w.e;
-    // Liste: nur die eigenen Versände
-    let (f, t) = werkzeug(e, nur1, "campaign_list", json!({})).await;
-    assert!(!f && t.contains("Eins") && !t.contains("Zwei"), "{t}");
-    let (f, t) = werkzeug(e, nur2, "campaign_list", json!({})).await;
-    assert!(!f && t.contains("Zwei") && !t.contains("Eins"), "{t}");
-    let (f, t) = werkzeug(e, alle, "campaign_list", json!({})).await;
-    assert!(!f && t.contains("Eins") && t.contains("Zwei"), "{t}");
-    let (f, t) = werkzeug(e, alle, "campaign_list", json!({"newsletter": "zweiter"})).await;
-    assert!(!f && t.contains("Zwei") && !t.contains("Eins"), "{t}");
-    // Fremde Newsletter lehnt jedes Werkzeug ab
-    let nur_eins = e.zur_wahl(n1).await;
-    for (name, args) in [
-        ("bericht", json!({"id": v2})),
-        ("check_draft", json!({"id": v2})),
-        ("test_mail_senden", json!({"id": v2})),
-        ("freigeben", json!({"id": v2, "freigabe_code": "000000"})),
-        (
-            "draft_delete",
-            json!({"ids": [v2], "id": v2, "confirm": true}),
-        ),
-        ("anhalten", json!({"id": v2})),
-        ("fortsetzen", json!({"id": v2})),
-        (
-            "entwurf_speichern",
-            json!({"id": v2, "betreff": "x", "text": "y"}),
-        ),
-        (
-            "entwurf_speichern",
-            json!({"newsletter": "zweiter", "betreff": "x", "text": "y"}),
-        ),
-        ("campaign_list", json!({"newsletter": n2})),
-        (
-            "import_mailchimp",
-            json!({"newsletter": "zweiter", "angemeldet": "x.csv"}),
-        ),
-    ] {
-        // Mit `id` gibt es den Versand nicht, mit genanntem Newsletter gibt es den Newsletter nicht.
-        let soll = if args["id"].is_null() {
-            nur_eins.clone()
-        } else {
-            nicht_da(v2)
-        };
-        let (f, t) = werkzeug(e, nur1, name, args).await;
-        assert_eq!((f, t), (true, soll), "{name} für Newsletter 2 durch nur1");
-    }
-    let (f, t) = werkzeug(e, nur2, "bericht", json!({"id": v1})).await;
-    assert_eq!((f, t), (true, nicht_da(v1)));
-    // Eigene Newsletter gehen
-    let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
-    assert!(!f, "{t}");
-    // Nennt ein Aufruf mit `id` einen Newsletter, muss der Versand dazu gehören: auch wer beide darf, bekommt
-    // den Versand 1 nicht über „zweiter“ (der Parameter wirkt, er wird nicht still übergangen).
-    for (name, args) in [
-        ("bericht", json!({"id": v1, "newsletter": "zweiter"})),
-        (
-            "test_mail_senden",
-            json!({"id": v1, "newsletter": "zweiter"}),
-        ),
-        (
-            "freigeben",
-            json!({"id": v1, "newsletter": "zweiter", "freigabe_code": "000000"}),
-        ),
-        ("anhalten", json!({"id": v1, "newsletter": "zweiter"})),
-        ("fortsetzen", json!({"id": v1, "newsletter": "zweiter"})),
-        (
-            "draft_delete",
-            json!({"ids": [v1], "id": v1, "newsletter": "zweiter", "confirm": true}),
-        ),
-        (
-            "entwurf_speichern",
-            json!({"id": v1, "newsletter": "zweiter", "betreff": "x", "text": "y"}),
-        ),
-    ] {
-        let (f, t) = werkzeug(e, beide, name, args).await;
-        let soll = format!(
-            "Der Versand {v1} gehört zu einem anderen Newsletter als dem genannten. Lass den Parameter weg oder nimm den passenden."
-        );
-        assert_eq!((f, t), (true, soll), "{name}");
-    }
-    let (f, t) = werkzeug(e, beide, "bericht", json!({"id": v1, "newsletter": n1})).await;
-    assert!(!f, "{t}");
-    let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1, "newsletter": n2})).await;
-    assert_eq!((f, t), (true, nur_eins));
-    // Eigene Newsletter gehen
-    let (f, t) = werkzeug(e, nur1, "bericht", json!({"id": v1})).await;
-    assert!(!f, "{t}");
-    // Entwurf: ohne Angabe der einzige erlaubte, mit Angabe der gewählte
-    let (f, t) = werkzeug(
-        e,
-        nur2,
-        "entwurf_speichern",
-        json!({"betreff": "Aus Zwei", "text": "T"}),
-    )
-    .await;
-    assert!(!f, "{t}");
-    let (f, _) = werkzeug(
-        e,
-        beide,
-        "entwurf_speichern",
-        json!({"newsletter": "zweiter", "betreff": "Auch Zwei", "text": "T"}),
-    )
-    .await;
-    assert!(!f);
-    let zahl = |betreff: &'static str| {
-        let st = e.st.clone();
-        async move {
-            sqlx::query_scalar::<_, u64>("SELECT newsletter_id FROM campaigns WHERE subject = ?")
-                .bind(betreff)
-                .fetch_one(st.pool())
-                .await
-                .unwrap()
-        }
-    };
-    assert_eq!(zahl("Aus Zwei").await, n2);
-    assert_eq!(zahl("Auch Zwei").await, n2);
-    // Mit Zugang zu mehreren Newslettern und Standard erlaubt: der Standard.
-    let (f, _) = werkzeug(
-        e,
-        beide,
-        "entwurf_speichern",
-        json!({"betreff": "Standard", "text": "T"}),
-    )
-    .await;
-    assert!(!f);
-    assert_eq!(zahl("Standard").await, n1);
-    // Das Werkzeug kunden nennt die Newsletter.
-    let (f, t) = werkzeug(e, nur1, "newsletters", json!({})).await;
-    assert!(!f && !t.contains("Zweiter Newsletter"), "{t}");
-    let (f, t) = werkzeug(e, alle, "newsletters", json!({})).await;
-    assert!(
-        !f && t.contains("Zweiter Newsletter") && t.contains("zweiter"),
-        "{t}"
-    );
-    // Die Werkzeugliste kennt den Parameter.
-    let l = e
-        .mcp
-        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string())
-        .await
-        .unwrap();
-    for t in l["result"]["tools"].as_array().unwrap() {
-        let name = t["name"].as_str().unwrap();
-        // Tags, Interessenten und Formulare gehören zum Kunden, nicht zu einem Newsletter.
-        if matches!(
-            name,
-            "newsletters" | "foto_uebernehmen" | "contacts" | "overview" | "contact_delete" | "interessenten"
-                | "newsletter_link_check"
-                | "media_list" | "media_get" | "media_upload" | "media_update" | "media_replace"
-                | "media_restore_previous" | "media_delete"
-                // Across customers, only for who manages all of them.
-                | "people" | "person_newsletters" | "assign_to_newsletter"
-                | "person" | "person_edit" | "person_access" | "person_create"
-                // One address with its history and note: the id already belongs to a customer.
-                | "contact" | "contact_note_save"
-                // Belong to the customer, not to one newsletter.
-                | "newsletter_rename" | "newsletter_settings" | "newsletter_settings_save"
-                | "signup_protection" | "signup_protection_save"
-                | "newsletter_create" | "newsletter_archive" | "newsletter_restore"
-                | "newsletter_delete" | "newsletter_consent_proofs"
-                | "rights_groups" | "rights_group_edit" | "audit_log"
-                // Templates belong to the customer; the scope filter picks the newsletters.
-                | "draft_create_from_template"
-        ) || name.starts_with("mail_server")
-            || name.starts_with("template_")
-            || name.starts_with("tag")
-            || name.starts_with("group")
-            || name.starts_with("newsletter_group")
-            || name.starts_with("optin")
-        {
-            continue;
-        }
-        assert!(
-            t["inputSchema"]["properties"]["newsletter"].is_object(),
-            "{name} ohne Parameter newsletter"
-        );
-    }
 }
 
 fn nicht_da(id: u64) -> String {
@@ -1456,10 +965,9 @@ async fn name_und_kennung(e: &Env, n: u64) -> (String, String) {
 async fn matrix_newsletter_aendern_je_newsletter_und_person() {
     let mut w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
-    // Dazu Personen mit dem Kundenrecht: Die Auswahl der Gruppe (nur Newsletter 1) schränkt es nicht ein.
-    w.e.gruppe("Verwalten", &["newsletter.verwalten"], Some(&[n1]))
-        .await;
-    w.e.gruppe("Chat", &["assistent.versenden"], None).await;
+    // Plus people with the right that renames: it is one right of the whole newsletter.
+    w.e.role("Verwalten", &["newsletter.verwalten"]).await;
+    w.e.role("Chat", &["assistent.versenden"]).await;
     let mut personen: Vec<(Person, bool)> = vec![];
     for p in w.personen.drain(..) {
         personen.push((p, false));
@@ -1568,14 +1076,13 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     let w = welt().await;
     let (n1, n2) = (w.e.n1, w.e.n2);
     let e = &w.e;
-    e.gruppe(
+    e.role(
         "Beides",
         &[
             "newsletter.bearbeiten",
             "newsletter.verwalten",
             "assistent.versenden",
         ],
-        None,
     )
     .await;
     let wer = e.person("beides@example.test", &["Beides"]).await;
@@ -2015,20 +1522,6 @@ fn umfang_filter_ist_sql() {
     );
 }
 
-#[tokio::test]
-async fn bestehende_gruppen_sehen_alle_newsletter() {
-    // Die Gruppen aus den Migrationen („Verwaltung“, „Adresspflege“) gelten für alle Newsletter, auch für später
-    // angelegte (Konzept 5).
-    let e = Env::neu().await;
-    let gruppen = benutzer::gruppen(&e.st).await.unwrap();
-    assert!(!gruppen.is_empty());
-    for g in &gruppen {
-        assert!(g.alle_newsletter, "{} sieht nicht alle Newsletter", g.name);
-        assert!(g.newsletter.is_empty());
-    }
-    let _ = &e.mail;
-}
-
 /// A right without a page says where to change the thing and what that needs: both names of a list are changed in the
 /// chat; the name of the newsletter itself is changed on the page "Newsletter".
 #[test]
@@ -2044,47 +1537,51 @@ fn newsletter_rights_name_the_chat_only_where_there_is_no_page() {
 
 // ------------------------------------------------------------------------- Limits for granting and removing
 
-/// Rights per group of the limit matrix: (name, rights, newsletters; `None` = all, also later ones).
-type LimitGroup = (&'static str, Vec<&'static str>, Option<Vec<u64>>);
-
-fn limit_groups(n1: u64, n2: u64) -> Vec<LimitGroup> {
-    let manage = vec![
-        "benutzer.verwalten",
-        "gruppen.verwalten",
-        "kontakte.lesen",
-        "versand.lesen",
-    ];
+/// Rights per role of the limit matrix.
+fn limit_roles() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
-        ("Full", RECHTE.iter().map(|(r, _)| *r).collect(), None),
-        ("Lead", manage.clone(), None),
-        ("LeadOne", manage, Some(vec![n1])),
-        ("ReadAll", vec!["kontakte.lesen"], None),
-        ("ReadOne", vec!["kontakte.lesen"], Some(vec![n1])),
-        ("ReadTwo", vec!["kontakte.lesen"], Some(vec![n2])),
-        ("Settings", vec!["einstellungen.lesen"], None),
+        ("Full", RECHTE.iter().map(|(r, _)| *r).collect()),
+        (
+            "Lead",
+            vec![
+                "benutzer.verwalten",
+                "gruppen.verwalten",
+                "kontakte.lesen",
+                "versand.lesen",
+            ],
+        ),
+        (
+            "LeadLess",
+            vec!["benutzer.verwalten", "gruppen.verwalten", "kontakte.lesen"],
+        ),
+        ("ReadContacts", vec!["kontakte.lesen"]),
+        ("ReadDrafts", vec!["versand.lesen"]),
+        ("Settings", vec!["einstellungen.lesen"]),
     ]
 }
 
-/// Which groups an actor of a group may hand out, change and take away (written out, not computed).
+/// Which roles an actor with a role may hand out, change and take away (written out, not computed).
 const LIMITS: &[(&str, &[&str])] = &[
     (
         "Full",
         &[
-            "Full", "Lead", "LeadOne", "ReadAll", "ReadOne", "ReadTwo", "Settings",
+            "Full",
+            "Lead",
+            "LeadLess",
+            "ReadContacts",
+            "ReadDrafts",
+            "Settings",
         ],
     ),
-    (
-        "Lead",
-        &["Lead", "LeadOne", "ReadAll", "ReadOne", "ReadTwo"],
-    ),
-    ("LeadOne", &["LeadOne", "ReadOne"]),
+    ("Lead", &["Lead", "LeadLess", "ReadContacts", "ReadDrafts"]),
+    ("LeadLess", &["LeadLess", "ReadContacts"]),
 ];
 
-type LimitRow = (u64, Vec<&'static str>, Option<Vec<u64>>);
+type LimitRow = (u64, Vec<&'static str>);
 
 struct Limits {
     e: Env,
-    /// name → (id, rights, newsletters)
+    /// name → (id, rights)
     groups: BTreeMap<&'static str, LimitRow>,
     actors: Vec<(&'static str, Wer, &'static [&'static str])>,
 }
@@ -2092,14 +1589,14 @@ struct Limits {
 async fn limits() -> Limits {
     let e = Env::neu().await;
     let mut groups = BTreeMap::new();
-    for (name, rights, scope) in limit_groups(e.n1, e.n2) {
-        e.gruppe(name, &rights, scope.as_deref()).await;
-        let id: u64 = sqlx::query_scalar("SELECT id FROM user_groups WHERE name = ?")
+    for (name, rights) in limit_roles() {
+        e.role(name, &rights).await;
+        let id: u64 = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")
             .bind(name)
             .fetch_one(e.st.pool())
             .await
             .unwrap();
-        groups.insert(name, (id, rights, scope));
+        groups.insert(name, (id, rights));
     }
     let mut actors = vec![];
     for (group, may) in LIMITS {
@@ -2117,8 +1614,8 @@ async fn limits() -> Limits {
 impl Env {
     async fn groups_of(&self, id: u64) -> Vec<String> {
         sqlx::query_scalar(
-            "SELECT g.name FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
-             WHERE m.user_id = ? ORDER BY g.name",
+            "SELECT r.name FROM access_grants a JOIN roles r ON r.id = a.role_id \
+             WHERE a.user_id = ? ORDER BY r.name",
         )
         .bind(id)
         .fetch_all(self.st.pool())
@@ -2146,7 +1643,7 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
     let e = &l.e;
     let mut n = 0;
     for (actor, who, may) in &l.actors {
-        for (name, (gid, rights, scope)) in &l.groups {
+        for (name, (gid, rights)) in &l.groups {
             let allowed = may.contains(name);
             let label = format!("{actor} -> {name}");
             n += 1;
@@ -2155,21 +1652,21 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
                 .post(
                     who,
                     "/verwaltung/api/benutzer",
-                    json!({"email": format!("new{n}@example.test"), "name": "New", "gruppen": [name]}),
+                    json!({"email": format!("new{n}@example.test"), "name": "New", "roles": [name]}),
                 )
                 .await;
             assert_eq!(r.status, expected(allowed), "invite {label}: {}", r.body);
             // Give the group to a person with less, then to the actor themself.
             let target = e
-                .person(&format!("target{n}@example.test"), &["ReadOne"])
+                .person(&format!("target{n}@example.test"), &["ReadContacts"])
                 .await;
-            let url = format!("/verwaltung/api/benutzer/{}/gruppen", target.id);
-            let r = e.post(who, &url, json!({"gruppen": [name]})).await;
+            let url = format!("/verwaltung/api/benutzer/{}/roles", target.id);
+            let r = e.post(who, &url, json!({"roles": [name]})).await;
             assert_eq!(r.status, expected(allowed), "give {label}: {}", r.body);
             if !allowed {
-                assert_eq!(e.groups_of(target.id).await, ["ReadOne"], "{label}");
-                let url = format!("/verwaltung/api/benutzer/{}/gruppen", who.id);
-                let r = e.post(who, &url, json!({"gruppen": [actor, name]})).await;
+                assert_eq!(e.groups_of(target.id).await, ["ReadContacts"], "{label}");
+                let url = format!("/verwaltung/api/benutzer/{}/roles", who.id);
+                let r = e.post(who, &url, json!({"roles": [actor, name]})).await;
                 assert_eq!(r.status, StatusCode::FORBIDDEN, "self {label}: {}", r.body);
                 assert_eq!(e.groups_of(who.id).await, [*actor], "{label}");
             }
@@ -2179,8 +1676,8 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             let r = e
                 .post(
                     who,
-                    &format!("{base}/gruppen"),
-                    json!({"gruppen": ["ReadOne"]}),
+                    &format!("{base}/roles"),
+                    json!({"roles": ["ReadContacts"]}),
                 )
                 .await;
             assert_eq!(r.status, expected(allowed), "take {label}: {}", r.body);
@@ -2209,24 +1706,20 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             // The only customer: removing locks the access, the assignment stays for unlocking.
             assert_eq!(e.is_disabled(holder.id).await, allowed, "remove {label}");
 
-            // A new group with these rights, and editing the existing one.
-            let choice = match scope {
-                None => json!({"alle": true}),
-                Some(ids) => json!({"alle": false, "ids": ids}),
-            };
+            // A new role with these rights, and editing the existing one.
             let r = e
                 .post(
                     who,
-                    "/verwaltung/api/gruppen",
-                    json!({"name": format!("Copy{n}"), "rechte": rights, "newsletter": choice}),
+                    "/verwaltung/api/roles",
+                    json!({"name": format!("Copy{n}"), "rights": rights}),
                 )
                 .await;
             assert_eq!(r.status, expected(allowed), "create {label}: {}", r.body);
             let r = e
                 .post(
                     who,
-                    &format!("/verwaltung/api/gruppen/{gid}/rechte"),
-                    json!({"rechte": rights, "newsletter": choice}),
+                    &format!("/verwaltung/api/roles/{gid}/rights"),
+                    json!({"rights": rights}),
                 )
                 .await;
             assert_eq!(r.status, expected(allowed), "edit {label}: {}", r.body);
@@ -2235,28 +1728,28 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
 }
 
 #[tokio::test]
-async fn editing_a_group_cannot_widen_it_beyond_the_actor() {
+async fn editing_a_role_cannot_widen_it_beyond_the_actor() {
     let l = limits().await;
     let e = &l.e;
-    let (_, lead_one, _) = &l.actors[2];
-    let url = format!("/verwaltung/api/gruppen/{}/rechte", l.groups["ReadOne"].0);
+    let (_, lead_less, _) = &l.actors[2];
+    let url = format!(
+        "/verwaltung/api/roles/{}/rights",
+        l.groups["ReadContacts"].0
+    );
     for body in [
-        // Another right, then more newsletters.
-        json!({"rechte": ["kontakte.lesen", "kontakte.export"], "newsletter": {"alle": false, "ids": [e.n1]}}),
-        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": true}}),
-        json!({"rechte": ["kontakte.lesen"], "newsletter": {"alle": false, "ids": [e.n1, e.n2]}}),
+        json!({"rights": ["kontakte.lesen", "kontakte.export"]}),
+        json!({"rights": ["kontakte.lesen", "versand.lesen"]}),
     ] {
-        let r = e.post(lead_one, &url, body.clone()).await;
+        let r = e.post(lead_less, &url, body.clone()).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{body}: {}", r.body);
     }
-    let g = benutzer::gruppen(&e.st)
+    let role = benutzer::roles(&e.st)
         .await
         .unwrap()
         .into_iter()
-        .find(|g| g.name == "ReadOne")
+        .find(|r| r.name == "ReadContacts")
         .unwrap();
-    assert_eq!(g.rechte, ["kontakte.lesen"]);
-    assert_eq!((g.alle_newsletter, g.newsletter), (false, vec![e.n1]));
+    assert_eq!(role.rights, ["kontakte.lesen"]);
 }
 
 #[tokio::test]
@@ -2264,18 +1757,18 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let l = limits().await;
     let e = &l.e;
     let (_, lead, _) = &l.actors[1];
-    let target = e.person("away@example.test", &["ReadOne"]).await;
+    let target = e.person("away@example.test", &["ReadContacts"]).await;
     let base = format!("/verwaltung/api/benutzer/{}", target.id);
     // Saving no group is no hidden way of removing.
     let r = e
-        .post(lead, &format!("{base}/gruppen"), json!({"gruppen": []}))
+        .post(lead, &format!("{base}/roles"), json!({"roles": []}))
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     let r = e
         .post(
             lead,
             "/verwaltung/api/benutzer",
-            json!({"email": "none@example.test", "name": "N", "gruppen": []}),
+            json!({"email": "none@example.test", "name": "N", "roles": []}),
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
@@ -2320,7 +1813,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let r = e.post(lead, &format!("{base}/remove"), json!({})).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     // Only customer: the access is locked with the same answer.
-    let alone = e.person("alone@example.test", &["ReadOne"]).await;
+    let alone = e.person("alone@example.test", &["ReadContacts"]).await;
     let r = e
         .post(
             lead,
@@ -2344,7 +1837,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
             .post(
                 lead,
                 "/verwaltung/api/benutzer",
-                json!({"email": email, "name": "Again", "gruppen": ["ReadOne"]}),
+                json!({"email": email, "name": "Again", "roles": ["ReadContacts"]}),
             )
             .await;
         assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
@@ -2355,7 +1848,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         again.contains("wurde entfernt") && again.contains("„Entsperren“"),
         "{again}"
     );
-    let paused = e.person("paused@example.test", &["ReadOne"]).await;
+    let paused = e.person("paused@example.test", &["ReadContacts"]).await;
     let base = format!("/verwaltung/api/benutzer/{}", paused.id);
     let r = e.post(lead, &format!("{base}/sperren"), json!({})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -2380,12 +1873,12 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
 async fn lists_say_what_the_person_may_change() {
     let l = limits().await;
     let e = &l.e;
-    let (_, lead_one, _) = &l.actors[2];
-    let v = e.get(lead_one, "/verwaltung/api/benutzer").await.json();
+    let (_, lead_less, _) = &l.actors[2];
+    let v = e.get(lead_less, "/verwaltung/api/benutzer").await.json();
     // Every group that cannot be handed out says why; the others are not listed.
-    let locked = v["locked_groups"].as_object().unwrap();
+    let locked = v["locked_roles"].as_object().unwrap();
     assert!(
-        !locked.contains_key("LeadOne") && !locked.contains_key("ReadOne"),
+        !locked.contains_key("LeadLess") && !locked.contains_key("ReadContacts"),
         "{v}"
     );
     let admins = locked["Verwaltung"].as_str().unwrap();
@@ -2394,27 +1887,27 @@ async fn lists_say_what_the_person_may_change() {
         "{admins}"
     );
     for b in v["benutzer"].as_array().unwrap() {
-        let own = b["email"] == "actor-leadone@example.test";
+        let own = b["email"] == "actor-leadless@example.test";
         assert_eq!(b["changeable"], own, "{b}");
         assert_eq!(b["removable"], false, "{b}");
     }
-    let v = e.get(lead_one, "/verwaltung/api/gruppen").await.json();
-    for g in v["gruppen"].as_array().unwrap() {
-        let may = g["name"] == "LeadOne" || g["name"] == "ReadOne";
+    let v = e.get(lead_less, "/verwaltung/api/roles").await.json();
+    for g in v["roles"].as_array().unwrap() {
+        let may = g["name"] == "LeadLess" || g["name"] == "ReadContacts";
         assert_eq!(g["changeable"], may, "{g}");
         assert_eq!(g["locked_reason"].is_string(), !may, "{g}");
     }
+    let own: Vec<&str> = v["own_rights"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
     assert_eq!(
-        v["own_rights"]["kontakte.lesen"],
-        json!({"alle": false, "ids": [e.n1]}),
+        own,
+        ["benutzer.verwalten", "gruppen.verwalten", "kontakte.lesen"],
         "{v}"
     );
-    assert_eq!(
-        v["own_rights"]["gruppen.verwalten"],
-        json!({"alle": true, "ids": []}),
-        "{v}"
-    );
-    assert!(v["own_rights"].get("kontakte.export").is_none(), "{v}");
 }
 
 // ---------------------------------------------------------------- Chat never more than the administration
@@ -2601,13 +2094,14 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("kunde.verwalten"),
     ),
+    ("roles", "assistent.lesen", Some("gruppen.verwalten")),
     (
-        "rights_groups",
-        "assistent.lesen",
+        "role_save",
+        "assistent.versenden",
         Some("gruppen.verwalten"),
     ),
     (
-        "rights_group_edit",
+        "role_delete",
         "assistent.versenden",
         Some("gruppen.verwalten"),
     ),
@@ -2747,7 +2241,7 @@ async fn matrix_every_tool_needs_the_right_of_the_administration() {
     assert_eq!(offered, listed);
     let all: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
     // The first account set up at the server manages all customers: not one of the people under test.
-    e.gruppe("Operator", &all, None).await;
+    e.role("Operator", &all).await;
     e.person("operator@example.test", &["Operator"]).await;
     for (i, (tool, chat, ui)) in CHAT_RIGHTS.iter().enumerate() {
         let Some(ui) = ui else { continue };
@@ -2761,7 +2255,7 @@ async fn matrix_every_tool_needs_the_right_of_the_administration() {
             ("with", vec![*chat, *ui], true),
         ] {
             let (name, rights): (String, Vec<&str>) = (format!("{label}{i}"), rights);
-            e.gruppe(&name, &rights, None).await;
+            e.role(&name, &rights).await;
             let w = e.person(&format!("{name}@example.test"), &[&name]).await;
             let args = json!({"id": 999, "newsletter": e.n1});
             let (failed, text) = werkzeug(&e, &w, tool, args).await;

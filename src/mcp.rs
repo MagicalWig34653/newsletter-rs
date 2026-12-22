@@ -181,7 +181,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person"
         | "newsletter_settings"
         | "signup_protection"
-        | "rights_groups"
+        | "roles"
         | "interessenten"
         | "optin_ways"
         | "newsletter_link_check"
@@ -236,7 +236,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_delete"
         | "newsletter_settings_save"
         | "signup_protection_save"
-        | "rights_group_edit"
+        | "role_save"
+        | "role_delete"
         | "draft_copy"
         | "draft_version_restore"
         | "draft_convert_blocks"
@@ -290,7 +291,7 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_rename"
         | "template_delete"
         | "draft_create_from_template" => Some("versand.bearbeiten"),
-        "rights_groups" | "rights_group_edit" => Some("gruppen.verwalten"),
+        "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
         "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
@@ -752,8 +753,9 @@ impl Server {
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
-            "rights_groups" => s.rights_groups().await,
-            "rights_group_edit" => s.rights_group_edit(args, user).await,
+            "roles" => s.roles().await,
+            "role_save" => s.role_save(args, user).await,
+            "role_delete" => s.role_delete(args, user).await,
             "draft_copy" => s.draft_copy(args, &u).await,
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,

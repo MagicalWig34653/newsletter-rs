@@ -32,21 +32,21 @@ fn abgelehnt<T: std::fmt::Debug>(r: Result<T, Fehler>) -> String {
 #[tokio::test]
 async fn standardgruppen_und_feste_rechte() {
     let st = testdb::fresh().await;
-    let g = benutzer::gruppen(&st).await.unwrap();
+    let g = benutzer::roles(&st).await.unwrap();
     let namen: Vec<_> = g.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(namen, ["Adresspflege", "Verwaltung"]);
     let verwaltung = g.iter().find(|g| g.name == "Verwaltung").unwrap();
     // Verwaltung hat alle Rechte der festen Liste.
     let alle: Vec<_> = RECHTE.iter().map(|(r, _)| r.to_string()).collect();
-    let mut v = verwaltung.rechte.clone();
+    let mut v = verwaltung.rights.clone();
     v.sort();
     let mut a = alle.clone();
     a.sort();
     assert_eq!(v, a);
     let pflege = g.iter().find(|g| g.name == "Adresspflege").unwrap();
-    assert!(pflege.rechte.contains(&"kontakte.lesen".to_string()));
-    assert!(!pflege.rechte.contains(&"benutzer.verwalten".to_string()));
-    assert!(!pflege.rechte.contains(&"versand.freigeben".to_string()));
+    assert!(pflege.rights.contains(&"kontakte.lesen".to_string()));
+    assert!(!pflege.rights.contains(&"benutzer.verwalten".to_string()));
+    assert!(!pflege.rights.contains(&"versand.freigeben".to_string()));
     // Rechte für den Assistenten (OAuth-Scopes) stehen in der festen Liste.
     assert!(alle.contains(&"assistent.lesen".to_string()));
     assert!(alle.contains(&"assistent.versenden".to_string()));
@@ -380,19 +380,19 @@ async fn letzter_verwalter_nicht_sperrbar() {
     assert!(matches!(e, StoreError::State(_)), "{e}");
     assert!(benutzer::aktiv(&st, a).await.unwrap());
     // Auch nicht, indem man ihm die letzte Gruppe mit benutzer.verwalten wegnimmt.
-    let e = benutzer::gruppen_setzen(&st, a, &[], Some(a), t0())
+    let e = benutzer::set_person_roles(&st, a, &[], Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
     // Auch nicht, indem man der Gruppe das Recht nimmt.
-    let gid = benutzer::gruppen(&st)
+    let gid = benutzer::roles(&st)
         .await
         .unwrap()
         .into_iter()
         .find(|g| g.name == "Verwaltung")
         .unwrap()
         .id;
-    let e = benutzer::gruppe_setzen(&st, gid, &["kontakte.lesen"], None, "web", Some(a), t0())
+    let e = benutzer::set_role_rights(&st, gid, &["kontakte.lesen"], "web", Some(a), t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)), "{e}");
@@ -443,7 +443,7 @@ async fn protokoll_nennt_namen_statt_nummern() {
     )
     .await
     .unwrap();
-    benutzer::gruppe_anlegen(&st, "Empfang", "", &[], Some(a), t0())
+    benutzer::create_role(&st, "Empfang", "", &[], "web", Some(a), t0())
         .await
         .unwrap();
     let z = newsletter::audit::list(&st, &Default::default(), |_| true)
@@ -456,13 +456,13 @@ async fn protokoll_nennt_namen_statt_nummern() {
             .and_then(|z| z.object.as_ref()?.label.clone())
     };
     assert_eq!(objekt("benutzer.anlegen").as_deref(), Some("Paula Pflege"));
-    assert_eq!(objekt("gruppe.anlegen").as_deref(), Some("Empfang"));
+    assert_eq!(objekt("role.create").as_deref(), Some("Empfang"));
 }
 
 #[tokio::test]
 async fn unbekanntes_recht_abgelehnt() {
     let st = testdb::fresh().await;
-    let e = benutzer::gruppe_anlegen(&st, "Test", "", &["alles.duerfen"], None, t0())
+    let e = benutzer::create_role(&st, "Test", "", &["alles.duerfen"], "web", None, t0())
         .await
         .unwrap_err();
     assert!(matches!(e, StoreError::State(_)));

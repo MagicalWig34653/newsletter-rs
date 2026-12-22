@@ -141,6 +141,7 @@ pub(crate) async fn wipe_customer(
             // The bytes go with the rows (storage "db"); another storage drops its objects here.
             "DELETE FROM media WHERE customer_id = ?",
             "DELETE FROM user_groups WHERE mandant_id = ?",
+            "DELETE FROM access_grants WHERE newsletter_id = ?",
             "DELETE FROM mandant_mitglieder WHERE mandant_id = ?",
             "DELETE FROM audit_log WHERE mandant_id = ?",
             "DELETE FROM customer_delete_codes WHERE customer_id = ?",
@@ -207,9 +208,11 @@ pub async fn delete_customer(
         .await?;
     // Who manages all customers always stays.
     let persons: Vec<u64> = sqlx::query_scalar(
-        "SELECT u.id FROM users u JOIN mandant_mitglieder k ON k.user_id = u.id AND k.mandant_id = ? \
-         WHERE u.superadmin = 0 AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder o \
-           WHERE o.user_id = u.id AND o.mandant_id <> ?)",
+        "SELECT u.id FROM users u JOIN newsletter_members k ON k.user_id = u.id AND k.newsletter_id = ? \
+         WHERE u.superadmin = 0 AND NOT EXISTS (SELECT 1 FROM newsletter_members o \
+           WHERE o.user_id = u.id AND o.newsletter_id <> ?) \
+         AND NOT EXISTS (SELECT 1 FROM access_grants g \
+           WHERE g.user_id = u.id AND g.newsletter_group_id IS NOT NULL)",
     )
     .bind(id)
     .bind(id)

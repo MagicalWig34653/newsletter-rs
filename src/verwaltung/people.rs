@@ -157,7 +157,7 @@ pub(super) async fn manages_all(
 struct Wish {
     action: String,
     customer: u64,
-    groups: Vec<String>,
+    roles: Vec<String>,
     block: bool,
 }
 
@@ -177,10 +177,10 @@ pub(super) async fn person_change(
         "Sie ändern, bei welchen Newslettern eine Person Zugang hat."
     );
     let w: Wish = koerper!(body);
-    let (customer, groups) = (w.customer, w.groups);
+    let (customer, roles) = (w.customer, w.roles);
     let action = match w.action.as_str() {
-        "add" => Action::Add { customer, groups },
-        "groups" => Action::Groups { customer, groups },
+        "add" => Action::Add { customer, roles },
+        "roles" => Action::Roles { customer, roles },
         "remove" => Action::Remove {
             customer,
             block: w.block,
