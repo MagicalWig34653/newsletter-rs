@@ -255,6 +255,92 @@ for (const [device, size] of [['handy', PHONE], ['rechner', DESKTOP]]) {
   await p.keyboard.press('Backspace');
 }
 
+// ---------------------------------------------------------------- A mail from blocks: fix a typo right in the mail
+await p.setViewportSize(DESKTOP);
+await p.goto(`${BASE}/admin/drafts/new`);
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Grippeimpfung im Herbst');
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+const canvas = p.getByTestId('mail-canvas');
+const blocks = canvas.getByTestId('mail-block');
+const settings = p.getByTestId('block-settings');
+await blocks.nth(0).click();
+await settings.getByRole('textbox', { name: 'Überschrift' }).fill('Grippeimpfnug im Herbst');
+await blocks.nth(1).click();
+const MARKUP = 'Liebe Patientinnen und Patienten,\nab Montag impfen wir **ohne Termin**, *vormittags* und nachmitags.\n\n- [Alle Zeiten](https://example.test/zeiten)\n- Impfpass mitbringen';
+await settings.getByRole('textbox', { name: 'Text' }).fill(MARKUP);
+await p.getByTestId('block-palette').getByRole('button', { name: /^Knopf/ }).click();
+await settings.getByLabel('Beschriftung').fill('Termin buchem');
+await settings.getByLabel('Link', { exact: true }).fill('https://example.test/termin');
+await canvas.getByRole('link', { name: 'Termin buchem' }).waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
+await blocks.nth(2).waitFor();
+await mode('Text ändern').click();
+await place('Grippeimpfnug').waitFor();
+await editRegion.getByText('Fett, Kursiv, Links und Listen bleiben erhalten.').waitFor();
+await image('bausteine-vorher', undefined, editRegion, 'start');
+
+// Replaces one word of a place, the way a person does it: mark it and type.
+async function fix(text, wrong, right) {
+  await place(text).evaluate((e, wrong) => {
+    const node = e.firstChild;
+    const at = node.data.indexOf(wrong);
+    e.focus();
+    e.ownerDocument.getSelection().setBaseAndExtent(node, at, node, at + wrong.length);
+  }, wrong);
+  await p.keyboard.type(right);
+}
+await fix('Grippeimpfnug', 'Grippeimpfnug', 'Grippeimpfung');
+await fix('nachmitags', 'nachmitags', 'nachmittags');
+await fix('ohne Termin', 'Termin', 'Anmeldung');
+await fix('Impfpass mitbringen', 'mitbringen', 'nicht vergessen');
+await fix('Termin buchem', 'buchem', 'buchen');
+await changes.getByText('Geändert: 5 Texte').waitFor();
+await saved();
+await image('bausteine-geaendert', undefined, editRegion, 'start');
+if (IMAGES) await image('bausteine-liste', [['rechner', DESKTOP]], changes);
+
+// Characters that would change the formatting are refused and said so; the block stays as it was.
+await fix('Liebe Patientinnen', 'Liebe', '**Liebe**');
+await editRegion.getByText('würde die Formatierung verändern').waitFor();
+await image('bausteine-abgelehnt', [['rechner', DESKTOP]], editRegion, 'start');
+await changes.getByRole('listitem').filter({ hasText: 'Liebe Patientinnen' }).getByRole('button', { name: 'Zurücknehmen' }).click();
+await editRegion.getByText('würde die Formatierung verändern').waitFor({ state: 'detached' });
+
+// The blocks are still blocks, with the formatting of before.
+const FIXED = MARKUP.replace('nachmitags', 'nachmittags').replace('ohne Termin', 'ohne Anmeldung').replace('mitbringen', 'nicht vergessen');
+await mode('Gestalten').click();
+await p.reload();
+await blocks.nth(2).waitFor();
+assert.equal(await blocks.count(), 3, 'still three blocks');
+await blocks.nth(0).click();
+assert.equal(await settings.getByRole('textbox', { name: 'Überschrift' }).inputValue(), 'Grippeimpfung im Herbst');
+await blocks.nth(1).click();
+assert.equal(await settings.getByRole('textbox', { name: 'Text' }).inputValue(), FIXED, 'bold, italics, link and list stay');
+await blocks.nth(2).click();
+assert.equal(await settings.getByLabel('Beschriftung').inputValue(), 'Termin buchen');
+
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+let sent = null;
+for (let i = 0; i < 200 && !sent; i++) {
+  const sr = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+  const m = (sr.messages ?? []).find((x) => x.Subject.includes('Grippeimpfung im Herbst'));
+  if (m) sent = await (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+  else await warte(100);
+}
+assert.ok(sent, 'test mail of the block mail in Mailpit');
+for (const [part, expected] of [
+  ['HTML', ['Grippeimpfung im Herbst', '<strong>ohne Anmeldung</strong>', '<em>vormittags</em> und nachmittags.', 'Impfpass nicht vergessen</li>', 'Termin buchen</a>']],
+  ['Text', ['Grippeimpfung im Herbst', 'ohne Anmeldung', 'nachmittags', 'Impfpass nicht vergessen', 'Termin buchen: https://example.test/termin']],
+])
+  for (const words of expected) assert.ok(sent[part].includes(words), `${part} of the test mail has "${words}":\n${sent[part]}`);
+
+// A mail to readers ("Mails an Leser") is made of blocks too: the same way of typing in it.
+await p.goto(`${BASE}/admin/mails-an-leser`);
+await p.getByRole('link', { name: /Bestätigung/ }).first().click();
+await mode('Text ändern').click();
+await frame.locator('[data-edit-text]').first().waitFor();
+
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
 console.log('Text edit browser test green.');
