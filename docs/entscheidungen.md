@@ -3238,3 +3238,20 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Nicht geändert:** der Satz neben dem Häkchen auf der Anmeldeseite (Nachweis der Einwilligung).
 - **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
   Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
+
+## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
+
+Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
+
+- **Decision:** During a page change the old page is not drawn at all; only the new one fades in and slides 28 px in
+  200 ms. Directions, reduced motion and browser support stay as they were (`verwaltung.css`, "Page transitions").
+- **Decision:** A page that ends up wide carries the class `page-wide`, also on its loading placeholder (draft, mail to
+  readers), so its width is set in the same moment as the page change and not again when the content arrives.
+- **Grund:** Lino 22.12.: „Da überlagert sich das teils“, „Und wenn die Seite dann breiter wird buggt das auch rum“. The
+  cross-fade showed both pages half transparent, the old picture was scaled to the new width, and "Mails an Leser"
+  widened only after loading.
+- **Checked, unchanged:** The loading placeholder appears 200 ms after the page change starts, so it fades in as the
+  slide ends and lies over no other content (`Laden.svelte`). When the content arrives, the width stays; the inner
+  arrangement still changes, because the placeholder of the draft and of "Mails an Leser" is a generic form.
+- **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
+  page), so the mid-change pictures from WebKit only show that the old page is gone.
