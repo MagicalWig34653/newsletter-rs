@@ -348,6 +348,8 @@ preflight_ref() { # -> PREFLIGHT_REF, empty = nothing to check (reads CUR, TAG, 
     *) PREFLIGHT_REF="$IMAGE:$TAG" ;;
   esac
 }
+# The report without Docker's progress lines and the program's own error line (the script says that itself).
+preflight_text() { grep -v -e '^Error:' -e 'Abbruch:' -e '^ *Container ' <<<"$PREFLIGHT_LOG" || true; }
 preflight() { # RUNNER: „RUNNER pull“ loads PREFLIGHT_REF, „RUNNER run“ checks and sets PREFLIGHT_LOG
   local rc=0 next reason
   preflight_ref
@@ -359,9 +361,9 @@ unverändert weiter. Nächster Schritt: Netz und Versionsnummer prüfen, dann de
   [ "$rc" = 0 ] || fail "Neues Abbild $PREFLIGHT_REF nicht prüfbar (Meldung von Docker oben). Nichts geändert: $CUR \
 läuft unverändert weiter. Nächster Schritt: denselben Befehl erneut ausführen."
   step "Vorabprüfung mit dem neuen Abbild $PREFLIGHT_REF (liest nur, ändert nichts)"
-  if "$1" run; then printf '%s\n' "$PREFLIGHT_LOG"; ok "Vorabprüfung bestanden"; return 0; fi
+  if "$1" run; then preflight_text; ok "Vorabprüfung bestanden"; return 0; fi
   if grep -q "$PREFLIGHT_MARKER" <<<"$PREFLIGHT_LOG"; then
-    grep -v '^Error:' <<<"$PREFLIGHT_LOG" >&2 || true
+    preflight_text >&2
     reason="Die neue Version kann so nicht übernommen werden (Gründe oben)"
     next="die genannten Punkte in der Verwaltung klären, dann denselben Befehl erneut ausführen"
   else

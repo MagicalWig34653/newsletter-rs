@@ -94,7 +94,9 @@ nicht_ausgerollt() { # nach gescheitertem pull oder up: an .env hat sich nichts 
 compose_preflight() { # pull|run
   local tag="${PREFLIGHT_REF##*:}" key="${NEWSLETTER_ENCRYPTION_KEY:-preflight-only}"
   if [ "$1" = pull ]; then
-    [ "$NO_PULL" = 1 ] || NEWSLETTER_IMAGE_TAG="$tag" NEWSLETTER_ENCRYPTION_KEY="$key" C pull -q app
+    [ "$NO_PULL" != 1 ] || return 0
+    local out # progress only matters when it fails
+    out="$(NEWSLETTER_IMAGE_TAG="$tag" NEWSLETTER_ENCRYPTION_KEY="$key" C pull -q app 2>&1)" || { printf '%s\n' "$out" >&2; return 1; }
   else
     PREFLIGHT_LOG="$(NEWSLETTER_IMAGE_TAG="$tag" NEWSLETTER_ENCRYPTION_KEY="$key" C run --rm -T --no-deps app access preflight 2>&1)"
   fi

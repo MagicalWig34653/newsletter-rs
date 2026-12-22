@@ -837,10 +837,11 @@ esac
 if [ "$1" = compose ]; then
   printf 'compose-env tag=%s migrate=%s\n' "${NEWSLETTER_IMAGE_TAG:-}" "${NEWSLETTER_MIGRATE_ON_START:-}" >> "$STUB_LOG"
   case "$*" in
-    *" pull "*) [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" pull "*) echo " Image probe Pulling " >&2; [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
     *" run --rm "*"app access preflight")
       case "${STUB_PREFLIGHT:-ok}" in
-        fail) echo "  Beispielpraxis: 2 innere Listen"; echo 'Error: "Die Vorprüfung ist nicht bestanden."' >&2; exit 1 ;;
+        fail) echo " Container probe-app-run-1 Creating " >&2; echo "  Beispielpraxis: 2 innere Listen"
+          printf '\033[2m2026-01-01T00:00:00Z\033[0m ERROR newsletter: Abbruch: Die Vorprüfung ist nicht bestanden.\n' >&2; exit 1 ;;
         error) echo "connection refused" >&2; exit 1 ;;
         *) echo "Die Umstellung kann laufen." ;;
       esac ;;
@@ -965,6 +966,7 @@ pruefe "preflight fails: update stops" nicht gleich "$rc" 0
 pruefe "  no backup, no migration, app not replaced, .env unchanged" unveraendert
 pruefe "  runs with the new image" grep -A1 -q "run --rm .*app access preflight" "$STUB_LOG"
 pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "2 innere Listen" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
+pruefe "  without docker progress or log lines" nicht grep -q "Container probe\|Image probe\|Abbruch: Die" "$WORK/cpf.out"
 STUB_PREFLIGHT=fail cpf "$WORK/cpf-dry.out" --tag sha-eeeeeee --dry-run; rc=$?
 pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "app access preflight" "$2"' _ "$rc" "$STUB_LOG"
 pruefe "  and changes nothing" unveraendert
