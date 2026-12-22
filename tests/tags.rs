@@ -1132,7 +1132,7 @@ async fn mcp_werkzeuge_mit_rechten() {
     // Ein Ding, ein Wort: die Kennung heißt nie „Name“ (Abnahme f-b4957a03, Befund 1).
     assert_eq!(
         text,
-        "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf. Mit ihr trägt die Website Personen ein."
+        "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf."
     );
     let liste = e
         .mcp

@@ -39,13 +39,11 @@
   let nameFehler = $state<string | null>(null);
   let dialogFehler = $state<string | null>(null);
   let laeuft = $state(false);
-  let kopiert = $state(false);
   function oeffnen(t: Tag | null) {
     gewaehlt = t;
     schritt = t ? 'bearbeiten' : 'neu';
     name = t?.name ?? '';
     nameFehler = dialogFehler = null;
-    kopiert = false;
     offen = true;
   }
 
@@ -68,18 +66,9 @@
     else void senden(`tags/${gewaehlt!.id}`, { name: name.trim() });
   }
 
-  async function kopieren() {
-    try {
-      await navigator.clipboard.writeText(gewaehlt!.kennung);
-      kopiert = true;
-    } catch {
-      // Ohne Zwischenablage: markieren, dann kopiert die Person selbst.
-      (document.getElementById('tag-website') as HTMLInputElement | null)?.select();
-    }
-  }
 </script>
 
-<Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf vorgemerkt hat.">
+<Kopf titel="Tags" text="Merkmale an Adressen, zum Beispiel wer sich für den Kartenverkauf eingetragen hat.">
   {#snippet aktionen()}
     <!-- Ohne Tags steht der Knopf unten bei der Erklärung. -->
     {#if darf && tags?.length}
@@ -181,14 +170,6 @@
         <Feld id="tag-name" titel="Name" fehler={nameFehler}>
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>
-        {#if schritt === 'bearbeiten' && gewaehlt}
-          <Feld id="tag-website" titel="Für die Website" hinweis="Damit trägt Ihre Website Personen ein. Bleibt beim Umbenennen gleich.">
-            <div class="flex gap-2">
-              <Input id="tag-website" class="h-10 min-w-0 flex-1" readonly value={gewaehlt.kennung} aria-describedby="tag-website-hinweis" />
-              <Button type="button" variant="outline" class="h-10" onclick={kopieren}>{kopiert ? 'Kopiert' : 'Kopieren'}</Button>
-            </div>
-          </Feld>
-        {/if}
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
         <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>
           {#if schritt === 'bearbeiten'}

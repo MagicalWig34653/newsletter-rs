@@ -111,7 +111,7 @@ const FORM_HINTS = {
   'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
-  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
+  'forms-recipient-tag': 'Hier prüfen: Die Eintragung zum Tag zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
@@ -280,15 +280,11 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
 assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
-// ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
+// ---------------------------------------------------------------- Bearbeiten: nur der Name
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
-const fuerWebsite = dialog(p).getByLabel('Für die Website');
-assert.equal(await fuerWebsite.inputValue(), 'kartenverkauf');
-assert.equal(await fuerWebsite.getAttribute('readonly'), '');
-await dialog(p).getByRole('button', { name: 'Kopieren' }).click();
-await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
-assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
+// The website signs up through a form, so the tag has nothing to copy into a website.
+assert.equal(await dialog(p).getByLabel('Für die Website').count(), 0);
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
 // Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.

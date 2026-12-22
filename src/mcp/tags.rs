@@ -274,10 +274,7 @@ impl Server {
         self.protokoll(user, aktion, ("tag", id), &e.name).await;
         let t = self.store.tag(id).await.map_err(fehler)?;
         Ok((
-            format!(
-                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
-                t.name, t.kennung
-            ),
+            format!("Tag „{}“ gespeichert. Kennung: {}.", t.name, t.kennung),
             json!({"name": t.name, "kennung": t.kennung}),
         ))
     }
@@ -705,7 +702,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
             "description": "Legt einen Tag an (ohne tag) oder ändert den Namen. Ob eine Bestätigungs-Mail nötig ist, legen Newsletter und Formular fest, nie der Tag. \
-                            Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
+                            Personen tragen sich über ein Formular mit diesem Tag ein (optin_way_save).",
             "inputSchema": {"type": "object", "properties": {
                 "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"}
             }, "required": ["name"]},
