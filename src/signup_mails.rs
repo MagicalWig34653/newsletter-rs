@@ -179,17 +179,21 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
 /// The fixed parts in words, for the administration and the assistant.
 pub fn fixed_parts(kind: Kind) -> &'static str {
     match kind {
-        Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß",
-        Kind::Welcome => "Abmeldelink, Impressum und Datenschutz im Fuß",
-        Kind::UnsubscribeLink => {
-            "Abmeldelink (Platzhalter Pflicht), Impressum und Datenschutz im Fuß"
+        Kind::Confirm => {
+            "Bestätigungslink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
         }
-        Kind::AlreadySubscribed => "Abmeldelink, Impressum und Datenschutz im Fuß",
+        Kind::Welcome => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
+        Kind::UnsubscribeLink => {
+            "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
+        }
+        Kind::AlreadySubscribed => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
         Kind::PageUnsubscribed => {
             "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
-             abmelden“, Links zu Impressum und Datenschutz"
+             abmelden“, Kontaktdaten, Links zu Impressum und Datenschutz"
         }
-        _ => "Rahmen mit Absender und Akzentfarbe, Links zu Impressum und Datenschutz",
+        _ => {
+            "Rahmen mit Logo, Absender und Akzentfarbe, Kontaktdaten, Links zu Impressum und Datenschutz"
+        }
     }
 }
 

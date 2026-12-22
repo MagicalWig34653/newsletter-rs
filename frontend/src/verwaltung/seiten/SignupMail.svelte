@@ -233,21 +233,21 @@
     }
   });
   const footerNote = $derived.by(() => {
-    if (isPage) return 'Rahmen mit Absender und Farben sowie die Links zu Impressum und Datenschutz setzt das Programm selbst.';
-    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.';
-    return 'Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.';
+    if (isPage) return 'Rahmen mit Logo, Absender und Farben, die Kontaktdaten und die Links zu Impressum und Datenschutz setzt das Programm selbst.';
+    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, die Kontaktdaten, Impressum und Datenschutz.';
+    return 'Unten kommen immer dazu: warum die Mail kommt, die Kontaktdaten, Impressum und Datenschutz.';
   });
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
     switch (mail?.kind) {
       case 'welcome':
-        return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       case 'unsubscribe_link':
-        return 'Für Mailprogramme ohne HTML. Der Abmeldelink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Der Abmeldelink muss darin stehen; Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       case 'already_subscribed':
-        return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       default:
-        return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
