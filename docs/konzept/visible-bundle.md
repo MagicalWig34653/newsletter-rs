@@ -2,7 +2,8 @@
 
 Stand 22.12.2026. **Vorschlag, noch nichts gebaut.** Karten: 792E646C, E2A85267, 6E3E358F, F687B460, 93BCF6BA
 (mit 4E74AE45). Bilder: `docs/bilder/visible-bundle-concept/` (Rechner und Handy, hell und dunkel, erfundene Daten;
-Skript `visible-bundle-mockups.mjs`), alle Tafeln am Ende dieses Dokuments. Ein Ja gilt für alles; danach wird ohne weiteres Konzept gebaut.
+Skript `visible-bundle-mockups.mjs`), die Ansichten am Ende dieses Dokuments;
+leer, Laden, Fehler und nur Lesen (Tafel 7) liegen als Bild an der Karte. Ein Ja gilt für alles; danach wird ohne weiteres Konzept gebaut.
 
 ## 1. Einstellungen gegliedert (792E646C)
 
@@ -138,11 +139,6 @@ Eigener Menüpunkt; die Karte „Schutz“ verschwindet aus den Einstellungen. R
 <div style="break-before:page">
 <img src="../bilder/visible-bundle-concept/6-admin-look-light.webp" alt="Aussehen der Verwaltung, hell" style="display:block;margin:0 auto 4mm;max-height:122mm">
 <img src="../bilder/visible-bundle-concept/6-admin-look-dark.webp" alt="Aussehen der Verwaltung, dunkel" style="display:block;margin:0 auto 4mm;max-height:122mm">
-</div>
-
-<div style="break-before:page">
-<img src="../bilder/visible-bundle-concept/7-states-light.webp" alt="Leer, Laden, Fehler, nur Lesen, hell" style="display:block;margin:0 auto 4mm;max-height:122mm">
-<img src="../bilder/visible-bundle-concept/7-states-dark.webp" alt="Leer, Laden, Fehler, nur Lesen, dunkel" style="display:block;margin:0 auto 4mm;max-height:122mm">
 </div>
 
 <div style="break-before:page">

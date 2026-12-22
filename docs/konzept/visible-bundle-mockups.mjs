@@ -32,7 +32,7 @@ const extra = `
 .share .txt{padding:10px 14px}
 .bars{display:flex;align-items:flex-end;gap:3px;height:60px;margin:8px 0}.bars i{flex:1;background:#2f6fd6;border-radius:2px;position:relative}.bars i:before{content:"";position:absolute;left:0;right:0;bottom:100%;height:var(--r);background:#e08a1e;border-radius:2px}
 .warn{margin-bottom:14px}.box{display:inline-block;width:18px;height:18px;border:1.5px solid var(--mut);border-radius:4px;flex:none}.group{margin:14px 10px 4px;color:var(--mut);font-size:12px;font-weight:600}.dark .admin-name{color:#e3a6d6!important}
-.phone h1{font-size:25px}.phone .card{padding:14px}.phone .row>.btn{flex:1}`;
+.way{justify-content:flex-end}.phone .way{justify-content:flex-start}.phone .line{flex-wrap:wrap}.phone h1{font-size:25px}.phone .card{padding:14px}.phone .row>.btn{flex:1}`;
 
 const nav = (active) => `<aside><div class="logo"><span class="tile">B</span><span><b>Beispielpraxis</b><br><span class="m small">Newsletter</span></span></div>
 <small>Newsletter</small>${['Übersicht', 'Empfänger', 'Formulare', 'Mails an Leser', 'Entwürfe', 'Versände'].map((n) => item(n, active)).join('')}
@@ -98,7 +98,7 @@ const share = (phone) => {
 const bars = () => `<div class="bars" style="height:36px">${Array.from({ length: 30 }, (_, i) => `<i style="height:${10 + ((i * 7) % 18)}px;--r:${(i * 5) % 8}px"></i>`).join('')}</div>`;
 const sel = (v, w = 190) => `<span class="inp sel" style="min-width:${w}px">${v}</span>`;
 const bots = (phone) => {
-  const way = (n, hint, v, status) => line(n, hint, `<span class="row" style="justify-content:flex-end">${sel(v)}${status ? `<span class="small m">Statuszeile</span>${sel(status, 170)}` : ''}</span>`);
+  const way = (n, hint, v, status) => line(n, hint, `<span class="row way">${sel(v)}${status ? `<span class="row" style="flex-wrap:nowrap;gap:8px"><span class="small m">Statuszeile</span>${sel(status, 170)}</span>` : ''}</span>`);
   const stat = (n, passed, rejected, reasons) => `<div class="line" style="display:block"><b>${n}</b> <span class="m small">${passed} angenommen · ${rejected} abgewiesen</span>${bars()}<span class="small m">${reasons} · <a>Zahlen je Tag</a></span></div>`;
   return page('Schutz vor Bots', `${head('Schutz vor Bots', 'Hält Programme ab, die massenhaft Adressen eintragen')}
 <div class="card">${line('Schutz einschalten', 'Aus: Anmeldungen werden nicht geprüft und nicht gezählt.', sw(true))}
@@ -147,7 +147,7 @@ const shot = async (body, dark, phone) => {
   const p = await browser.newPage({ viewport: phone ? { width: 390, height: 800 } : { width: 1280, height: 800 } });
   await p.setContent(`<!doctype html><meta charset="utf-8"><style>${css}${extra}</style><body class="${dark ? 'dark' : ''} ${phone ? 'phone' : ''}">${body}</body>`);
   const wide = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  if (wide > 0) throw new Error(`horizontal scrolling by ${wide}px (phone ${phone})`);
+  if (wide > 0) { process.exitCode = 1; console.error(`horizontal scrolling by ${wide}px (phone ${phone}): ${body.match(/<h1>(.*?)<\/h1>/)?.[1]}`); }
   const png = await p.screenshot({ fullPage: true });
   await p.close();
   return `data:image/png;base64,${png.toString('base64')}`;
