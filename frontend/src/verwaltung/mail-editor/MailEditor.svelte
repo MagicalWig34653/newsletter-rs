@@ -24,7 +24,7 @@
   import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
-  import { mailPart } from './mail-part';
+  import { markedMailPart } from './mail-part';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -47,6 +47,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    marks = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -74,6 +75,8 @@
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    /** Placeholders the canvas shows by name. */
+    marks?: { code: string; label: string }[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -497,7 +500,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:mailPart={parts[i]}></div>
+                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -589,6 +592,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  .mail-card :global(.placeholder-mark) {
+    display: inline-block;
+    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+    line-height: 1.5;
   }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
