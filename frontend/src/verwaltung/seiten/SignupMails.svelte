@@ -58,8 +58,8 @@
               </div>
               <ul class="m-0 flex list-none flex-col gap-2 p-0">
                 {#each list as m (m.key)}
-                  <li class="rounded-xl border">
-                    <a class="flex items-center gap-4 rounded-xl px-4 py-3 no-underline hover:bg-muted/50" href={href(`/mails-an-leser/${m.key}`)}>
+                  <li class="list-row rounded-xl border">
+                    <a class="flex items-center gap-4 rounded-xl px-4 py-3 no-underline" href={href(`/mails-an-leser/${m.key}`)}>
                       <div class="flex min-w-0 flex-1 flex-col gap-1">
                         <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                           <span class="font-medium text-foreground">{m.label}</span>

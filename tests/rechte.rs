@@ -1492,30 +1492,6 @@ async fn matrix_newsletter_aendern_je_newsletter_und_person() {
             lauf += 1;
             let wer = &p.name;
             let darf = p.darf("newsletter.bearbeiten", n);
-            let irgendwo = !p.rechte["newsletter.bearbeiten"].is_empty();
-            let sonst = if irgendwo {
-                StatusCode::NOT_FOUND
-            } else {
-                StatusCode::FORBIDDEN
-            };
-
-            // Verwaltung: Name.
-            let vorher = name_und_kennung(e, n).await;
-            let neu = format!("Name {lauf}");
-            let r = e
-                .post(
-                    &p.wer,
-                    &format!("/verwaltung/api/newsletter/{n}/name"),
-                    json!({"name": neu}),
-                )
-                .await;
-            assert_eq!(r.status, soll(darf, sonst), "Name {n}: {wer}: {}", r.body);
-            let soll_name = if darf { neu } else { vorher.0.clone() };
-            assert_eq!(
-                name_und_kennung(e, n).await,
-                (soll_name, vorher.1.clone()),
-                "Name {n}: {wer}"
-            );
 
             // Verwaltung: Kennung.
             let vorher = name_und_kennung(e, n).await;
@@ -1603,7 +1579,6 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     )
     .await;
     let wer = e.person("beides@example.test", &["Beides"]).await;
-    let name_url = format!("/verwaltung/api/newsletter/{n1}/name");
     let kennung_url = format!("/verwaltung/api/newsletter/{n1}/kennung");
     let vorher = name_und_kennung(e, n1).await;
     let zweiter = name_und_kennung(e, n2).await;
@@ -1617,13 +1592,9 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
         zweiter.0.as_str(),
         zweiter.1.as_str(),
     ] {
-        let r = e.post(&wer, &name_url, json!({"name": name})).await;
-        assert_eq!(
-            r.status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Name {name:?}: {}",
-            r.body
-        );
+        let args = json!({"newsletter": n1, "name": name});
+        let (f, t) = werkzeug(e, &wer, "newsletter_aendern", args).await;
+        assert!(f, "Name {name:?}: {t}");
     }
     let lang = "x".repeat(41);
     for kennung in [
@@ -1672,10 +1643,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     .await
     .unwrap()
     .last_insert_id();
-    for (pfad, body) in [
-        ("name", json!({"name": "Gekapert"})),
-        ("kennung", json!({"kennung": "gekapert"})),
-    ] {
+    for (pfad, body) in [("kennung", json!({"kennung": "gekapert"}))] {
         let r = e
             .post(
                 &wer,
@@ -1690,10 +1658,9 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
         ("Fremd".to_string(), "fremd".to_string())
     );
     // Die Änderung steht im Protokoll.
-    let r = e
-        .post(&wer, &name_url, json!({"name": "  Rezepte  "}))
-        .await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let args = json!({"newsletter": n1, "name": "  Rezepte  "});
+    let (f, t) = werkzeug(e, &wer, "newsletter_aendern", args).await;
+    assert!(!f, "{t}");
     assert_eq!(name_und_kennung(e, n1).await.0, "Rezepte");
     let zeilen: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM audit_log WHERE action = 'newsletter.aendern' AND object_id = ?",
@@ -2062,19 +2029,17 @@ async fn bestehende_gruppen_sehen_alle_newsletter() {
     let _ = &e.mail;
 }
 
-/// A right without a page says where to change the thing and what that needs: only the identifier is left, the name
-/// is changed under "Einstellungen".
+/// A right without a page says where to change the thing and what that needs: both names of a list are changed in the
+/// chat; the name of the newsletter itself is changed on the page "Newsletter".
 #[test]
 fn newsletter_rights_name_the_chat_only_where_there_is_no_page() {
-    let identifier = benutzer::recht_name("newsletter.verwalten");
-    assert!(
-        identifier.contains("im Chat") && identifier.contains("Chat-Recht"),
-        "{identifier}"
-    );
-    assert_eq!(
-        benutzer::recht_name("newsletter.bearbeiten"),
-        "Name eines Newsletters ändern"
-    );
+    for right in ["newsletter.verwalten", "newsletter.bearbeiten"] {
+        let label = benutzer::recht_name(right);
+        assert!(
+            label.contains("im Chat") && label.contains("Chat-Recht"),
+            "{label}"
+        );
+    }
 }
 
 // ------------------------------------------------------------------------- Limits for granting and removing

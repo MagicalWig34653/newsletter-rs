@@ -10,7 +10,7 @@ import { createHash, createHmac } from 'node:crypto';
 import http from 'node:http';
 import { mkdirSync } from 'node:fs';
 
-const { BASE, MAILPIT_API: API, EINLADUNG, BILDER, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+const { BASE, MAILPIT_API: API, EINLADUNG, BILDER, EINLADUNG3, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && EINLADUNG && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, EINLADUNG, DB_CONTAINER oder DB_NAME fehlt');
 const WER = 'mia.muster@example.test';
 const warte = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -296,6 +296,81 @@ if (EINLADUNG2) {
   await v.getByText(/Code konnte gerade nicht verschickt werden/).waitFor();
   await bild(v, '21-mailserver-gestoert');
   execFileSync('docker', ['start', MAIL_CONTAINER]);
+}
+
+// ---------------------------------------------------------------- Passkey offered by the autofill
+// Its own person and a virtual authenticator. Chromium cannot show the suggestion list headless: with presence
+// simulation on a request picks the passkey at once, with it off the request stays pending like an unused list.
+// The setting counts for requests made after it is changed.
+{
+  const context = await neueSeite();
+  await context.addInitScript(() => {
+    window.passkeyRequests = [];
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    navigator.credentials.get = (options) => {
+      const entry = { mediation: options.mediation ?? 'modal', allowed: options.publicKey.allowCredentials.length, signal: options.signal };
+      window.passkeyRequests.push(entry);
+      return get(options);
+    };
+  });
+  const cdp = await context.context().newCDPSession(context);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  const presence = (enabled) => cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
+  const requests = () => context.evaluate(() => window.passkeyRequests.map((r) => ({ mediation: r.mediation, allowed: r.allowed, aborted: r.signal?.aborted ?? false })));
+  const pending = () => context.waitForFunction(() => window.passkeyRequests.at(-1)?.mediation === 'conditional' && !window.passkeyRequests.at(-1).signal.aborted);
+  const signOut = async () => {
+    await context.context().clearCookies();
+    await context.goto(`${BASE}/verwaltung`);
+    await h1(context, 'Willkommen zurück.');
+  };
+
+  await context.goto(EINLADUNG3.match(/http\S+\/einrichten\?token=\S+/)[0]);
+  await context.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
+  await context.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await context.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+
+  // Nothing is chosen yet: the offer waits, the field asks Safari for passkeys, the button stays.
+  await presence(false);
+  await signOut();
+  assert.equal(await context.getByLabel('E-Mail-Adresse').getAttribute('autocomplete'), 'username webauthn');
+  await pending();
+  assert.deepEqual(await requests(), [{ mediation: 'conditional', allowed: 0, aborted: false }]);
+  await context.getByLabel('E-Mail-Adresse').click();
+  await knopf(context, 'Mit Passkey anmelden').waitFor();
+  await bild(context, '24-passkey-autofill');
+
+  // Leaving for "Passwort vergessen" ends the offer, coming back renews it.
+  await context.getByRole('button', { name: /Passwort vergessen/ }).click();
+  await context.waitForFunction(() => window.passkeyRequests[0].signal.aborted);
+  await context.getByRole('link', { name: 'Zurück zur Anmeldung' }).click();
+  await pending();
+
+  // The button ends the pending offer and opens the ordinary passkey dialog.
+  await presence(true);
+  await knopf(context, 'Mit Passkey anmelden').click();
+  await context.waitForFunction(() => window.passkeyRequests.at(-1).mediation === 'modal');
+  assert.deepEqual((await requests()).map((r) => [r.mediation, r.aborted]), [['conditional', true], ['conditional', true], ['modal', false]]);
+  const signedIn = () => context.waitForFunction(() => !document.querySelector('#anmelden-email') && !document.querySelector('h1')?.textContent.includes('Willkommen zurück'));
+  await signedIn();
+
+  // Choosing the offered passkey signs in without any click.
+  await context.context().clearCookies();
+  await context.goto(`${BASE}/verwaltung`);
+  await signedIn();
+  assert.deepEqual((await requests()).map((r) => r.mediation), ['conditional']);
+  await bild(context, '25-passkey-autofill-angemeldet');
+
+  // Many page loads never use up the button's attempts.
+  await presence(false);
+  for (let i = 0; i < 12; i++) await signOut();
+  await pending(); // otherwise the last offer could still start after presence is switched on
+  await presence(true);
+  await knopf(context, 'Mit Passkey anmelden').click();
+  await signedIn();
+  await context.close();
 }
 
 // ---------------------------------------------------------------- Gesperrt

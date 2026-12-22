@@ -1372,6 +1372,15 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             .unwrap_or_else(default),
         None => default(),
     };
+    // No signup page, no way back to it: blocks that link there are left out.
+    let mut t = t;
+    if !p.customer.signup_page
+        && let Some(blocks) = t.blocks.as_mut()
+    {
+        blocks.retain(|b| {
+            !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
+        });
+    }
     let values = Values {
         customer: p.sender.into(),
         newsletter: n.map(newsletter_name).unwrap_or_default(),

@@ -15,6 +15,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Schnittstelle mit 422). Alte Tag-Bestätigungen in der Warteschlange werden beim erneuten Senden verworfen.
 - Auf der Seite einer Adresse steht die Herkunft nur noch im Verlauf; das Protokoll des Objekts heißt dort „Im Protokoll
   ansehen“.
+
+- Einstellungen: Das Feld „Name des Newsletters“ ist weg; der Name wird nur noch auf der Seite „Newsletter“ geändert
+  (Umbenennen). Die Route `POST /verwaltung/api/newsletter/{id}/name` entfällt; der Assistent ändert den Namen einer
+  Liste weiter mit `newsletter_aendern`. Das Recht „Name eines Newsletters ändern“ heißt jetzt „… im Chat ändern“.
+- Die Startadresse `/` führt zur Anmeldung der Verwaltung (angemeldet: zur Übersicht) statt zur Anmeldeseite; auf der
+  Adresse eines Kunden bleibt `/` bei der Anmeldeseite.
+- Neu: Schalter „Anmeldeseite“ je Newsletter (Einstellungen; Assistent: `newsletter_settings_save` mit `signup_page`,
+  erst nach dem Ja der Person). Aus: `/anmelden` und `/api/anmelden` antworten mit einer neutralen Seite bzw. 404;
+  Formulare, Website-Anbindung sowie Bestätigungs- und Abmelde-Links in Mails gehen weiter, ihre Seiten bieten die
+  Anmeldung nicht mehr an. Migration 0067.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
@@ -28,6 +38,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 
 ### Neu
+- Anmeldung: Der Browser bietet den Passkey jetzt direkt im E-Mail-Feld zum Ausfüllen an (etwa in Safari). Der Knopf
+  „Mit Passkey anmelden“ bleibt.
 - Übersicht: drei Diagramme (Angemeldete Empfänger, Anmeldungen und Abmeldungen, Letzte Versände) für 30 Tage oder
   12 Monate. Ein Klick öffnet die Großansicht mit genauen Zahlen, dem Zeitraum „Alles“ und einer Tabelle; jedes
   Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
@@ -130,11 +142,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer
+  HTML-Stück); der Satz dazu im Dialog stimmt jetzt.
 - Formular-Code ohne Sicherheitsprüfung enthält nichts mehr zu Cloudflare Turnstile (vorher blieben ein leeres Feld,
   ein Feldname im PHP-Beispiel und die Klasse `nl-turnstile` im Hinweis stehen). Mit dem Schutz vor automatischen
   Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.
 - Formular-Code mit dem Schutz vor automatischen Anmeldungen nennt nichts mehr nach Turnstile (Objekt
   `window.nlProtection`, Antwort als `check`). Bereits eingefügter Code mit Schutz funktioniert weiter.
+- Medien: Bricht „Ersetzen“ oder „Frühere Fassung zurückholen“ ab oder laufen zwei Aufrufe gleichzeitig, bleibt der
+  alte oder der neue Stand ganz erhalten; keine Fassung geht mehr verloren. Nach einem Rückweg auf ein älteres Abbild
+  stimmen die Dateigrößen beim nächsten Start wieder.
 
 ## [0.17.0] – 2026-12-20
 
