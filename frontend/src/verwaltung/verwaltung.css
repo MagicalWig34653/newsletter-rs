@@ -657,3 +657,12 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
     scroll-padding-top: 4.5rem;
   }
 }
+
+/* Touch devices: controls are at least 44 px high and wide (Apple HIG). The draft editor and the side menu
+   are reworked in their own cards and stay as they are. */
+@media (pointer: coarse) {
+  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .h-auto), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}

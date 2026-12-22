@@ -105,7 +105,7 @@
           <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
             <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
               <span class="min-w-0">
-                <span class="block truncate font-medium">{v.betreff}</span>
+                <span class="block font-medium wrap-break-word sm:truncate">{v.betreff}</span>
                 <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>
               </span>
               <span class="inline-flex h-6 w-fit items-center rounded-full border px-2 text-xs font-medium whitespace-nowrap text-muted-foreground">Entwurf</span>

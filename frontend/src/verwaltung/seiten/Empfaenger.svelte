@@ -359,7 +359,7 @@
   {#if d.empfaenger.length === 0}
     <div data-testid="no-hits" class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
       <!-- Liegt es nur am Tag, sagt der Satz das. -->
-      <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : 'Keine Empfänger für diese Auswahl.'}</p>
+      <p class="m-0">{values.tags_all && !values.tags_all.includes(',') && Object.keys(values).length===1 && !suche.trim() ? 'Niemand hat diesen Tag.' : Object.keys(values).length || suche.trim() ? 'Keine Empfänger für diese Auswahl.' : 'Noch keine Empfänger.'}</p>
       <NoHits {values} search={suche.trim()} apply={(next) => { values = next; seite = 1; }} clearSearch={() => { suche = ''; seite = 1; }} reset={zuruecksetzen} />
     </div>
   {:else}

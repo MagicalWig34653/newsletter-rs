@@ -284,6 +284,61 @@ if (!LAYOUT_REPORT_ONLY) {
   await sidebarIs(256);
 }
 
+// ---------------------------------------------------------------- HIG findings (card FF25E07D)
+{
+  const touch = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
+  const page = await touch.newPage();
+  const open = async (path) => {
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.locator('h1').first().waitFor();
+    await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]'), null, { timeout: 3000 }).catch(() => {});
+  };
+  // All findings are collected, so one run names every one of them.
+  const findings = [];
+  const check = (ok, what) => ok || findings.push(what);
+  const height = async (locator) => Math.round((await locator.boundingBox()).height);
+
+  await open('recipients');
+  for (const name of ['Empfänger hinzufügen', 'Filter']) {
+    check(await height(page.getByRole('button', { name })) >= 44, `touch target „${name}“ is lower than 44 px`);
+  }
+  check(await height(page.getByLabel('Suche')) >= 44, 'the search field is lower than 44 px');
+
+  // Links that look like buttons are as high as their neighbours.
+  await open('senders');
+  check(await height(page.getByRole('link', { name: 'DNS-Einträge' }).first()) >= 44, 'the link button „DNS-Einträge“ is lower than 44 px');
+
+  await open(`recipients/${firstRecipient}`);
+  check(await page.locator('main h1 wbr').count() === 1, 'a long address has no break point before the @');
+
+  await open('drafts');
+  const clipped = await page.getByText(subject).first().evaluate((e) => e.scrollWidth > e.clientWidth);
+  check(!clipped, 'the subject is cut off in the phone list of drafts');
+
+  // The oldest entries come from the command line; their name must not yield „S(“.
+  await page.route('**/admin/api/audit-log*', async (route) => {
+    const json = await (await route.fetch()).json();
+    json.entries[0].name = 'Server (Befehlszeile)';
+    await route.fulfill({ json });
+  });
+  await open('audit-log');
+  const initials = await page.locator('main li span.rounded-full[aria-hidden="true"]').allInnerTexts();
+  check(initials.length && initials.every((t) => /^\p{L}+$/u.test(t)), `initials with other characters than letters: ${initials}`);
+
+  await page.route('**/admin/api/recipients?**', (route) => route.fulfill({ json: { sentence: '', empfaenger: [], gesamt: 0, seite: 1, pro_seite: 50 } }));
+  await open('recipients');
+  check(await page.getByText('Noch keine Empfänger.').count() === 1, 'no empty state for a newsletter without recipients');
+  await page.unroute('**/admin/api/recipients?**');
+
+  await page.route('**/admin/api/**', (route) => /\/api\/session$/.test(route.request().url()) ? route.continue() : route.fulfill({ status: 500, body: '' }));
+  await open('account');
+  check(await page.getByText('Das konnte nicht geladen werden.').count() > 0, 'a load error does not say that loading failed');
+  check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
+  assert.deepEqual(findings, [], 'HIG findings');
+  await touch.close();
+}
+
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();
 console.log('ok layout: every page fits the screen');

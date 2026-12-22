@@ -3238,3 +3238,11 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Nicht geändert:** der Satz neben dem Häkchen auf der Anmeldeseite (Nachweis der Einwilligung).
 - **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
   Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
+
+## 2026-12-22 – HIG-Prüfung der Verwaltung: 44 px nur bei Touch, Editor und Menü ausgenommen (Karte FF25E07D)
+
+- **Entscheidung:** Die Mindestgröße 44 × 44 px gilt per `@media (pointer: coarse)` für Knöpfe, Knopf-Links, Felder und
+  Reiter im Inhalt und in der Kopfzeile. Rechner mit Maus bleiben unverändert. Editor (7A0B5C05, BDCDE5EA) und Seitenmenü
+  (BB05585F) werden in eigenen Karten umgebaut und bekommen nur Befunde (`docs/hig-pruefung.md`).
+- **Grund:** Apple-HIG-Trefferfläche, ohne die auf 1280 × 800 passenden Seiten höher zu machen und ohne Konflikte mit den
+  laufenden Umbauten.
