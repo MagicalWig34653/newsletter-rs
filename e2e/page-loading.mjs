@@ -88,7 +88,12 @@ const PAGES = [
   ['/account', 'account/sessions'],
 ];
 /** What a page says of its own accord instead of the general sentence. */
-const OWN_MESSAGE = { '/forms': 'Die Formulare konnten nicht geladen werden.', '/reader-mails': 'Die Mails und Seiten konnten nicht geladen werden.' };
+const OWN_MESSAGE = {
+  '/forms': 'Die Formulare konnten nicht geladen werden.',
+  '/reader-mails': 'Die Mails und Seiten konnten nicht geladen werden.',
+  '/media': 'Die Medien konnten nicht geladen werden.',
+  '/tags': 'Die Tags konnten nicht geladen werden.',
+};
 
 /** Opens `path` while its request goes wrong each time: message, exactly two attempts, then „Erneut versuchen“ works. */
 async function pageRecovers(path, request, kind) {
