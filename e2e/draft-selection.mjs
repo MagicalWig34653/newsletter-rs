@@ -244,7 +244,8 @@ const WAYS = [
 /** Every API answer arrives late: the placeholder is on the screen for a while. */
 const slow = async (route) => {
   await new Promise((done) => setTimeout(done, 1500));
-  await route.continue();
+  // The page may be gone or the route removed by now.
+  await route.continue().catch(() => {});
 };
 /** Pages that are wide: where their list is, its first entry, and what shows that the content arrived. */
 const WIDE_PAGES = [
