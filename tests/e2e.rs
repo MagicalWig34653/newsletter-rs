@@ -16,6 +16,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/ai_assist.rs"]
+mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
