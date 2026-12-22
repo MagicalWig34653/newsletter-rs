@@ -30,7 +30,7 @@ use std::sync::Arc;
 /// Protokollversionen, die dieser Server versteht; die erste ist die bevorzugte.
 const VERSIONEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-const ANLEITUNG: &str = "Newsletter verschicken: \
+pub(crate) const ANLEITUNG: &str = "Newsletter verschicken: \
 1. entwurf_speichern (Betreff, Text, optional HTML oder Bausteine; draft_read liest einen Entwurf); einzelne \
 Textstellen in einem vorhandenen Entwurf ändert draft_text_replace, ohne das übrige HTML anzufassen. Fotos stehen im HTML als <img src=\"https://…\">. \
 Schickt die Person ein Foto im Chat, gib media_upload den Download-Link dieses Anhangs und als alt_text einen \
@@ -59,9 +59,9 @@ für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und änder
 Gruppe Rechte hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
-kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
-import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Du selbst kannst keine Adressen \
+eintragen oder ändern. Die Person kann das in der Verwaltung unter „Empfänger“ („Empfänger hinzufügen“ und \
+„Adresse ändern“, je mit Bestätigungs-Mail); Leser melden sich auch selbst auf der Website an. Schlag \
 keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \

@@ -870,7 +870,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }
-    // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
+    // Same advice as the assistant gives: change the address, or sign up on the website.
     assert_eq!(
         mail.body.matches("Anmeldung auf der Website").count(),
         1,
