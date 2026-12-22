@@ -123,8 +123,13 @@ assert.equal(await p.getByRole('button', { name: 'Umbenennen' }).count(), 0, 'no
 // A visitor of its own: the 404 of the switched-off page is expected, not an error of the administration.
 const visitor = await browser.newPage();
 await signup.click();
-await button('Speichern').click();
+// Switched but not saved: the page says so right below the switch, with a button of its own.
+await p.getByText('Noch nicht gespeichert').waitFor();
+await images('signup-page-unsaved', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
+assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200, 'nothing changes before saving');
+await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
 await message('Gespeichert.');
+await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
 await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');

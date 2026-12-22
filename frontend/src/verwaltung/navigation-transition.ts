@@ -36,5 +36,8 @@ export function withSlide(from: string, to: string, update: () => void | Promise
   root.dataset.slide = slideDirection(from, to);
   const transition = document.startViewTransition(update);
   const done = () => delete root.dataset.slide;
+  // An aborted transition (for example a slow page swap in a background tab) must never surface as an error.
+  transition.ready.catch(() => {});
+  transition.updateCallbackDone.catch(() => {});
   transition.finished.then(done, done);
 }

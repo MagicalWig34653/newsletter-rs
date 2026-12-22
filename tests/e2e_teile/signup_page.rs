@@ -87,6 +87,11 @@ async fn signup_page_texts_and_switch_apply_per_newsletter() {
         !html.contains("<script") && !html.contains("<form"),
         "{html}"
     );
+    // Styled like the other reader pages (own style block, light and dark), not the bare browser default.
+    assert!(
+        html.contains("<style>") && html.contains("prefers-color-scheme:dark"),
+        "{html}"
+    );
     assert_eq!(page(&app, "/anmelden/newsletter-1").await.0, 404);
     let email = unique("off-new");
     let r = app

@@ -2745,17 +2745,33 @@ fn one_click_page(signup: Option<&str>, status: StatusCode, title: &str, text: &
     plain_page(status, title, text, &more)
 }
 
-/// Page without script.
+/// Page without script, styled like the reader pages: calm, centred, light or dark by the visitor's setting.
 fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Response {
+    const STYLE: &str = "html{color-scheme:light dark}\
+        body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;box-sizing:border-box;\
+        font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f7f9;color:#1b1f24}\
+        main{max-width:30rem;width:100%;background:#fff;border:1px solid #d9dde3;border-radius:.75rem;padding:1.75rem}\
+        h1{font-size:1.4rem;line-height:1.25;margin:0 0 .75rem}p{margin:0 0 .75rem}p:last-child{margin-bottom:0}\
+        a{color:#0054a3}\
+        @media(prefers-color-scheme:dark){body{background:#14171b;color:#e8eaed}\
+        main{background:#1d2126;border-color:#343a42}a{color:#7db4f0}}";
     let html = format!(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title>\
+         <style>{STYLE}</style></head>\
          <body><main><h1>{title}</h1><p>{text}</p>{more}</main></body></html>"
     );
     let mut r = (status, Html(html)).into_response();
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Only fixed text and no script: the inline style of this one page may be allowed.
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ),
+    );
     r
 }
 
