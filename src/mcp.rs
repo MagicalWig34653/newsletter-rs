@@ -196,7 +196,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_read"
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
-        "entwurf_speichern"
+        // Calls a paid outside API and uses up the daily limit: only with the right to send.
+        "ai_assist"
+        | "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
@@ -293,7 +295,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_save"
         | "template_rename"
         | "template_delete"
-        | "draft_create_from_template" => Some("versand.bearbeiten"),
+        | "draft_create_from_template"
+        | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
         "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
@@ -341,6 +344,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod ai_assist;
 mod assign;
 mod audit;
 mod contacts;
@@ -766,6 +770,7 @@ impl Server {
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "ai_assist" => s.ai_assist(args, user).await,
             "template_save" => s.template_save(args, &u, user).await,
             "template_list" => s.template_list(&u).await,
             "template_rename" => s.template_rename(args, &u, user).await,
@@ -1929,6 +1934,7 @@ fn werkzeuge() -> Value {
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
+        l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
         l.extend(signup_mails::tools());
