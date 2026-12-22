@@ -311,6 +311,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(signup_protection).post(signup_protection_save),
         )
         .route(
+            "/admin/api/signup-protection/status-line",
+            post(status_line_save),
+        )
+        .route(
             "/admin/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
@@ -5112,6 +5116,26 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
             fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
         }
         Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
+    }
+}
+
+async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: crate::status_line::Change = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let now = (a.o.clock)();
+    match crate::status_line::save(&st, &b, (Some(s.benutzer.id), "web"), now).await {
+        Ok(()) => {}
+        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+        }
+        Err(crate::signup_guard::SaveError::Store(e)) => {
+            return store_fehler("Statuszeile speichern", e);
+        }
+    }
+    match crate::status_line::overview(&st).await {
+        Ok(v) => ok(json!({"status_line": v})),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
     }
 }
 

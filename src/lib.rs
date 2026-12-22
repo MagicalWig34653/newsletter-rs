@@ -48,6 +48,7 @@ pub mod signup_guard;
 pub mod signup_mails;
 pub mod spam_check;
 pub mod sperre;
+pub mod status_line;
 pub mod store;
 pub mod tags;
 pub mod text_edit;
