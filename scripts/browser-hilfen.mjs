@@ -157,3 +157,7 @@ export async function foto(p, file, { voll, handy, caption, behalten }) {
   if (caption) await captionBelow(p, file, caption);
   console.log('  ' + file);
 }
+
+/** The main menu as [group heading, entry names] pairs; '' for the entry above the groups. */
+export const menuOf = (page) => page.getByRole('navigation', { name: 'Hauptnavigation' }).locator(':scope > div')
+  .evaluateAll((groups) => groups.map((g) => [g.getAttribute('aria-label') ?? '', [...g.querySelectorAll('a')].map((a) => a.textContent.trim())]));

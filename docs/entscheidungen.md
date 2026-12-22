@@ -2937,6 +2937,13 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
 - **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
 
+## 2026-12-22 – Menügruppen: feste Gruppen (Variante A, Karte 9F055689)
+
+- **Entscheidung:** Lino 22.12.: Variante A. Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ mit festen
+  Überschriften, nichts zum Einklappen. Eine Gruppe ohne sichtbaren Eintrag zeigt keine Überschrift.
+- **Grund:** Alles bleibt ohne Klick sichtbar. Dass man am Laptop (1280 × 800) weiter scrollen muss, ist in Kauf genommen.
+- **Ersetzt:** „Antwort offen“ vom 21.12.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die

@@ -7,7 +7,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -82,6 +82,50 @@ for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Paula 
 
 const firstRecipient = (await get('recipients')).zeilen?.[0]?.id ?? 1;
 const person = (await get('users')).benutzer?.[0]?.id ?? 1;
+
+// ---------------------------------------------------------------- The menu in fixed groups (card 9F055689)
+const MENU = [
+  ['', ['Übersicht']],
+  ['Adressen', ['Empfänger', 'Tags', 'Formulare', 'Import']],
+  ['E-Mails', ['Entwürfe', 'Versände', 'Vorlagen', 'Medien', 'Mails an Leser']],
+  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Newsletter', 'Server', 'Protokoll', 'Einstellungen']],
+];
+{
+  const nav = p.getByRole('navigation', { name: 'Hauptnavigation' });
+  const headings = MENU.map(([name]) => name).filter(Boolean);
+  const shownHeadings = () => nav.evaluate((el, names) => [...el.querySelectorAll('div')]
+    .filter((d) => names.includes(d.textContent.trim()) && !d.querySelector('a') && d.getBoundingClientRect().height > 1)
+    .map((d) => d.textContent.trim()), headings);
+  const shoot = async (name) => {
+    if (!IMAGES) return;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/menu-${name}-${mode}.png`, { voll: false });
+    }
+    await setScreenshotColorScheme(p, 'light');
+  };
+  await p.setViewportSize({ width: 1280, height: 1100 });
+  await p.goto(`${BASE}/admin/drafts`);
+  await nav.getByRole('link', { name: 'Empfänger' }).waitFor();
+  await shoot('desktop');
+  await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().width === 64);
+  await shoot('strip');
+  const strip = { menu: await menuOf(p), headings: await shownHeadings() };
+  await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
+  await p.setViewportSize({ width: 390, height: 1140 });
+  await p.getByRole('button', { name: 'Navigation öffnen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0);
+  await shoot('phone');
+  assert.deepEqual(await menuOf(p), MENU, 'menu groups in the phone drawer');
+  assert.deepEqual(await shownHeadings(), headings, 'headings in the phone drawer');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 1280, height: 1100 });
+  assert.deepEqual(await menuOf(p), MENU, 'menu groups on the laptop');
+  assert.deepEqual(await shownHeadings(), headings, 'headings on the laptop');
+  assert.deepEqual(strip.menu, MENU, 'menu groups in the icon strip');
+  assert.deepEqual(strip.headings, [], 'no heading text in the icon strip');
+}
 
 // ---------------------------------------------------------------- Measure every page
 const ROUTES = [
