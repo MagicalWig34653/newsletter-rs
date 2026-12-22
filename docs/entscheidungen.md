@@ -2887,11 +2887,38 @@ habe.“
   unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
   `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Torwache-Zeile nur bei Fehlern, ein Fehlerelement unter dem Button (Karte 762A1AFE)
+
+Lino (HITL 19:51): Die Meldung „Sicherheitsprüfung abgeschlossen“ abschalten und nur bei Fehlern zeigen; bei den
+Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bleibt; wenn möglich nur ein Element.
+
+- **Entscheidung:** Das Newsletter-Formular und der Einbau-Code stellen das Torwache-Widget auf `status: "screen-reader"`
+  (Option gibt es seit torwache #35, Pin auf `657ea25`). Erfolg bleibt als `aria-live` für Screenreader, nichts ist sichtbar.
+  Das Widget selbst wird nicht verändert; die Newsletter-Seite spiegelt seine Fehler (`retry`, `unavailable`, `blocked`,
+  `resubmit`) per MutationObserver in ihre eigene Meldungszeile und schaltet dabei dessen Live-Region ab (keine doppelte
+  Ansage). **Grund:** Karte verlangt es; ein Schalter im Widget existierte schon, eine zweite Lösung dort war unnötig.
+- **Ein Element:** Anmeldeseite und Einbau-Code haben genau eine Meldungszeile unter dem Absenden-Button (`role="alert"`)
+  für Feldfehler, Serverantworten und Torwache-Fehler. Der Platz ist fest reserviert (Seite: `min-h-28` am Handy,
+  `sm:min-h-20`; Einbau-Code: drei Zeilen), die Formularhöhe ändert sich nicht. Im Einbau-Code ist die Zeile bei Erfolg
+  `role="status"`, bei Fehlern `role="alert"`.
+- **Nicht umgesetzt:** Der Schalter für die Darstellung auf der Torwache-Seite (Karte 93BCF6BA). Der Standard ist „nur bei Fehlern“.
+- **Cloudflare Turnstile:** unverändert; sein eigenes Widget bringt keine Statuszeile mit.
+- **Nachforderung der Abnahme (21.12.):** Die Meldungszeile im Einbau-Code ist ein `<div class="nl-status">` und das Feld
+  trägt `placeholder="Ihre E-Mail"` (Linos Nachträge 20:32 und 20:34; `aria-label` bleibt). Die Meldungen „Noch nicht
+  gesendet …“ und „bitte noch einmal absenden“ sind keine Fehler und erscheinen nicht rot; nur `retry` und `unavailable`
+  kommen in die Zeile. Das Feld der Prüfung ist von Anfang an unsichtbar (Inline-Stil im Code), damit sich beim ersten Klick nichts
+  verschiebt; die reservierte Höhe der Anmeldeseite deckt den längsten Text bei 320 px ab.
+
 ## 2026-12-21 – Test-Mail: Hinweis zum Freigabe-Code je nach Weg (CBE35A29)
 
 - **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
   beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
   Verwaltung gibt es keinen Chat.
+- **Abnahme Runde 2 (Screenreader):** Die eigene Live-Region der Torwache ist ganz abgeschaltet (`aria-live="off"`); sie sagte
+  auch „Noch nicht gesendet“ und „Bitte noch einmal senden“, obwohl das Formular von selbst sendet. Eine eigene unsichtbare
+  Region der Seite (Anmeldeseite und Einbau-Code) sagt nur „Sicherheitsprüfung abgeschlossen.“ an. Der Test liest alle
+  nicht abgeschalteten Live-Regionen mit.
+
 
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
