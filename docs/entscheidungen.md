@@ -3323,4 +3323,7 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Schreibende Anfragen** werden nie wiederholt und haben keine Zeitgrenze (ein Import dauert Minuten). Ist ihre
   Antwort unlesbar, bittet die Seite, neu zu laden und nachzusehen, statt „gespeichert“ zu behaupten. Vorschauen
   (POST, ändern nichts) haben 20 s, ohne Wiederholung.
+- **„Zuletzt benutzt“ einer Sitzung** wird höchstens einmal je Minute gespeichert, vorher bei jeder Anfrage. **Grund:**
+  Alle Anfragen einer Person warteten auf dieselbe Zeile; unter Last gemessen bis 6 s. Die Abmeldung nach 8 Stunden
+  Leerlauf kommt dadurch höchstens eine Minute früher.
 - **Verlassene Seite:** Ihre Leseanfragen werden abgebrochen, damit eine langsame nicht die nächste Seite aufhält.
