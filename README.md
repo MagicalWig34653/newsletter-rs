@@ -124,8 +124,9 @@ angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_pro
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
 (`value`: `visible`, `hidden`, `default`) oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
-folgen ohne neuen Code. Ein eigenes `data-status` am Feld `nl-check` hat Vorrang (`screen-reader` versteckt, `always`
-zeigt).
+folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
+eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
+Abschlussmeldung aus, `always` oder `visible` zeigt sie.
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
@@ -156,18 +157,22 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 ### Mailserver und Absender
 
-Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
-Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
-Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
-Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
-ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
-Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
-(`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
-Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
-`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
-Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
+Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
+steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
+und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender zeigt die
+Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
+passt, warnen Test-Mail und Freigabe.
+
+Mailserver und Absender gehören der ganzen Installation: Anlegen, Ändern, Löschen und den Standard wählen darf nur,
+wer alle Newsletter verwaltet. Genau ein Absender ist der Standard; einem Newsletter lässt sich ein anderer zuweisen
+(Recht `mailserver.verwalten`). Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails gehen über Mailserver und
+Absender des Newsletters; ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht
+keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in der Datenbank
+(`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
+Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
+`senders`, `sender_dns`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
 ## Leser-IP hinter Proxys
 

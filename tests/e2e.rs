@@ -16,6 +16,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/ai_assist.rs"]
+mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
@@ -58,6 +60,8 @@ mod reader_pages;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/senders.rs"]
+mod senders;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
@@ -4643,6 +4647,19 @@ impl App {
             "antwort_an": "", "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0, "standard": standard,
         })
     }
+
+    /// The first sender on a mail server (made together with it from the sender fields).
+    async fn sender_id(&self, w: &Verwalter, server: u64) -> u64 {
+        let (_, l) = self.v_get(w, "senders").await;
+        l["senders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["mail_server"]["id"] == server)
+            .unwrap_or_else(|| panic!("no sender on {server}: {l}"))["id"]
+            .as_u64()
+            .unwrap()
+    }
 }
 
 /// Ohne SMTP_* in der Umgebung startet das Programm ohne Mailserver; in der Verwaltung angelegt, geht die
@@ -4728,11 +4745,20 @@ async fn ms_mailserver_anlegen_und_test_mail() {
         "{t}"
     );
 
-    // Löschen: der Standard nicht, der andere schon.
+    // Löschen: nicht, solange ein Absender ihn nutzt; ohne seinen Absender schon.
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{id}/delete"), json!({}))
         .await;
     assert_eq!(s, 409, "{t}");
+    let (s, t) = app
+        .v_post(&w, &format!("mail-servers/{kid}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let sid = app.sender_id(&w, kid).await;
+    let (s, t) = app
+        .v_post(&w, &format!("senders/{sid}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{kid}/delete"), json!({}))
         .await;
@@ -4764,12 +4790,13 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    let sender = app.sender_id(&w, verein).await;
     let (s, t) = app
-        .v_post(&w, "mail-servers/assignment", json!({"mailserver": verein}))
+        .v_post(&w, "senders/assignment", json!({"sender": sender}))
         .await;
     assert_eq!(s, 200, "{t}");
-    let (_, l) = app.v_get(&w, "mail-servers").await;
-    assert_eq!(l["assignment"], json!(verein), "{l}");
+    let (_, l) = app.v_get(&w, "senders").await;
+    assert_eq!(l["assignment"], json!(sender), "{l}");
 
     let leser = unique("msleser");
     app.kontakt(&leser, "subscribed").await;
@@ -4791,13 +4818,22 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
     let from = h["From"][0].as_str().unwrap();
     assert!(from.contains("verein@example.test"), "{from}");
-    // Zugewiesen: nicht löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält seinen Bericht.
+    // Gewählt: weder Absender noch Server löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält
+    // seinen Bericht.
     let (s, t) = app
         .v_post(&w, &format!("mail-servers/{verein}/delete"), json!({}))
         .await;
     assert_eq!(s, 409, "{t}");
     let (s, t) = app
-        .v_post(&w, "mail-servers/assignment", json!({"mailserver": null}))
+        .v_post(&w, &format!("senders/{sender}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let (s, t) = app
+        .v_post(&w, "senders/assignment", json!({"sender": null}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (s, t) = app
+        .v_post(&w, &format!("senders/{sender}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
     let (s, t) = app
@@ -4862,10 +4898,11 @@ async fn ms_rechte() {
             403
         );
     }
-    // Den Mailserver des Newsletters wählt nur, wer Mailserver einrichten darf (Karte 9BF35111).
+    // Den Absender des Newsletters wählt nur, wer Mailserver einrichten darf (Karten 9BF35111, CE415332).
     for w in [&red, &pflege] {
+        assert_eq!(app.v_get(w, "senders").await.0, 403);
         assert_eq!(
-            app.v_post(w, "mail-servers/assignment", json!({"mailserver": null}))
+            app.v_post(w, "senders/assignment", json!({"sender": null}))
                 .await
                 .0,
             403
@@ -4879,8 +4916,8 @@ async fn ms_rechte() {
     );
 }
 
-/// An jeder Karte ohne Standard: „Zum Standard machen“. Danach ist genau dieser der Standard, der alte nicht mehr;
-/// ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
+/// Ein anderer Absender wird Standard für alle (Karte CE415332): danach ist genau dieser der Standard, der alte nicht
+/// mehr; ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
 #[tokio::test]
 async fn ms_zum_standard_machen() {
     let app = start().await;
@@ -4888,6 +4925,7 @@ async fn ms_zum_standard_machen() {
     let pflege = app.verwalter(&["Adresspflege"]).await;
     let (_, l) = app.v_get(&chef, "mail-servers").await;
     let alt = l["mailserver"][0]["id"].as_u64().unwrap();
+    let alt_sender = app.sender_id(&chef, alt).await;
     let (s, neu) = app
         .v_post(
             &chef,
@@ -4897,39 +4935,44 @@ async fn ms_zum_standard_machen() {
         .await;
     assert_eq!(s, 200, "{neu}");
     let neu = neu["id"].as_u64().unwrap();
+    let sender = app.sender_id(&chef, neu).await;
 
     let (s, j) = app
-        .v_post(&pflege, &format!("mail-servers/{neu}/default"), json!({}))
+        .v_post(&pflege, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 403, "{j}");
-    let (s, j) = app
-        .v_post(&chef, "mail-servers/999999/default", json!({}))
-        .await;
+    let (s, j) = app.v_post(&chef, "senders/999999/default", json!({})).await;
     assert_eq!(s, 404, "{j}");
 
     let (s, j) = app
-        .v_post(&chef, &format!("mail-servers/{neu}/default"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 200, "{j}");
-    let liste = app.store.mailserver_liste(1).await.unwrap();
-    let standard: Vec<u64> = liste
+    let (_, l) = app.v_get(&chef, "senders").await;
+    let standard: Vec<u64> = l["senders"]
+        .as_array()
+        .unwrap()
         .iter()
-        .filter(|m| m.default_for_all)
-        .map(|m| m.id)
+        .filter(|x| x["standard"] == true)
+        .map(|x| x["id"].as_u64().unwrap())
         .collect();
-    assert_eq!(standard, vec![neu], "{liste:?}");
-    // Der alte ist jetzt löschbar, der neue Standard nicht.
+    assert_eq!(standard, vec![sender], "{l}");
+    // Der alte Absender ist jetzt löschbar und mit ihm sein Server, der neue Standard nicht.
     let (s, _) = app
-        .v_post(&chef, &format!("mail-servers/{neu}/delete"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/delete"), json!({}))
         .await;
     assert_eq!(s, 409);
+    let (s, j) = app
+        .v_post(&chef, &format!("senders/{alt_sender}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
     let (s, j) = app
         .v_post(&chef, &format!("mail-servers/{alt}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{j}");
     // Zweimal hintereinander schadet nicht.
     let (s, _) = app
-        .v_post(&chef, &format!("mail-servers/{neu}/default"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 200);
 }
@@ -5007,7 +5050,7 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
 
     // So wie vor dieser Prüfung gespeichert.
     let alt = "Newsletter <newsletter@example.test>";
-    sqlx::query("UPDATE mailserver SET absender_name = ?")
+    sqlx::query("UPDATE senders SET name = ?")
         .bind(alt)
         .execute(app.store.pool())
         .await
@@ -5024,7 +5067,7 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
     let h = hinweise(&u);
     assert_eq!(h.len(), 1, "{u}");
     assert!(
-        h[0].contains(m["bezeichnung"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
+        h[0].contains(m["absender_adresse"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
         "{u}"
     );
 }

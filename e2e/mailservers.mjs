@@ -1,5 +1,6 @@
-// Browser E2E: one default mail server for all newsletters, another one assigned per newsletter (card 9BF35111). The
-// operator creates the servers once, a newsletter gets another one assigned, and test mails really arrive. Started by scripts/e2e.sh (own instance; sets
+// Browser E2E: mail servers are only the way out, senders say who sends (cards 9BF35111, CE415332). The operator
+// creates the servers and senders once (one with the program's own DKIM key, one with the provider's), a newsletter
+// chooses another sender, and test mails really arrive, signed or not. Started by scripts/e2e.sh (own instance; sets
 // BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK). With MAILSERVER_IMAGES=<dir> it also writes the images
 // (390 px and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -64,9 +65,15 @@ async function mailServers(p) {
   await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 }
 
+async function senders(p) {
+  await p.goto(`${BASE}/admin/senders`);
+  await h1(p, 'Absender');
+  await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
+}
+
 const customerSwitch = (p) => p.locator('label > select.feld-auswahl').filter({ visible: true }).first();
 
-async function chooseCustomer(p, name) {
+async function chooseCustomer(p, name, page = senders) {
   const selector = customerSwitch(p);
   const selected = selector.locator('option:checked');
   if (await selected.textContent() !== name) {
@@ -79,8 +86,15 @@ async function chooseCustomer(p, name) {
     ]);
     await h1(p, 'Übersicht');
   }
-  await mailServers(p);
+  await page(p);
   assert.equal(await selected.textContent(), name);
+}
+
+/** The headers of the newest mail to `to` in Mailpit. */
+async function headersTo(to) {
+  const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)).json();
+  assert.ok(found.messages?.length, `no mail to ${to}`);
+  return (await fetch(`${API}/api/v1/message/${found.messages[0].ID}/headers`)).json();
 }
 
 // ---------------------------------------------------------------- Operator: two more customers, one staff member
@@ -94,65 +108,121 @@ await post('customers', { name: SOUTH });
 const member = (await get('users')).benutzer.find((b) => b.email === 'mia.muster@example.test');
 await post(`people/${member.id}/customers`, { action: 'add', customer: north, roles: ['Verwaltung'] });
 
-// ---------------------------------------------------------------- The first server becomes the default of all
+// ---------------------------------------------------------------- A mail server is only the way out
 await mailServers(p);
 await images(p, '01-operator-empty');
+// Both pages point at each other, and „Absender“ is in view in the sidebar on a 1280×800 screen.
+await p.locator('main').getByRole('link', { name: '„Absender“' }).waitFor();
+const viewport = p.viewportSize();
+await p.setViewportSize({ width: 1280, height: 800 });
+const nav = p.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Absender', exact: true }).filter({ visible: true }).first();
+const box = await nav.boundingBox();
+assert.ok(box && box.y + box.height <= 800, `„Absender“ below the fold: ${JSON.stringify(box)}`);
+if (viewport) await p.setViewportSize(viewport);
 const [host, port] = SMTP_ADDR.split(':');
 const dialog = p.getByRole('dialog');
-async function create(name, address) {
-  await button(p, (await p.getByRole('button', { name: 'Ersten Mailserver anlegen' }).count()) ? 'Ersten Mailserver anlegen' : 'Mailserver anlegen').click();
+async function addServer(name) {
+  await mailServers(p);
+  await p.getByRole('button', { name: /^(Ersten )?Mailserver anlegen$/ }).filter({ visible: true }).first().click();
   await dialog.getByLabel('Bezeichnung').fill(name);
-  await dialog.locator('#ms-absender-name').fill('Beispielpraxis');
-  await dialog.locator('#ms-absender-adresse').fill(address);
   await dialog.locator('#ms-host').fill(host);
   await dialog.locator('#ms-port').fill(port);
   await dialog.locator('#ms-tls').selectOption('none');
+  // Name and address of the sender live under „Absender“ now (card CE415332).
+  for (const gone of ['#ms-absender-name', '#ms-absender-adresse']) assert.equal(await dialog.locator(gone).count(), 0, `dialog still has ${gone}`);
+  assert.equal(await dialog.getByText('Standard:', { exact: false }).count(), 0, 'dialog still offers the default');
+  if (name === DEFAULT) await images(p, '02-operator-dialog');
+  await button(dialog, 'Anlegen').click();
+  await dialog.waitFor({ state: 'detached' });
+  await p.getByText(`„${name}“ ist angelegt. Legen Sie unter „Absender“ an, wer darüber verschickt.`).waitFor();
+  await card(p, name).getByText('Noch kein Absender').waitFor();
+  // Without a sender there is no address to send a test mail from.
+  assert.ok(await button(card(p, name), `Test-Mail an mich (${name})`).isDisabled(), 'test mail without a sender');
 }
-await create(DEFAULT, 'versand@example.test');
-const defaultBox = dialog.getByLabel('Standard: alle Newsletter ohne eigene Zuweisung versenden hierüber');
-assert.ok(await defaultBox.isChecked(), 'the first server is not the default');
-assert.ok(await defaultBox.isDisabled(), 'the first server could be created without being the default');
-for (const gone of ['Für mehrere Kunden', 'Freigabe für Kunden', 'Eigener Absender']) {
-  assert.equal(await dialog.getByText(gone).count(), 0, `dialog still offers ${gone}`);
+
+/** A sender over `server`; `own`: the program signs with its own key, else the provider's selector. */
+async function createSender(name, address, server, own, selector = '', shoot = true) {
+  await senders(p);
+  await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ visible: true }).first().click();
+  await dialog.locator('#sender-name').fill(name);
+  await dialog.locator('#sender-address').fill(address);
+  await dialog.getByText(`Domain: ${address.split('@')[1]}`).waitFor();
+  await dialog.locator('#sender-server').selectOption({ label: server });
+  if (!own) {
+    await dialog.getByRole('radio', { name: /Schlüssel vom Mail-Anbieter/ }).check();
+    await dialog.locator('#sender-selector').fill(selector);
+  }
+  assert.ok(await dialog.getByRole('radio', { name: own ? /unterschreibt selbst/ : /Mail-Anbieter/ }).isChecked());
+  if (shoot) await images(p, own ? '04-sender-dialog-own' : '07-sender-dialog-provider');
+  await button(dialog, 'Anlegen').click();
+  await dialog.waitFor({ state: 'detached' });
+  // Straight to its DNS entries: that is the next thing to do.
+  await h1(p, name);
+  await p.getByTestId('dns-record-dkim').waitFor();
 }
-await images(p, '02-operator-dialog');
+
+await addServer(DEFAULT);
+await images(p, '03-operator-server-without-sender');
+// A form error marks its field, says why right there and puts the cursor into it.
+await senders(p);
+await p.getByRole('button', { name: /^(Ersten )?Absender anlegen$/ }).filter({ visible: true }).first().click();
+await dialog.locator('#sender-address').fill('versand@example.test');
 await button(dialog, 'Anlegen').click();
+const nameField = dialog.locator('#sender-name');
+await dialog.locator('#sender-name-fehler').getByText('Bitte den Namen eingeben, der im Postfach erscheinen soll', { exact: false }).waitFor();
+assert.equal(await nameField.getAttribute('aria-invalid'), 'true');
+assert.match(await nameField.getAttribute('aria-describedby'), /sender-name-fehler/);
+assert.ok(await nameField.evaluate((el) => el === document.activeElement), 'the field with the error has the focus');
+await images(p, '04a-sender-form-error');
+await button(dialog, 'Abbrechen').click();
 await dialog.waitFor({ state: 'detached' });
-await p.getByText(`„${DEFAULT}“ ist angelegt.`, { exact: false }).waitFor();
-await card(p, DEFAULT).locator('span').getByText('Standard', { exact: true }).waitFor();
-await card(p, DEFAULT).getByText('alle Newsletter ohne eigene Zuweisung').waitFor();
-// One server: nothing to choose yet.
-assert.equal(await p.getByLabel('Dieser Newsletter versendet über').count(), 0, 'choice with a single server');
+await createSender('Beispielpraxis', 'versand@example.test', DEFAULT, true);
+const dkim = p.getByTestId('dns-record-dkim');
+const ownName = await dkim.locator('code').first().textContent();
+assert.match(ownName, /^nl\d+\._domainkey\.example\.test$/);
+assert.match(await dkim.locator('code').nth(1).textContent(), /^v=DKIM1; k=rsa; p=MII/);
+await p.getByTestId('dns-record-dmarc').getByText('v=DMARC1; p=none; rua=mailto:versand@example.test').waitFor();
+await images(p, '05-sender-dns-own-key');
+// The first sender is the default of all; now a test mail goes out, signed with the own key.
+await mailServers(p);
+await card(p, DEFAULT).getByText('Absender: Beispielpraxis <versand@example.test>').waitFor();
 await button(card(p, DEFAULT), `Test-Mail an mich (${DEFAULT})`).click();
 await card(p, DEFAULT).getByText('an chef@example.test unterwegs', { exact: false }).waitFor();
 assert.ok(await mail('chef@example.test', 'Test'), 'no test mail');
-await images(p, '03-operator-default-and-test-mail');
+const signature = (await headersTo('chef@example.test'))['Dkim-Signature']?.[0] ?? '';
+assert.ok(signature.includes(`s=${ownName.split('.')[0]}`) && signature.includes('d=example.test'), `not signed: ${signature}`);
+await senders(p);
+await card(p, 'Beispielpraxis').locator('span').getByText('Standard', { exact: true }).waitFor();
+// One sender: nothing to choose yet.
+assert.equal(await p.getByLabel('Dieser Newsletter versendet als').count(), 0, 'choice with a single sender');
+await images(p, '06-operator-first-sender');
 
-// ---------------------------------------------------------------- A second server, assigned to one newsletter
-await create(OTHER, 'nord@example.test');
-assert.ok(!(await defaultBox.isChecked()), 'a second server is the default without asking');
-await button(dialog, 'Anlegen').click();
-await dialog.waitFor({ state: 'detached' });
-await card(p, OTHER).getByText('noch keinen Newsletter').waitFor();
-const choice = p.getByLabel('Dieser Newsletter versendet über');
-assert.equal(await choice.locator('option:checked').textContent(), `Standard („${DEFAULT}“)`);
-await images(p, '04-operator-two-servers');
+// ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
+await addServer(OTHER);
+await createSender('Beispielverein', 'nord@example.test', OTHER, false, 's1');
+await p.getByTestId('dns-record-dkim').locator('code').getByText('s1._domainkey.example.test', { exact: true }).waitFor();
+await images(p, '08-sender-dns-provider-key');
+await senders(p);
+await card(p, 'Beispielverein').getByText('noch keinem Newsletter').waitFor();
+const choice = p.getByLabel('Dieser Newsletter versendet als');
+assert.equal(await choice.locator('option:checked').textContent(), 'Standard („Beispielpraxis“ <versand@example.test>)');
+await images(p, '09-operator-two-senders');
 
-// A newsletter without an assignment follows the default; the assignment holds only for that newsletter.
+// A newsletter without a choice follows the default; the choice holds only for that newsletter.
 await chooseCustomer(p, NORTH);
-assert.equal(await choice.locator('option:checked').textContent(), `Standard („${DEFAULT}“)`);
-await choice.selectOption({ label: OTHER });
-await p.getByText(`Dieser Newsletter versendet jetzt über „${OTHER}“.`, { exact: false }).waitFor();
-await card(p, OTHER).getByText('Versendet diesen Newsletter').waitFor();
-await card(p, OTHER).getByText(`„${NORTH}“`, { exact: true }).waitFor();
-await images(p, '05-operator-assigned');
+assert.equal(await choice.locator('option:checked').textContent(), 'Standard („Beispielpraxis“ <versand@example.test>)');
+await choice.selectOption({ label: 'Beispielverein <nord@example.test>' });
+await p.getByText('Dieser Newsletter versendet jetzt als „Beispielverein“ <nord@example.test>.', { exact: false }).waitFor();
+await card(p, 'Beispielverein').getByText('Versendet diesen Newsletter').waitFor();
+await card(p, 'Beispielverein').getByText(`Newsletter „${NORTH}“`, { exact: true }).waitFor();
+await images(p, '10-operator-assigned');
 await chooseCustomer(p, 'Standard');
-assert.equal(await choice.locator('option:checked').textContent(), `Standard („${DEFAULT}“)`);
-await card(p, OTHER).getByText('Er ist zugewiesen', { exact: false }).waitFor();
-assert.ok(await button(card(p, OTHER), `${OTHER} löschen`).isDisabled(), 'delete enabled although assigned');
-await card(p, DEFAULT).getByText('Er ist der Standard', { exact: false }).waitFor();
-assert.ok(await button(card(p, DEFAULT), `${DEFAULT} löschen`).isDisabled(), 'the default can be deleted');
-await images(p, '06-operator-in-use');
+assert.equal(await choice.locator('option:checked').textContent(), 'Standard („Beispielpraxis“ <versand@example.test>)');
+assert.ok(await button(card(p, 'Beispielverein'), 'Beispielverein löschen').isDisabled(), 'delete enabled although chosen');
+assert.ok(await button(card(p, 'Beispielpraxis'), 'Beispielpraxis löschen').isDisabled(), 'the default can be deleted');
+await mailServers(p);
+assert.ok(await button(card(p, OTHER), `${OTHER} löschen`).isDisabled(), 'a server with a sender can be deleted');
+await images(p, '11-operator-in-use');
 
 // ---------------------------------------------------------------- Newsletter staff: choose, test, no access data
 const { page: m } = await open();
@@ -160,26 +230,31 @@ await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(m, 'Übersicht');
 if (await customerSwitch(m).count()) {
-  await chooseCustomer(m, NORTH);
+  await chooseCustomer(m, NORTH, mailServers);
 } else {
   await mailServers(m);
 }
-const staffChoice = m.getByLabel('Dieser Newsletter versendet über');
-assert.equal(await staffChoice.locator('option:checked').textContent(), OTHER);
 const text = await m.locator('main').innerText();
 for (const secret of [host, 'Verschlüsselung', 'Anmeldung']) assert.ok(!text.includes(secret), `staff sees ${secret}`);
-for (const name of [/bearbeiten/i, /löschen/i, /zum Standard machen/i, /anlegen/i]) {
-  assert.equal(await m.getByRole('button', { name }).count(), 0, `staff gets ${name}`);
+for (const name of [/bearbeiten/i, /löschen/i, /anlegen/i]) {
+  assert.equal(await m.getByRole('button', { name }).count(), 0, `staff gets ${name} on mail servers`);
 }
-await images(m, '07-staff-view');
 await button(card(m, OTHER), `Test-Mail an mich (${OTHER})`).click();
 await card(m, OTHER).getByText('an mia.muster@example.test unterwegs', { exact: false }).waitFor();
 await mail('mia.muster@example.test', 'Test');
-await staffChoice.selectOption({ label: `Standard („${DEFAULT}“)` });
-await m.getByText(`Dieser Newsletter versendet jetzt über „${DEFAULT}“.`, { exact: false }).waitFor();
-await staffChoice.selectOption({ label: OTHER });
-await m.getByText(`Dieser Newsletter versendet jetzt über „${OTHER}“.`, { exact: false }).waitFor();
-await images(m, '08-staff-assigned');
+assert.equal((await headersTo('mia.muster@example.test'))['Dkim-Signature'], undefined, 'the provider way signs in the program');
+await images(m, '12-staff-mail-servers');
+await senders(m);
+const staffChoice = m.getByLabel('Dieser Newsletter versendet als');
+assert.equal(await staffChoice.locator('option:checked').textContent(), 'Beispielverein <nord@example.test>');
+for (const name of [/bearbeiten/i, /löschen/i, /zum Standard machen/i, /anlegen/i]) {
+  assert.equal(await m.getByRole('button', { name }).count(), 0, `staff gets ${name} on senders`);
+}
+await images(m, '13-staff-senders');
+await staffChoice.selectOption({ label: 'Standard („Beispielpraxis“ <versand@example.test>)' });
+await m.getByText('Dieser Newsletter versendet jetzt als „Beispielpraxis“ <versand@example.test>.', { exact: false }).waitFor();
+await staffChoice.selectOption({ label: 'Beispielverein <nord@example.test>' });
+await m.getByText('Dieser Newsletter versendet jetzt als „Beispielverein“ <nord@example.test>.', { exact: false }).waitFor();
 
 // ---------------------------------------------------------------- Changing a used server, frozen send, outage
 // A forwarder in front of the test mail server: closing it is the outage.
@@ -193,6 +268,7 @@ const forwarder = createServer((from) => {
   }
 });
 await new Promise((done) => forwarder.listen(0, '127.0.0.1', done));
+await mailServers(p);
 await button(card(p, OTHER), `${OTHER} bearbeiten`).click();
 await dialog.getByText('Dieser Mailserver ist in Benutzung.', { exact: false }).waitFor();
 await dialog.locator('#ms-host').fill('127.0.0.1');
@@ -202,12 +278,12 @@ await dialog.getByRole('alert').filter({ hasText: 'Nicht gespeichert' }).waitFor
   console.log(await p.locator('body').innerText());
   throw e;
 });
-await images(p, '09-operator-change-refused');
+await images(p, '14-operator-change-refused');
 await dialog.locator('#ms-port').fill(String(forwarder.address().port));
 await button(dialog, 'Speichern').click();
 await dialog.waitFor({ state: 'detached' });
 await p.getByText('Die Test-Mail mit den neuen Angaben ist an chef@example.test unterwegs.', { exact: false }).waitFor();
-await images(p, '10-operator-change-tested');
+await images(p, '15-operator-change-tested');
 
 const inNorth = async (path, body) =>
   body ? post(path, body, { 'x-mandant': String(north) })
@@ -223,9 +299,14 @@ await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
 await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
-await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielpraxis <nord@example.test>').waitFor();
-await images(p, '11-draft-sends-over-assigned');
-await inNorth(`campaigns/${campaign}/test`, {});
+await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielverein <nord@example.test>').waitFor();
+await images(p, '16-draft-sends-over-assigned');
+// The test mail names what is still missing at the sender's domain; sending still works (card CE415332).
+await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+const senderWarning = p.getByRole('status').filter({ hasText: 'Senden geht trotzdem.' });
+await senderWarning.waitFor();
+assert.match(await senderWarning.innerText(), /example\.test/);
+await images(p, '16a-draft-test-mail-sender-warning');
 const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
 assert.ok(fromAssigned.messages?.length >= 1, 'the test mail did not go out with the assigned sender');
@@ -237,12 +318,12 @@ for (let i = 0; !(await inNorth(`campaigns/${campaign}`)).bericht.outage; i++) {
 }
 await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText('Der Versand stockt.', { exact: false }).waitFor();
-await images(p, '12-outage-send');
+await images(p, '16b-outage-send');
 await p.goto(`${BASE}/admin/`);
 // The warnings are one line on top; the list opens with "Ansehen".
 await p.getByRole('region', { name: 'Warnungen' }).getByRole('button', { name: 'Ansehen' }).click();
 await p.getByText('stockt.', { exact: false }).first().waitFor();
-await images(p, '13-outage-overview');
+await images(p, '16c-outage-overview');
 // The operator moves the server back: the approved send waits until someone resumes it.
 await mailServers(p);
 await button(card(p, OTHER), `${OTHER} bearbeiten`).click();
@@ -251,28 +332,47 @@ await button(dialog, 'Speichern').click();
 await dialog.waitFor({ state: 'detached' });
 await p.goto(`${BASE}/admin/campaigns/${campaign}`);
 await p.getByText('Angehalten: Der Betreiber hat den Mailserver umgestellt', { exact: false }).waitFor();
-await images(p, '14-send-paused-after-change');
+await images(p, '16d-send-paused-after-change');
 await button(p, 'Fortsetzen').click();
 // The delivery itself waits for its next attempt after the outage; resuming and sending is covered by the Rust test.
 await p.getByText('Versand läuft weiter.').waitFor();
 
 // ---------------------------------------------------------------- Another default; the old one can go
 await chooseCustomer(p, 'Standard');
-await button(card(p, OTHER), `${OTHER} zum Standard machen`).click();
-await card(p, OTHER).getByText('ist jetzt der Standard. Alle Newsletter ohne eigene Zuweisung versenden darüber.', { exact: false }).waitFor();
-await card(p, OTHER).locator('span').getByText('Standard', { exact: true }).waitFor();
-// The first newsletter had no assignment: it follows the new default.
-assert.equal(await choice.locator('option:checked').textContent(), `Standard („${OTHER}“)`);
-await card(p, DEFAULT).getByText('noch keinen Newsletter').waitFor();
-await images(p, '15-operator-new-default');
+await button(card(p, 'Beispielverein'), 'Beispielverein zum Standard machen').click();
+await card(p, 'Beispielverein').getByText('ist jetzt der Standard. Alle Newsletter ohne eigene Auswahl versenden damit.', { exact: false }).waitFor();
+await card(p, 'Beispielverein').locator('span').getByText('Standard', { exact: true }).waitFor();
+// The first newsletter had no choice: it follows the new default.
+assert.equal(await choice.locator('option:checked').textContent(), 'Standard („Beispielverein“ <nord@example.test>)');
+await card(p, 'Beispielpraxis').getByText('noch keinem Newsletter').waitFor();
+await images(p, '17-operator-new-default');
+await button(card(p, 'Beispielpraxis'), 'Beispielpraxis löschen').click();
+// The program's own key goes with the sender: its DKIM entry may be removed afterwards.
+await dialog.getByText('löschen?').waitFor();
+assert.match((await dialog.textContent()).replace(/\s+/g, ' '), /Schlüssel, mit dem das Newslettersystem unterschreibt.*DKIM-Eintrag nl\d+\._domainkey\.example\.test bei der Domain können Sie danach löschen/);
+await images(p, '17b-sender-delete-own-key');
+await button(dialog, 'Löschen').click();
+await p.getByText('„Beispielpraxis“ ist gelöscht.').waitFor();
+await card(p, 'Beispielpraxis').waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted sender still listed'));
+// With the provider's key the DKIM entry is the provider's: deleting it would cost every mail of the domain its signature.
+await createSender('Sommerfest-Team', 'fest@example.test', DEFAULT, false, 'selector1', false);
+await senders(p);
+await button(card(p, 'Sommerfest-Team'), 'Sommerfest-Team löschen').click();
+await dialog.getByText('Den DKIM-Eintrag bei der Domain bitte nicht löschen: Er gehört Ihrem Mail-Anbieter', { exact: false }).waitFor();
+assert.equal(await dialog.getByText('Newslettersystem unterschreibt', { exact: false }).count(), 0);
+await images(p, '17c-sender-delete-provider-key');
+await button(dialog, 'Löschen').click();
+await p.getByText('„Sommerfest-Team“ ist gelöscht.').waitFor();
+// A single sender again: nothing to choose.
+assert.equal(await choice.count(), 0, 'choice with a single sender');
+// Its server has no sender left and can go.
+await mailServers(p);
 await button(card(p, DEFAULT), `${DEFAULT} löschen`).click();
 await button(dialog, 'Löschen').click();
 await p.getByText(`„${DEFAULT}“ ist gelöscht.`).waitFor();
 await card(p, DEFAULT).waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted server still listed'));
-// A single server again: nothing to choose.
-assert.equal(await choice.count(), 0, 'choice with a single server');
-await images(p, '16-operator-old-default-deleted');
+await images(p, '18-operator-old-default-deleted');
 
 assert.deepEqual(errors, []);
 await browser.close();
-console.log('Browser E2E mail servers green.');
+console.log('Browser E2E mail servers and senders green.');

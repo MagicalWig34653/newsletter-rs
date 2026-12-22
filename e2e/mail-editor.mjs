@@ -117,7 +117,7 @@ async function image(name, focus = editor) {
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
-      await p.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
+      await p.getByText('Vorschau wird geladen …').first().waitFor({ state: 'detached' });
       // Content fades in (0.2 s): the picture waits until it is fully there.
       await p.waitForFunction(() =>
         !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
@@ -607,6 +607,74 @@ await image('fassung-vergleich-link', null);
 assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Vierter Wortlaut/);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
+// ---------------------------------------------------------------- Comparison names images, pressing „Gespeichert“ answers
+const secondToken = medium('praxis-eingang.png', 'Eingang der Praxis');
+await p.goto(`${BASE}/admin/drafts/new`);
+await subjectField.fill('Bilder im Vergleich');
+const chooseImage = async (filename) => {
+  await kind('Bild').click();
+  await p.getByTestId('image-settings').getByRole('button', { name: 'Bild wählen' }).click();
+  await p.getByTestId('media-picker').getByRole('button', { name: filename }).click();
+};
+await kind('Überschrift').click();
+await p.getByLabel('Überschrift', { exact: true }).fill('Unsere Räume');
+await chooseImage(/praxis-garten\.png/);
+await chooseImage(/praxis-eingang\.png/);
+await canvas.locator(`img[src*="/media/${secondToken}/"]`).waitFor();
+await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
+const imagesId = p.url().match(/drafts\/(\d+)$/)[1];
+const imageVersions = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${imagesId}`));
+// The draft is saved: pressing says on the button that this state is kept, and then it goes back.
+const keptButton = editor.getByRole('button', { name: 'Fassung gesichert', exact: true });
+await savedButton.click();
+await keptButton.waitFor({ timeout: 3000 });
+assert.match(await saveState.innerText(), /Als Fassung gesichert/);
+for (let i = 0; i < 100 && imageVersions() < 1; i++) await new Promise((d) => setTimeout(d, 100));
+assert.equal(imageVersions(), 1);
+if (IMAGES) {
+  // The answer lasts a few seconds: pressed again for each picture.
+  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
+    await p.setViewportSize(size);
+    for (const scheme of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, scheme);
+      await savedButton.or(keptButton).click();
+      await keptButton.waitFor();
+      await p.waitForTimeout(400);
+      await p.screenshot({ path: `${IMAGES}/fassung-gesichert-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+    }
+  }
+  await setScreenshotColorScheme(p, 'light');
+  await p.setViewportSize(DESKTOP);
+}
+await savedButton.waitFor({ timeout: 8000 });
+// A change takes the answer back at once.
+await savedButton.click();
+await keptButton.waitFor({ timeout: 3000 });
+await canvas.locator(`img[src*="/media/${describedToken}/"]`).click();
+await p.getByTestId('image-settings').getByLabel('In die Mail einbetten').check();
+assert.equal(await keptButton.count(), 0, 'changed content is not called kept');
+await savedButton.waitFor();
+await savedButton.click();
+await keptButton.waitFor({ timeout: 3000 });
+for (let i = 0; i < 100 && imageVersions() < 2; i++) await new Promise((d) => setTimeout(d, 100));
+assert.equal(imageVersions(), 2);
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).last().click();
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+const imageDiff = versions.getByTestId('version-diff');
+await imageDiff.locator('del').filter({ hasText: 'in die Mail eingebettet' }).first().waitFor({ timeout: 10_000 });
+const compared = await imageDiff.innerText();
+assert.doesNotMatch(compared, /cid:|\/media\/|@newsletter|https?:\/\//, 'no internal addresses in the comparison');
+assert.match(compared, /\[Bild: praxis-garten\.png, „Garten hinter der Praxis“, in die Mail eingebettet\]/, 'embedding is named');
+assert.match(await imageDiff.locator('ins').filter({ hasText: 'praxis-garten' }).innerText(), /\[Bild: praxis-garten\.png, „Garten hinter der Praxis“\]/);
+assert.match(await imageDiff.locator('span').filter({ hasText: 'praxis-eingang' }).innerText(), /^\[Bild: praxis-eingang\.png, „Eingang der Praxis“\]$/);
+await image('fassung-vergleich-bilder', imageDiff);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+await p.goto(`${BASE}/admin/drafts/${htmlId}`);
+await mode('HTML').click();
+await p.locator('#mail-html').waitFor();
 // Phone: scrolled down, the toolbar stays right under the bar at the top, never behind it.
 await p.setViewportSize(PHONE);
 await editor.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 250));

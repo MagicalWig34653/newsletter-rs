@@ -11,6 +11,10 @@ use axum::response::{IntoResponse, Redirect, Response};
 /// Former path of the photos from before the media library; stored mails and drafts still contain it.
 pub(crate) const PHOTOS: &str = "/fotos/";
 
+/// The cookie of a session from before only reaches the former path: a page under `/admin` that finds nobody signed
+/// in asks here, and a live session is handed on.
+const MOVE_SESSION: &str = "/verwaltung/move-session";
+
 /// Reader pages, their API and files, and the former names of the website API: former path, English path.
 const READER: [(&str, &str); 15] = [
     ("/anmelden", "/subscribe"),
@@ -161,6 +165,15 @@ fn redirects(old: &str, new: &str) -> bool {
 /// Middleware in front of everything else, also before the mapping of customer addresses.
 pub(crate) async fn gate(State(a): St, mut req: Request, next: Next) -> Response {
     let old = req.uri().path().to_string();
+    if old == MOVE_SESSION && req.method() == Method::GET {
+        let mut response = axum::http::StatusCode::NO_CONTENT.into_response();
+        for cookie in crate::verwaltung::move_former_cookie(&a, req.headers()).await {
+            response
+                .headers_mut()
+                .append(axum::http::header::SET_COOKIE, cookie);
+        }
+        return response;
+    }
     let Some(new) = english(&old) else {
         return next.run(req).await;
     };

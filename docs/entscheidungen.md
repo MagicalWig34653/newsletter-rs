@@ -722,6 +722,7 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   abgewiesen („Das ist schon Ihre Adresse.“).
 - **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
   Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+
 ## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
 
 - **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
@@ -1589,6 +1590,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
   das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
   **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1627,6 +1629,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
 ## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
 
 **Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
@@ -2074,6 +2077,7 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Entwurf und Versand** (`.page-columns`, ab 1280 px) haben keinen Breitendeckel mehr; Listen und Formulare
   behalten ihn, damit Zeilen lesbar bleiben.
 - **Grund:** Lino 20.12.: „Seitenleiste soll einklappbar sein“, „Breite wird zu wenig genutzt“.
+
 ## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
 
 Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
@@ -2338,20 +2342,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
-## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
-
-- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
-  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
-  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
-- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
-  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
-- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
-  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
-- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
-  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
-- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
-  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
-
 ## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
 
 - **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
@@ -2382,6 +2372,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
   Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
+
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -3133,9 +3124,151 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
   ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
   ersten Aufruf auf den Cookie-Pfad `/admin` um.
+  Weil der Browser das alte Cookie an `/admin` nicht mitschickt, fragt die Seite ohne Anmeldung einmal
+  `/verwaltung/move-session` und bekommt die Sitzung so auch beim direkten Öffnen von `/admin` oder `/`.
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-21 – KI-Hilfe im Mail-Editor (Karte C9C4F5F2)
+- **Nur Vorschläge:** Die KI-Hilfe (Mail neu schreiben, Text umschreiben/kürzen/verbessern, HTML reparieren) speichert
+  nie etwas. Die Antwort kommt mit Vorher/Nachher, erst „Übernehmen“ ändert die Mail (ein Schritt „Rückgängig“). Test-Mail
+  und Freigabe bleiben wie sonst. Grund: Linos Vorgabe; eine Mail an viele darf nie ungeprüft von einer KI kommen.
+- **Eine Funktion, zwei Zugänge:** `ai_assist::suggest` ist die einzige Stelle, die Claude fragt. Die Oberfläche (Dialog
+  „KI-Hilfe“, `POST /admin/api/ai-assist`) und das MCP-Werkzeug `ai_assist` rufen sie auf; beide brauchen „Versand
+  bearbeiten“. Der Schlüssel wird nicht über den Assistenten gesetzt (ein Geheimnis gehört nicht in einen Chat), nur in der
+  Oberfläche unter „Server“.
+- **Schlüssel, Modell, Limit sind Einstellungen der Installation** (Seite „Server“, nur Betreiber, Passkey-Bestätigung wie
+  bei den anderen Servereinstellungen): Schlüssel verschlüsselt in `einstellungen` (AES-256-GCM wie die Mailserver-
+  Zugänge), nie angezeigt, nie im Protokoll (nur „Claude-Schlüssel geändert“), nie im Repo. Modell zur Wahl:
+  `claude-sonnet-5-5` (Standard) oder `claude-opus-5-5`. Ohne Schlüssel ist der Knopf sichtbar gesperrt mit dem Hinweis
+  „In den Einstellungen einrichten“ (Klick erklärt es und verweist für den Betreiber auf „Server“).
+- **Limit je Person und Tag** (Standard 30, höchstens 1000), Tag nach Berliner Zeit, Tabelle `ai_usage` (nur Zähler,
+  kein Inhalt). Ein fehlgeschlagener oder unbrauchbarer Aufruf zählt nicht (wird zurückgegeben).
+- **Keine Empfängerdaten an Claude:** Die Anfrage kennt nur Beschreibung, Auswahl und Entwurfsinhalt; es gibt kein Feld
+  für Empfänger, Entwurfsnummer oder Kunden. Ein Test prüft den gesendeten Text.
+- **Vorschläge müssen brauchbar sein:** Bausteine werden wie beim Speichern geprüft (ohne Bild-Bausteine, nur https);
+  HTML mit Skripten, Formularen, `javascript:` oder Ereignis-Attributen wird abgelehnt (422), nicht bereinigt. Fehler,
+  Zeitüberschreitung, Ablehnung und Limit sagen in einfachen Worten, was los ist; kein Text der API erreicht die Person.
+- **Rohes HTTP statt SDK:** Das offizielle Rust-SDK `anthropic` ist eine Beta mit eigenem HTTP/TLS-Stack; das Programm hat
+  `reqwest` (rustls) schon, und die Multi-Arch-Images werden nur von der CI gebaut. Eine Anfrage `POST /v1/messages`
+  (`anthropic-version: 2026-10-21`, `output_config.effort`, `fallbacks: "default"` mit Beta `server-side-fallback-2026-07-01`,
+  ohne `temperature`/`budget_tokens`/Prefill) ist klein genug. Antworten stehen in `<result>…</result>`.
+- **Testhaken:** `NEWSLETTER_CLAUDE_API_URL` und `NEWSLETTER_CLAUDE_TIMEOUT_MS` gelten nur im E2E-Bau; Tests und CI
+  sprechen mit einer Fälschung, nie mit der echten API.
+- **Migration** 0075 (`ai_usage`); beim Zusammenführen am 22.12. umnummeriert, weil 0067 bis 0074 vergeben sind.
+- **Assistent-Zugang (OAuth):** `ai_assist` braucht den Scope „Im Chat arbeiten“ (`assistent.versenden`), nicht nur
+  „ansehen“: Es ruft eine kostenpflichtige fremde API und verbraucht das Tageslimit, und ein Vorschlag ist nur zum Speichern
+  nützlich. Grund: ein Token, das nur lesen darf, soll nichts verbrauchen.
+- **Seite „Server“ bleibt ein Bildschirm:** Zwei Spalten, links Chat und KI (Assistent, Fotos aus dem Chat, KI-Hilfe),
+  rechts das Netz (Mailserver im eigenen Netz, Proxys) und darunter „Speichern“. Die KI-Hilfe ist eine kleine Karte
+  (Zustand, Modell, Limit) mit „Einrichten …“/„Ändern …“; Schlüssel, Modell, Limit und Entfernen liegen im Dialog mit
+  eigenem „Speichern“. Grund: Übersichtsseiten dürfen bei 1280×800 nicht scrollen (Layout-Test), auch nicht mit der
+  breiteren Schrift der CI; „Speichern“ im Seitenkopf brach dort in eine eigene Zeile um.
+
+## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
+
+- **Absender ist ein eigenes Objekt** (Tabelle `senders`): Name, Adresse, Antworten an, Mailserver, DKIM-Weg.
+  Newsletter wählen einen Absender statt eines Mailservers; der Mailserver ist nur noch der Zugang (Host, Port,
+  Anmeldung, Grenzen). Grund: Lino (HITL 12:47, 14:25); eine Domain mit ihren DNS-Einträgen gehört zum Absender,
+  nicht zum Postausgang.
+- **Migration ohne doppelte Felder:** je Mailserver ein Absender aus seinen bisherigen Absender-Spalten; der
+  bisherige Standard wird Standard-Absender, die Zuweisung je Newsletter wird zur Wahl seines Absenders. Die alten
+  Spalten bleiben für den Rückweg stehen (nur erweitern), gelesen wird nur noch `senders`. Die Sicht
+  `customer_mailservers` liefert die Absenderfelder aus `senders`; der Versandweg bleibt dadurch unverändert.
+  Doppelte Server aus Migration 0057 bleiben, aufräumen ist Linos Sache.
+- **Mailserver mit Absenderfeldern anlegen** (Setup-Skripte, MCP `mail_server_save`, Seeds) legt seinen ersten
+  Absender gleich mit an. Die Oberfläche fragt diese Felder nicht mehr ab; sie stehen unter „Absender“.
+- **DKIM, zwei Wege (entschieden):** „Newslettersystem signiert selbst“: RSA 2048 je Absender, privater Schlüssel
+  verschlüsselt gespeichert, Selector `nl<id>`, signiert relaxed/relaxed über From, To, Subject, Date, Message-ID,
+  Reply-To, List-Unsubscribe, List-Unsubscribe-Post. „Schlüssel vom Mail-Anbieter“: nur Prüfung, optional mit
+  Selector. Wechsel eigen → Anbieter löscht den Schlüssel, zurück erzeugt einen neuen. Signiert wird mit einem
+  eigenen Signierer auf `ring` (RFC 6376), nicht mit `lettre`s DKIM: dessen Abhängigkeiten (`rsa` 0.9,
+  `curve25519-dalek` 4) haben offene Sicherheitsmeldungen; Schlüssel erzeugt `rsa` 0.10. Ein Unit-Test prüft die
+  Unterschrift unabhängig mit dem veröffentlichten Schlüssel.
+- **DNS-Prüfung zieht vom Mailserver zum Absender** (ersetzt den DNS-Teil von 535C313E): „Verbindung testen“ prüft
+  nur noch die Verbindung. SPF-Vorschlag: bekannter Anbieter per `include:`, ein als IP-Adresse eingetragener
+  Server per `ip4:`/`ip6:` (`a:<IP>` wäre ungültig), sonst `a:<host>`; ein vorhandener
+  Eintrag wird ergänzt, nie verdoppelt. Ohne Betreiberrecht kein Wert aus dem Host (Zugangsdaten). DMARC-Vorschlag
+  `p=none` mit `rua` an „Antworten an“, sonst die Adresse. Der Stand je Absender (eingerichtet, fehlt noch, nicht
+  geprüft) wird gespeichert, damit Listen ohne DNS-Abfrage auskommen. Ein Eintrag im Zustand „offen“ (vorhanden,
+  aber von hier nicht zu bestätigen) zählt nicht als „fehlt“, sondern als „nicht bestätigt“; Kasten und Warnung
+  sagen dazu „kann trotzdem stimmen“ wie die Zeile selbst.
+- **Versandbericht nennt den Mailserver, nicht den Absender (entschieden nach der Abnahme f-5d82ede1):** Der Bericht
+  hält fest, über welchen Weg ein Versand hinausging; die Absenderadresse steht in jeder verschickten Mail und im
+  Entwurf. Den Absender zusätzlich im Bericht zu speichern hieße, ihn beim Versand festzuschreiben, damit ein später
+  geänderter Absender den alten Bericht nicht verfälscht. Das ist eine eigene kleine Karte, wenn Lino es möchte.
+- **Warnung beim Senden:** Test-Mail und Freigabe (Oberfläche und MCP) nennen, was bei der Domain fehlt; senden
+  geht trotzdem. Grund: Lino setzt die DNS-Einträge selbst, und ein fehlender Eintrag soll keinen Versand sperren.
+- **MCP:** `mail_server_assign` und `mail_server_default` entfallen; neu `senders`, `sender_dns`, `sender_assign`
+  (Recht „Mailserver einrichten“) sowie `sender_save`, `sender_default`, `sender_delete` (nur Betreiber).
+
+## 2026-12-22 – Absender nach `main` gemergt (Karte CE415332)
+
+- **Migration heißt `0073_senders.sql`** (vorher 0067, kurz 0072). Grund: `main` belegt 0067 bis 0072; der Branch war nie
+  veröffentlicht, keine Installation hat die alte Nummer.
+- **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
+  Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
+  `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.
+
+## 2026-12-22 – The image smoke is an update run from the previous release (card CE415332)
+
+- **Decision:** `scripts/smoke.sh` sets up the installation with the published v0.24.0 image (mail server stored as
+  its administration does it), then starts the built image on the same database and requires the default sender
+  and the confirmation mail. Nothing is entered again after the update.
+- **Why:** After the senders migration (0073) the old smoke inserted a mail server without a sender and failed. The
+  program was right: every existing mail server becomes a sender. The smoke now proves exactly that, per architecture,
+  instead of copying the new schema by hand.
+
+## 2026-12-22 – Anmelde-Mails, Restteile: Stufe F der Anmeldeseite (Karte DD603CB1)
+
+- **Keine Vormerk-Mail:** Von den drei Mails im Konzept gibt es Bestätigung und Willkommen. „Vormerken“ ist entfallen
+  (Lino 20.12., Review 0FA3476B), Tags lösen keine eigene Bestätigung aus (Karte 2C527233). Es wird keine nachgebaut.
+- **Einleitung:** bis 1.000 Zeichen mit Zeilenumbrüchen (Migration 0074, nur breitere Spalten). Überschrift und Thema
+  bleiben einzeilig bis 200 Zeichen. **Grund:** angenommenes Konzept (Review 6193FF62), Stufe F.
+- **Satz neben dem Häkchen:** unter „Einstellungen“ und für den Assistenten nur zum Lesen, mit Stand. Die Seite selbst
+  schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
+  beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
+- **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
+
+## 22.12.2026 – Vergleich nennt Bildnamen, „Speichern“ antwortet (Karte 8F14B715, Befunde N5 und N6)
+
+- **Entscheidung:** Der Vergleich nennt Bilder mit Dateinamen und Beschreibung, nie mit `cid:`- oder `/media/`-Adresse;
+  „in die Mail eingebettet“ steht dabei, damit auch nur diese Änderung sichtbar bleibt. **Ändert** die Entscheidung der
+  zweiten Nachbesserung („nennt Bildadressen“). Ziele fremder Links stehen weiter als Adresse da.
+- **Entscheidung:** Nach „Speichern“ bzw. „Gespeichert“ zeigt der Knopf vier Sekunden lang „Fassung gesichert“ (auch am
+  Handy sichtbar, ohne Mauszeiger). Die nächste Änderung nimmt die Antwort sofort zurück.
+- Der Satz im Dialog „Empfänger abmelden?“ (Karte 3E487ABA) war schon korrigiert (e8d90998, PR #282).
+
+## 2026-12-22 – System-Mails: Rand wie die Seiten, Artikel beim Absendernamen (Karte 8179E54A)
+
+- **Rand:** Text, Knopf und Fuß der vier System-Mails sind wie auf den Leserseiten eingerückt (48 px, am Handy 24 px);
+  das Logo bleibt bei der halben Logobreite, die Seiten bleiben unverändert. **Grund:** Lino 22.12.: „Ab Bild 5 sieht
+  das mit dem rand links stimmiger aus“.
+- **Artikel:** „von/bei <Absender>“ in Mails und Seiten an Leser bekommt den Artikel aus dem ersten Wort des Namens
+  („…praxis“, „…klinik“ → „der“; „…verein“, „…zentrum“, „…institut“ → „vom/beim“). Nur sichere Wörter stehen in der
+  Liste, alle anderen Namen bleiben ohne Artikel. **Grund:** kein neues Feld, das jemand ausfüllen muss, und keine
+  Kundendaten im Programm. Gilt auch für „von {{customer}}“ in eigenen Texten.
+- **Nicht geändert:** der Satz neben dem Häkchen auf der Anmeldeseite (Nachweis der Einwilligung).
+- **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
+  Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
+
+## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
+
+Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
+
+- **Decision:** During a page change the old page is not drawn at all; only the new one fades in and slides 28 px in
+  200 ms. Directions, reduced motion and browser support stay as they were (`verwaltung.css`, "Page transitions").
+- **Decision:** A page that ends up wide carries the class `page-wide`, also on its loading placeholder (draft, mail to
+  readers), so its width is set in the same moment as the page change and not again when the content arrives.
+- **Grund:** Lino 22.12.: „Da überlagert sich das teils“, „Und wenn die Seite dann breiter wird buggt das auch rum“. The
+  cross-fade showed both pages half transparent, the old picture was scaled to the new width, and "Mails an Leser"
+  widened only after loading.
+- **Checked, unchanged:** The loading placeholder appears 200 ms after the page change starts, so it fades in as the
+  slide ends and lies over no other content (`Laden.svelte`). When the content arrives, the width stays; the inner
+  arrangement still changes, because the placeholder of the draft and of "Mails an Leser" is a generic form.
+- **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
+  page), so the mid-change pictures from WebKit only show that the old page is gone.
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 
@@ -3153,3 +3286,8 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   nahm sonst den ersten Newsletter der Person und fand den Versand nicht.
 - **Entscheidung:** Der Hinweis „Was tun?“ nennt „Empfänger hinzufügen“ (Mail und Assistent). **Grund:** Er behauptete,
   Adressen ließen sich nicht eintragen; die Verwaltung kann das.
+
+## 2026-12-22 – Entwurf der Verwaltungsmails freigegeben, gemergt (Karte 4CCE1B92, f-25cb9645)
+
+- **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
+  dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.

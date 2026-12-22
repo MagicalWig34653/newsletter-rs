@@ -44,7 +44,8 @@ async function images(name) {
     await p.setViewportSize(viewport);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await dialog().count()) > 0;
-    if (open) assert.ok(await dialog().evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    // evaluateAll checks the dialogs there right now and never waits: one may still be closing after its button.
+    assert.ok(await dialog().evaluateAll((ds) => ds.every((d) => d.scrollWidth <= d.clientWidth + 1)), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);

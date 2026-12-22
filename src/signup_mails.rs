@@ -1,6 +1,6 @@
 //! Signup mails (card DD603CB1, concept `docs/konzept/signup-mails.md`): the confirmation and welcome mail of each
-//! newsletter. Tags have no own texts (Lino 20.12., question 8); their confirmation mail is the fixed standard
-//! text built by `tag_confirm`. One function builds preview, test mail and the real mail, so what
+//! newsletter. Tags have no mail of their own (Lino 20.12., question 8; card 2C527233); `tag_confirm` only serves
+//! entries that were still waiting when that changed. One function builds preview, test mail and the real mail, so what
 //! the administration shows is what readers get. Texts are templates with placeholders; the confirmation link, the
 //! unsubscribe or "Austragen" link, imprint and privacy policy are fixed parts the program adds or demands.
 //!
@@ -412,7 +412,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 )),
                 Block::Note {
                     text: "Nichts angekommen? Schauen Sie im Spam-Ordner nach. Der Link gilt {{valid_days}}. \
-                           Wer schon angemeldet ist, bekommt keine weitere E-Mail."
+                           Wer schon angemeldet ist, muss nichts weiter tun."
                         .into(),
                 },
             ],
@@ -509,8 +509,8 @@ pub fn pending_several() -> Template {
             ),
             Block::Note {
                 text: "Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Die Links sind \
-                       {{valid_days}} gültig. Für Newsletter, für die Sie schon angemeldet sind, schicken wir Ihnen \
-                       keine weitere E-Mail."
+                       {{valid_days}} gültig. Für Newsletter, für die Sie schon angemeldet sind, müssen Sie \
+                       nichts weiter tun."
                     .into(),
             },
         ],
@@ -606,12 +606,65 @@ fn sender_name(sender: &str, contact: &Contact) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Gender {
+    Feminine,
+    MasculineOrNeuter,
+}
+
+/// The gender of a sender name, read from its first word ("Praxisklinik am …"). Only nouns that are certain are
+/// listed; every other name (a brand, a person, one that brings its own article) stays without an article.
+fn gender(name: &str) -> Option<Gender> {
+    const FEMININE: [&str; 12] = [
+        "praxis",
+        "klinik",
+        "apotheke",
+        "schule",
+        "kanzlei",
+        "gemeinschaft",
+        "gesellschaft",
+        "genossenschaft",
+        "stiftung",
+        "agentur",
+        "werkstatt",
+        "akademie",
+    ];
+    const MASCULINE_OR_NEUTER: [&str; 3] = ["verein", "zentrum", "institut"];
+    let first = name.split_whitespace().next()?.to_lowercase();
+    let ends = |nouns: &[&str]| nouns.iter().any(|n| first.ends_with(n));
+    if ends(&FEMININE) {
+        Some(Gender::Feminine)
+    } else if ends(&MASCULINE_OR_NEUTER) {
+        Some(Gender::MasculineOrNeuter)
+    } else {
+        None
+    }
+}
+
+/// "von der Beispielpraxis", "vom Beispielverein", "von Muster GmbH".
+pub(crate) fn after_von(name: &str) -> String {
+    match gender(name) {
+        Some(Gender::Feminine) => format!("von der {name}"),
+        Some(Gender::MasculineOrNeuter) => format!("vom {name}"),
+        None => format!("von {name}"),
+    }
+}
+
+/// "bei der Beispielpraxis", "beim Beispielverein", "bei Muster GmbH".
+pub(crate) fn after_bei(name: &str) -> String {
+    match gender(name) {
+        Some(Gender::Feminine) => format!("bei der {name}"),
+        Some(Gender::MasculineOrNeuter) => format!("beim {name}"),
+        None => format!("bei {name}"),
+    }
+}
+
 /// "den Newsletter von X", or "unseren Newsletter" without a telling sender name.
 fn newsletter_of(sender: &str) -> String {
     if generic_sender(sender) {
         "unseren Newsletter".into()
     } else {
-        format!("den Newsletter von {sender}")
+        format!("den Newsletter {}", after_von(sender))
     }
 }
 
@@ -743,6 +796,16 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
     } else {
         s.to_string()
     };
+    // "von {{customer}}" in a text also takes the article.
+    let s = s
+        .replace(
+            &format!("von {}", CUSTOMER.code),
+            &e(&after_von(&v.customer)),
+        )
+        .replace(
+            &format!("bei {}", CUSTOMER.code),
+            &e(&after_bei(&v.customer)),
+        );
     s.replace(CUSTOMER.code, &e(&v.customer))
         .replace(NEWSLETTER.code, &e(&v.newsletter))
         .replace(TAG.code, &e(&v.tag))
@@ -791,7 +854,8 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
 }
 
 /// The frame every system mail shares, light and dark: logo flush at the top edge and half its width from the
-/// left, the blocks, then the footer. One font family, no rule lines.
+/// left, the blocks, then the footer. Text and footer are inset like on the reader pages (48 px, on a phone
+/// 24 px). One font family, no rule lines.
 pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let dark = crate::theme::palette(accent).dark;
     let logo = footer.logo.as_ref().map_or(String::new(), |l| {
@@ -816,15 +880,16 @@ pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String 
          .nl-small{{color:#b6bec8!important}}.nl-text a{{color:{link}!important}}\
          .nl-text .nl-small a,.nl-footer a{{color:inherit!important}}\
          .nl-text td[bgcolor]{{background:{link}!important}}.nl-text td[bgcolor] a{{color:{on}!important}}\
-         .nl-logo{{background:#ffffff}}}}</style>\n</head>\n\
+         .nl-logo{{background:#ffffff}}}}\
+         @media (max-width:480px){{.nl-text,.nl-footer{{padding-left:24px!important;padding-right:24px!important}}}}</style>\n</head>\n\
          <body class=\"nl-page\" style=\"margin:0;padding:0;background:#f4f4f5\">\n\
          <table class=\"nl-page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table class=\"nl-card\" role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">{logo}\
-         <tr><td class=\"nl-text\" style=\"padding:32px 32px 8px;font-family:{FONT};font-size:16px;line-height:1.6;\
+         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{FONT};font-size:16px;line-height:1.6;\
          color:{INK};text-align:left\">\n{body}</td></tr>\
-         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 32px 20px;font-family:{FONT};font-size:13px;\
+         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{FONT};font-size:13px;\
          line-height:1.6;color:#5f6670;text-align:left\">{foot}</td></tr></table>\n\
          </td></tr></table>\n</body>\n</html>\n",
         link = dark[0],
@@ -1379,7 +1444,7 @@ fn confirm_footer(customer: &Mandant, sender: &str, tag: Option<&str>) -> Footer
     let at = if generic_sender(&sender) {
         String::new()
     } else {
-        format!(" bei {sender}")
+        format!(" {}", after_bei(&sender))
     };
     Footer {
         reason: match tag {
@@ -1446,7 +1511,7 @@ fn welcome_footer(
     let from = if generic_sender(&sender) {
         String::new()
     } else {
-        format!(" von {sender}")
+        format!(" {}", after_von(&sender))
     };
     Footer {
         reason: match list {
@@ -1527,7 +1592,7 @@ fn unsubscribe_link_footer(customer: &Mandant, sender: &str) -> Footer {
     let at = if generic_sender(&sender) {
         String::new()
     } else {
-        format!(" bei {sender}")
+        format!(" {}", after_bei(&sender))
     };
     Footer {
         reason: format!(
@@ -1772,7 +1837,7 @@ mod tests {
         );
         assert_eq!(m.subject, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung");
         assert!(
-            m.body.contains("Newsletter von Beispielpraxis."),
+            m.body.contains("Newsletter von der Beispielpraxis."),
             "{}",
             m.body
         );
@@ -1885,13 +1950,56 @@ mod tests {
     }
 
     #[test]
+    fn sender_names_get_their_article_after_von_and_bei() {
+        for (name, von, bei) in [
+            (
+                "Beispielpraxis",
+                "von der Beispielpraxis",
+                "bei der Beispielpraxis",
+            ),
+            (
+                "Praxisklinik am Beispielweg",
+                "von der Praxisklinik am Beispielweg",
+                "bei der Praxisklinik am Beispielweg",
+            ),
+            (
+                "Verein am Beispielweg",
+                "vom Verein am Beispielweg",
+                "beim Verein am Beispielweg",
+            ),
+            (
+                "Beispielzentrum",
+                "vom Beispielzentrum",
+                "beim Beispielzentrum",
+            ),
+            // Unknown words and names that bring their article stay as they are.
+            ("Muster GmbH", "von Muster GmbH", "bei Muster GmbH"),
+            ("Die Praxis", "von Die Praxis", "bei Die Praxis"),
+        ] {
+            assert_eq!(after_von(name), von);
+            assert_eq!(after_bei(name), bei);
+        }
+    }
+
+    #[test]
+    fn waiting_pages_never_promise_that_members_get_no_mail() {
+        for t in [
+            default_template(Kind::PagePending, false, false),
+            pending_several(),
+        ] {
+            assert!(!t.text.contains("keine weitere E-Mail"), "{}", t.text);
+            assert!(t.text.contains("nichts weiter tun"), "{}", t.text);
+        }
+    }
+
+    #[test]
     fn a_generic_sender_never_reads_newsletter_von_newsletter() {
         let customer = Mandant {
             contact_name: Some("Beispielpraxis".into()),
             ..Mandant::default()
         };
         for (customer, expected) in [
-            (customer, "Newsletter von Beispielpraxis"),
+            (customer, "Newsletter von der Beispielpraxis"),
             (Mandant::default(), "unseren Newsletter abonniert"),
         ] {
             let footer = welcome_footer(&customer, "Newsletter", None, "u".into(), vec![]);

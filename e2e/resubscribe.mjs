@@ -80,6 +80,19 @@ await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
 await h1(p, 'Empfänger');
 await tick(p, anna).waitFor();
 await images('list-before');
+
+// The unsubscribe dialog names the way back that this page offers.
+await p.goto(`${BASE}/admin/recipients`);
+await p.getByRole('link', { name: new RegExp(`^${david.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
+await h1(p, david);
+await button('Empfänger abmelden').click();
+await dialog().getByText('Über „Wieder anmelden“ geht das später', { exact: false }).waitFor({ timeout: 10_000 });
+assert.equal(await dialog().getByText('nur selbst', { exact: false }).count(), 0, 'no contradiction with the button');
+await images('dialog-unsubscribe');
+await button('Abbrechen', dialog()).click();
+await p.goto(`${BASE}/admin/recipients?statuses=unsubscribed`);
+await h1(p, 'Empfänger');
+await tick(p, anna).waitFor();
 for (const email of [anna, bernd, carla]) await tick(p, email).click();
 await bar().getByText('3 ausgewählt', { exact: true }).waitFor();
 await images('list-three-ticked');

@@ -479,7 +479,7 @@
     {/if}
 
     {#if ansicht === 'anmelden'}
-      <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
+      <p class={`${absatz} whitespace-pre-line`} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
       <form method="post" action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>

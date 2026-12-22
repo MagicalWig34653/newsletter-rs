@@ -454,8 +454,12 @@ const SUPERADMIN: &[(&str, &str)] = &[
     // Mail servers belong to the installation (card 9BF35111).
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
-    ("POST", "/admin/api/mail-servers/{id}/default"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    // Senders and their keys belong to the installation as well (card CE415332).
+    ("POST", "/admin/api/senders"),
+    ("POST", "/admin/api/senders/{id}"),
+    ("POST", "/admin/api/senders/{id}/delete"),
+    ("POST", "/admin/api/senders/{id}/default"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -508,6 +512,12 @@ async fn jede_route_genau_ein_recht() {
             &newsletter::schluessel::test_schluessel(),
             e.t(),
         )
+        .await
+        .unwrap();
+    // The server's first sender, made together with it from the sender fields.
+    let sender2: u64 = sqlx::query_scalar("SELECT id FROM senders WHERE mail_server_id = ?")
+        .bind(ms2)
+        .fetch_one(e.st.pool())
         .await
         .unwrap();
     let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
@@ -602,6 +612,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
@@ -678,7 +690,10 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/admin/api/mail-servers/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
+        ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -1005,6 +1020,12 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
+    (
+        "/admin/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
     (
         "/admin/api/roles/{id}/delete",
         "role_api_creates_shows_changes_and_deletes",
@@ -2288,8 +2309,11 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
-        ("POST", "/admin/api/mail-servers/1/default".into()),
-        ("POST", "/admin/api/mail-servers/assignment".into()),
+        ("POST", "/admin/api/senders".into()),
+        ("POST", "/admin/api/senders/1".into()),
+        ("POST", "/admin/api/senders/1/delete".into()),
+        ("POST", "/admin/api/senders/1/default".into()),
+        ("POST", "/admin/api/senders/assignment".into()),
         ("POST", "/admin/api/settings".into()),
         ("POST", "/admin/api/installation".into()),
         ("POST", "/admin/api/customers".into()),
