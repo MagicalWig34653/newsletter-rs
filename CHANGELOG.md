@@ -12,6 +12,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
 - **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
 
+### Absender und Domains
+- **Neue Seite „Absender“** (Verwaltung): Name, Adresse, Antwort-Adresse, Mailserver und DKIM-Weg („Newslettersystem
+  signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender die DNS-Einträge (SPF, DKIM, DMARC, MX) zum
+  Kopieren mit Live-Prüfung je Eintrag; solange sie nicht passt, warnen Test-Mail und Freigabe. Auch im Assistenten
+  (`senders`, `sender_dns`, `sender_save`, `sender_assign`, `sender_default`, `sender_delete`).
+- **Mailserver sind nur noch der Zugang.** Newsletter wählen einen Absender; `mail_server_assign` und
+  `mail_server_default` sind durch `sender_assign` und `sender_default` ersetzt.
+- **Beim Update** wird aus jedem Mailserver ein Absender mit seinem Namen und seiner Adresse; Standard und Zuweisung je
+  Newsletter bleiben. Niemand versendet danach anders.
+
 ### Englische Adressen
 - **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
   `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,
