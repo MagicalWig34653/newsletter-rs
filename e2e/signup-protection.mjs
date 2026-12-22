@@ -335,7 +335,7 @@ for (const width of [390, 320]) {
 assistant('status_line_save', { embed: 'signup_page', value: 'visible' });
 {
   const [, page] = await newPage();
-  await page.goto(`${BASE}/anmelden`);
+  await page.goto(`${BASE}/subscribe`);
   const line = page.getByTestId('status-line').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' });
   await line.waitFor({ timeout: 30000 });
   assert.ok((await line.boundingBox()).y >= (await page.locator('button[type=submit]').boundingBox()).y, 'the status line is under the button');
