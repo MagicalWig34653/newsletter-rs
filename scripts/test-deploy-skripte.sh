@@ -48,7 +48,18 @@ zeile="$(sed -n "${n}p" "$STUB_DIR/wt.skript")"
 printf '%s' "${zeile#*|}" >&2
 exit "${zeile%%|*}"
 EOF
-chmod +x "$WORK/bin/docker" "$WORK/bin/whiptail"
+# GitHub stand-in: no test talks to the real API.
+REAL_CURL="$(command -v curl)"; export REAL_CURL
+cat > "$WORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "${*: -1}" in
+  https://api.github.com/*/releases/latest) [ -z "${STUB_CURL_FEHLER:-}" ] || exit 22
+    printf '"tag_name": "v%s"\n' "${STUB_RELEASE:-1.2.0}" ;;
+  https://api.github.com/*) [ -z "${STUB_CURL_FEHLER:-}" ] || exit 22; echo '"status": "ahead"' ;;
+  *) exec "$REAL_CURL" "$@" ;;
+esac
+EOF
+chmod +x "$WORK/bin/docker" "$WORK/bin/whiptail" "$WORK/bin/curl"
 export PATH="$WORK/bin:$PATH"
 
 fehler=0; anzahl=0
@@ -2066,6 +2077,44 @@ for way in swarm compose; do
   mv "$SRC.gone" "$SRC"
   pruefe "  loop guard: no second fetch after a restart" env NEWSLETTER_SKRIPTE_GEWECHSELT=1 "$B" "$S/deploy/$way/update.sh" --tag sha-aaaaaaa --yes
   pruefe "  folder unchanged by it" gleich "$(head_of "$S")" "$old"
+done
+
+# Acceptance finding 1: a folder git refuses to read (other owner) must never end the fetch silently.
+for way in swarm compose; do
+  R="$DS/foreign-$way"; server "$R"; deploy_commit "echo '# owner' >> README.md"; old="$(head_of "$R")"
+  export GIT_TEST_ASSUME_DIFFERENT_OWNER=1
+  pruefe "$way: folder of another user stops the update" nicht update "$R" "$way"
+  pruefe "  says that git cannot read it, and what to do" bash -c 'grep -q "Git kann" "$1" && grep -q "safe.directory" "$1" && grep -q -- "--no-fetch" "$1"' _ "$DS/update.out"
+  pruefe "  the update itself is not reached" nicht said "läuft bereits"
+  pruefe "  --no-fetch still runs" update "$R" "$way" --no-fetch
+  unset GIT_TEST_ASSUME_DIFFERENT_OWNER
+  pruefe "  nothing was changed meanwhile" gleich "$(head_of "$R")" "$old"
+  rm -rf "$R/.git"
+  pruefe "$way: folder without git: update runs" update "$R" "$way"
+  pruefe "  and says that nothing was fetched" said "kein Git-Ordner"
+done
+
+# Acceptance finding 2: stable --dry-run shows the target release, the changed files and conflicts.
+dry_stable() { # RELEASE DIR swarm|compose
+  STUB_RELEASE="$1" "$B" "$2/deploy/$3/update.sh" --dry-run --yes > "$DS/update.out" 2>&1 </dev/null
+}
+for way in swarm compose; do
+  Q="$DS/stable-$way"; server "$Q"; sed -i.bak 's/CHANNEL=rolling/CHANNEL=stable/' "$Q/.env"; rm "$Q/.env.bak"
+  release="7.7.1"; [ "$way" = swarm ] || release="7.7.2"
+  deploy_commit "echo '# release $way' >> docs/BETRIEB.md"; upstream tag "deploy-$release" deploy
+  before="$(snapshot "$Q")"
+  pruefe "$way: stable --dry-run with a newer release" dry_stable "$release" "$Q" "$way"
+  pruefe "  names the target version" said "$release"
+  pruefe "  lists the changed file" said "docs/BETRIEB.md"
+  pruefe "  changes nothing" gleich "$(snapshot "$Q")" "$before"
+  echo "# mine" >> "$Q/docs/BETRIEB.md"; before="$(snapshot "$Q")"
+  pruefe "$way: stable --dry-run reports the conflict" nicht dry_stable "$release" "$Q" "$way"
+  pruefe "  says so and names the file" bash -c 'grep -q widersprechen "$1" && grep -q "docs/BETRIEB.md" "$1"' _ "$DS/update.out"
+  pruefe "  changes nothing" gleich "$(snapshot "$Q")" "$before"
+  export STUB_CURL_FEHLER=1
+  pruefe "$way: stable --dry-run without the release list still runs" dry_stable "$release" "$Q" "$way"
+  pruefe "  says the release could not be read" said "nicht abrufbar"
+  unset STUB_CURL_FEHLER
 done
 
 echo "== local changes"

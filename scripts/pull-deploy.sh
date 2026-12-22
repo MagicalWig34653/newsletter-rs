@@ -36,7 +36,18 @@ export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0 # never ask, never rewrite the
 repo() { git -C "$ROOT" -c core.quotePath=false -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 "$@"; }
 has_ref() { repo rev-parse -q --verify "$1" >/dev/null 2>&1; }
 
-command -v git >/dev/null 2>&1 && repo rev-parse --git-dir >/dev/null 2>&1 || exit 0
+# Never end silently: update.sh would carry on with old files while looking as if it had fetched.
+if [ ! -e "$ROOT/.git" ]; then
+  say "Hinweis: $ROOT ist kein Git-Ordner: keine neuen Betriebsdateien geholt."
+  exit 0
+fi
+if ! why="$(repo rev-parse --git-dir 2>&1)"; then
+  die "Git kann $ROOT nicht lesen, keine neuen Betriebsdateien geholt, nichts geändert.
+      ${why//$'\n'/$'\n'      }
+    Meist gehört der Ordner einem anderen Benutzer: als dieser Benutzer ausführen, oder freigeben mit
+    git config --global --add safe.directory $ROOT
+    Mit den vorhandenen Dateien weiter: update.sh --no-fetch"
+fi
 
 # ---------------------------------------------------------------- is this an operations checkout?
 # Only the branch deploy or a release state deploy-*, and nothing that looks like source code.
@@ -190,7 +201,7 @@ if [ "$SHRINK_ONLY" = 0 ]; then
   export GIT_ALTERNATE_OBJECT_DIRECTORIES="$TMP/look/objects"
   if [ "$NEW" != "$OLD" ] && ! repo diff --quiet "$OLD" "$NEW" --; then
     CHANGED=1
-    say "Neu bei den Betriebsdateien:"
+    say "Neu bei den Betriebsdateien${TAG:+ ($TAG)}:"
     repo diff --name-status --no-renames "$OLD" "$NEW" -- |
       awk -F'\t' '{ w = $1 == "A" ? "neu     " : $1 == "D" ? "entfällt" : "geändert"; print "      " w "  " $2 }'
     [ -z "$(repo ls-files -u)" ] || die "Im Ordner $ROOT läuft ein unfertiges Zusammenführen (git status). Nichts geändert."

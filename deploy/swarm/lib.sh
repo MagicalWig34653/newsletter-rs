@@ -285,8 +285,11 @@ sync_operating_files() { # TAG
 ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
   if [ -z "$TAG" ] && [ "$(kanal)" = stable ]; then
     step "Tag bestimmen: neuestes GitHub-Release (Kanal stable)"
-    if [ "${DRY:-0}" = 1 ]; then trocken "neuestes Release bei GitHub abfragen"; TAG="<neuestes Release>"; return 0; fi
-    stable_ziel
+    if [ "${DRY:-0}" != 1 ]; then stable_ziel
+    # A dry run reads the release too, but carries on without it.
+    elif ! { TAG="$({ stable_ziel >&4; printf '%s' "$TAG"; })"; } 4>&1; then TAG="<neuestes Release>"
+    else trocken "neuestes Release bei GitHub: $TAG"
+    fi
   elif [ -z "$TAG" ]; then
     step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
     if [ "$DRY" = 1 ]; then

@@ -2941,6 +2941,8 @@ erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML st
   bleibt der Ordner samt `.git` unverändert. **Grund:** „vor jeder Änderung anhalten“.
 - **Lokale Änderungen** ohne Widerspruch bleiben (ersetzt „update.sh verweigert bei lokalen Änderungen“). Sie werden
   bei jedem Lauf genannt; der Weg zurück nach `main` per Pull Request bleibt. **Grund:** Vorgabe Lino 21.12.
+- **Nie still überspringen:** Kann Git den Ordner nicht lesen, bricht `update.sh` ab; `--dry-run` liest im Kanal
+  `stable` das neueste Release und vergleicht dessen Stand. **Grund:** Sonst glaubt man, es sei geholt (Abnahme 22.12.).
 - **`--rollback` und `--redeploy` holen nichts; `--no-fetch` für den Notfall.** **Grund:** Rückweg und neue
   Einstellungen dürfen nicht an GitHub hängen.
 - **`stable` mit `--tag` wechselt die Skripte nicht** (wie bisher). **Grund:** Ein gezielter Stand ist ein Handgriff;

@@ -88,9 +88,8 @@ if [[ $ROLLBACK == 0 && $REDEPLOY == 0 && $NO_FETCH == 0 && -z "${NEWSLETTER_SKR
     ref=""
     if [[ $AUS_KANAL == kanal ]]; then ziel_tag; [[ "$TAG" == "$CUR" ]] || ref="$TAG"; fi
     step "Betriebsdateien holen"
-    if [[ -n $ref && $DRY == 1 ]]; then trocken "Betriebsdateien des neuesten Release holen"
+    if [[ $ref == "<"* ]]; then trocken "Betriebsdateien des neuesten Release holen"; TAG="" # release unknown (dry run)
     else sync_operating_files "$ref" || rc=$?; fi
-    [[ $DRY == 0 || $AUS_KANAL != kanal ]] || TAG=""
   fi
   if [[ $rc == 10 ]]; then
     sperre_geben

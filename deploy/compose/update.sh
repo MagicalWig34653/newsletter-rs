@@ -61,9 +61,8 @@ if [ "$ROLLBACK" = 0 ] && [ "$REDEPLOY" = 0 ] && [ "$NO_FETCH" = 0 ] && [ -z "${
     ref=""
     if [ "$AUS_KANAL" = kanal ]; then ziel_tag; [ "$TAG" = "$CUR" ] || ref="$TAG"; fi
     step "Betriebsdateien holen"
-    if [ -n "$ref" ] && [ "$DRY" = 1 ]; then trocken "Betriebsdateien des neuesten Release holen"
+    if [[ "$ref" == "<"* ]]; then trocken "Betriebsdateien des neuesten Release holen"; TAG="" # release unknown (dry run)
     else sync_operating_files "$ref" || rc=$?; fi
-    [ "$DRY" = 0 ] || [ "$AUS_KANAL" != kanal ] || TAG=""
   fi
   [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
   [ "$rc" = 0 ] || exit "$rc"

@@ -526,6 +526,10 @@ sich daran ändert, und startet sich mit dem neuen Skript einmal neu. Kanal `rol
 `--dry-run` ändert nichts. Ist GitHub nicht erreichbar, bricht es mit Meldung ab; `--no-fetch` arbeitet dann mit den
 vorhandenen Dateien. `--rollback` und `--redeploy` holen nie etwas.
 
+Darf Git den Ordner nicht lesen (meist: er gehört einem anderen Benutzer), bricht `update.sh` ab und ändert nichts:
+als Besitzer des Ordners ausführen oder `git config --global --add safe.directory /srv/newsletter`. Ein Ordner ohne
+`.git` holt nichts und sagt das.
+
 **Lokale Änderungen** an Betriebsdateien:
 
 | Fall | Ergebnis |
