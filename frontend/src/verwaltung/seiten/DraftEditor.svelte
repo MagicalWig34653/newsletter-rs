@@ -28,7 +28,7 @@
   import type { Block } from '../mail-editor/blocks';
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
-  const neu = $derived(id === 'neu');
+  const neu = $derived(id === 'new');
   $effect(() => {
     if (neu) app.detail = 'Neuer Entwurf';
   });
