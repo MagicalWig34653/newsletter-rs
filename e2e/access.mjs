@@ -96,7 +96,8 @@ await menu.getByText('Beispielpraxis').first().waitFor();
 await member.waitForTimeout(300); // the drawer slides in
 assert.equal(await menu.getByText('Beispielverein').count(), 0);
 // A group in which the person may see nothing has no heading either (card 9F055689).
-assert.deepEqual(await menuOf(member), [['', ['Übersicht']], ['Adressen', ['Empfänger', 'Tags', 'Formulare', 'Import']]]);
+assert.deepEqual(await menuOf(member),
+  [['', ['Übersicht']], ['Adressen', ['Empfänger', 'Tags', 'Formulare']], ['Verwaltung', ['Newsletter']]]);
 if (IMAGES) {
   for (const mode of ['light', 'dark']) {
     await setScreenshotColorScheme(member, mode);

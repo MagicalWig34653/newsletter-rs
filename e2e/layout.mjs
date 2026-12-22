@@ -104,7 +104,7 @@ const MENU = [
     }
     await setScreenshotColorScheme(p, 'light');
   };
-  await p.setViewportSize({ width: 1280, height: 960 });
+  await p.setViewportSize({ width: 1280, height: 1100 });
   await p.goto(`${BASE}/admin/drafts`);
   await nav.getByRole('link', { name: 'Empfänger' }).waitFor();
   await shoot('desktop');
@@ -113,14 +113,14 @@ const MENU = [
   await shoot('strip');
   const strip = { menu: await menuOf(p), headings: await shownHeadings() };
   await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
-  await p.setViewportSize({ width: 390, height: 1000 });
+  await p.setViewportSize({ width: 390, height: 1140 });
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
   await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0);
   await shoot('phone');
   assert.deepEqual(await menuOf(p), MENU, 'menu groups in the phone drawer');
   assert.deepEqual(await shownHeadings(), headings, 'headings in the phone drawer');
   await p.keyboard.press('Escape');
-  await p.setViewportSize({ width: 1280, height: 960 });
+  await p.setViewportSize({ width: 1280, height: 1100 });
   assert.deepEqual(await menuOf(p), MENU, 'menu groups on the laptop');
   assert.deepEqual(await shownHeadings(), headings, 'headings on the laptop');
   assert.deepEqual(strip.menu, MENU, 'menu groups in the icon strip');
