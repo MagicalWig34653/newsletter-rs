@@ -3063,3 +3063,9 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
   folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
 - **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
   die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
+
+## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
+
+Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“
+zu „Text ändern“ (ohne Bearbeitung der Texte: „HTML“), so wie eine eingefügte Mail sonst auch öffnet.
+Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust aus.
