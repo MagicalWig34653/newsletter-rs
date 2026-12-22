@@ -142,6 +142,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.
 - Am Handy ist eine Mail im Entwurf nicht mehr rechts abgeschnitten: Die Ansicht startet dort in „Handy“-Breite.
 - „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer
   HTML-Stück); der Satz dazu im Dialog stimmt jetzt.
