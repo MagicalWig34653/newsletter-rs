@@ -3261,6 +3261,14 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Apple-HIG-Trefferfläche, ohne die auf 1280 × 800 passenden Seiten höher zu machen und ohne Konflikte mit den
   laufenden Umbauten.
 
+## 22.12.2026 – Editor: Feinschliff Speichern-Knopf und Liste der Fassungen (Karte 7A0B5C05)
+
+- **Vergleich und Bestätigung** hat die Nachbesserung zur Karte 8F14B715 (PR #289) schon gebaut (Bildnamen statt Adressen,
+  „Fassung gesichert“). Sie bleibt; keine zweite Lösung (Vorschaubilder verworfen).
+- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“ statt „Gespeichert“. **Grund:** Der Knopf nennt, was er tut.
+- **Liste:** Der oberste Eintrag heißt „Jetziger Stand“, wenn er gleich ist (kein „Wiederherstellen“); sonst „Danach
+  geändert: …“. Dafür lädt der Dialog die Fassungen (höchstens 30) nacheinander. **Grund:** N7; kein Datenmodell.
+
 ## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
 
 Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
@@ -3277,3 +3285,25 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   arrangement still changes, because the placeholder of the draft and of "Mails an Leser" is a generic form.
 - **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
   page), so the mid-change pictures from WebKit only show that the old page is gone.
+
+## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
+
+- **Entscheidung:** Ein gemeinsames Layout (`src/admin_mail.rs`) auf dem Rahmen der System-Mails: Akzentstrich und
+  Absendername, Überschrift, Text, ein Knopf, Gültigkeit, Link zum Kopieren; nichts wird nachgeladen. Vorerst nur
+  Einladung und Versandbericht, die übrigen Mails folgen nach Linos Ansicht.
+  **Grund:** Karte: zuerst Entwurf; der Rahmen ist schon hell, dunkel und Outlook-tauglich aufgebaut.
+- **Entscheidung:** Der Versandbericht bekommt den Knopf „Bericht ansehen“ (`/verwaltung/campaigns/<id>`), der Link
+  steht auch in der Textfassung. **Grund:** Die Mail soll einen klaren Knopf haben; Text und HTML sagen dasselbe.
+
+## 2026-12-22 – Links aus Mails nennen den Newsletter (Karte 4CCE1B92, Abnahme)
+
+- **Entscheidung:** Der Berichtslink ist `/admin/campaigns/<id>?newsletter=<id>`. Die Oberfläche merkt sich den
+  Newsletter für diesen Reiter und entfernt den Zusatz aus der Adresse. **Grund:** Ein aus der Mail geöffneter Reiter
+  nahm sonst den ersten Newsletter der Person und fand den Versand nicht.
+- **Entscheidung:** Der Hinweis „Was tun?“ nennt „Empfänger hinzufügen“ (Mail und Assistent). **Grund:** Er behauptete,
+  Adressen ließen sich nicht eintragen; die Verwaltung kann das.
+
+## 2026-12-22 – Entwurf der Verwaltungsmails freigegeben, gemergt (Karte 4CCE1B92, f-25cb9645)
+
+- **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
+  dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.

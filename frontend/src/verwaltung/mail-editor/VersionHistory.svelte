@@ -55,6 +55,9 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let request = 0;
+  // What each listed version holds, loaded one after the other for the notes in the list.
+  let loading = 0;
+  let contents = $state.raw<Record<number, VersionContent>>({});
 
   const item = $derived(versions?.find((v) => v.id === picked) ?? null);
 
@@ -83,6 +86,22 @@
         view = 'preview';
       });
   });
+  $effect(() => {
+    const list = open ? versions : null;
+    untrack(() => {
+      contents = {};
+      loading++;
+      if (list) void loadContents(list);
+    });
+  });
+  async function loadContents(list: VersionItem[]) {
+    const mine = ++loading;
+    for (const v of list) {
+      const c = await content(v.id);
+      if (mine !== loading) return;
+      if (typeof c !== 'string') contents = { ...contents, [v.id]: c };
+    }
+  }
   // With room for both, the newest version is open right away; on a phone the list comes first.
   $effect(() => {
     if (open && versions?.length && window.matchMedia('(min-width: 768px)').matches) untrack(() => picked === null && void pick(versions[0].id));
@@ -164,10 +183,49 @@
     }
     return out;
   }
+  const identical = (c: VersionContent) => compare(c, current).every((l) => l.kind === 'same') && (c.html ?? '') === (current.html ?? '');
+  const textLines = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  /** Words, pictures and link targets of a mail, to say which of them a step changed. */
+  function read(c: VersionContent) {
+    const doc = new DOMParser().parseFromString((c.html ?? '').replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, ''), 'text/html');
+    return {
+      words: (doc.body.textContent ?? '').split(/\s+/).filter(Boolean),
+      pictures: [...doc.querySelectorAll('img')].map((i) => [i.getAttribute('src'), i.getAttribute('alt')]),
+      links: [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')),
+    };
+  }
+  /** What the step from `older` to `newer` changed, in a few words, so that entries can be told apart. */
+  function changes(older: VersionContent, newer: VersionContent): string {
+    const [a, b] = [read(older), read(newer)];
+    const differs = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y);
+    const what = [
+      older.subject !== newer.subject && 'Betreff',
+      (older.html?.trim() || newer.html?.trim() ? differs(a.words, b.words) : differs(textLines(older.text), textLines(newer.text))) && 'Text',
+      differs(a.pictures, b.pictures) && 'Bild',
+      differs(a.links, b.links) && 'Link',
+    ].filter(Boolean);
+    if (what.length) return what.join(', ');
+    if ((older.html ?? '') !== (newer.html ?? '')) return 'Farben oder Aufbau';
+    return differs(textLines(older.text), textLines(newer.text)) ? 'Textfassung' : '';
+  }
+  /** Per entry: it is what is there now, or what was changed after it. */
+  const notes = $derived(
+    Object.fromEntries(
+      (versions ?? []).map((v, n) => {
+        const mine = contents[v.id];
+        const newer = n === 0 ? current : contents[versions![n - 1].id];
+        if (!mine || !newer) return [v.id, ''];
+        if (n === 0 && identical(mine)) return [v.id, 'Jetziger Stand'];
+        const what = changes(mine, newer);
+        return [v.id, what ? `Danach geändert: ${what}` : ''];
+      }),
+    ),
+  );
   const diff = $derived(shown ? compare(shown, current) : []);
   const changed = $derived(diff.some((l) => l.kind !== 'same'));
   // Same words, but the HTML itself differs: only colours, spacing or layout changed.
   const onlyLayout = $derived(!changed && !!shown && (shown.html ?? '') !== (current.html ?? ''));
+  const isNow = $derived(!!shown && !changed && !onlyLayout);
   const tab = 'inline-flex h-9 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
 </script>
 
@@ -188,9 +246,10 @@
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
           {#each versions as v, n (v.id)}
             <li>
-              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}" onclick={() => void pick(v.id)}>
+              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}{notes[v.id] ? `, ${notes[v.id]}` : ''}" onclick={() => void pick(v.id)}>
                 <span class="text-xs text-muted-foreground"><span class="font-semibold text-foreground">Fassung {versions.length - n}</span> · {v.when}</span>
                 <span class="w-full truncate text-sm font-medium">{v.subject}</span>
+                {#if notes[v.id]}<span class="text-xs {notes[v.id] === 'Jetziger Stand' ? 'w-fit rounded bg-primary px-1.5 py-0.5 font-semibold text-primary-foreground' : 'font-medium'}">{notes[v.id]}</span>{/if}
                 {#if v.excerpt}<span class="line-clamp-2 text-xs text-muted-foreground">{v.excerpt}</span>{/if}
               </button>
             </li>
@@ -206,7 +265,8 @@
                 <button type="button" class={tab} aria-pressed={view === 'preview'} onclick={() => (view = 'preview')}>Vorschau</button>
                 <button type="button" class={tab} aria-pressed={view === 'compare'} onclick={() => (view = 'compare')}>Vergleich</button>
               </div>
-              {#if canRestore && !asking}<Button type="button" disabled={!shown} onclick={() => (asking = true)}>Wiederherstellen …</Button>{/if}
+              {#if isNow}<span class="text-sm text-muted-foreground">Das ist der jetzige Stand.</span>
+              {:else if canRestore && !asking}<Button type="button" disabled={!shown} onclick={() => (asking = true)}>Wiederherstellen …</Button>{/if}
             </div>
             {#if asking}
               <div class="flex flex-wrap items-center gap-2 rounded-md bg-muted p-3">

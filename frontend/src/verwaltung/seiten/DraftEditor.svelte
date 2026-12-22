@@ -140,7 +140,8 @@
     const open = resume ? dirty() : autosave.state !== 'saved' && autosave.state !== 'saving' && autosave.state !== 'conflict';
     const answered = kept && !open && autosave.state === 'saved';
     return {
-      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : answered ? 'Fassung gesichert' : 'Gespeichert',
+      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : answered ? 'Fassung gesichert' : resume ? 'Gespeichert' : 'Fassung festhalten',
+      keeps: !resume && !open && autosave.state === 'saved' && !answered,
       status: resume && refused ? 'Nicht gespeichert' : answered ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : saveText,
       // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
       disabled: busy || autosave.state === 'saving' || (resume && !open),
