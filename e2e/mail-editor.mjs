@@ -117,7 +117,7 @@ async function image(name, focus = editor) {
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
-      await p.getByText('Vorschau wird geladen …').waitFor({ state: 'detached' });
+      await p.waitForFunction(() => !document.body.textContent.includes('Vorschau wird geladen …')); // the comparison shows two
       // Content fades in (0.2 s): the picture waits until it is fully there.
       await p.waitForFunction(() =>
         !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
