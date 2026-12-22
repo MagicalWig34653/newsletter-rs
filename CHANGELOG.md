@@ -5,11 +5,27 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### KI-Hilfe: neue Modelle
+- Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
+  hatte, nutzt ohne Zutun den Nachfolger 5.6.
+
 ### „Text ändern“ auch in Mails aus Bausteinen
 - **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
   Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
   bleiben.
 - Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
+- Behoben: Ein Doppelklick auf Knopf oder Link traf eine andere Stelle der Mail; das Feld für die Adresse liegt jetzt
+  unter dem Link über der Mail.
+- Eine abgelehnte Eingabe gilt als nicht gespeichert: Test-Mail, Freigabe und Übernehmen warten, und vor einem Wechsel,
+  der die Eingaben verwerfen würde, fragt die Seite nach.
+- Platzhalter stehen auch in „Text ändern“ mit Namen da, und die Mail passt in die Breite.
+
+### Aus Kunden werden Newsletter, Restteile
+- Gruppen von Adressen heißen überall „Adressgruppe“; „Gruppe“ meint nur noch die Newsletter-Gruppe.
+- **Ein Tag hat keinen Schalter „Bestätigungs-Mail“ mehr.** Das legen die Newsletter-Anmeldung und jedes Formular fest.
+  Formulare ohne eigene Einstellung übernehmen beim Update die ihres Tags. Ältere Kopien der PHP-Bibliothek, die noch
+  `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
+- **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
 
 ### Außerdem behoben
 - **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
