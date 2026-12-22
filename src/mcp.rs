@@ -239,6 +239,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_delete"
         | "newsletter_settings_save"
         | "signup_protection_save"
+        | "status_line_save"
         | "role_save"
         | "role_delete"
         | "draft_copy"
@@ -300,7 +301,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_create_from_template" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
+        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
+            Some("kunde.verwalten")
+        }
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
@@ -765,6 +768,7 @@ impl Server {
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
+            "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
             "role_save" => s.role_save(args, user).await,
             "role_delete" => s.role_delete(args, user).await,

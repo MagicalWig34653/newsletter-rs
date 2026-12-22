@@ -2099,6 +2099,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("einstellungen.lesen"),
     ),
     (
+        "status_line_save",
+        "assistent.versenden",
+        Some("kunde.verwalten"),
+    ),
+    (
         "signup_protection_save",
         "assistent.versenden",
         Some("kunde.verwalten"),

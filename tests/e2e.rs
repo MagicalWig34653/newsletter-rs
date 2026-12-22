@@ -1631,6 +1631,41 @@ impl App {
     }
 }
 
+/// Card 4E74AE45: the assistant sets the status line of the signup protection; the running program tells the widget of a
+/// form, and the served script carries the code that asks.
+#[tokio::test]
+async fn status_line_set_by_the_assistant_reaches_the_widget() {
+    let app = start().await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("optin_way_save", json!({"name": "Footer"}));
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("signup_protection", json!({}));
+    assert!(!err && text.contains("Statuszeile: versteckt"), "{text}");
+    assert_eq!(d["status_line"]["value"], "hidden", "{d}");
+
+    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways")
+        .fetch_one(&sqlx::MySqlPool::connect(&app.db).await.unwrap())
+        .await
+        .unwrap();
+    let path = format!("/protection/v1/status-line?form={public_id}");
+    let told = async || app.get(&path).await.json::<Value>().await.unwrap()["visible"] == true;
+    assert!(!told().await);
+    let (err, text, _) = mcp.werkzeug(
+        "status_line_save",
+        json!({"embed": "Footer", "value": "visible"}),
+    );
+    assert!(
+        !err && text.contains("Formular „Footer“ sichtbar"),
+        "{text}"
+    );
+    assert!(told().await);
+    let (err, text, _) = mcp.werkzeug("status_line_save", json!({"value": "default"}));
+    assert!(err && text.contains("sichtbar"), "{text}");
+
+    let script = app.get("/protection/api.js").await.text().await.unwrap();
+    assert!(script.contains("v1/status-line"), "the served widget asks");
+}
+
 #[tokio::test]
 async fn assistant_names_a_single_recipient_in_the_singular() {
     let app = start().await;
