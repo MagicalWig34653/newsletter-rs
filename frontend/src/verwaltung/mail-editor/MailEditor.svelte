@@ -13,14 +13,16 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Copy, History, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Trash2, Undo2 } from '@lucide/svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { ArrowDown, ArrowUp, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
   import Meldung from '../Meldung.svelte';
+  import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
+  import { markedMailPart } from './mail-part';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -268,42 +270,6 @@
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
   }
 
-  /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
-   *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
-  /** Placeholders in the text become named marks on the canvas; the blocks and links keep the codes. */
-  function markPlaceholders(root: HTMLElement, list: { code: string; label: string }[]) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const found: Text[] = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.includes('{{')) found.push(n as Text);
-    for (const node of found) {
-      const pieces = (node.textContent ?? '').split(/(\{\{[a-z_]+\}\})/).map((piece) => {
-        const label = list.find((m) => m.code === piece)?.label;
-        if (!label) return piece;
-        const mark = document.createElement('span');
-        mark.className = 'placeholder-mark';
-        mark.textContent = label;
-        return mark;
-      });
-      node.replaceWith(...pieces);
-    }
-  }
-
-  function mailPart(node: HTMLElement, part: string) {
-    const put = (h: string) => {
-      const doc = new DOMParser().parseFromString(h, 'text/html');
-      const styled = [...doc.body.querySelectorAll<HTMLElement>('[style]')].map((el) => {
-        const css = el.getAttribute('style') ?? '';
-        el.removeAttribute('style');
-        return [el, css] as const;
-      });
-      node.replaceChildren(...doc.body.childNodes);
-      for (const [el, css] of styled) el.style.cssText = css;
-      if (marks.length) markPlaceholders(node, marks);
-    };
-    put(part);
-    return { update: put };
-  }
-
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
   let blockError = $state<{ index: number | null; text: string } | null>(null);
@@ -338,6 +304,49 @@
     if (r.daten.html !== null && blocks) {
       html = r.daten.html;
       if (!textManual && r.daten.text !== null) text = r.daten.text;
+    }
+  }
+
+
+  // KI-Hilfe: only for mails (pages for readers have no free HTML), only for people who may edit drafts. Without a
+  // key on the server the button stays visible but locked and says where to set it up.
+  let ai = $state<AiStatus | null>(null);
+  let aiOpen = $state(false);
+  let aiSource = $state<Source | null>(null);
+  onMount(async () => {
+    if (!editable || !allowHtml || target !== 'mail') return;
+    const r = await anfrage<AiStatus>('GET', 'ai-assist/status');
+    if (r.status === 200) ai = r.daten;
+  });
+  /** Takes what the person has chosen as the piece to rework: a text block, or the marked part of the HTML. */
+  function openAi() {
+    aiSource = null;
+    if (mode === 'design' && blocks && selected !== null) {
+      const b = blocks[selected];
+      if (b && (b.type === 'heading' || b.type === 'text' || b.type === 'note') && b.text.trim()) {
+        aiSource = { kind: 'block', index: selected, type: b.type, text: b.text };
+      }
+    } else if (mode === 'html' && !blocks) {
+      const area = document.getElementById('mail-html') as HTMLTextAreaElement | null;
+      if (area && area.selectionEnd > area.selectionStart) {
+        aiSource = { kind: 'html', start: area.selectionStart, end: area.selectionEnd, text: area.value.slice(area.selectionStart, area.selectionEnd) };
+      }
+    }
+    aiOpen = true;
+  }
+  /** The proposal was accepted: one undo step brings the old state back. */
+  function applyAi({ action, proposal, source }: Applied) {
+    if (proposal.kind === 'blocks' && proposal.blocks) {
+      const next = proposal.blocks;
+      setBlocks(next, next.map(() => key()));
+      selected = null;
+      mode = 'design';
+    } else if (proposal.kind === 'text' && source?.kind === 'block' && typeof proposal.text === 'string' && blocks) {
+      const b = blocks[source.index];
+      if (b && 'text' in b) change(source.index, { ...b, text: proposal.text } as Block);
+    } else if (proposal.kind === 'html' && typeof proposal.html === 'string') {
+      remember('');
+      html = action === 'rewrite' && source?.kind === 'html' ? html.slice(0, source.start) + proposal.html + html.slice(source.end) : proposal.html;
     }
   }
 
@@ -399,6 +408,13 @@
         <button type="button" class={iconButton} aria-label="Rückgängig" title="Rückgängig (⌘Z)" disabled={!undoStack.length} onclick={undo}><Undo2 size={16} aria-hidden="true" /></button>
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
+    {/if}
+    {#if ai && editable && mode !== 'preview'}
+      <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
+        {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
+        KI-Hilfe
+      </button>
+      {#if !ai.available}<span id="ai-locked-hint" class="text-xs text-muted-foreground" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
     {/if}
     {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="flex gap-1" role="group" aria-label="Breite">
@@ -482,7 +498,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:mailPart={parts[i]}></div>
+                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -540,6 +556,10 @@
     <div class="min-w-0">{@render preview(full)}</div>
   {/if}
 </div>
+
+{#if ai}
+  <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
+{/if}
 
 {#snippet convertHint()}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
