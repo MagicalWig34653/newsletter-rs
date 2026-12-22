@@ -70,9 +70,9 @@ SETUP_DB_PASSWORD=fixture-db "$setup" --yes --no-deploy --public-url "$app" --db
 wait_for ready
 old_schema=$(schema_version)
 expected_secret=$(app_secret)
-[[ $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$app/") == "303 $app/anmelden" ]]
-[[ $(curl -sS -o /dev/null -w '%{http_code}' "$app/anmelden") == 200 ]]
-echo "Start address: / returns 303, /anmelden returns 200"
+[[ $(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$app/") == "303 $app/subscribe" ]]
+[[ $(curl -sS -o /dev/null -w '%{http_code}' "$app/subscribe") == 200 ]]
+echo "Start address: / returns 303, /subscribe returns 200"
 
 "$settings" --set NEWSLETTER_RELEASE_CHANNEL=rolling
 "$update" --tag "$rolling" --yes --skip-backup

@@ -162,7 +162,7 @@
               <Feld id="schutz-hosts" titel="Adressen Ihrer Website" hinweis="Eine Adresse je Zeile, zum Beispiel www.ihre-praxis.de. Nur von dort nimmt der Schutz Formulare an. Nach dem Speichern den Code der Formulare neu kopieren und auf der Website ersetzen.">
                 <Textarea id="schutz-hosts" rows={2} autocomplete="off" placeholder="www.ihre-praxis.de" bind:value={hosts} aria-describedby="schutz-hosts-hinweis" />
               </Feld>
-              <p class="m-0 text-xs text-muted-foreground"><a class="underline underline-offset-4 hover:text-foreground" href={href('/formulare')}>Zu den Formularen</a></p>
+              <p class="m-0 text-xs text-muted-foreground"><a class="underline underline-offset-4 hover:text-foreground" href={href('/forms')}>Zu den Formularen</a></p>
             {/if}
           </fieldset>
         {/if}

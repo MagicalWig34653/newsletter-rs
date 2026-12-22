@@ -133,7 +133,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 
 // Without imprint and privacy policy the editor says what the footer lacks.
-await p.goto(`${BASE}/verwaltung/mails-an-leser`);
+await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
 await legalHint.waitFor();
@@ -191,7 +191,7 @@ assert.equal(await p.getByRole('status').filter({ hasText: 'Im Fuß der Mail feh
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await p.getByText(/Noch keine\. Sobald Sie eine Änderung übernehmen/).waitFor();
 await p.keyboard.press('Escape');
-await p.goto(`${BASE}/verwaltung/`);
+await p.goto(`${BASE}/admin/`);
 await h1(p, 'Übersicht');
 
 // ---------------------------------------------------------------- navigation, loading, error, empty
@@ -351,7 +351,7 @@ await shoot(p, 'page-published');
 await changePage('Anmeldung bestätigt', `Willkommen an Bord ${run}`, 'Schön, dass Sie dabei sind. Die nächste Ausgabe kommt bald.', 'page-confirmed-editor');
 
 const email = `signup-reader-${run}@example.test`;
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.fill('#email', email);
 await reader.click('#einwilligung');
 await reader.click('button[type=submit]');
@@ -361,7 +361,7 @@ await shoot(reader, 'reader-pending');
 const readerMail = await mail(email, subject);
 assert.match(readerMail, /ein Klick fehlt noch für den Newsletter von/);
 await shootMail(email, subject, 'reader-mail');
-await reader.goto(link(readerMail, '/bestaetigen'));
+await reader.goto(link(readerMail, '/confirm'));
 await h1(reader, 'Anmeldung bestätigen');
 await reader.click('button[type=submit]');
 await h1(reader, `Willkommen an Bord ${run}`);
@@ -405,13 +405,13 @@ assert.match(await mail('chef@example.test', `[Test] ${knownSubject}`), /Sie sin
 await nav(p, 'Mails an Leser');
 
 await changePage('Abgemeldet', `Schade ${run}`, 'Sie bekommen keine Mails mehr von uns.');
-await reader.goto(`${BASE}/abmelden`);
+await reader.goto(`${BASE}/unsubscribe`);
 await reader.fill('#email', email);
 await reader.getByRole('button', { name: 'Abmelde-Link senden' }).click();
 await reader.getByText(/Abmelde-Link geschickt/).waitFor();
 const systemMail = await mail(email, systemSubject);
 await shootMail(email, systemSubject, 'system-mail');
-await reader.goto(link(systemMail, '/abmelden'));
+await reader.goto(link(systemMail, '/unsubscribe'));
 await h1(reader, 'Vom Newsletter abmelden');
 await reader.click('button[type=submit]');
 await h1(reader, `Schade ${run}`);
@@ -420,10 +420,10 @@ await shoot(reader, 'reader-unsubscribed');
 
 // ---------------------------------------------------------------- page "Link abgelaufen"
 await changePage('Link abgelaufen', `Link verbraucht ${run}`, 'Dieser Link gilt nicht mehr. Melden Sie sich einfach neu an.');
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
-assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/anmelden'), true);
+assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/subscribe'), true);
 await shoot(reader, 'reader-expired');
 
 await nav(p, 'Mails an Leser');
@@ -444,7 +444,7 @@ await open('Link abgelaufen');
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Leser sehen den Standardtext/).waitFor();
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, 'Dieser Link ist nicht mehr gültig');
 
 // ---------------------------------------------------------------- earlier versions
@@ -548,17 +548,17 @@ await p.getByText('Gespeichert.').waitFor();
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();
 await limited.context().addCookies(await p.context().cookies());
-await limited.route((url) => url.pathname.endsWith('/api/sitzung'), async (route) => {
+await limited.route((url) => url.pathname.endsWith('/api/session'), async (route) => {
   const response = await route.fetch();
   const session = await response.json();
   session.rechte = (session.rechte ?? []).filter((right) => right !== 'newsletter.verwalten');
   await route.fulfill({ response, json: session });
 });
-await limited.goto(`${BASE}/verwaltung/`);
+await limited.goto(`${BASE}/admin/`);
 await h1(limited, 'Übersicht');
 const limitedItems = await limited.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link').allInnerTexts();
 assert.ok(!limitedItems.map((t) => t.trim()).includes('Mails an Leser'), `entry visible without right: ${limitedItems}`);
-await limited.goto(`${BASE}/verwaltung/mails-an-leser`);
+await limited.goto(`${BASE}/admin/reader-mails`);
 await h1(limited, 'Nicht freigegeben');
 await limited.getByText(/Für diese Seite fehlt Ihnen die Berechtigung/).waitFor();
 await shoot(limited, 'no-right');

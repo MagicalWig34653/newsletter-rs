@@ -38,9 +38,9 @@ server {
     # Fotos (bis 15 MB) und der Import (bis 20 MiB) in der Verwaltung.
     client_max_body_size 21m;
 
-    # Nur die Wege, die Mails auslösen oder eine Anmeldung prüfen. /api/website/… fehlt absichtlich: dort
+    # Nur die Wege, die Mails auslösen oder eine Anmeldung prüfen, samt den früheren deutschen Adressen. /api/website/… fehlt absichtlich: dort
     # kommen alle Leser vom Server der Website, also von einer Adresse.
-    location ~ ^/(api/(anmelden|abmeldelink)|verwaltung/api/(anmelden|link-anfordern|passkey/optionen)|oauth/(register|token|passkey/optionen))$ {
+    location ~ ^/(api/(subscribe|unsubscribe-link|anmelden|abmeldelink)|admin/api/(sign-in|request-link|passkey/options)|verwaltung/api/(anmelden|link-anfordern|passkey/optionen)|oauth/(register|token|passkey/optionen))$ {
         limit_req          zone=newsletter_anmeldung burst=10 nodelay;
         limit_req_status   429;
         proxy_pass         http://newsletter;

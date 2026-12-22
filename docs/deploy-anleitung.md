@@ -136,7 +136,7 @@ docker network inspect newsletter_default --format '{{(index .IPAM.Config 0).Gat
 
 Mit einer erfundenen Adresse (`test1@example.test`), solange Mailpit eingestellt ist.
 
-1. Öffentliche Adresse `/anmelden` öffnen, am Rechner und am Handy: Name und Farbe stimmen, Schloss im Browser.
+1. Öffentliche Adresse `/subscribe` öffnen, am Rechner und am Handy: Name und Farbe stimmen, Schloss im Browser.
 2. Anmelden mit Haken: Die Seite dankt; in Mailpit liegt „Bitte bestätigen Sie …“, der Link zeigt auf die
    öffentliche Adresse.
 3. Bestätigen: Seite „bestätigt“, in Mailpit die Willkommens-Mail.
@@ -194,7 +194,7 @@ vorgesehen.
 
 ### Verwaltung und Passkeys
 
-Verwaltung (`<öffentliche Adresse>/verwaltung`) und Assistenten-Anmeldung gehen per Passkey oder per
+Verwaltung (`<öffentliche Adresse>/admin`) und Assistenten-Anmeldung gehen per Passkey oder per
 E-Mail-Adresse und Passwort (siehe README, „Anmeldung: Passwort oder Passkey“). Passkeys brauchen `https://` und einen Namen; bei einer IP-Adresse oder `http://` (außer
 `localhost`) meldet das Programm beim Start „Passkeys sind aus“, und niemand kann sich anmelden.
 
