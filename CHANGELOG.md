@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### „Text ändern“ auch in Mails aus Bausteinen
+- **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
+  Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
+  bleiben.
+- Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
