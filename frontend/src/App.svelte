@@ -6,7 +6,6 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { Label } from '$lib/components/ui/label';
   import { Card } from '$lib/components/ui/card';
-  import { Alert, AlertDescription } from '$lib/components/ui/alert';
 
   type Ansicht =
     | 'laden'
@@ -121,8 +120,12 @@
   let schutzWartet: (() => void) | null = null;
   type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
   const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
-  let fehler = $state('');
-  let fehlerFeld = $state('');
+  let errorText = $state('');
+  // What the security check says when it does not work (it shows nothing while all is well).
+  let checkError = $state('');
+  let checkDone = $state('');
+  const shownError = $derived(errorText || checkError);
+  let errorField = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
   // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
@@ -233,25 +236,39 @@
     const el = schutzFeld;
     const s = schutz;
     if (!el || !s) return;
+    // Errors of the check (not working, try again) go to the line under the button; its own line stays unseen.
+    const failedStates = ['retry', 'unavailable'];
+    const observer = new MutationObserver(() => {
+      const note = el.querySelector<HTMLElement>('.torwache-status');
+      if (!note) return;
+      const failed = failedStates.includes(note.dataset.state ?? '');
+      // Screen readers hear only that the check is done: the widget's own region is silenced (it also says "not sent
+      // yet" and "please send again", though the form sends by itself), the region below announces the success.
+      if (note.getAttribute('aria-live') !== 'off') note.setAttribute('aria-live', 'off');
+      checkDone = note.dataset.state === 'done' ? (note.textContent ?? '') : '';
+      checkError = failed ? (note.textContent ?? '') : '';
+    });
+    observer.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
     const start = () =>
       widget()?.render(el, {
         sitekey: s.sitekey,
         action: s.action,
+        status: 'screen-reader',
         callback: (t: string) => {
           schutzToken = t;
           schutzWartet?.();
         },
         'expired-callback': () => (schutzToken = ''),
       });
-    if (widget()) {
-      start();
-      return;
+    if (widget()) start();
+    else {
+      const tag = document.createElement('script');
+      tag.src = `${s.script}?render=explicit`;
+      tag.dataset.apiBase = s.api;
+      tag.onload = start;
+      document.head.append(tag);
     }
-    const tag = document.createElement('script');
-    tag.src = `${s.script}?render=explicit`;
-    tag.dataset.apiBase = s.api;
-    tag.onload = start;
-    document.head.append(tag);
+    return () => observer.disconnect();
   });
 
   /** Waits until the widget has its answer (it is usually ready before the person submits). */
@@ -271,8 +288,8 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    fehler = '';
-    fehlerFeld = '';
+    errorText = '';
+    errorField = '';
     await schutzBereit();
     const antwort = schutzToken;
     // Each answer counts once: after this attempt the widget computes a new one.
@@ -291,7 +308,7 @@
     sendet = false;
     if (r.status === 200) takePage(r.daten);
     if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
-    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 422 || r.status === 400) await showError(r.daten);
     else if (r.status === 429) {
       retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'anmelden';
@@ -299,23 +316,23 @@
     } else zeige('stoerung');
   }
 
-  async function fehlerZeigen(daten: Record<string, unknown>) {
-    fehler = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
-    fehlerFeld = String(daten.feld ?? 'email');
+  async function showError(daten: Record<string, unknown>) {
+    errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+    errorField = String(daten.feld ?? 'email');
     await tick();
-    document.getElementById('fehler')?.focus();
+    document.getElementById('error')?.focus();
   }
 
   async function linkAnfordern(e: SubmitEvent) {
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    fehler = '';
-    fehlerFeld = '';
+    errorText = '';
+    errorField = '';
     const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website, kunde });
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
-    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 422 || r.status === 400) await showError(r.daten);
     else if (r.status === 429) {
       retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'abmeldelink';
@@ -385,17 +402,15 @@
   {#if page}<div class="reader-page" data-testid="page-content">{@html page.html}</div>{/if}
 {/snippet}
 
-{#snippet fehlerHinweis()}
-  {#if fehler}
-    <Alert
-      variant="destructive"
-      id="fehler"
-      tabindex={-1}
-      class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
-    >
-      <AlertDescription class="text-base font-semibold text-pretty text-destructive">{@render ungetrennt(fehler)}</AlertDescription>
-    </Alert>
-  {/if}
+<!-- The one place for every message of the form (field, server, check), under the button. Its room is always there, so the form keeps its height. -->
+{#snippet errorLine()}
+  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-40 outline-none min-[400px]:min-h-36 sm:min-h-20" data-testid="error-line">
+    {#if shownError}
+      <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
+        {@render ungetrennt(shownError)}
+      </p>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet emailFeld()}
@@ -410,8 +425,8 @@
       maxlength={254}
       autocomplete="email"
       spellcheck={false}
-      aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
-      aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
+      aria-invalid={errorField === 'email' ? 'true' : undefined}
+      aria-describedby={errorField === 'email' ? 'error' : undefined}
       class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2 aria-invalid:border-destructive dark:aria-invalid:border-destructive"
     />
   </div>
@@ -421,7 +436,6 @@
   <p class={absatz}>
     Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
-  {@render fehlerHinweis()}
   <form method="post" class="mt-7" onsubmit={linkAnfordern}>
     {@render emailFeld()}
     <div class="versteckt" aria-hidden="true">
@@ -429,6 +443,7 @@
       <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
     </div>
     <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Abmelde-Link senden</Button>
+    {@render errorLine()}
   </form>
 {/snippet}
 
@@ -459,10 +474,9 @@
 
     {#if ansicht === 'anmelden'}
       <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
-      {@render fehlerHinweis()}
       <form method="post" action={`${basis}/anmelden`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
-          <fieldset class="mb-6" aria-describedby={fehlerFeld === 'newsletter' ? 'fehler' : undefined}>
+          <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
               Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:
             </legend>
@@ -473,7 +487,7 @@
                     id={`nl-${n.kennung}`}
                     checked={gewaehlt.includes(n.kennung)}
                     onCheckedChange={(an) => waehle(n.kennung, an)}
-                    aria-invalid={fehlerFeld === 'newsletter' ? 'true' : undefined}
+                    aria-invalid={errorField === 'newsletter' ? 'true' : undefined}
                     class={haken}
                   />
                   <Label for={`nl-${n.kennung}`} class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
@@ -499,8 +513,8 @@
               name="einwilligung"
               value="ja"
               bind:checked={einwilligung}
-              aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
-              aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
+              aria-invalid={errorField === 'einwilligung' ? 'true' : undefined}
+              aria-describedby={errorField === 'einwilligung' ? 'error' : undefined}
               class={haken}
             />
             <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
@@ -515,10 +529,15 @@
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         {#if schutz}
-          <div bind:this={schutzFeld} class="mb-4 min-h-6 text-[0.975rem] text-muted-foreground" data-testid="schutz"></div>
+          <!-- Nothing of the check shows: screen readers hear its success, its errors come up in the line under the button. -->
+          <div class="sr-only" data-testid="schutz">
+            <div bind:this={schutzFeld}></div>
+            <span role="status" data-testid="check-done">{checkDone}</span>
+          </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
+        {@render errorLine()}
       </form>
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">

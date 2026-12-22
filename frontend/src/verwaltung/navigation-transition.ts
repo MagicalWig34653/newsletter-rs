@@ -35,6 +35,8 @@ export function withSlide(from: string, to: string, update: () => void | Promise
   const root = document.documentElement;
   root.dataset.slide = slideDirection(from, to);
   const transition = document.startViewTransition(update);
+  // A browser too busy to draw skips the slide after a few seconds and rejects `ready`; the page changes anyway.
+  transition.ready.catch(() => {});
   const done = () => delete root.dataset.slide;
   transition.finished.then(done, done);
 }

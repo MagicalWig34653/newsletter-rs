@@ -367,7 +367,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   console.log('ok Fehlermeldung bei ungültiger Adresse');
 }
@@ -411,7 +411,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.fill('#email', 'keine-adresse');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'name@example.org' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'name@example.org' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
@@ -488,7 +488,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#fehler').waitFor();
+  await p.locator('#error p').waitFor();
   await ungetrennt(p, 'Fehlermeldung');
   await p.fill('#email', addr('h'));
   await p.click('button[type=submit]');
@@ -549,7 +549,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await praxis.getAttribute('aria-checked'), 'false', 'nichts vorab angekreuzt');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
-  await p.locator('#fehler').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'mindestens einen Newsletter' }).waitFor();
   await praxis.click();
   await rezepte.click();
   await p.click('button[type=submit]');
