@@ -1373,7 +1373,7 @@ async fn a_form_without_own_switch_keeps_what_its_tag_said() {
         sqlx::query(sql).execute(e.st.pool()).await.unwrap();
     }
     sqlx::raw_sql(include_str!(
-        "../migrations/0074_tag_confirmation_to_forms.sql"
+        "../migrations/0075_tag_confirmation_to_forms.sql"
     ))
     .execute(e.st.pool())
     .await
