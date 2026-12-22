@@ -3390,6 +3390,34 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grund:** Der eigene Nachbau im Test hatte denselben Fehler wie die Unterschrift (Leerzeichen am Zeilenanfang
   entfernt, RFC 6376 §3.4.4 verlangt eines) und war deshalb grün.
 
+## 2026-12-22 – Unterseiten bleiben im Ladezustand: Ursache und Zeitgrenze (Karte 360BE715)
+
+- **Ursache (nachgestellt):** Bricht der Browser eine laufende Anfrage ab (neu laden, Tab schließen, Newsletter
+  wechseln), verwarf der Server sie mitten im Lesen einer Datenbankantwort. Die Verbindung war danach unbrauchbar, und
+  ihr Platz im Vorrat (10) kam nicht zurück. Mit jedem verlorenen Platz warten alle Seiten länger; ohne freien Platz
+  antwortet nichts mehr, bis die Gesundheitsprüfung im Swarm das Programm neu startet. Im Swarm mit 1 ms Weg zur
+  Datenbank reichten 75 abgebrochene Seitenaufrufe. Spur im Log: „error occurred while testing the connection
+  on-release“ und „pool timed out while waiting for an open connection“.
+- **Entscheidung:** Jede Anfrage läuft auf dem Server zu Ende, auch wenn niemand mehr wartet (`run_to_the_end` in
+  `web.rs`, äußerste Schicht); die Prüfung hinter `/ready` ebenso. **Grund:** behebt es für alle Wege an einer Stelle,
+  und eine Änderung bleibt nie halb liegen.
+- **Zweite Ursache (nachgestellt):** Bei schnellem Hin und Zurück lief der ältere Seitenwechsel nach dem neueren und
+  zeigte dauerhaft die falsche Seite. Ein Seitenwechsel liest die Adresse jetzt erst, wenn er wirklich läuft
+  (`showAddress` in `api.svelte.ts`).
+- **Ausgeschlossen:** Leerlauf. Im lokalen Swarm (nginx mit HTTP/2, Routing Mesh) luden alle Seiten nach 17 Minuten
+  Pause in rund 0,2 s; das Programm fragt die Datenbank alle 5 Sekunden, die Verbindungen ruhen also nie lange.
+- **Zeitgrenze:** Lesende Anfragen 10 s, dann genau eine stille Wiederholung, danach Meldung mit „Erneut versuchen“.
+  Wiederholt wird nur, wenn keine brauchbare Antwort kam (Zeit, Verbindung, abgeschnitten, kein JSON); einen Fehler, den
+  der Server selbst nennt, zeigt die Seite sofort. **Ändert** „Kein automatisches Wiederholen“ vom 16.12.
+  (Karte 6665C074), wie auf der Karte gewünscht.
+- **Schreibende Anfragen** werden nie wiederholt und haben keine Zeitgrenze (ein Import dauert Minuten). Ist ihre
+  Antwort unlesbar, bittet die Seite, neu zu laden und nachzusehen, statt „gespeichert“ zu behaupten. Vorschauen
+  (POST, ändern nichts) haben 20 s, ohne Wiederholung.
+- **„Zuletzt benutzt“ einer Sitzung** wird höchstens einmal je Minute gespeichert, vorher bei jeder Anfrage. **Grund:**
+  Alle Anfragen einer Person warteten auf dieselbe Zeile; unter Last gemessen bis 6 s. Die Abmeldung nach 8 Stunden
+  Leerlauf kommt dadurch höchstens eine Minute früher.
+- **Verlassene Seite:** Ihre Leseanfragen werden abgebrochen, damit eine langsame nicht die nächste Seite aufhält.
+
 ## 2026-12-22 – Eine Funktion für die deutsche Uhrzeit (Karte 299AC13E)
 
 - **Entscheidung:** `german_time` in `src/german_time.rs` ist die einzige Umrechnung von UTC nach deutscher Zeit
