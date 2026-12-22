@@ -3133,6 +3133,8 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
   ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
   ersten Aufruf auf den Cookie-Pfad `/admin` um.
+  Weil der Browser das alte Cookie an `/admin` nicht mitschickt, fragt die Seite ohne Anmeldung einmal
+  `/verwaltung/move-session` und bekommt die Sitzung so auch beim direkten Öffnen von `/admin` oder `/`.
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.

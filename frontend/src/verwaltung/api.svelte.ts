@@ -249,7 +249,12 @@ export async function anfrage<T = Record<string, unknown>>(
 }
 
 export async function sitzungLaden() {
-  const r = await anfrage<Sitzung>('GET', 'session');
+  let r = await anfrage<Sitzung>('GET', 'session');
+  // A session from before the paths became English has a cookie for the former path only: have it handed on.
+  if (r.status === 401) {
+    await fetch(`${FORMER_BASE}/move-session`).catch(() => null);
+    r = await anfrage<Sitzung>('GET', 'session');
+  }
   // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
   const weg = r.status === 0 || r.status >= 500;
   app.ausfall = weg && !app.sitzung ? r.fehler : null;
