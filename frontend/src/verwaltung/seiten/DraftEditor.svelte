@@ -138,12 +138,14 @@
     const refused = Object.keys(feldFehler).length > 0 || message?.art === 'fehler';
     if (neu) return { label: 'Entwurf anlegen', status: refused ? 'Nicht angelegt, Hinweis siehe unten' : '', disabled: busy || mayChoose === null, done: false, problem: refused, onsave: () => void submit() };
     const open = resume ? dirty() : autosave.state !== 'saved' && autosave.state !== 'saving' && autosave.state !== 'conflict';
+    const answered = kept && !open && autosave.state === 'saved';
     return {
-      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : 'Gespeichert',
-      status: resume && refused ? 'Nicht gespeichert' : saveText,
+      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : answered ? 'Fassung gesichert' : 'Gespeichert',
+      status: resume && refused ? 'Nicht gespeichert' : answered ? 'Als Fassung gesichert, zu finden unter „Frühere Fassungen“.' : saveText,
       // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
       disabled: busy || autosave.state === 'saving' || (resume && !open),
       done: !open && autosave.state === 'saved',
+      answered,
       problem: resume ? refused : unsaved,
       onsave: () => {
         pressed = true;
@@ -213,8 +215,16 @@
 
   // Set by the save button and Ctrl/Cmd+S: that save keeps the earlier state as a version (`draft_versions`).
   let pressed = false;
+  // Said on the button for a moment after it kept this state, until the content changes.
+  let kept = $state(false);
+  let keptTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    void [betreff, text, html, blocksJson(), textManual, pickedKey(picked)];
+    kept = false;
+  });
   async function save(): Promise<SaveResult> {
     const wasPressed = pressed || resume;
+    const byButton = pressed;
     pressed = false;
     const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
@@ -228,6 +238,11 @@
       if (d) d.versand.getestet = r.daten.getestet;
       feldFehler = {};
       message = null;
+      if (byButton && !resume) {
+        kept = true;
+        clearTimeout(keptTimer);
+        keptTimer = setTimeout(() => (kept = false), 4000);
+      }
       // Numbers, sender line and spam assessment follow the stored draft.
       if (!destroyed) void Promise.all([laden(), loadTags()]);
       return 'saved';
@@ -369,7 +384,7 @@
 {:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar))}
   <div class="mb-4">{@render back()}</div>
   <h1 class="mb-6">{resume ? 'Text ändern' : 'Entwurf'}</h1>
-  <div class="page-scroll page-columns"><Laden form="formular" /></div>
+  <div class="page-scroll page-columns page-wide"><Laden form="formular" /></div>
 {:else if neu && !bearbeitbar}
   <div class="mb-4">{@render back()}</div>
   <h1 class="mb-6">Neuer Entwurf</h1>
@@ -446,7 +461,7 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
       <!-- "Text ändern" is for pasted HTML; a mail from blocks is changed in its blocks (built again before sending). -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
         <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />

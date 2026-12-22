@@ -1,6 +1,8 @@
 <script lang="ts" module>
   export type EditorSave = {
     label: string;
+    /** The press was just carried out: the button stands out and says so. */
+    answered?: boolean;
     status: string;
     /** Nothing to save (or not possible now). */
     disabled: boolean;
@@ -428,7 +430,7 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
           {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}
