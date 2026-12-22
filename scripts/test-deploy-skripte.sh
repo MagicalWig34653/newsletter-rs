@@ -250,7 +250,7 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "  Datei unverändert" cmp -s "$E" "$WORK/vorher"
 echo 'NEWSLETTER_SIGNUP_HEADING=Alt' >> "$E"
 st --env "$E" --check > "$WORK/alt.out" 2>&1; rc=$?
-pruefe "--check: eine alte Zeile ist ein Fehler und nennt die Variable" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_SIGNUP_HEADING.*unbekannt" "$2"' _ "$rc" "$WORK/alt.out"
+pruefe "--check: an old line is a note, not an error (card EA751D25)" bash -c '[ "$1" = 0 ] && grep -q "^WARNUNG  NEWSLETTER_SIGNUP_HEADING: wird nicht mehr gebraucht, steht jetzt in der Verwaltung" "$2"' _ "$rc" "$WORK/alt.out"
 pruefe "--unset räumt einen alten Eintrag weg" st --env "$E" --unset NEWSLETTER_SIGNUP_HEADING
 pruefe "  Zeile auskommentiert" grep -q '^# NEWSLETTER_SIGNUP_HEADING=' "$E"
 pruefe "  danach ist --check wieder in Ordnung" st --env "$E" --check
@@ -1417,7 +1417,7 @@ pruefe "  kein Secret angelegt" nicht grep -q 'secret create' "$STUB_LOG"
 pruefe "update.sh --redeploy --dry-run: Exit 0" gleich "$rc" 0
 pruefe "  .env unverändert" cmp -s "$BS/.env" "$WORK/env-bestand"
 "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --check > "$WORK/bestand-check.out" 2>&1; rc=$?
-pruefe "settings.sh --check: meldet die alten Zeilen als unbekannt (Exit 1)" bash -c '[ "$1" = 1 ] && grep -q "NEWSLETTER_REPORT_TO.*unbekannt" "$2"' _ "$rc" "$WORK/bestand-check.out"
+pruefe "settings.sh --check: names the old lines as notes (exit 0)" bash -c '[ "$1" = 0 ] && grep -q "^WARNUNG  NEWSLETTER_REPORT_TO: wird nicht mehr gebraucht" "$2"' _ "$rc" "$WORK/bestand-check.out"
 for k in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES; do
   pruefe "  settings.sh --unset $k räumt die Zeile weg" "$B" "$BS/deploy/swarm/settings.sh" --env "$BS/.env" --unset "$k"
 done
@@ -1435,6 +1435,81 @@ for f in swarm/stack.yaml swarm/stack.node.yaml compose/compose.yaml; do
     pruefe "$f reicht $k nicht mehr durch" nicht grep -qF "$k:" "$QUELLE/deploy/$f"
   done
 done
+
+# ---------------------------------------------------------------- retired .env lines (card EA751D25)
+echo "== Retired .env lines: note instead of error, cleanup (menu, --cleanup, update.sh once)"
+OLD_LINES=('SMTP_HOST=smtp.example.test' 'SMTP_PASS=streng-geheim' 'NEWSLETTER_REPORT_TO=pruefer@example.test'
+  'NEWSLETTER_WEBSITE_KEY=streng-geheim2' 'DATABASE_URL_SECRET=newsletter_database_url' 'RUST_LOG=info')
+with_old() { neu; printf '%s\n' "${OLD_LINES[@]}" >> "$E"; }
+with_old
+st --env "$E" --check > "$WORK/old.out" 2>&1; rc=$?
+pruefe "--check with old lines (also old passwords): exit 0" gleich "$rc" 0
+pruefe "  no error, no typo wording" nicht grep -qE '^FEHLER|Tippfehler|unbekannt' "$WORK/old.out"
+pruefe "  old password never shown" nicht grep -q streng-geheim "$WORK/old.out"
+pruefe "--set of another value saves although old lines are there" st --env "$E" --set NEWSLETTER_RELEASE_CHANNEL=rolling
+pruefe "  old lines stay until cleaned up" grep -q '^SMTP_HOST=' "$E"
+st --env "$E" --list > "$WORK/old.list" 2>&1
+pruefe "--list marks them as without effect" grep -q '^SMTP_HOST .*ohne Wirkung' "$WORK/old.list"
+echo 'NEWSLETTER_REPLICA=2' >> "$E"
+st --env "$E" --check > "$WORK/old.out" 2>&1; rc=$?
+pruefe "real typo stays an error" bash -c '[ "$1" = 1 ] && grep -q "^FEHLER   NEWSLETTER_REPLICA: unbekannte Variable" "$2"' _ "$rc" "$WORK/old.out"
+neu
+for k in SMTP_HOST NEWSLETTER_SIGNUP_HEADING RUST_LOG SMTP_PASS; do
+  st --env "$E" --unset "$k" > "$WORK/old.out" 2>&1; rc=$?
+  pruefe "--unset $k not in the file: exit 0" gleich "$rc" 0
+done
+pruefe "--unset of a real typo: still exit 2" bash -c '"$1" "$2" --env "$3" --unset NEWSLETTER_REPLICA; [ $? = 2 ]' _ "$B" "$S" "$E"
+pruefe "absent old name does not abort a call with other actions" st --env "$E" --unset SMTP_HOST --set NEWSLETTER_SWARM_PORT=38105
+pruefe "  the other change is saved" wert_ist "$E" NEWSLETTER_SWARM_PORT 38105
+
+with_old
+st --env "$E" --cleanup > "$WORK/clean.out" 2>&1; rc=$?
+pruefe "--cleanup: exit 0" gleich "$rc" 0
+pruefe "  lines commented out" bash -c 'grep -q "^# SMTP_HOST=smtp.example.test" "$1" && grep -q "^# NEWSLETTER_REPORT_TO=" "$1" && grep -q "^# RUST_LOG=info" "$1"' _ "$E"
+pruefe "  old passwords removed, not kept as comments" nicht grep -q streng-geheim "$E"
+pruefe "  a backup keeps the old state" bash -c 'grep -q "^SMTP_PASS=streng-geheim" "$1".bak.*' _ "$E"
+pruefe "  password never printed" nicht grep -q streng-geheim "$WORK/clean.out"
+pruefe "  no roll-out needed" enthaelt "$WORK/clean.out" "kein Ausrollen nötig"
+st --env "$E" --cleanup > "$WORK/clean.out" 2>&1; rc=$?
+pruefe "--cleanup without old lines: exit 0, says so" bash -c '[ "$1" = 0 ] && grep -q "Keine alten Zeilen" "$2"' _ "$rc" "$WORK/clean.out"
+
+# Menu: change the channel and save with old lines present, then clean up with the menu entry.
+with_old; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_RELEASE_CHANNEL' '0|stable' '1|' '0|Speichern' '0|' '0|' '0|' \
+  '0|Alte Zeilen aufräumen' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/old-menu.out" 2>&1 </dev/null
+pruefe "menu: channel saved with old lines present" wert_ist "$E" NEWSLETTER_RELEASE_CHANNEL stable
+pruefe "menu: offers „Alte Zeilen aufräumen“" enthaelt "$STUB_LOG.wt" "[Alte Zeilen aufräumen]"
+pruefe "menu: cleanup commented the lines out" bash -c 'grep -q "^# SMTP_HOST=" "$1" && ! grep -q "^SMTP_HOST=" "$1" && ! grep -q streng-geheim "$1"' _ "$E"
+pruefe "menu: passwords never shown" bash -c '! grep -q streng-geheim "$1" "$2"/textbox.*' _ "$STUB_LOG.wt" "$STUB_DIR"
+pruefe "menu: entry gone once nothing is left" bash -c '! tail -n 1 "$1" | grep -q "Alte Zeilen"' _ "$STUB_LOG.wt"
+with_old; cp "$E" "$WORK/old.before"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+printf '%s\n' '0|Alte Zeilen aufräumen' '0|' '1|' '1|' > "$STUB_DIR/wt.skript"
+SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/old-menu.out" 2>&1 </dev/null
+pruefe "menu: cleanup declined: file unchanged, nothing left queued" bash -c 'cmp -s "$1" "$2" && ! grep -q "nicht gespeichert" "$3"' _ "$E" "$WORK/old.before" "$STUB_LOG.wt"
+
+# update.sh offers the cleanup once (Swarm and Compose).
+OU="$WORK/old-update"; projekt "$OU"
+old_update() { # ANSWERS...: run update.sh with a dialog, already on the target tag
+  rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '%s\n' "$@" > "$STUB_DIR/wt.skript"
+  NEWSLETTER_UI=tui PATH="$BIN2:$PATH" "$B" "$OU/deploy/swarm/update.sh" --tag sha-bbbbbbb > "$WORK/old-update.out" 2>&1 </dev/null
+}
+ou_env() { cp "$E" "$OU/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\n' >> "$OU/.env"; }
+with_old; ou_env; old_update '1|'; rc=$?
+pruefe "update.sh with old lines: offers the cleanup" bash -c '[ "$1" = 0 ] && grep -q "Alte Zeilen" "$2"' _ "$rc" "$STUB_LOG.wt"
+pruefe "  declined: lines stay" grep -q '^SMTP_HOST=' "$OU/.env"
+old_update '1|'
+pruefe "  not offered a second time" nicht grep -q 'Alte Zeilen' "$STUB_LOG.wt"
+with_old; ou_env; old_update '0|'; rc=$?
+pruefe "update.sh: accepted: exit 0, lines commented out" bash -c '[ "$1" = 0 ] && grep -q "^# SMTP_HOST=" "$2/.env" && ! grep -q streng-geheim "$2/.env"' _ "$rc" "$OU"
+pruefe "  backup written" bash -c 'ls "$1"/.env.bak.* >/dev/null' _ "$OU"
+with_old; ou_env; cp "$OU/.env" "$WORK/old.before"; : > "$STUB_LOG.wt"
+PATH="$BIN2:$PATH" "$B" "$OU/deploy/swarm/update.sh" --tag sha-bbbbbbb --yes > "$WORK/old-update.out" 2>&1 </dev/null; rc=$?
+pruefe "update.sh --yes: exit 0, only a note, file unchanged" bash -c '[ "$1" = 0 ] && grep -q "Alte Zeilen aufräumen" "$2" && cmp -s "$3" "$4"' _ "$rc" "$WORK/old-update.out" "$OU/.env" "$WORK/old.before"
+OC="$WORK/old-update-compose"; projekt "$OC"; with_old; cp "$E" "$OC/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\n' >> "$OC/.env"
+rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"; printf '0|\n' > "$STUB_DIR/wt.skript"
+NEWSLETTER_UI=tui PATH="$BIN2:$PATH" "$B" "$OC/deploy/compose/update.sh" --tag sha-bbbbbbb > "$WORK/old-update.out" 2>&1 </dev/null; rc=$?
+pruefe "compose update.sh: accepted: lines commented out" bash -c '[ "$1" = 0 ] && grep -q "^# SMTP_HOST=" "$2/.env"' _ "$rc" "$OC"
 
 # ---------------------------------------------------------------- Deploy-Sperre
 echo "== Deploy-Sperre (update.sh und settings.sh nie gleichzeitig)"
