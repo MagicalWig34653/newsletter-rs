@@ -226,8 +226,7 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     if let Some(v) = &mut a.contact_email
         && !v.is_empty()
     {
-        *v = crate::web::normalize_email(v)
-            .ok_or("E-Mail: bitte eine gültige E-Mail-Adresse.")?;
+        *v = crate::web::normalize_email(v).ok_or("E-Mail: bitte eine gültige E-Mail-Adresse.")?;
     }
     if let Some(v) = &a.contact_website
         && !v.is_empty()
