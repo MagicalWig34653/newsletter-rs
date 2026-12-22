@@ -3136,3 +3136,9 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Versand zur Wunschzeit: erst Konzept (Karte 5DF8E4E1)
+
+Entscheidung (Lino, 16:02): „Ja, bitte Konzept zeigen (Empfehlung)“. Konzept in `docs/konzept/scheduled-send.md`,
+gebaut wird erst nach seinem Ja.
+Grund: Neue Wahl beim Freigeben ist eine sichtbare Änderung am Versand; erst das Bild, dann der Bau.
