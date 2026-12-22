@@ -616,9 +616,10 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
         _ => None,
     };
     let widget = check.as_ref().map(|(key, action, script)| {
-        // The protection's widget shows nothing but errors (its status option); Turnstile has its own look.
+        // The protection's widget shows nothing but errors until the served script learns otherwise from the setting
+        // (no data-status here: one set by the website wins over the setting). Turnstile has its own look.
         let action = action.map_or(String::new(), |a| {
-            format!(" data-action=\"{a}\" data-status=\"screen-reader\" style=\"{HIDDEN_STYLE}\"")
+            format!(" data-action=\"{a}\" style=\"{HIDDEN_STYLE}\"")
         });
         // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
         let field = if way.integration == Integration::Php && script.field == "check" {
@@ -904,7 +905,8 @@ mod protection_tests {
                     "{code}"
                 );
                 // The check shows nothing but errors; those and every message come into the one line under the button.
-                assert!(code.contains(r#"data-status="screen-reader""#), "{code}");
+                // No data-status of our own: the newsletter's setting decides, an own attribute of the website would win.
+                assert!(!code.contains("data-status"), "{code}");
                 assert!(code.contains(r#"<div class="nl-status""#), "{code}");
                 assert!(!code.contains("<p class=\"nl-status\""), "{code}");
                 assert!(code.contains("min-height:"), "{code}");

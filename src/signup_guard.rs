@@ -658,6 +658,7 @@ impl Module {
             "form_hosts": switches.form_hosts,
             "has_domain": has_domain,
             "ways": ways,
+            "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
         }))
     }
 }
