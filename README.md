@@ -12,8 +12,8 @@ direkt im Mail-Programm.
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
   Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
-- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
-  direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
+- **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
+  eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
 - **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/subscribe` eine Auswahl mit Haken je Newsletter;
   `/subscribe/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit

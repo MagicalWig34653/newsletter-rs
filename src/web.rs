@@ -1940,7 +1940,7 @@ async fn store_interest(
         }
         crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
     }
-    Ok(!tag.bestaetigungsmail)
+    Ok(!tag.confirmation_mail)
 }
 
 #[derive(Deserialize, Default)]
@@ -2206,7 +2206,7 @@ async fn submit_way(
         Ok(tag) => tag,
         Err(error) => return failure("Read opt-in form tag", error),
     };
-    tag.bestaetigungsmail = way.confirmation_mail;
+    tag.confirmation_mail = way.confirmation_mail;
     let address = email.clone();
     let wording: String = entry.consent_text.trim().chars().take(1000).collect();
     let record = crate::tags::Vormerkung {

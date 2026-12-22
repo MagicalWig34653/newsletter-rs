@@ -2978,6 +2978,24 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
 
+## 2026-12-22 – Aus Kunden werden Newsletter: die Restteile (Karte 0192E472)
+
+Stand gegen origin/main: Konzeptschritte 1 (Wortwahl, Gruppen), 2 (Rollen), 3 (Verschieben, Stilllegen, Löschen) und der
+Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. Gefehlt haben drei Punkte:
+
+- **„Adressgruppe“:** Gruppen von Adressen heißen in Oberfläche, Assistent und Protokoll so. **Grund:** Konzept, „Gruppe“
+  meint nur noch die Newsletter-Gruppe.
+- **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
+  Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0076 übernimmt den Wert des Tags in Formulare ohne eigene
+  Einstellung; die Spalte bleibt für den Rückweg.
+- **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
+  **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
+  Mail. Ihr Entfernen gehört zum Aufräum-Schritt.
+- **Nicht gebaut:** Schritt 5 (innere Liste, alte Tabellen und Datenbanknamen) laut Konzept „erst nach längerem Betrieb“.
+- **Im Tag-Fenster steht keine Kennung „Für die Website“ mehr** (22.12.). **Grund:** die Website trägt Personen über
+  ein Formular ein; die Kennung wird dort nicht mehr gebraucht. MCP nennt sie weiter.
+
 ## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
 
 - **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
@@ -3360,6 +3378,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Hinweis abgelehnt. Grund: Fett, Kursiv, Link und Liste dürfen beim Tippen nicht unbemerkt kippen.
 - **Wo:** Entwürfe und Mails unter „Mails an Leser“, nicht die Leserseiten (die ändert man in ihren Bausteinen; 106CCA0B
   für eingefügtes HTML dort bleibt offen).
+- **Nachbesserung nach der Abnahme:** Das Adressfeld eines Links liegt unter dem Link auf der Mail, Meldungen stehen
+  darunter. **Grund:** Nichts darf die Mail unter der Maus verschieben (Doppelklick).
+- **Abgelehnt heißt nicht gespeichert:** Speichern, Test-Mail, Freigabe und Übernehmen sind gesperrt; Wechsel der Art
+  und Rückgängig fragen vorher. Die übrigen Eingaben einzeln zu übernehmen wäre ein eigener Ausbau und ist nicht gebaut.
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 

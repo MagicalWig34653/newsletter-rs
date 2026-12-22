@@ -12,6 +12,7 @@
     tested,
     voided,
     blocked,
+    refusedText = false,
     busy,
     message,
     senderWarning = null,
@@ -29,6 +30,8 @@
     voided: boolean;
     /** The content is not stored: no test mail and no release. */
     blocked: boolean;
+    /** Something typed under „Text ändern“ was refused. */
+    refusedText?: boolean;
     busy: boolean;
     message: { art: 'ok' | 'fehler'; text: string } | null;
     /** What is still missing at the sender's domain, from the last test mail; sending still works. */
@@ -64,6 +67,10 @@
       </li>
     {/each}
   </ol>
+
+  {#if refusedText}
+    <Meldung art="warnung">Test-Mail und Freigabe gehen erst, wenn die Änderung unter „Text ändern“ berichtigt oder zurückgenommen ist.</Meldung>
+  {/if}
 
   {#if tested}
     <p class="m-0 text-sm text-muted-foreground" role="status">

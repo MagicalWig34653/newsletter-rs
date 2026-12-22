@@ -58,7 +58,7 @@ impl Area {
     pub fn label(self) -> &'static str {
         match self {
             Area::Recipients => "Empfänger",
-            Area::Tags => "Tags und Gruppen",
+            Area::Tags => "Tags und Adressgruppen",
             Area::Forms => "Formulare",
             Area::Drafts => "Entwürfe und Versände",
             Area::MailServers => "Mailserver",
@@ -132,25 +132,13 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("tag.anlegen", Area::Tags, "Tag angelegt"),
     ("tag.aendern", Area::Tags, "Tag geändert"),
     ("tag.loeschen", Area::Tags, "Tag gelöscht"),
-    (
-        "contact_group.create",
-        Area::Tags,
-        "Empfängergruppe angelegt",
-    ),
-    (
-        "contact_group.rename",
-        Area::Tags,
-        "Empfängergruppe umbenannt",
-    ),
-    (
-        "contact_group.delete",
-        Area::Tags,
-        "Empfängergruppe gelöscht",
-    ),
+    ("contact_group.create", Area::Tags, "Adressgruppe angelegt"),
+    ("contact_group.rename", Area::Tags, "Adressgruppe umbenannt"),
+    ("contact_group.delete", Area::Tags, "Adressgruppe gelöscht"),
     (
         "contact_group.members",
         Area::Tags,
-        "Mitglieder einer Empfängergruppe geändert",
+        "Mitglieder einer Adressgruppe geändert",
     ),
     ("form.create", Area::Forms, "Formular angelegt"),
     ("form.update", Area::Forms, "Formular geändert"),
@@ -601,7 +589,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "role" => "Rolle",
         "tag" => "Tag",
         "form" => "Formular",
-        "contact_group" => "Empfängergruppe",
+        "contact_group" => "Adressgruppe",
         "mailserver" => "Mailserver",
         "sender" => "Absender",
         "media" => "Bild",

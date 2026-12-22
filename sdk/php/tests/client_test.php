@@ -97,7 +97,6 @@ check($r->ok && $r->status === 200, 'success');
 check($r->immediate === false, 'default: confirmation mail is on its way');
 $immediate = client(new FakeTransport(200, '{"result":"accepted","immediate":true}'));
 check($immediate->subscribe('leser@example.test', true, 't', readerIp: '198.51.100.10')->immediate === true, 'confirmed at once');
-check($immediate->preregister('kurs', 'leser@example.test', true, 'v1', 't', readerIp: '198.51.100.10')->immediate === true, 'preregistered at once');
 $a = $t->requests[0];
 check($a['url'] === BASE . '/api/website/subscribe', 'URL: ' . $a['url']);
 $data = json_decode($a['body'], true);
@@ -142,34 +141,8 @@ $form = client($t)->submitForm('abc', 'l@example.test', true, 'Ja', readerIp: '1
 check($form === ['ok' => true, 'immediate' => false, 'message' => ''], 'form result');
 check($t->requests[0]['url'] === BASE . '/api/website/forms', 'form URL');
 
-// Preregistration (interest list): own path, same signature and evaluation
-$t = new FakeTransport(200, ACCEPTED);
-$r = client($t, BASE . '/')->preregister('kurs', 'leser@example.test', true, 'v1', 'token-2', consentText: 'PLATZHALTER', source: 'kursseite', readerIp: '198.51.100.12');
-check($r->ok && $r->status === 200, 'preregistration success');
-$a = $t->requests[0];
-check($a['url'] === BASE . '/api/website/preregister', 'preregistration URL: ' . $a['url']);
-check(json_decode($a['body'], true) === [
-    'tag' => 'kurs',
-    'email' => 'leser@example.test',
-    'consent' => true,
-    'consent_version' => 'v1',
-    'consent_text' => 'PLATZHALTER',
-    'website' => '',
-    'source' => 'kursseite',
-    'reader_ip' => '198.51.100.12',
-    'turnstile' => 'token-2',
-], 'preregistration body: ' . $a['body']);
-check(in_array('X-Newsletter-Signature: ' . Signature::compute(KEY, 1796454000, $a['body']), $a['headers'], true), 'preregistration signature');
-
-foreach ([[422, 'consent'], [429, null], [503, null]] as [$s, $field]) {
-    $t = new FakeTransport($s, json_encode(['error' => 'x', 'field' => $field]));
-    $r = client($t)->preregister('kurs', 'l@example.test', true, 'v1', 't');
-    check(!$r->ok && $r->status === $s && $r->message !== '', "preregistration status $s as result");
-}
-// 404: unknown tag, or a newsletter system without this path
-foreach ([400, 401, 404] as $s) {
-    throws(fn() => client(new FakeTransport($s, '{"error":"tag"}'))->preregister('kurs', 'l@example.test', true, 'v1', 't'), RejectedException::class, "preregistration status $s");
-}
+// Card 0192E472: there is no preregistration any more; a tag comes with a form (submitForm).
+check(!method_exists(Client::class, 'preregister'), 'the library offers no preregister');
 
 // 4. Configuration
 throws(fn() => new Client('http://news.example.test', Key::fromText(KEY)), ConfigurationException::class, 'http without localhost');

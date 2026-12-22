@@ -37,7 +37,7 @@ if (process.argv.includes('--filters')) {
     await page.setViewportSize({ width: 1280, height: 850 });
   };
   await button('Filter').click();
-  assert.equal(await button('Gruppe').count(), 0);
+  assert.equal(await button('Adressgruppe').count(), 0);
   await button('Herkunft').waitFor();
   // "Unzustellbar" lives in one place only: under Status.
   assert.equal(await button('Zustellbarkeit').count(), 0);
@@ -119,7 +119,7 @@ if (process.argv.includes('--filters')) {
   });
   await page.reload();
   await button('Filter').click();
-  await button('Gruppe').click();
+  await button('Adressgruppe').click();
   await page.getByLabel('Chor (1)').check();
   await button('1 Treffer anzeigen').click();
   await page.waitForURL(/groups=/);
@@ -265,7 +265,7 @@ if (process.argv.includes('--filters')) {
   await page.goto(BASE + '/admin/recipients');
   await button('Filter').click();
   await button('Tags').waitFor();
-  assert.equal(await button('Gruppe').count(), 0);
+  assert.equal(await button('Adressgruppe').count(), 0);
   assert.equal(await button('Herkunft').count(), 0);
   await browser.close();
   process.exit(0);

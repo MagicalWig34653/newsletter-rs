@@ -9,7 +9,7 @@ use Newsletter\Exception\ConfigurationException;
 use Newsletter\Exception\TransportException;
 
 /**
- * Passes newsletter sign-ups and preregistrations from the website's server on to the newsletter system.
+ * Passes newsletter sign-ups from the website's server on to the newsletter system.
  *
  * The reader only talks to the website; the address of the newsletter system stays hidden. Every request is signed with
  * the shared key and carries the reader's IP and Turnstile answer. The newsletter system verifies Turnstile itself,
@@ -84,46 +84,6 @@ final class Client
             'source' => $source,
         ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter])
           + ($form === '' ? [] : ['form' => $form]), $turnstile, $readerIp);
-    }
-
-    /**
-     * Preregisters a reader for an offer (interest list) without subscribing to the newsletter. Only the click in the
-     * confirmation mail sets the tag, unless the tag needs none (`immediate`). `ok` means accepted, not that a mail was
-     * sent in every case (see README).
-     *
-     * The website owns the form texts: it passes which version the reader agreed to; the newsletter system records it.
-     *
-     * @param string $tag id of the tag (from the newsletter system's administration)
-     * @param string $consentVersion version of the consent shown (1 to 64 characters)
-     * @param string $turnstile answer of the Turnstile widget (`cf-turnstile-response`)
-     * @param string $consentText wording shown (up to 1000 characters)
-     * @param string $source origin, e.g. `website-offer` (default `website`)
-     * @param string $honeypot content of a hidden field; filled means a bot, nothing happens
-     * @param string|null $readerIp IP of the reader; null = from `$_SERVER` via {@see ReaderIp}
-     * @param string $form id of the form whose Secret Key checks Turnstile; empty = the earlier customer-wide key
-     * @throws ConfigurationException|RejectedException|TransportException
-     */
-    public function preregister(
-        string $tag,
-        string $email,
-        bool $consent,
-        string $consentVersion,
-        string $turnstile,
-        string $consentText = '',
-        string $source = '',
-        string $honeypot = '',
-        ?string $readerIp = null,
-        string $form = '',
-    ): Result {
-        return $this->send('preregister', [
-            'tag' => $tag,
-            'email' => $email,
-            'consent' => $consent,
-            'consent_version' => $consentVersion,
-            'consent_text' => $consentText,
-            'website' => $honeypot,
-            'source' => $source,
-        ] + ($form === '' ? [] : ['form' => $form]), $turnstile, $readerIp);
     }
 
     public static function forWebsite(string $baseUrl, string $websiteKey): self
