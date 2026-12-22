@@ -38,6 +38,10 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 ### Kleinigkeiten ohne Änderung
 - Textlinks (Adresse der Anmeldeseite, „Passwort vergessen?“) sind als Fingerziel klein.
 
+### Nebenbefund: Sprünge beim Laden (nicht behoben, auch ohne diese Änderungen)
+Handy 390 px mit vielen Testdaten: Auf „Empfänger“ rückt die erste Karte beim Eintreffen der Daten um 32 px, in der
+Mail-Vorschau sind es 20 px (Grenze der Sprungprüfung: 6 px).
+
 ## Nicht geprüft
 Dialoge und Assistenten (Formular einrichten, Person anlegen, Einladung), Detailseiten von Medien und „Mails an Leser“,
 Vorlagen mit Inhalt, Seiten für Leser, echte Geräte.
