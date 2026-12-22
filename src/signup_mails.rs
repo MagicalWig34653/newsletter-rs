@@ -708,6 +708,14 @@ pub fn newsletter_name(n: &Newsletter) -> String {
     }
 }
 
+/// Stored blocks as JSON, not as a string of JSON: the version history previews them.
+fn parsed_blocks<S: serde::Serializer>(blocks: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
+    blocks
+        .as_deref()
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+        .serialize(s)
+}
+
 /// An earlier version of a mail. `published_at` is empty for a change that was never published; `published_by` is
 /// then who saved it.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -719,7 +727,7 @@ pub struct Version {
     #[serde(rename = "html")]
     pub body_html: Option<String>,
     /// The blocks (JSON) of a mail or page built in the editor; a page is nothing without them.
-    #[serde(skip)]
+    #[serde(serialize_with = "parsed_blocks")]
     pub blocks: Option<String>,
     pub published_at: Option<NaiveDateTime>,
     pub published_by: Option<String>,

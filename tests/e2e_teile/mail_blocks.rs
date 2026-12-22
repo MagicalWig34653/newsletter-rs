@@ -425,6 +425,27 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
 
     // Back from the administration: the blocks with the second heading.
     let newest = versions[0]["id"].as_u64().unwrap();
+    // One version with its content, for the preview and the comparison before restoring it.
+    let (s, one) = app
+        .v_get(&w, &format!("versaende/{id}/versions/{newest}"))
+        .await;
+    assert_eq!(s, 200, "{one}");
+    assert_eq!(one["subject"], "Fassungen");
+    assert!(
+        one["text"].as_str().unwrap().contains("Zweite Überschrift"),
+        "{one}"
+    );
+    assert!(
+        one["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Zweite Überschrift</h1>"),
+        "{one}"
+    );
+    let (s, _) = app
+        .v_get(&w, &format!("versaende/{id}/versions/999999"))
+        .await;
+    assert_eq!(s, 404);
     app.ok_post(
         &w,
         &format!("versaende/{id}/versions/restore"),
@@ -457,6 +478,15 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let (err, text, data) = mcp.werkzeug("draft_versions", json!({"id": id}));
     assert!(!err, "{text}");
     assert_eq!(data["versions"], v["versions"]);
+    let (err, text, one) = mcp.werkzeug("draft_versions", json!({"id": id, "version": newest}));
+    assert!(!err, "{text}");
+    assert!(
+        one["version"]["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Zweite Überschrift</h1>"),
+        "{one}"
+    );
     let oldest = v["versions"].as_array().unwrap().last().unwrap()["id"]
         .as_u64()
         .unwrap();

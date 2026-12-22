@@ -246,6 +246,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(draft_versions_list),
         )
         .route(
+            "/verwaltung/api/versaende/{id}/versions/{version}",
+            get(draft_version_read),
+        )
+        .route(
             "/verwaltung/api/versaende/{id}/versions/restore",
             post(draft_version_restore),
         )
@@ -3877,6 +3881,26 @@ async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     match a.o.store.fuer(s.mandant).draft_versions(id).await {
         Ok(v) => ok(json!({"versions": v})),
         Err(e) => store_fehler("Frühere Fassungen lesen", e),
+    }
+}
+
+/// One earlier version with its content.
+async fn draft_version_read(
+    State(a): St,
+    h: HeaderMap,
+    Path((id, version)): Path<(u64, u64)>,
+) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    match a.o.store.fuer(s.mandant).draft_version(id, version).await {
+        Ok(v) => ok(json!(v)),
+        Err(StoreError::NotFound) => fehler(
+            StatusCode::NOT_FOUND,
+            "Diese frühere Fassung gibt es nicht (mehr).",
+        ),
+        Err(e) => store_fehler("Frühere Fassung lesen", e),
     }
 }
 
