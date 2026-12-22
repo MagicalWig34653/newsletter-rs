@@ -412,15 +412,36 @@ redact_line() { # Zeile ohne Geheimnis
   if [[ $1 =~ ^#?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.+)$ ]] && is_secret "${BASH_REMATCH[1]}"; then printf '%s=***' "${BASH_REMATCH[1]}"
   else printf '%s' "$1"; fi
 }
+pending_effect() { # what the queued changes still need: rollout, script (update.sh reads them) or none
+  local k effect=none
+  for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
+    is_retired "$k" && continue
+    case "${T_APPLY[$k]-rollout}" in
+      skript | update) [ "$effect" = rollout ] || effect=script ;;
+      compose) [ "${SETTINGS_MODE:-swarm}" != compose ] || effect=rollout ;;
+      *) effect=rollout ;;
+    esac
+  done
+  echo "$effect"
+}
+no_rollout_text() { # EFFECT (script or none)
+  if [ "$1" = script ]; then echo "Kein Ausrollen nötig: update.sh liest die Werte beim nächsten Aufruf."
+  else echo "Kein Ausrollen nötig: Die alten Zeilen wirkten schon nicht mehr."; fi
+}
 review_text() { # Änderungen, Diff und Prüfung (ohne Geheimnisse)
-  local k old new before after line
+  local k old new before after line effect
   echo "ÄNDERUNGEN"
   for k in $(printf '%s\n' ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort -u); do
     if in_file "$k"; then old="$(show_val "$k" "${ENV_VAL[$k]}")"; else old="(Default: $(show_val "$k" "${T_DEF[$k]}"))"; fi
-    if [ -n "${PEND_SET[$k]+x}" ]; then new="$(show_val "$k" "${PEND_SET[$k]}")"; else new="(Default: $(show_val "$k" "${T_DEF[$k]}"), Zeile wird auskommentiert)"; fi
+    if is_retired "$k"; then
+      if is_secret "$k"; then new="Zeile wird gelöscht"; else new="Zeile wird auskommentiert"; fi
+    elif [ -n "${PEND_SET[$k]+x}" ]; then new="$(show_val "$k" "${PEND_SET[$k]}")"; else new="(Default: $(show_val "$k" "${T_DEF[$k]}"), Zeile wird auskommentiert)"; fi
     echo "  $k: $old  ->  $new"
   done
-  echo; echo "Wirksam erst nach dem Ausrollen (Anwenden bzw. update.sh --redeploy)."
+  effect="$(pending_effect)"
+  echo
+  if [ "$effect" = rollout ]; then echo "Wirksam erst nach dem Ausrollen (Anwenden bzw. update.sh --redeploy)."
+  else no_rollout_text "$effect"; fi
   echo; echo "DIFF $ENV_FILE"
   before="$(mktemp)"; after="$(mktemp)"; TMPFILES+=("$before" "$after")
   printf '%s\n' ${ENV_LINES[@]+"${ENV_LINES[@]}"} > "$before"
@@ -518,8 +539,12 @@ save_flow() {
     return 1
   fi
   ui_yesno Speichern "Änderungen in $ENV_FILE speichern? Vorher wird eine Sicherung angelegt." || return 1
+  local effect note
+  effect="$(pending_effect)" # write_env empties the queue
+  if [ "$effect" = rollout ]; then note="Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
+  else note="$(no_rollout_text "$effect")"; fi
   write_env || return 1
-  ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
+  ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"$note"
 }
 cleanup_retired() {
   local k f added=()
@@ -702,14 +727,13 @@ main() {
     echo "Nicht gespeichert. Zusammengehörige Werte in einem Aufruf setzen (mehrere --set)." >&2
     return 3
   fi
-  local k requires_redeploy=""
-  for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
-    is_retired "$k" || requires_redeploy=1
-  done
+  local effect
+  effect="$(pending_effect)"
   write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then
     echo "Sicherung:   $BACKUP_PATH"
-    if [ -n "$requires_redeploy" ]; then echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    if [ "$effect" = rollout ]; then echo "Gespeichert: $ENV_FILE (wirksam nach dem Ausrollen: deploy/swarm/update.sh --redeploy)"
+    elif [ "$effect" = script ]; then echo "Gespeichert: $ENV_FILE (kein Ausrollen nötig: update.sh liest die Werte beim nächsten Aufruf)"
     else echo "Gespeichert: $ENV_FILE (kein Ausrollen nötig: diese Zeilen wirken nicht mehr)"; fi
   else echo "Unverändert: $ENV_FILE"; fi
 }
