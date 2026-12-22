@@ -351,6 +351,7 @@ await release.getByText('unter „Text ändern“').waitFor({ timeout: 3000 });
 await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ timeout: 3000 });
 // The save bar of a phone covers what scrolls behind it.
 await p.setViewportSize(PHONE);
+await warte(600); // the button fades between its looks
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).evaluate((b) => getComputedStyle(b).opacity), '1');
 await p.setViewportSize(DESKTOP);
 assert.ok(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).isDisabled());
