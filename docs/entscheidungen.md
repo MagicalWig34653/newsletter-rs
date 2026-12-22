@@ -2940,6 +2940,12 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Menügruppen: Vorschlag, Antwort offen (Karte 9F055689)
+
+- **Vorschlag:** Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ (`docs/konzept/menu-groups.md`). Ob die
+  Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
+- **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
