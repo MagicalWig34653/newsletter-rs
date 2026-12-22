@@ -3136,3 +3136,11 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Umstellung eines Kunden auf die neue Gestaltung: erst Bilder, dann eintragen (Karte 8179E54A)
+
+- **Entscheidung:** Die Vorschaubilder entstehen auf einer lokalen Testinstanz mit den mitgelieferten Standardfassungen,
+  Logo und Kontaktdaten des Newsletters. Am laufenden Newsletter wird bis zum Ja nichts gespeichert. **Grund:**
+  Kontaktdaten und Logo gelten beim Speichern sofort, ohne Freigabeschritt.
+- **Entscheidung:** Offene Änderungen werden vorher außerhalb dieses öffentlichen Repos gesichert; Kundendaten, Logo und
+  Aufnahmeskript des Laufs bleiben ebenfalls außerhalb.
