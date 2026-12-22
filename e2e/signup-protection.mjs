@@ -161,9 +161,12 @@ await editor.waitFor({ state: 'hidden' });
   // `?own=<value>`: the website sets data-status itself.
   const server = createHttpsServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
     (req, res) => {
-      const own = new URL(req.url, 'https://www.example.test').searchParams.get('own');
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-        .end(own ? page.replace('class="nl-check"', `class="nl-check" data-status="${own}"`) : page);
+      const query = new URL(req.url, 'https://www.example.test').searchParams;
+      const own = query.get('own');
+      let html = own ? page.replace('class="nl-check"', `class="nl-check" data-status="${own}"`) : page;
+      // `?old`: a code from before 0.23, with the box of the check in plain sight.
+      if (query.has('old')) html = html.replace(/(<div class="nl-check"[^>]*?) style="[^"]*"/, '$1');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
     });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const siteBrowser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
@@ -224,16 +227,24 @@ await editor.waitFor({ state: 'hidden' });
   await images(site, 'embed-status-line-hidden', null, true, { caption: 'Website, Formular „Fußzeile“, Statuszeile versteckt (Vorgabe). Hier prüfen: unter dem Formular steht keine Meldung zur Sicherheitsprüfung.' });
   assistant('status_line_save', { value: 'visible' });
   await solved();
-  await site.waitForFunction(() => document.querySelector('.torwache-status').getBoundingClientRect().width > 1);
+  await line.getByText(DONE).waitFor();
   assert.equal(await visibleTexts(DONE), 1, 'the line shows exactly once');
+  assert.equal((await formBox()).height, embedHeight, 'the form keeps its height with the status line');
   await images(site, 'embed-status-line-visible', null, true, { caption: 'Website, dasselbe Formular ohne neuen Code, nach „Statuszeile sichtbar“ im Assistenten. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht jetzt da.' });
+  // A code from before 0.23 follows too.
+  await solved(`${address}?old=1`);
+  await site.waitForFunction(() => document.querySelector('.torwache-status').getBoundingClientRect().width > 1);
+  assert.equal(await visibleTexts(DONE), 1, 'an older code shows the line');
   // data-status of the website wins, both ways.
   await solved(`${address}?own=screen-reader`);
   assert.equal(await visibleTexts(DONE), 0, 'the website hides it although the setting shows it');
   assistant('status_line_save', { embed: 'Fußzeile', value: 'hidden' });
   await solved();
   assert.equal(await visibleTexts(DONE), 0, 'this form is set to hidden');
+  await solved(`${address}?old=1`);
+  assert.equal(await visibleTexts(DONE), 0, 'an older code hides the line');
   await solved(`${address}?own=always`);
+  await line.getByText(DONE).waitFor();
   assert.equal(await visibleTexts(DONE), 1, 'the website shows it although the setting hides it');
   // Errors show in any case, hidden or visible, and only once.
   await site.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
@@ -241,8 +252,8 @@ await editor.waitFor({ state: 'hidden' });
     assistant('status_line_save', { embed: 'Fußzeile', value });
     const told = site.waitForResponse((r) => r.url().includes('/protection/v1/status-line'));
     await site.goto(address);
-    await told;
     await site.getByLabel('E-Mail-Adresse').fill('ausfall@example.test');
+    await told;
     const alert = site.locator('.nl-status[role=alert]');
     await alert.filter({ hasText: 'klappt gerade nicht' }).waitFor({ timeout: 30000 });
     const text = (await alert.textContent()).trim();
@@ -323,15 +334,14 @@ assistant('status_line_save', { embed: 'signup_page', value: 'visible' });
 {
   const [, page] = await newPage();
   await page.goto(`${BASE}/anmelden`);
-  const line = page.getByTestId('schutz').locator('.torwache-status[data-state=done]');
+  const line = page.getByTestId('status-line').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' });
   await line.waitFor({ timeout: 30000 });
-  assert.ok((await line.boundingBox()).width > 1, 'the status line shows on the signup page');
-  assert.ok((await page.getByTestId('check-done').boundingBox()).width <= 1, 'the copy for screen readers stays unseen');
-  await images(page, 'signup-page-status-line-visible', null, true, { caption: 'Anmeldeseite, Statuszeile sichtbar. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht über dem Knopf.' });
+  assert.ok((await line.boundingBox()).y >= (await page.locator('button[type=submit]').boundingBox()).y, 'the status line is under the button');
+  await images(page, 'signup-page-status-line-visible', null, true, { caption: 'Anmeldeseite, Statuszeile sichtbar. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht unter dem Knopf.' });
   await page.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, body: '{}' }));
   await page.reload();
   await page.locator('#error').getByText('klappt gerade nicht', { exact: false }).waitFor({ timeout: 30000 });
-  assert.ok((await page.getByTestId('schutz').locator('.torwache-status').boundingBox()).width <= 1, 'the error shows once, under the button');
+  assert.equal(await page.getByTestId('status-line').count(), 0, 'the error takes the place of the status line');
   await page.context().close();
 }
 assistant('status_line_save', { embed: 'signup_page', value: 'default' });

@@ -113,7 +113,7 @@
   let einwilligung = $state(false);
   let website = $state('');
   // Signup protection: the page loads the widget only if the customer switched it on for this way.
-  type Schutz = { sitekey: string; action: string; script: string; api: string };
+  type Schutz = { sitekey: string; action: string; script: string; api: string; status_line: boolean };
   let schutz = $state<Schutz | null>(null);
   let schutzFeld = $state<HTMLElement | null>(null);
   let schutzToken = '';
@@ -124,6 +124,8 @@
   // What the security check says when it does not work (it shows nothing while all is well).
   let checkError = $state('');
   let checkDone = $state('');
+  // What the check says while all is well, for the line under the button.
+  let checkStatus = $state('');
   const shownError = $derived(errorText || checkError);
   let errorField = $state('');
   let sendet = $state(false);
@@ -247,13 +249,14 @@
       if (note.getAttribute('aria-live') !== 'off') note.setAttribute('aria-live', 'off');
       checkDone = note.dataset.state === 'done' ? (note.textContent ?? '') : '';
       checkError = failed ? (note.textContent ?? '') : '';
+      checkStatus = ['running', 'done'].includes(note.dataset.state ?? '') ? (note.textContent ?? '') : '';
     });
     observer.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
     const start = () =>
       widget()?.render(el, {
         sitekey: s.sitekey,
         action: s.action,
-        status: s.status_line ? 'always' : 'screen-reader',
+        status: 'screen-reader',
         callback: (t: string) => {
           schutzToken = t;
           schutzWartet?.();
@@ -409,6 +412,8 @@
       <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
         {@render ungetrennt(shownError)}
       </p>
+    {:else if schutz?.status_line && checkStatus}
+      <p class="m-0 text-base text-muted-foreground" aria-hidden="true" data-testid="status-line">{checkStatus}</p>
     {/if}
   </div>
 {/snippet}
@@ -529,11 +534,11 @@
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         {#if schutz}
-          <!-- Its errors come up in the line under the button; screen readers hear its success. The line of the check itself
-               shows only if the newsletter wants it (status_line, card 4E74AE45). -->
-          <div class={schutz.status_line ? 'min-h-6 text-sm text-muted-foreground [&_.torwache-status[data-state=retry]]:sr-only [&_.torwache-status[data-state=unavailable]]:sr-only' : 'sr-only'} data-testid="schutz">
+          <!-- Nothing of the check shows here: screen readers hear its success, its errors come up in the line under the button
+               (and, if the newsletter wants it, its status too: status_line, card 4E74AE45). -->
+          <div class="sr-only" data-testid="schutz">
             <div bind:this={schutzFeld}></div>
-            <span class="sr-only" role="status" data-testid="check-done">{checkDone}</span>
+            <span role="status" data-testid="check-done">{checkDone}</span>
           </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->

@@ -6,22 +6,31 @@
   const widget = window.turnstile;
   const render = widget.render;
   const setting = new URL("v1/status-line", document.currentScript.src);
-  const unseen = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
   const seen = new WeakSet();
 
-  // Undoes what keeps the check invisible in the embed code.
+  // Shows what the check says while all is well. Errors come up without this (see the embed code).
   function show(box, form) {
-    box.style.cssText = "min-height:1.5em;min-height:1lh";
+    // Embed codes since 0.23 keep the box unseen and reserve a message line under the button: the text goes there, so
+    // the form keeps its height. Older codes have the box in plain sight.
+    const line = box.style.position === "absolute" ? form.querySelector(".nl-status") : null;
+    const copy = document.createElement("span");
+    // Screen readers hear the success from the embed code already.
+    copy.setAttribute("aria-hidden", "true");
     const tidy = () => {
-      // The form's own message line, if the embed code has one.
-      const line = form.querySelector(".nl-status");
-      for (const note of box.querySelectorAll(":scope > span")) {
-        // A span that is not the widget's line is the form's announcement for screen readers. An error the message
-        // line already shows is not shown twice.
-        const hide = !note.classList.contains("torwache-status") ||
-          (!!note.textContent && line?.textContent === note.textContent);
-        if (hide) note.style.cssText = unseen;
-        else note.style.cssText = "";
+      const note = box.querySelector(".torwache-status");
+      if (!note) return;
+      if (!line) {
+        note.style.cssText = "";
+        return;
+      }
+      const text = ["running", "done"].includes(note.dataset.state) ? note.textContent : "";
+      if (line.firstChild === copy) {
+        if (copy.textContent !== text) copy.textContent = text;
+      } else if (text && !line.textContent) {
+        // Never over a message of the form itself.
+        copy.textContent = text;
+        line.setAttribute("role", "status");
+        line.replaceChildren(copy);
       }
     };
     new MutationObserver(tidy).observe(form, { subtree: true, childList: true, characterData: true });
