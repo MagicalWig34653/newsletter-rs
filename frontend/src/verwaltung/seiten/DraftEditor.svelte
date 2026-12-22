@@ -369,7 +369,7 @@
 {:else if !neu && (!d || (d.versand.tags.length && mayChoose === null && !tagsFailed && bearbeitbar))}
   <div class="mb-4">{@render back()}</div>
   <h1 class="mb-6">{resume ? 'Text ändern' : 'Entwurf'}</h1>
-  <div class="page-scroll page-columns"><Laden form="formular" /></div>
+  <div class="page-scroll page-columns page-wide"><Laden form="formular" /></div>
 {:else if neu && !bearbeitbar}
   <div class="mb-4">{@render back()}</div>
   <h1 class="mb-6">Neuer Entwurf</h1>
@@ -446,7 +446,7 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
       <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
         <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
