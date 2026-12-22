@@ -117,7 +117,7 @@ async function image(name, focus = editor) {
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
       await p.waitForTimeout(400); // the mail is rebuilt after a short pause
-      await p.getByText('Vorschau wird geladen …').first().waitFor({ state: 'detached' });
+      await p.waitForFunction(() => !document.body.textContent.includes('Vorschau wird geladen …')); // the comparison shows two
       // Content fades in (0.2 s): the picture waits until it is fully there.
       await p.waitForFunction(() =>
         !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
@@ -430,7 +430,9 @@ assert.equal(stored[4].image_right, true);
 
 // ---------------------------------------------------------------- Workspace (card 8F14B715): save button, width, fullscreen, versions
 const saveButton = editor.getByRole('button', { name: 'Speichern', exact: true });
-const savedButton = editor.getByRole('button', { name: 'Gespeichert', exact: true });
+// A saved draft: the button names what pressing it does now, and says afterwards that it did.
+const savedButton = editor.getByRole('button', { name: 'Fassung festhalten', exact: true });
+const keptButton = editor.getByRole('button', { name: 'Fassung gesichert', exact: true });
 const saveState = p.getByTestId('save-state');
 const storedSubject = () => sql(`SELECT subject FROM campaigns WHERE id = ${id}`);
 const isStored = async (subject) => {
@@ -490,6 +492,40 @@ await image('vollbild-gestalten', null);
 await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
 assert.ok((await editor.boundingBox()).width < DESKTOP.width);
 
+// Card 7A0B5C05: pressing the button confirms visibly, then offers the same again.
+await savedButton.click();
+await keptButton.waitFor();
+await image('fassung-festgehalten', null);
+await savedButton.waitFor({ timeout: 8000 });
+// The newest entry is what is there now: marked so, and nothing to bring back.
+const history = () => editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const entries = versions.getByRole('button', { name: /^Fassung / });
+const restoreAsk = versions.getByRole('button', { name: 'Wiederherstellen …' });
+await history();
+await entries.first().filter({ hasText: 'Jetziger Stand' }).waitFor();
+await entries.first().click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+assert.equal(await restoreAsk.count(), 0, 'the current state cannot be restored onto itself');
+await image('fassung-aktuell', null);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+// Only an image changes: the comparison says so with a preview, never with addresses or keys.
+await blocks.nth(3).click();
+const embed = imageSettings.getByLabel('In die Mail einbetten');
+await embed.click();
+await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await savedButton.click();
+await keptButton.waitFor();
+await history();
+await entries.nth(1).click();
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+const stepDiff = versions.getByTestId('version-diff');
+await stepDiff.locator('del, ins').filter({ hasText: 'in die Mail eingebettet' }).first().waitFor();
+await entries.filter({ hasText: 'Danach geändert: Bild' }).first().waitFor();
+await image('fassung-vergleich-bild', null);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+
 // Version history: preview of an older version, comparison with what is there now, restore.
 await blocks.first().click();
 await p.getByLabel('Überschrift', { exact: true }).fill('Neue Sprechzeiten');
@@ -517,6 +553,22 @@ await p.setViewportSize(PHONE);
 await savedButton.waitFor();
 const floating = await savedButton.boundingBox();
 assert.ok(floating.y + floating.height <= PHONE.height && floating.y > PHONE.height - 80, 'the save button is at the bottom of the phone screen');
+// Scrolled to the end, nothing of the page stays under the button.
+await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+await p.waitForTimeout(300);
+const lowest = await p.evaluate(() => Math.max(...[...document.querySelectorAll('main *')].filter((e) => !e.closest('.mail-save') && e.getClientRects().length && getComputedStyle(e).position !== 'fixed').map((e) => e.getBoundingClientRect().bottom)));
+assert.ok(lowest <= floating.y, `content under the button: ${lowest} > ${floating.y}`);
+await image('knopf-unten-handy', null);
+await savedButton.click();
+await keptButton.waitFor();
+// The bar covers what scrolls behind it, in dark mode too.
+await setScreenshotColorScheme(p, 'dark');
+await p.waitForTimeout(300);
+const fill = await keptButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+assert.doesNotMatch(fill, /transparent|\/ 0?\.\d+\)|rgba\(.*, 0(\.\d+)?\)/, `the phone bar is see-through: ${fill}`);
+await setScreenshotColorScheme(p, 'light');
+await image('fassung-festgehalten-handy', null);
+await savedButton.waitFor({ timeout: 8000 });
 await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
 box = await editor.boundingBox();
 assert.deepEqual([box.x, box.y, box.width], [0, 0, PHONE.width]);
@@ -589,7 +641,7 @@ await versions.waitFor({ state: 'detached' });
 await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
 await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await p.waitForTimeout(3000);
-await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Gespeichert', exact: true }).click()]);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), savedButton.click()]);
 for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(versionCount(), 4, 'pressing save after the automatic save keeps this state');
 assert.match(sql(`SELECT body_html FROM campaign_versions WHERE campaign_id = ${htmlId} ORDER BY id DESC LIMIT 1`), /Vierter Wortlaut/);
@@ -601,6 +653,7 @@ await versions.getByRole('button', { name: /^Fassung / }).nth(1).click();
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await htmlDiff.locator('ins').filter({ hasText: 'example.test/alt' }).first().waitFor();
 await htmlDiff.locator('del').filter({ hasText: 'example.test/neu' }).first().waitFor();
+await versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: 'Danach geändert: Link' }).first().waitFor();
 assert.equal(await htmlDiff.getByText(/Nur Farben/).count(), 0, 'a changed link is not called a change of looks');
 await image('fassung-vergleich-link', null);
 // The list tells HTML versions apart by their words.
@@ -626,7 +679,6 @@ await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const imagesId = p.url().match(/drafts\/(\d+)$/)[1];
 const imageVersions = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${imagesId}`));
 // The draft is saved: pressing says on the button that this state is kept, and then it goes back.
-const keptButton = editor.getByRole('button', { name: 'Fassung gesichert', exact: true });
 await savedButton.click();
 await keptButton.waitFor({ timeout: 3000 });
 assert.match(await saveState.innerText(), /Als Fassung gesichert/);

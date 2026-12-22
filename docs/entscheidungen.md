@@ -3253,6 +3253,14 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
   Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
 
+## 22.12.2026 – Editor: Feinschliff Speichern-Knopf und Liste der Fassungen (Karte 7A0B5C05)
+
+- **Vergleich und Bestätigung** hat die Nachbesserung zur Karte 8F14B715 (PR #289) schon gebaut (Bildnamen statt Adressen,
+  „Fassung gesichert“). Sie bleibt; keine zweite Lösung (Vorschaubilder verworfen).
+- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“ statt „Gespeichert“. **Grund:** Der Knopf nennt, was er tut.
+- **Liste:** Der oberste Eintrag heißt „Jetziger Stand“, wenn er gleich ist (kein „Wiederherstellen“); sonst „Danach
+  geändert: …“. Dafür lädt der Dialog die Fassungen (höchstens 30) nacheinander. **Grund:** N7; kein Datenmodell.
+
 ## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
 
 Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".

@@ -19,6 +19,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.
 
+### Editor: Frühere Fassungen
+- **„Fassung festhalten“:** So heißt der Knopf eines gespeicherten Entwurfs jetzt (vorher „Gespeichert“).
+- **Liste der Fassungen:** Der jetzige Stand ist als solcher markiert (nichts wiederherzustellen), die anderen
+  Einträge nennen, was danach geändert wurde.
+- **Am Handy** ist der Speichern-Knopf eine Leiste am unteren Rand; unter dem Seitenende verdeckt sie nichts.
+
 ## [0.25.0] – 2026-12-22
 
 ### Absender und Domains
