@@ -3016,6 +3016,9 @@ Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „
   nicht noch einmal umgestellt, Änderungen aus der alten Version bleiben also aus.
 - **Spätere Migrationen, die ein neues Recht verteilen, schreiben nach `role_rights`**, nicht nach `user_group_rights`.
 - Bereit meldet die Anwendung erst, wenn die Umstellung gelaufen ist, nicht schon mit den Tabellen.
+- **Rollen für eine Newsletter-Gruppe vergibt nur, wer alle Newsletter verwaltet** (Gruppen pflegt ohnehin nur diese
+  Person; sonst müsste man die Grenzen über alle, auch künftige, Newsletter der Gruppe prüfen). Dafür geht keine
+  Hinweis-Mail raus, anders als beim Hinzufügen zu einem einzelnen Newsletter.
 - `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
   bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
 

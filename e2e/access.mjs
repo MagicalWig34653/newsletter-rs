@@ -110,6 +110,29 @@ await operator.getByRole('dialog').getByRole('button', { name: /entfernen/i }).c
 await second.waitFor({ state: 'detached' });
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis'], 'gone at once');
 
+// ---------------------------------------------------------------- A role for a whole newsletter group
+const other = (await get('mandanten')).mandanten.find((m) => m.name === 'Beispielverein').id;
+const group = (await post('newsletter-groups', { name: 'Vereine' })).id;
+await post(`mandanten/${other}/group`, { group });
+await operator.reload();
+const groupCard = operator.getByRole('listitem', { name: 'Gruppe Vereine', exact: true });
+await groupCard.getByText('Zurzeit: Beispielverein').waitFor();
+await groupCard.getByRole('checkbox', { name: /^Adresspflege/ }).click();
+await operator.getByText('Rollen für die Gruppe Vereine gespeichert.').waitFor();
+await images('person-group-role', operator);
+// Access only through the group is changed there, so the newsletter itself offers no removal that would fail.
+assert.equal(await operator.getByRole('button', { name: 'Bei Beispielverein entfernen' }).count(), 0);
+assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis', 'Beispielverein'], 'through the group');
+// Deleting the group names who loses the role.
+await operator.goto(`${BASE}/verwaltung/newsletter`);
+await button(operator, 'Gruppe Vereine verwalten').click();
+await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe löschen', exact: true }).click();
+await operator.getByRole('dialog').getByText('Diese Personen verlieren ihre Rollen für die Gruppe: Noah Neu.').waitFor();
+await images('group-delete', operator);
+await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe endgültig löschen' }).click();
+await operator.getByRole('dialog').waitFor({ state: 'detached' });
+assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis'], 'gone with the group');
+
 // ---------------------------------------------------------------- Nothing left: the person is told so again
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);
 await member.reload();

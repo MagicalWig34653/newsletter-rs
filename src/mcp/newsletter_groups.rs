@@ -56,7 +56,7 @@ pub(super) fn tools() -> Vec<Value> {
     ]
 }
 
-fn find_group<'a>(groups: &'a [Group], name: &str) -> Result<&'a Group, String> {
+pub(super) fn find_group<'a>(groups: &'a [Group], name: &str) -> Result<&'a Group, String> {
     let wanted = name.trim().to_lowercase();
     groups
         .iter()
@@ -196,6 +196,14 @@ impl Server {
             format!(
                 "Die Newsletter {} bleiben, nur ohne Gruppe.",
                 names.join(", ")
+            )
+        };
+        let who = if g.people.is_empty() {
+            who
+        } else {
+            format!(
+                "{who} Die Rollen für diese Gruppe verlieren: {}.",
+                g.people.join(", ")
             )
         };
         if let Some(asked) = ask(

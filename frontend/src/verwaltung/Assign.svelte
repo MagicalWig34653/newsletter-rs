@@ -164,7 +164,7 @@
 {/snippet}
 
 {#if app.sitzung?.superadmin}
-  <Button type="button" variant="outline" {size} class="h-auto min-h-9 py-1.5 whitespace-normal" aria-label={ariaLabel} onclick={start}>
+  <Button type="button" variant="outline" {size} class="h-auto min-h-9 max-w-full shrink py-1.5 whitespace-normal" aria-label={ariaLabel} onclick={start}>
     <ArrowRightLeft size={16} aria-hidden="true" />{label}
   </Button>
 
