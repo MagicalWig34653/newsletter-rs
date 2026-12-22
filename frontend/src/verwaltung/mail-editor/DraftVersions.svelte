@@ -65,7 +65,7 @@
   {content}
   {current}
   {frame}
-  intro="Mit „Speichern“ oder Strg+S bleibt der Stand davor immer erhalten. Beim automatischen Speichern höchstens alle zwei Minuten und immer, bevor jemand anderes ändert. Es bleiben die letzten 30."
+  intro="Der Entwurf speichert sich selbst. Mit „Speichern“ (⌘S oder Strg+S) halten Sie den jetzigen Stand als Fassung fest, auch wenn er schon gespeichert ist. Sonst entsteht höchstens alle zwei Minuten eine Fassung und immer, bevor jemand anderes ändert. Es bleiben die letzten 30."
   empty="Noch keine frühere Fassung. Sobald der Entwurf geändert und gespeichert ist, steht der Stand davor hier."
   canRestore={editable}
   restoreNote="Der jetzige Stand bleibt als frühere Fassung erhalten."

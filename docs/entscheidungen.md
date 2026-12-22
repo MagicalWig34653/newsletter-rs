@@ -3038,6 +3038,14 @@ Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite
 auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
 Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
 
+## 22.12.2026 – Editor: zweite Nachbesserung nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den gespeicherten Stand immer als Fassung fest, auch wenn der Entwurf
+  sich vorher selbst gespeichert hat. Der Knopf bleibt dafür bedienbar („Gespeichert“, ruhig gestaltet). Der Stand davor
+  folgt weiter der Zwei-Minuten-Regel. **Grund:** Nach dem Selbstspeichern (1 s) war der Knopf gesperrt, Zwischenstände gingen verloren.
+- **Entscheidung:** Der Vergleich nennt Linkziele und Bildadressen; die Textfassung erscheint, wenn nicht beide HTML-Stände
+  sie schon sagen. Die Liste der Fassungen zeigt bei HTML-Mails die Wörter des HTML statt der Textfassung.
+
 ## 2026-12-22 – System-Mails und Seiten an Leser neu gestaltet (Karte 055890AC)
 
 - **Entscheidung:** Kontaktdaten (sechs freiwillige Felder) und Logo gehören zum Newsletter (`mandanten`), nicht zur
