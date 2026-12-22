@@ -15,6 +15,7 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
@@ -1300,7 +1301,7 @@ impl Server {
             .map(|v| {
                 let when = v
                     .edited_at
-                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .map(zeit_de)
                     .unwrap_or_else(|| "ohne Zeit".into());
                 let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
                 format!(
@@ -1313,11 +1314,23 @@ impl Server {
             format!("Entwurf {id} hat noch keine früheren Fassungen.")
         } else {
             format!(
-                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, deutsche Zeit):\n{}",
                 lines.join("\n")
             )
         };
-        Ok((text, json!({"id": id, "versions": v})))
+        // The assistant may read the data instead of the text: a time without an offset would pass for German time.
+        let mut data = json!({"id": id, "versions": v});
+        for (row, v) in data["versions"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .zip(&v)
+        {
+            if let Some(at) = v.edited_at {
+                row["edited_at"] = json!(german_time(at.and_utc()).to_rfc3339());
+            }
+        }
+        Ok((text, data))
     }
 
     async fn draft_version_restore(
@@ -1639,8 +1652,7 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
-    utc.and_utc()
-        .with_timezone(&chrono_tz::Europe::Berlin)
+    german_time(utc.and_utc())
         .format("%d.%m.%Y %H:%M Uhr")
         .to_string()
 }

@@ -17,6 +17,7 @@ pub mod draft_versions;
 #[cfg(feature = "e2e")]
 pub mod e2e_seed;
 pub mod entries;
+pub mod german_time;
 pub mod healthcheck;
 pub mod hilfe;
 pub mod host_routing;
