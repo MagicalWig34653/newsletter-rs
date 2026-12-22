@@ -363,10 +363,10 @@ impl Store {
                 action,
                 ("contact", Some(person.id)),
                 &format!(
-                    "{how}: Newsletter „{name}“, {}{}",
-                    person.email,
+                    "{how}: Newsletter „{name}“{}, {}",
                     left.map(|d| format!(" (abgemeldet seit {})", d.format("%d.%m.%Y")))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    person.email
                 ),
                 now,
             )
@@ -466,7 +466,8 @@ impl Store {
         let Some(tag) = tag else {
             // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 1, source = ?, \
+                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = IF(confirmed_at IS NULL, 1, ohne_bestaetigung), \
+                 source = IF(confirmed_at IS NULL, ?, source), \
                  signup_at = COALESCE(signup_at, ?), unsubscribed_at = NULL, \
                  confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, request_ip = NULL, \
                  request_source = NULL, request_consent_version = NULL, \
