@@ -18,7 +18,8 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    width = $bindable('desktop'),
+    // A phone starts at phone width: the computer width would cut the mail off on the right.
+    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
     editable = true,
     allowHtml = true,
     target = 'mail',
