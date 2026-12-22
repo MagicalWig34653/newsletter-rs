@@ -29,7 +29,7 @@
 #   6a. daily-backup.sh on the manager, a real cron daemon creates a backup, healthcheck.sh --setup sees it
 #   7. Bestand v0.12.0 (ältester unterstützter Stand): Einrichtung mit den Skripten und dem veröffentlichten Abbild von
 #      ALT_REF, dann update.sh von heute; alte Zeilen der .env (Versandbericht, Prüfadressen, Proxy-Netz) werden nicht mehr
-#      gelesen, settings.sh --check nennt sie, --unset räumt sie weg; Rückweg auf das alte Abbild, wieder vor, Datenbank
+#      gelesen, settings.sh --check nennt sie, --cleanup räumt sie weg; Rückweg auf das alte Abbild, wieder vor, Datenbank
 #      per settings.sh ändern (falsches und richtiges Passwort)
 #   8. Zweiter Node: bevorzugter Node = eigener Dienst app-bevorzugt mit eigenem Port 38091 nur dort, allgemeiner Dienst
 #      app (Port 38090) auf dem anderen Node; healthcheck.sh prüft beide; admin.sh auf einem Manager ohne lokale App
@@ -418,13 +418,15 @@ for kv in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_
   ! docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Env}}{{println .}}{{end}}' "${STACK}_app" |
     grep -q "^$kv=" || fehler "App bekommt $kv nach dem Update noch"
 done
-"$S2" --check >"$TMP/check.out" 2>&1 && fehler "settings.sh --check übergeht die alten Zeilen"
-grep -q 'NEWSLETTER_REPORT_TO' "$TMP/check.out" || { cat "$TMP/check.out"; fehler "settings.sh --check nennt die alten Zeilen nicht"; }
+"$S2" --check >"$TMP/check.out" 2>&1 || { cat "$TMP/check.out"; fehler "settings.sh --check wertet die alten Zeilen als Fehler"; }
+grep -q '^WARNUNG  NEWSLETTER_REPORT_TO: wird nicht mehr gebraucht' "$TMP/check.out" ||
+  { cat "$TMP/check.out"; fehler "settings.sh --check nennt die alten Zeilen nicht"; }
+"$S2" --cleanup >/dev/null || fehler "settings.sh --cleanup scheitert"
 for kv in NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_TRUSTED_PROXIES SMTP_HOST; do
-  "$S2" --unset "$kv" >/dev/null || fehler "settings.sh --unset $kv scheitert"
+  ! grep -q "^$kv=" "$B2/.env" || fehler "settings.sh --cleanup lässt $kv stehen"
 done
 "$S2" --check >/dev/null || fehler "settings.sh --check meldet nach dem Aufräumen Fehler"
-log "Bestand: alte Zeilen bleiben stehen, kommen nicht in der App an, settings.sh --check nennt sie, --unset räumt sie weg"
+log "Bestand: alte Zeilen bleiben stehen, kommen nicht in der App an, settings.sh --check nennt sie, --cleanup räumt sie weg"
 "$U2" --rollback --yes || fehler "Rückweg scheitert"
 [[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] || fehler "App nach dem Rückweg nicht auf sha-$ALT_SHA"
 bereit || fehler "altes Abbild nach dem Rückweg nicht bereit"
