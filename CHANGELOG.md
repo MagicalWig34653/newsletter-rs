@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Gestaltete Verwaltungsmails (Anfang)
+- **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
+  führt mit „Bericht ansehen“ direkt zum Versand im richtigen Newsletter.
+
 ### Editor
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
