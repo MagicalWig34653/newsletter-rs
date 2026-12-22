@@ -3069,3 +3069,11 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
 Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“
 zu „Text ändern“ (ohne Bearbeitung der Texte: „HTML“), so wie eine eingefügte Mail sonst auch öffnet.
 Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust aus.
+
+## 2026-12-22 – Zweiter Löschweg entfernt (Karte D5DC4DA1)
+
+- **Entscheidung:** Einen Newsletter löscht nur `customer_lifecycle::delete` über `removal::wipe_customer`.
+  `removal::delete_customer`, `removal::delete_newsletter` und die Test-Kurzformen `check_confirm_token` und
+  `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
+- **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
+  Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.

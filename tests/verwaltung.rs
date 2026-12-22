@@ -1674,7 +1674,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
             .contains("Neue Anmeldung angefragt"),
         "{k}"
     );
-    e.st.check_confirm_token(&token(&m), e.t()).await.unwrap();
+    e.st.bestaetigung(&token(&m), e.t()).await.unwrap();
     let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
     assert_eq!(
         (c.id, c.email.as_str(), c.status.as_str()),
