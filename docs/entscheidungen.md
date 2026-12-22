@@ -1872,7 +1872,7 @@ Erweitert „Personen über alle Kunden zuordnen“ (18.12., Karte 8466046A).
 - **Klonen und Holen:** `git clone --depth 1 --single-branch -b deploy`; neue Betriebsdateien mit
   `scripts/pull-deploy.sh` (dieselbe Funktion nutzt `update.sh`), nicht mit `git pull`. Grund: Ohne das holt der
   Server jeden Branch samt Bildern und PDFs (rund 800 MB statt unter 1 MB).
-- **Bestand:** einmalig nach der Anleitung „Bestehenden Ordner verkleinern“, an Ort und Stelle. Grund: `.env`,
+- **Bestand:** an Ort und Stelle (seit 22.12. macht das `update.sh` selbst, siehe unten). Grund: `.env`,
   `backups/` und eigene Branches müssen nicht umziehen.
 - **Prüfung auf eigene Commits:** vorher wird die ganze Geschichte nur von `deploy` geholt (klein). Grund: Nach einem
   flachen Fetch von Hand sah ein unveränderter Ordner aus wie einer mit eigenen Commits. Die Versions-Tags `v*`
@@ -3085,6 +3085,52 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
 
+## 2026-12-22 – update.sh holt selbst, hält den Git-Ordner klein und gleicht lokale Änderungen ab (Karte C8FE5D64)
+
+- **Eine Quelle:** Alles rund um Git steht in `scripts/pull-deploy.sh`; `update.sh` beider Wege ruft es auf und startet
+  sich bei geänderten Dateien einmal neu (`NEWSLETTER_SKRIPTE_GEWECHSELT`). **Grund:** ein Weg für beide Kanäle, und
+  das Skript lässt sich unverändert in andere Projekte übernehmen.
+- **Erst ansehen, dann ändern:** Der neue Stand wird in ein Wegwerf-Repo geholt und verglichen; bei einem Widerspruch
+  bleibt der Ordner samt `.git` unverändert. **Grund:** „vor jeder Änderung anhalten“.
+- **Lokale Änderungen** ohne Widerspruch bleiben (ersetzt „update.sh verweigert bei lokalen Änderungen“). Sie werden
+  bei jedem Lauf genannt; der Weg zurück nach `main` per Pull Request bleibt. **Grund:** Vorgabe Lino 21.12.
+- **Nie still überspringen:** Kann Git den Ordner nicht lesen, bricht `update.sh` ab; `--dry-run` liest im Kanal
+  `stable` das neueste Release und vergleicht dessen Stand. **Grund:** Sonst glaubt man, es sei geholt (Abnahme 22.12.).
+- **`--rollback` und `--redeploy` holen nichts; `--no-fetch` für den Notfall.** **Grund:** Rückweg und neue
+  Einstellungen dürfen nicht an GitHub hängen.
+- **`stable` mit `--tag` wechselt die Skripte nicht** (wie bisher). **Grund:** Ein gezielter Stand ist ein Handgriff;
+  ein Skriptstand von vor diesem Ablauf soll dabei nicht zurückkommen.
+- **Verkleinert wird nur ein Betriebs-Checkout:** Branch `deploy` bzw. Stand `deploy-*`, mit `.env`, ohne
+  Quellcode-Dateien, ohne eigene Commits, Stash, Worktree oder weiteres Remote.
+
+### Gemeinsame Vorlage für die übrigen Server-Projekte
+
+Für torwache, thermoctl-fleet, turaco, weather-backend, form-backend, lab-hub, timetrack-backend und todo:
+
+- **Unverändert übernehmen:** `scripts/pull-deploy.sh` (keine Projektnamen darin; Schalter `--dry-run`, `--tag`,
+  `--shrink-only`, `--report-change`, `--dir`). Voraussetzung im Projekt: Branch `deploy` mit fester Dateiliste, je
+  Release ein Tag `deploy-<Version>`, `.env` im Projektordner.
+- **Je Projekt:** der Aufruf am Anfang von `update.sh` samt Neustart mit Schleifenschutz (Variable
+  `<PROJEKT>_SKRIPTE_GEWECHSELT`), Schalter `--no-fetch`, die Proben aus `scripts/test-deploy-skripte.sh`
+  (Abschnitt „update.sh: fetches the operating files itself“).
+- **Offen (Entscheidung nötig):** Parallel schlägt PR #248 `deploy/common/` als gemeinsame Quelle vor (noch nicht
+  gemergt, von keinem Skript genutzt). Vor der Übernahme in andere Projekte muss eine der beiden Quellen weichen.
+- **Offen:** Die Abweichungs-Prüfung (Vergleich der Kopie mit dieser Quelle in der CI der anderen Projekte) kommt
+  mit der Übernahme dort.
+
+## 2026-12-22 – Vorabprüfungen einer Version laufen im Updateskript (Karte C8FE5D64)
+
+- **Entscheidung:** `update.sh` (Compose und Swarm, auch `--dry-run`) führt die Prüfung selbst mit dem neuen Abbild aus,
+  vor Bestätigung, Sicherung und Umschalten. Bei Fehler ändert sich nichts. **Grund:** Lino 22.12. 09:18: „Das soll das
+  Update Skript machen“.
+- **Ob ein Abbild etwas zu prüfen hat,** liest das Skript am Programm ab (wie bei der Kundentrennung). **Grund:** Das gilt
+  auch für das schon veröffentlichte 0.23.0; ältere Abbilder würden bei unbekanntem Befehl den Server starten.
+- **Keine Prüfung** bei Erstinstallation, gleichem Stand und beim Rückschritt auf den gemerkten Vorgänger. **Grund:** Ein
+  Stand, der hier schon lief, hat sie hinter sich; 0.23.0 prüft auch schon umgestellte Daten.
+- **`access preflight` meldet nach der Umstellung „nichts zu klären“.** **Grund:** „Nur vorgemerkt“ ist danach normal und
+  hätte jedes spätere Update blockiert.
+- **Trockenlauf:** lädt das neue Abbild und startet einen kurzlebigen Prüf-Container bzw. -Dienst, sonst ändert er nichts.
+
 ## 2026-12-22 – Statuszeile der Sicherheitsprüfung als Einstellung (Karte 4E74AE45, unsichtbarer Teil)
 
 - **Entscheidung:** Ein Wert sichtbar/versteckt je Newsletter (Vorgabe versteckt) und je Einbindung eine eigene Wahl
@@ -3129,6 +3175,16 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Abgeschaffte `.env`-Namen sind Hinweise (Karte EA751D25)
+
+- **Entscheidung:** Die abgeschafften Namen stehen als feste Liste in `deploy/swarm/lib.sh` (`RETIRED_TO_ADMIN`,
+  `RETIRED_FIXED`). `settings.sh` meldet sie als Hinweis, auch in ihnen stehende Passwörter, und bietet „Alte Zeilen
+  aufräumen“ (`--cleanup`): auskommentieren mit Sicherung, Passwörter und Schlüssel löschen wie bei `--unset`.
+  `update.sh` (Swarm und Compose) bietet das nach dem Lauf einmal an; bei Nein bleibt ein Kommentar in der `.env`.
+  Ohne Terminal oder mit `--yes` ändert es nichts und nennt nur den Menüpunkt.
+- **Grund:** Die Prüfung nannte sie Tippfehler und sperrte damit jede Änderung (HITL 22.12., v0.24.0), obwohl der
+  CHANGELOG 0.17.0 sagt, sie schadeten nicht. Wer eine Variable abschafft, trägt sie in die Liste ein.
 
 ## 2026-12-21 – KI-Hilfe im Mail-Editor (Karte C9C4F5F2)
 - **Nur Vorschläge:** Die KI-Hilfe (Mail neu schreiben, Text umschreiben/kürzen/verbessern, HTML reparieren) speichert
