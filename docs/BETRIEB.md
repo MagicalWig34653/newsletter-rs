@@ -26,8 +26,8 @@ Rückweg): [Deploy-Anleitung, Abschnitt Swarm](deploy-anleitung.md#swarm). Hier 
   alter `.env`-Werte, `SMTP_*`, Absender, Grenzen, Adressen und `<STACK>_database_url`). Ab v0.12.0 keine Handarbeit
   beim Update. Zeilen, die die Übernahme früher gebraucht hat (`SMTP_*`, `NEWSLETTER_SENDER_NAME`,
   `NEWSLETTER_SEND_PER_*`, Adressen, Texte, Farbe, Website-Schlüssel und Ähnliches), liest das Programm nicht mehr.
-  Sie schaden nicht, `settings.sh --check` nennt sie als unbekannt, und `settings.sh --unset NAME` nimmt sie aus der
-  `.env`. Das Secret `<STACK>_smtp_pass` ist nicht mehr eingebunden und kann mit `docker secret rm` weg.
+  Sie schaden nicht: `settings.sh --check` nennt sie als Hinweis, der Menüpunkt „Alte Zeilen aufräumen“ (oder
+  `settings.sh --cleanup`) nimmt sie mit Sicherung aus der `.env`; `update.sh` bietet das einmal an. Das Secret `<STACK>_smtp_pass` ist nicht mehr eingebunden und kann mit `docker secret rm` weg.
 - Werte ändern: `deploy/swarm/settings.sh` (Menü) oder `settings.sh --set KEY=WERT`, prüfen mit `--check`. Vor
   jedem Speichern entsteht `.env.bak.JJJJMMTT-HHMMSS`. Wirksam erst nach `deploy/swarm/update.sh --redeploy`
   (gleicher Stand; Migration nur bei neuen Datenbank-Angaben). Typen, Grenzen und Defaults: `deploy/swarm/config-registry.tsv`.

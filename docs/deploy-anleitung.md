@@ -333,7 +333,8 @@ Kürzer geht es mit `deploy/compose/update.sh` (sichert vorher, fragt einmal).
 **Welche Stände sich aktualisieren lassen:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft
 die Übernahme alter `.env`-Werte: `SMTP_*`, Absender, Grenzen, Adressen, Texte, Farbe, Website-Schlüssel). Ab v0.12.0
 stehen diese Werte in der Datenbank und werden in der Verwaltung gepflegt; Zeilen dazu in der `.env` liest das Programm
-nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh --unset NAME`. `deploy/compose/update.sh` legt
+nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh` (Menüpunkt „Alte Zeilen aufräumen“) oder `--cleanup`,
+`update.sh` bietet das einmal an. `deploy/compose/update.sh` legt
 einen fehlenden Schlüssel für die Mailserver-Passwörter selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
 
 ```sh
@@ -478,10 +479,10 @@ alter `.env`-Werte und die Umstellung von `newsletter_database_url` auf `newslet
 das nächste `update.sh` keine Handarbeit. Postausgang, Absender, Adressen und Website-Anbindung stehen in der
 Datenbank; alte Zeilen dazu in der `.env` (`SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`,
 `NEWSLETTER_REPORT_TO` und Ähnliches) liest das Programm nicht mehr. Sie schaden nicht, `settings.sh --check` nennt sie
-als unbekannt, und so räumt man auf:
+als Hinweis, `update.sh` bietet das Aufräumen einmal an, und von Hand räumt man so auf (mit Sicherung):
 
 ```sh
-deploy/swarm/settings.sh --unset SMTP_HOST --unset SMTP_FROM        # alle alten Zeilen der .env, mehrfach möglich
+deploy/swarm/settings.sh --cleanup                                  # oder im Menü „Alte Zeilen aufräumen“
 docker secret rm newsletter_smtp_pass                               # falls vorhanden; der Stack bindet es nicht mehr ein
 docker secret rm newsletter_database_url newsletter_database_url_ohne_tls   # falls vorhanden
 ```
