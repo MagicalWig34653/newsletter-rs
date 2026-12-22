@@ -111,7 +111,7 @@ const FORM_HINTS = {
   'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
-  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
+  'forms-recipient-tag': 'Hier prüfen: Die Eintragung zum Tag zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
@@ -130,7 +130,7 @@ async function hint(p, name) {
   }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
-      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
+      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Eintragungen zu Tags');
       const card = h?.closest('section,div[class*="rounded"]');
       if (card) { card.style.outline = '3px solid #e11d48'; card.style.outlineOffset = '4px'; }
     });
@@ -280,15 +280,11 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
 assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
-// ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
+// ---------------------------------------------------------------- Bearbeiten: nur der Name
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
-const fuerWebsite = dialog(p).getByLabel('Für die Website');
-assert.equal(await fuerWebsite.inputValue(), 'kartenverkauf');
-assert.equal(await fuerWebsite.getAttribute('readonly'), '');
-await dialog(p).getByRole('button', { name: 'Kopieren' }).click();
-await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
-assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
+// The website signs up through a form, so the tag has nothing to copy into a website.
+assert.equal(await dialog(p).getByLabel('Für die Website').count(), 0);
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
 // Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.
@@ -345,8 +341,8 @@ await filter.waitFor({state:'hidden'});
 // ---------------------------------------------------------------- Empfänger einzeln
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
-const tags = p.getByRole('region', { name: 'Tags' });
-const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
+const tags = p.getByRole('region', { name: 'Tags', exact: true });
+const vormerkungen = p.getByRole('region', { name: 'Eintragungen zu Tags' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
@@ -490,38 +486,12 @@ async function ausschnitt(seite, ziel, name) {
   await seite.setViewportSize(RECHNER);
 }
 
-// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+// A tag has no confirmation switch of its own (card 0192E472): the dialog only names the tag.
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await ausschnitt(p, dialog(p), 'mail-tag-an');
-await schalter(dialog(p)).focus();
-await p.keyboard.press('Space');
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
-await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
-assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
-assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
-await ausschnitt(p, dialog(p), 'mail-tag-aus');
-await dialog(p).getByRole('button', { name: 'Speichern' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
-await p.reload();
-await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
-assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
-await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
-await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+assert.equal(await schalter(dialog(p)).count(), 0, 'the tag still offers a confirmation switch');
+await ausschnitt(p, dialog(p), 'tag-without-mail-switch');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-
-// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
-const sofort = `tags-sofort-${lauf}@example.test`;
-await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
-await p.reload();
-await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
-await p.getByRole('link', { name: sofort }).first().click();
-await h1(p, sofort);
-await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
-await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
 
 // Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
 await nav(p, 'Einstellungen');
