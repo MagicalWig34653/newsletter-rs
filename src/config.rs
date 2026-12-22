@@ -72,6 +72,10 @@ pub struct Config {
     /// Test hook (`NEWSLETTER_SMTP_TEST_ROOT=<PEM file>`, E2E build only): additional root certificate of the
     /// connection check.
     pub smtp_test_root: Option<Vec<u8>>,
+    /// Test hooks (`NEWSLETTER_CLAUDE_API_URL`, `NEWSLETTER_CLAUDE_TIMEOUT_MS`, E2E build only): the AI help calls a
+    /// faked Claude API, and gives up early.
+    pub claude_api_url: Option<String>,
+    pub claude_timeout_ms: Option<u64>,
     /// Nur während eines Schlüsselwechsels: der bisherige Schlüssel (`NEWSLETTER_ENCRYPTION_KEY_OLD`).
     pub schluessel_alt: Option<crate::schluessel::Schluessel>,
     /// Folder the assistant may import from (`NEWSLETTER_MCP_IMPORT_DIR`, a test hook; else `/import` if present).
@@ -243,6 +247,17 @@ impl Config {
                 std::fs::read(v).map_err(|e| format!("NEWSLETTER_SMTP_TEST_ROOT ({v:?}): {e}"))?,
             ),
         };
+        let claude_api_url = match fest("NEWSLETTER_CLAUDE_API_URL", "").trim() {
+            "" => None,
+            v => Some(v.to_string()),
+        };
+        let claude_timeout_ms = match fest("NEWSLETTER_CLAUDE_TIMEOUT_MS", "").trim() {
+            "" => None,
+            v => Some(
+                v.parse()
+                    .map_err(|e| format!("NEWSLETTER_CLAUDE_TIMEOUT_MS invalid ({v:?}): {e}"))?,
+            ),
+        };
         let mailserver_intern = match fest("NEWSLETTER_MAILSERVER_INTERN", "aus").trim() {
             "an" => true,
             "aus" => false,
@@ -297,6 +312,8 @@ impl Config {
             link_check_local,
             dns_server,
             smtp_test_root,
+            claude_api_url,
+            claude_timeout_ms,
             migrate_on_start,
             passkey,
             turnstile_url: fest(

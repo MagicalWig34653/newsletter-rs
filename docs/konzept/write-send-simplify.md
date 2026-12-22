@@ -1,7 +1,9 @@
 # Newsletter schreiben, prüfen, versenden: weniger Auswahl (Karte BB05585F, erster Schritt)
 
 Stand 22.12.2026. **Vorschlag, nichts gebaut.** Gemessen in der echten App (lokal, erfundene Daten unter
-`example.test`, Mailpit), angemeldet mit vollen Rechten. Die Vorschlagsbilder sind Entwurfsbilder, kein Bau.
+`example.test`, Mailpit), angemeldet mit vollen Rechten.
+Gemessen auf Stand `ade4b850`; die danach gekommene KI-Hilfe im Mail-Editor (nur wenn eingerichtet) ist nicht
+mitgezählt und gehört im Vorschlag an die Mail neben „+ Baustein“ oder ins „⋯“. Die Vorschlagsbilder sind Entwurfsbilder, kein Bau.
 
 Bilder in `docs/bilder/write-send-concept/`: `draft-desktop`, `draft-phone`, `overview-desktop`, `today-lists`,
 `proposal-dark`, `proposal-tablet` (`.webp`).

@@ -50,6 +50,8 @@
   (`docs/bilder/draft-selection/`, not committed), also a browser test
 - `make mail-editor-images` – mail editor in a draft (blocks, image from „Medien“, HTML), all states, 390 px and desktop,
   light and dark (`docs/bilder/mail-editor/`), also a browser test
+- `make ai-assist-images` – AI help in the mail editor (locked without a key, setup, proposals with before and after, errors,
+  daily limit; fake Claude, no real API), 390 px and desktop, light and dark (`docs/bilder/ai-assist/`), also a browser test
 - `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
