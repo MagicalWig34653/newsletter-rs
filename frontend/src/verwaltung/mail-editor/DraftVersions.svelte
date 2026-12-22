@@ -65,7 +65,7 @@
   {content}
   {current}
   {frame}
-  intro="Beim Speichern bleibt der Stand davor erhalten: höchstens alle zwei Minuten, immer bevor jemand anderes ändert, und die letzten 30."
+  intro="Mit „Speichern“ oder Strg+S bleibt der Stand davor immer erhalten. Beim automatischen Speichern höchstens alle zwei Minuten und immer, bevor jemand anderes ändert. Es bleiben die letzten 30."
   empty="Noch keine frühere Fassung. Sobald der Entwurf geändert und gespeichert ist, steht der Stand davor hier."
   canRestore={editable}
   restoreNote="Der jetzige Stand bleibt als frühere Fassung erhalten."
