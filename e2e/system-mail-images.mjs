@@ -130,7 +130,7 @@ await publicPost('/api/unsubscribe-link', { email: address, website: '', kunde: 
 const unsubscribe = await nextMail(address);
 await shootMail('unsubscribe-link', unsubscribe);
 await reader.goto(linkIn(unsubscribe, '/unsubscribe'));
-await reader.getByRole('button', { name: /unsubscribe/i }).first().click();
+await reader.getByRole('button', { name: /abmelden/i }).first().click();
 await reader.locator('.reader-page').waitFor();
 await shootPage('unsubscribed', reader);
 await reader.goto(`${BASE}/confirm?token=abgelaufen`);
