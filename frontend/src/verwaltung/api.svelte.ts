@@ -444,9 +444,18 @@ dunkelMedia.addEventListener('change', () => anwenden(thema.wahl));
 export const thema = new Thema();
 anwenden(thema.wahl);
 
-// Anzeige von Zeiten (Server liefert UTC ohne Zone).
-const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
-const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' });
+// Anzeige von Zeiten (Server liefert UTC ohne Zone). German time wherever the computer is, as the assistant says it.
+const timeZone = 'Europe/Berlin';
+const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone });
+const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone });
+
+/** The German calendar day `back` days before the one of `d`, as YYYY-MM-DD. */
+export function germanDay(d: Date = new Date(), back = 0): string {
+  const day = new Date(`${isoDay.format(d)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - back);
+  return day.toISOString().slice(0, 10);
+}
 
 function alsDatum(s: string): Date {
   return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
@@ -461,7 +470,7 @@ export function datum(s: string | null | undefined): string {
 }
 
 export function uhrzeit(d: Date): string {
-  return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone });
 }
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];

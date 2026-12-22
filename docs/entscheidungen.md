@@ -3410,3 +3410,15 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Alle Anfragen einer Person warteten auf dieselbe Zeile; unter Last gemessen bis 6 s. Die Abmeldung nach 8 Stunden
   Leerlauf kommt dadurch höchstens eine Minute früher.
 - **Verlassene Seite:** Ihre Leseanfragen werden abgebrochen, damit eine langsame nicht die nächste Seite aufhält.
+
+## 2026-12-22 – Eine Funktion für die deutsche Uhrzeit (Karte 299AC13E)
+
+- **Entscheidung:** `german_time` in `src/german_time.rs` ist die einzige Umrechnung von UTC nach deutscher Zeit
+  (dazu `midnight_utc` für die Gegenrichtung „Tagesbeginn“). Alle Anzeigen und Kalendertage gehen darüber.
+  **Grund:** An sieben Stellen stand die Umrechnung einzeln, zwei hatten sie vergessen.
+- **Verwaltung:** zeigt Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
+  **Grund:** Verwaltung und Assistent nennen für dasselbe Ereignis dieselbe Uhrzeit.
+- **Fassungen beim Assistenten:** Auch die Datenfelder (`edited_at`) tragen die deutsche Zeit mit Abstand zu UTC
+  (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
+- **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
+- Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
