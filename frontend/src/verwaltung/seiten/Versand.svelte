@@ -57,13 +57,13 @@
     return () => clearInterval(t);
   });
 
-  async function schalten(was: 'anhalten' | 'fortsetzen') {
+  async function schalten(was: 'pause' | 'resume') {
     laeuft = true;
     meldung = null;
     const r = await anfrage('POST', `campaigns/${id}/${was}`);
     laeuft = false;
     if (r.status === 200) {
-      meldung = { art: 'ok', text: was === 'anhalten' ? 'Versand angehalten.' : 'Versand läuft weiter.' };
+      meldung = { art: 'ok', text: was === 'pause' ? 'Versand angehalten.' : 'Versand läuft weiter.' };
       await laden();
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -129,11 +129,11 @@
                 {#if app.darf('versand.bearbeiten') || app.darf('versand.freigeben')}<Button href={edit}><Send size={16} aria-hidden="true" />Testen und fortsetzen</Button>{/if}
               {:else}
                 {#if app.darf('versand.bearbeiten')}<Button variant="outline" href={edit}><Pencil size={16} aria-hidden="true" />Text ändern</Button>{/if}
-                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('fortsetzen')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
+                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('resume')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
               {/if}
             </div>
           {:else if app.darf('versand.freigeben') && (b.versand.status === 'approved' || b.versand.status === 'sending')}
-            <Button variant="outline" disabled={laeuft} onclick={() => schalten('anhalten')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
+            <Button variant="outline" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
           {/if}
         </div>
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
