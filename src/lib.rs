@@ -3,6 +3,8 @@
 pub mod abos;
 pub mod access_conversion;
 pub mod access_preflight;
+pub mod admin_mail;
+pub mod ai_assist;
 pub mod anmeldung;
 pub mod assign;
 pub mod assignments;

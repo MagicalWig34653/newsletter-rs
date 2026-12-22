@@ -16,6 +16,8 @@ mod turnstile;
 use turnstile::turnstile_attrappe;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/ai_assist.rs"]
+mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
@@ -795,6 +797,12 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
+    let html = app.mail_html(&mid).await;
+    // The newsletter is part of the address: the person may belong to several.
+    let report = format!("{}/admin/campaigns/{id}?newsletter=1", app.base);
+    assert!(text.contains(&report), "{text}");
+    assert!(html.contains(&format!("href=\"{report}\"")), "{html}");
+    assert!(html.contains("3 von 3"), "{html}");
     app.wait_for_delivery_pass().await;
     let subject = format!("Versand abgeschlossen: {betreff}");
     let reports = app.mails_an(&bericht_an).await;
@@ -6275,6 +6283,48 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         "{pfad}: genau eine Mail"
     );
     j["mail"].clone()
+}
+
+#[tokio::test]
+async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let to = unique("designed");
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        "users",
+        json!({"email": to, "name": "Neue Person", "roles": ["Adresspflege"]}),
+        &to,
+    )
+    .await;
+    let id = app.mail_id(&to, "Ihr Zugang").await;
+    let text = app.mail_text(&id).await;
+    let html = app.mail_html(&id).await;
+    let link = text
+        .lines()
+        .find(|l| l.contains("token="))
+        .expect("link in text")
+        .trim();
+    // Button and the address to copy.
+    assert_eq!(
+        html.matches(&format!("href=\"{link}\"")).count(),
+        2,
+        "{html}"
+    );
+    assert!(
+        html.contains("bgcolor=") && html.contains("48 Stunden"),
+        "{html}"
+    );
+    assert!(!html.contains("<img") && !html.contains("url("), "{html}");
+    // Nobody asks for their own invitation.
+    for part in [&text, &html] {
+        assert!(!part.contains("nichts angefordert"), "{part}");
+        assert!(
+            part.contains("nicht mit dieser Einladung gerechnet"),
+            "{part}"
+        );
+    }
 }
 
 #[tokio::test]

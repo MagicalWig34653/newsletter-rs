@@ -1,11 +1,15 @@
 <script lang="ts" module>
   export type EditorSave = {
     label: string;
+    /** The press was just carried out: the button stands out and says so. */
+    answered?: boolean;
     status: string;
     /** Nothing to save (or not possible now). */
     disabled: boolean;
     /** Everything is stored. */
     done: boolean;
+    /** Saved already: pressing keeps this state as an earlier version. */
+    keeps?: boolean;
     /** Saving failed or somebody else changed it: the page explains. */
     problem: boolean;
     onsave: () => void;
@@ -13,14 +17,16 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Check, Copy, History, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Trash2, Undo2 } from '@lucide/svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { ArrowDown, ArrowUp, BookmarkPlus, Check, Copy, History, Lock, Maximize2, Minimize2, Monitor, Plus, Redo2, Save, Smartphone, Sparkles, Trash2, Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage } from '../api.svelte';
   import Meldung from '../Meldung.svelte';
+  import AiAssist, { type AiStatus, type Applied, type Source } from './AiAssist.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
+  import { markedMailPart } from './mail-part';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
@@ -43,6 +49,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    marks = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -70,6 +77,8 @@
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    /** Placeholders the canvas shows by name. */
+    marks?: { code: string; label: string }[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -265,23 +274,6 @@
     if (Number.isInteger(from)) move(from, at > from ? at - 1 : at);
   }
 
-  /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
-   *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
-  function mailPart(node: HTMLElement, part: string) {
-    const put = (h: string) => {
-      const doc = new DOMParser().parseFromString(h, 'text/html');
-      const styled = [...doc.body.querySelectorAll<HTMLElement>('[style]')].map((el) => {
-        const css = el.getAttribute('style') ?? '';
-        el.removeAttribute('style');
-        return [el, css] as const;
-      });
-      node.replaceChildren(...doc.body.childNodes);
-      for (const [el, css] of styled) el.style.cssText = css;
-    };
-    put(part);
-    return { update: put };
-  }
-
   // The server's HTML for the blocks: whole mail (for saving and the preview) and one piece per block (canvas).
   let parts = $state<string[]>([]);
   let blockError = $state<{ index: number | null; text: string } | null>(null);
@@ -316,6 +308,49 @@
     if (r.daten.html !== null && blocks) {
       html = r.daten.html;
       if (!textManual && r.daten.text !== null) text = r.daten.text;
+    }
+  }
+
+
+  // KI-Hilfe: only for mails (pages for readers have no free HTML), only for people who may edit drafts. Without a
+  // key on the server the button stays visible but locked and says where to set it up.
+  let ai = $state<AiStatus | null>(null);
+  let aiOpen = $state(false);
+  let aiSource = $state<Source | null>(null);
+  onMount(async () => {
+    if (!editable || !allowHtml || target !== 'mail') return;
+    const r = await anfrage<AiStatus>('GET', 'ai-assist/status');
+    if (r.status === 200) ai = r.daten;
+  });
+  /** Takes what the person has chosen as the piece to rework: a text block, or the marked part of the HTML. */
+  function openAi() {
+    aiSource = null;
+    if (mode === 'design' && blocks && selected !== null) {
+      const b = blocks[selected];
+      if (b && (b.type === 'heading' || b.type === 'text' || b.type === 'note') && b.text.trim()) {
+        aiSource = { kind: 'block', index: selected, type: b.type, text: b.text };
+      }
+    } else if (mode === 'html' && !blocks) {
+      const area = document.getElementById('mail-html') as HTMLTextAreaElement | null;
+      if (area && area.selectionEnd > area.selectionStart) {
+        aiSource = { kind: 'html', start: area.selectionStart, end: area.selectionEnd, text: area.value.slice(area.selectionStart, area.selectionEnd) };
+      }
+    }
+    aiOpen = true;
+  }
+  /** The proposal was accepted: one undo step brings the old state back. */
+  function applyAi({ action, proposal, source }: Applied) {
+    if (proposal.kind === 'blocks' && proposal.blocks) {
+      const next = proposal.blocks;
+      setBlocks(next, next.map(() => key()));
+      selected = null;
+      mode = 'design';
+    } else if (proposal.kind === 'text' && source?.kind === 'block' && typeof proposal.text === 'string' && blocks) {
+      const b = blocks[source.index];
+      if (b && 'text' in b) change(source.index, { ...b, text: proposal.text } as Block);
+    } else if (proposal.kind === 'html' && typeof proposal.html === 'string') {
+      remember('');
+      html = action === 'rewrite' && source?.kind === 'html' ? html.slice(0, source.start) + proposal.html + html.slice(source.end) : proposal.html;
     }
   }
 
@@ -378,6 +413,13 @@
         <button type="button" class={iconButton} aria-label="Wiederholen" title="Wiederholen (⇧⌘Z)" disabled={!redoStack.length} onclick={redo}><Redo2 size={16} aria-hidden="true" /></button>
       </div>
     {/if}
+    {#if ai && editable && mode !== 'preview'}
+      <button type="button" class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted {ai.available ? '' : 'text-muted-foreground'}" aria-haspopup="dialog" aria-describedby={ai.available ? undefined : 'ai-locked-hint'} onclick={openAi} data-testid="ai-open" data-locked={ai.available ? undefined : 'true'}>
+        {#if ai.available}<Sparkles size={15} aria-hidden="true" />{:else}<Lock size={15} aria-hidden="true" />{/if}
+        KI-Hilfe
+      </button>
+      {#if !ai.available}<span id="ai-locked-hint" class="text-xs text-muted-foreground" data-testid="ai-locked-hint">In den Einstellungen einrichten</span>{/if}
+    {/if}
     {#if mode === 'design' || mode === 'text' || (mode === 'preview' && (!editable || target === 'page'))}
       <div class="flex gap-1" role="group" aria-label="Breite">
         <button type="button" class={iconButton} aria-pressed={width === 'phone'} aria-label="Handy" title="Handy" onclick={() => (width = 'phone')}><Smartphone size={16} aria-hidden="true" /></button>
@@ -393,8 +435,8 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
-          {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
+        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(save.disabled || save.done) && !save.answered ? 'mail-save-quiet' : ''} {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+          {#if save.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}
     </div>
@@ -460,7 +502,7 @@
                 </div>
                 <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockLabel(b.type)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
                   {#if parts[i]}
-                    <div class="contents" use:mailPart={parts[i]}></div>
+                    <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
                   {:else}
                     <p class="m-0 rounded border border-dashed border-[#d1d5db] px-3 py-4 text-center text-sm text-[#6b7280]">{b.type === 'image' && !b.media ? 'Bild: bei den Einstellungen „Bild wählen“' : `${blockLabel(b.type)}: noch unvollständig`}</p>
                   {/if}
@@ -519,6 +561,10 @@
   {/if}
 </div>
 
+{#if ai}
+  <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
+{/if}
+
 {#snippet convertHint()}
   <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="convert-hint">
     <span>Diese Mail ist eingefügtes HTML. Mit Bausteinen lässt sie sich im Baukasten weiter gestalten.</span>
@@ -548,6 +594,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  .mail-card :global(.placeholder-mark) {
+    display: inline-block;
+    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+    line-height: 1.5;
   }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
@@ -579,13 +634,29 @@
   @media (max-width: 639px) {
     .mail-toolbar :global(.mail-save) {
       position: fixed;
+      /* A bar across the bottom instead of a button floating over the content. */
+      left: 0.75rem;
       right: 0.75rem;
       bottom: 0.75rem;
       z-index: 30;
-      box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+      box-shadow: 0 0 0 0.75rem var(--background), 0 -1px 0 0.75rem var(--border);
     }
-    .mail-toolbar :global(.mail-save:disabled) {
+    /* A tap leaves "hover" behind on a phone; the filled button stays solid there too. */
+    .mail-toolbar :global(.mail-save:not(.mail-save-quiet):hover) {
+      background: var(--primary);
+    }
+    /* The quiet (outline) look is see-through in dark mode; on the bar it has to cover what scrolls behind. */
+    .mail-toolbar :global(.mail-save.mail-save-quiet) {
       background: var(--background);
+    }
+  }
+  /* Room under the end of the page and of the fullscreen editor for that bar. */
+  @media (max-width: 639px) {
+    :global(body:has(.mail-toolbar .mail-save)) {
+      padding-bottom: 4.5rem;
+    }
+    .editor-fullscreen {
+      padding-bottom: 4.5rem;
     }
   }
   .editor-fullscreen .mail-toolbar {

@@ -722,6 +722,7 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   abgewiesen („Das ist schon Ihre Adresse.“).
 - **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
   Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+
 ## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
 
 - **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
@@ -1589,6 +1590,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
   das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
   **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1627,6 +1629,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
 ## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
 
 **Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
@@ -2074,6 +2077,7 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Entwurf und Versand** (`.page-columns`, ab 1280 px) haben keinen Breitendeckel mehr; Listen und Formulare
   behalten ihn, damit Zeilen lesbar bleiben.
 - **Grund:** Lino 20.12.: „Seitenleiste soll einklappbar sein“, „Breite wird zu wenig genutzt“.
+
 ## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
 
 Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
@@ -2368,6 +2372,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
   Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
+
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -3134,7 +3139,7 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
   meint nur noch die Newsletter-Gruppe.
 - **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
   Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
-  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0075 übernimmt den Wert des Tags in Formulare ohne eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0076 übernimmt den Wert des Tags in Formulare ohne eigene
   Einstellung; die Spalte bleibt für den Rückweg.
 - **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
   **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
@@ -3143,6 +3148,41 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
 - **Im Tag-Fenster steht keine Kennung „Für die Website“ mehr** (22.12.). **Grund:** die Website trägt Personen über
   ein Formular ein; die Kennung wird dort nicht mehr gebraucht. MCP nennt sie weiter.
 
+## 2026-12-21 – KI-Hilfe im Mail-Editor (Karte C9C4F5F2)
+- **Nur Vorschläge:** Die KI-Hilfe (Mail neu schreiben, Text umschreiben/kürzen/verbessern, HTML reparieren) speichert
+  nie etwas. Die Antwort kommt mit Vorher/Nachher, erst „Übernehmen“ ändert die Mail (ein Schritt „Rückgängig“). Test-Mail
+  und Freigabe bleiben wie sonst. Grund: Linos Vorgabe; eine Mail an viele darf nie ungeprüft von einer KI kommen.
+- **Eine Funktion, zwei Zugänge:** `ai_assist::suggest` ist die einzige Stelle, die Claude fragt. Die Oberfläche (Dialog
+  „KI-Hilfe“, `POST /admin/api/ai-assist`) und das MCP-Werkzeug `ai_assist` rufen sie auf; beide brauchen „Versand
+  bearbeiten“. Der Schlüssel wird nicht über den Assistenten gesetzt (ein Geheimnis gehört nicht in einen Chat), nur in der
+  Oberfläche unter „Server“.
+- **Schlüssel, Modell, Limit sind Einstellungen der Installation** (Seite „Server“, nur Betreiber, Passkey-Bestätigung wie
+  bei den anderen Servereinstellungen): Schlüssel verschlüsselt in `einstellungen` (AES-256-GCM wie die Mailserver-
+  Zugänge), nie angezeigt, nie im Protokoll (nur „Claude-Schlüssel geändert“), nie im Repo. Modell zur Wahl:
+  `claude-sonnet-5-5` (Standard) oder `claude-opus-5-5`. Ohne Schlüssel ist der Knopf sichtbar gesperrt mit dem Hinweis
+  „In den Einstellungen einrichten“ (Klick erklärt es und verweist für den Betreiber auf „Server“).
+- **Limit je Person und Tag** (Standard 30, höchstens 1000), Tag nach Berliner Zeit, Tabelle `ai_usage` (nur Zähler,
+  kein Inhalt). Ein fehlgeschlagener oder unbrauchbarer Aufruf zählt nicht (wird zurückgegeben).
+- **Keine Empfängerdaten an Claude:** Die Anfrage kennt nur Beschreibung, Auswahl und Entwurfsinhalt; es gibt kein Feld
+  für Empfänger, Entwurfsnummer oder Kunden. Ein Test prüft den gesendeten Text.
+- **Vorschläge müssen brauchbar sein:** Bausteine werden wie beim Speichern geprüft (ohne Bild-Bausteine, nur https);
+  HTML mit Skripten, Formularen, `javascript:` oder Ereignis-Attributen wird abgelehnt (422), nicht bereinigt. Fehler,
+  Zeitüberschreitung, Ablehnung und Limit sagen in einfachen Worten, was los ist; kein Text der API erreicht die Person.
+- **Rohes HTTP statt SDK:** Das offizielle Rust-SDK `anthropic` ist eine Beta mit eigenem HTTP/TLS-Stack; das Programm hat
+  `reqwest` (rustls) schon, und die Multi-Arch-Images werden nur von der CI gebaut. Eine Anfrage `POST /v1/messages`
+  (`anthropic-version: 2026-10-21`, `output_config.effort`, `fallbacks: "default"` mit Beta `server-side-fallback-2026-07-01`,
+  ohne `temperature`/`budget_tokens`/Prefill) ist klein genug. Antworten stehen in `<result>…</result>`.
+- **Testhaken:** `NEWSLETTER_CLAUDE_API_URL` und `NEWSLETTER_CLAUDE_TIMEOUT_MS` gelten nur im E2E-Bau; Tests und CI
+  sprechen mit einer Fälschung, nie mit der echten API.
+- **Migration** 0075 (`ai_usage`); beim Zusammenführen am 22.12. umnummeriert, weil 0067 bis 0074 vergeben sind.
+- **Assistent-Zugang (OAuth):** `ai_assist` braucht den Scope „Im Chat arbeiten“ (`assistent.versenden`), nicht nur
+  „ansehen“: Es ruft eine kostenpflichtige fremde API und verbraucht das Tageslimit, und ein Vorschlag ist nur zum Speichern
+  nützlich. Grund: ein Token, das nur lesen darf, soll nichts verbrauchen.
+- **Seite „Server“ bleibt ein Bildschirm:** Zwei Spalten, links Chat und KI (Assistent, Fotos aus dem Chat, KI-Hilfe),
+  rechts das Netz (Mailserver im eigenen Netz, Proxys) und darunter „Speichern“. Die KI-Hilfe ist eine kleine Karte
+  (Zustand, Modell, Limit) mit „Einrichten …“/„Ändern …“; Schlüssel, Modell, Limit und Entfernen liegen im Dialog mit
+  eigenem „Speichern“. Grund: Übersichtsseiten dürfen bei 1280×800 nicht scrollen (Layout-Test), auch nicht mit der
+  breiteren Schrift der CI; „Speichern“ im Seitenkopf brach dort in eine eigene Zeile um.
 
 ## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
 
@@ -3189,6 +3229,15 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
   Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
   `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.
 
+## 2026-12-22 – The image smoke is an update run from the previous release (card CE415332)
+
+- **Decision:** `scripts/smoke.sh` sets up the installation with the published v0.24.0 image (mail server stored as
+  its administration does it), then starts the built image on the same database and requires the default sender
+  and the confirmation mail. Nothing is entered again after the update.
+- **Why:** After the senders migration (0073) the old smoke inserted a mail server without a sender and failed. The
+  program was right: every existing mail server becomes a sender. The smoke now proves exactly that, per architecture,
+  instead of copying the new schema by hand.
+
 ## 2026-12-22 – Anmelde-Mails, Restteile: Stufe F der Anmeldeseite (Karte DD603CB1)
 
 - **Keine Vormerk-Mail:** Von den drei Mails im Konzept gibt es Bestätigung und Willkommen. „Vormerken“ ist entfallen
@@ -3199,3 +3248,72 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
   schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
   beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
 - **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
+
+## 22.12.2026 – Vergleich nennt Bildnamen, „Speichern“ antwortet (Karte 8F14B715, Befunde N5 und N6)
+
+- **Entscheidung:** Der Vergleich nennt Bilder mit Dateinamen und Beschreibung, nie mit `cid:`- oder `/media/`-Adresse;
+  „in die Mail eingebettet“ steht dabei, damit auch nur diese Änderung sichtbar bleibt. **Ändert** die Entscheidung der
+  zweiten Nachbesserung („nennt Bildadressen“). Ziele fremder Links stehen weiter als Adresse da.
+- **Entscheidung:** Nach „Speichern“ bzw. „Gespeichert“ zeigt der Knopf vier Sekunden lang „Fassung gesichert“ (auch am
+  Handy sichtbar, ohne Mauszeiger). Die nächste Änderung nimmt die Antwort sofort zurück.
+- Der Satz im Dialog „Empfänger abmelden?“ (Karte 3E487ABA) war schon korrigiert (e8d90998, PR #282).
+
+## 2026-12-22 – System-Mails: Rand wie die Seiten, Artikel beim Absendernamen (Karte 8179E54A)
+
+- **Rand:** Text, Knopf und Fuß der vier System-Mails sind wie auf den Leserseiten eingerückt (48 px, am Handy 24 px);
+  das Logo bleibt bei der halben Logobreite, die Seiten bleiben unverändert. **Grund:** Lino 22.12.: „Ab Bild 5 sieht
+  das mit dem rand links stimmiger aus“.
+- **Artikel:** „von/bei <Absender>“ in Mails und Seiten an Leser bekommt den Artikel aus dem ersten Wort des Namens
+  („…praxis“, „…klinik“ → „der“; „…verein“, „…zentrum“, „…institut“ → „vom/beim“). Nur sichere Wörter stehen in der
+  Liste, alle anderen Namen bleiben ohne Artikel. **Grund:** kein neues Feld, das jemand ausfüllen muss, und keine
+  Kundendaten im Programm. Gilt auch für „von {{customer}}“ in eigenen Texten.
+- **Nicht geändert:** der Satz neben dem Häkchen auf der Anmeldeseite (Nachweis der Einwilligung).
+- **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
+  Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
+
+## 22.12.2026 – Editor: Feinschliff Speichern-Knopf und Liste der Fassungen (Karte 7A0B5C05)
+
+- **Vergleich und Bestätigung** hat die Nachbesserung zur Karte 8F14B715 (PR #289) schon gebaut (Bildnamen statt Adressen,
+  „Fassung gesichert“). Sie bleibt; keine zweite Lösung (Vorschaubilder verworfen).
+- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“ statt „Gespeichert“. **Grund:** Der Knopf nennt, was er tut.
+- **Liste:** Der oberste Eintrag heißt „Jetziger Stand“, wenn er gleich ist (kein „Wiederherstellen“); sonst „Danach
+  geändert: …“. Dafür lädt der Dialog die Fassungen (höchstens 30) nacheinander. **Grund:** N7; kein Datenmodell.
+
+## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
+
+Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
+
+- **Decision:** During a page change the old page is not drawn at all; only the new one fades in and slides 28 px in
+  200 ms. Directions, reduced motion and browser support stay as they were (`verwaltung.css`, "Page transitions").
+- **Decision:** A page that ends up wide carries the class `page-wide`, also on its loading placeholder (draft, mail to
+  readers), so its width is set in the same moment as the page change and not again when the content arrives.
+- **Grund:** Lino 22.12.: „Da überlagert sich das teils“, „Und wenn die Seite dann breiter wird buggt das auch rum“. The
+  cross-fade showed both pages half transparent, the old picture was scaled to the new width, and "Mails an Leser"
+  widened only after loading.
+- **Checked, unchanged:** The loading placeholder appears 200 ms after the page change starts, so it fades in as the
+  slide ends and lies over no other content (`Laden.svelte`). When the content arrives, the width stays; the inner
+  arrangement still changes, because the placeholder of the draft and of "Mails an Leser" is a generic form.
+- **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
+  page), so the mid-change pictures from WebKit only show that the old page is gone.
+
+## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
+
+- **Entscheidung:** Ein gemeinsames Layout (`src/admin_mail.rs`) auf dem Rahmen der System-Mails: Akzentstrich und
+  Absendername, Überschrift, Text, ein Knopf, Gültigkeit, Link zum Kopieren; nichts wird nachgeladen. Vorerst nur
+  Einladung und Versandbericht, die übrigen Mails folgen nach Linos Ansicht.
+  **Grund:** Karte: zuerst Entwurf; der Rahmen ist schon hell, dunkel und Outlook-tauglich aufgebaut.
+- **Entscheidung:** Der Versandbericht bekommt den Knopf „Bericht ansehen“ (`/verwaltung/campaigns/<id>`), der Link
+  steht auch in der Textfassung. **Grund:** Die Mail soll einen klaren Knopf haben; Text und HTML sagen dasselbe.
+
+## 2026-12-22 – Links aus Mails nennen den Newsletter (Karte 4CCE1B92, Abnahme)
+
+- **Entscheidung:** Der Berichtslink ist `/admin/campaigns/<id>?newsletter=<id>`. Die Oberfläche merkt sich den
+  Newsletter für diesen Reiter und entfernt den Zusatz aus der Adresse. **Grund:** Ein aus der Mail geöffneter Reiter
+  nahm sonst den ersten Newsletter der Person und fand den Versand nicht.
+- **Entscheidung:** Der Hinweis „Was tun?“ nennt „Empfänger hinzufügen“ (Mail und Assistent). **Grund:** Er behauptete,
+  Adressen ließen sich nicht eintragen; die Verwaltung kann das.
+
+## 2026-12-22 – Entwurf der Verwaltungsmails freigegeben, gemergt (Karte 4CCE1B92, f-25cb9645)
+
+- **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
+  dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.

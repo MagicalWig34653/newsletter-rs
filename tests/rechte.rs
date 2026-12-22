@@ -2238,6 +2238,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         "assistent.versenden",
         Some("kontakte.aendern"),
     ),
+    (
+        "ai_assist",
+        "assistent.versenden",
+        Some("versand.bearbeiten"),
+    ),
 ];
 
 #[tokio::test]

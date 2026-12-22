@@ -235,6 +235,8 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/campaigns/preview", post(versand_vorschau))
         .route("/admin/api/mail-blocks/render", post(mail_editor::render))
         .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
+        .route("/admin/api/ai-assist/status", get(ai_assist::status))
+        .route("/admin/api/ai-assist", post(ai_assist::suggest))
         .route(
             "/admin/api/templates",
             get(templates::list).post(templates::save),
@@ -704,6 +706,7 @@ macro_rules! koerper {
     };
 }
 
+mod ai_assist;
 mod assign;
 mod assignments;
 mod contact_delete;
@@ -1158,7 +1161,13 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
     }
 }
 
-pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+pub(crate) fn link_mail(
+    sender: &str,
+    accent: &str,
+    to: &str,
+    link: &str,
+    art: LinkArt,
+) -> crate::mailer::Mail {
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
@@ -1178,17 +1187,25 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
             "60 Minuten",
         ),
     };
+    let ignore = match art {
+        LinkArt::Einladung => crate::admin_mail::INVITATION_UNEXPECTED,
+        _ => {
+            "Wenn Sie nichts angefordert haben, können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, \
+              wie sie ist."
+        }
+    };
     crate::mailer::Mail {
         to: to.to_string(),
         subject: betreff,
         body: format!(
             "Guten Tag,\n\n{einleitung}\n{link}\n\n\
-             Der Link ist {dauer} gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
-             können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, wie sie ist.\n\n\
+             Der Link ist {dauer} gültig und nur einmal verwendbar. {ignore}\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
-        html: None,
+        // Only the invitation is designed so far; the others follow once the draft is approved.
+        html: matches!(art, LinkArt::Einladung)
+            .then(|| crate::admin_mail::invitation(sender, accent, link, dauer)),
         inline: vec![],
     }
 }
@@ -1246,6 +1263,7 @@ async fn link_anfordern(
             if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
+                    crate::mandanten::STANDARD_FARBE,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
@@ -4471,7 +4489,8 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let mail = match token {
                 Some(t) => {
                     let link = links::einrichten_link(&a.o.public_url, &t);
-                    link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung)
+                    let accent = accent_of(&st).await;
+                    link_mail(&ms.absender_name, &accent, &to, &link, LinkArt::Einladung)
                 }
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
@@ -4483,6 +4502,14 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             ok(json!({"id": id, "vorhanden": vorhanden, "mail_sent": mail_sent}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+/// Accent colour of the customer for mails to people with access.
+pub(crate) async fn accent_of(st: &crate::store::Store) -> String {
+    match st.kunde().await {
+        Ok(c) => c.farbe().to_string(),
+        Err(_) => crate::mandanten::STANDARD_FARBE.to_string(),
     }
 }
 
@@ -4584,7 +4611,8 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            let mail = link_mail(&ms.absender_name, &u.email, &link, kind);
+            let accent = accent_of(&st).await;
+            let mail = link_mail(&ms.absender_name, &accent, &u.email, &link, kind);
             // A click that could not send stays repeatable.
             if !send_now(&a, "Einrichtungslink", &ms, mail).await {
                 return fehler(
@@ -5359,11 +5387,20 @@ fn installation_antwort(a: &App) -> Value {
     })
 }
 
+async fn installation_antwort_voll(a: &App) -> Response {
+    let mut v = installation_antwort(a);
+    match crate::ai_assist::settings_json(&a.o.store).await {
+        Ok(c) => v["claude"] = c,
+        Err(e) => return failure("read Claude settings", e),
+    }
+    ok(v)
+}
+
 async fn installation_lesen(State(a): St, h: HeaderMap) -> Response {
     if let Err(r) = superadmin(&a, &h, false).await {
         return r;
     }
-    ok(installation_antwort(&a))
+    installation_antwort_voll(&a).await
 }
 
 async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -5374,7 +5411,24 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
     // Security relevant: public access, fetching foreign addresses, trusting forwarded headers.
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: crate::installation::Aenderung = koerper!(body);
+    let claude: crate::ai_assist::SettingsChange = koerper!(body);
     let now = (a.o.clock)();
+    // Check the Claude settings first so that a bad value changes nothing at all.
+    if !claude.is_empty()
+        && let Err(e) = crate::ai_assist::save_settings(
+            &a.o.store,
+            &a.o.schluessel,
+            &claude,
+            Some(s.benutzer.id),
+            now,
+        )
+        .await
+    {
+        return fehler(StatusCode::BAD_REQUEST, &e);
+    }
+    if change.is_empty() {
+        return installation_antwort_voll(&a).await;
+    }
     match a
         .o
         .installation
@@ -5392,7 +5446,7 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
             if let Err(e) = a.o.store.wartende_aller_wecken(now).await {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(installation_antwort(&a))
+            installation_antwort_voll(&a).await
         }
         Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }

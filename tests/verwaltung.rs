@@ -612,6 +612,8 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
         ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
         ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
@@ -1018,6 +1020,12 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
+    (
+        "/admin/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
     (
         "/admin/api/roles/{id}/delete",
         "role_api_creates_shows_changes_and_deletes",
