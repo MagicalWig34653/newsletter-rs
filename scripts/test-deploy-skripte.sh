@@ -810,6 +810,7 @@ if [ "$1" = compose ]; then
   printf 'compose-env tag=%s migrate=%s\n' "${NEWSLETTER_IMAGE_TAG:-}" "${NEWSLETTER_MIGRATE_ON_START:-}" >> "$STUB_LOG"
   case "$*" in
     *" pull "*) [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" run --rm "*"app migrate") [ "${STUB_COMPOSE_FEHLER:-}" != migrate ] || { echo "preflight failed" >&2; exit 1; } ;;
     *" up -d"*) [ "${STUB_COMPOSE_FEHLER:-}" != up ] || { echo "Port belegt" >&2; exit 1; } ;;
   esac
 fi
@@ -858,6 +859,12 @@ pruefe "compose update.sh mit einer Bestätigung: Exit 0" gleich "$rc" 0
 pruefe "  Tag gesetzt, Vorgänger gemerkt" bash -c 'grep -qx "NEWSLETTER_IMAGE_TAG=sha-bbbbbbb" "$1" && grep -qx "NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-aaaaaaa" "$1"' _ "$CP/.env"
 pruefe "  zieht das Abbild und startet" bash -c 'grep -q "pull" "$1" && grep -q "up -d" "$1"' _ "$STUB_LOG"
 pruefe "  genau eine Frage" gleich "$(grep -c '\[j/N\]' "$WORK/cupdate2.out")" 1
+pruefe "  migrates before it replaces the app" bash -c '[ "$(grep -n "app migrate\| up -d" "$1" | head -1 | grep -c "app migrate")" = 1 ]' _ "$STUB_LOG"
+cp "$CP/.env" "$WORK/env-before-migrate"; : > "$STUB_LOG"
+STUB_COMPOSE_FEHLER=migrate PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --tag sha-ddddddd --skip-backup --yes > "$WORK/cmigrate.out" 2>&1; rc=$?
+pruefe "failed migration: update stops" nicht gleich "$rc" 0
+pruefe "  the running app is not replaced" nicht grep -q ' up -d' "$STUB_LOG"
+pruefe "  .env keeps the running tag" cmp -s "$CP/.env" "$WORK/env-before-migrate"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" --rollback --yes --skip-backup > "$WORK/crollback.out" 2>&1; rc=$?
 pruefe "compose update.sh --rollback: Exit 0, Tag zurück" bash -c '[ "$1" = 0 ] && grep -qx "NEWSLETTER_IMAGE_TAG=sha-aaaaaaa" "$2"' _ "$rc" "$CP/.env"
 : > "$STUB_LOG"
