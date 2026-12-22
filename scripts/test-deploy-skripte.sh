@@ -546,7 +546,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") case "$*" in *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
+  "service logs") case "$*" in *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "  Beispielpraxis: 2 innere Listen"; echo 'Error: "Die Vorprüfung ist nicht bestanden."'; else echo "Die Umstellung kann laufen."; fi ;; *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -563,7 +563,8 @@ case "$1 ${2:-}" in
   "rm cid"*) ;;
   "cp cid"*)
     case "$2" in *:/usr/local/bin/newsletter)
-      if [ "${2%%:*}" = "${STUB_OHNE_CID:-keins}" ]; then echo alt > "$3"; else echo "x mandant_mitglieder x" > "$3"; fi ;;
+      if [ "${2%%:*}" = "${STUB_OHNE_CID:-keins}" ]; then echo alt > "$3"; else echo "x mandant_mitglieder x" > "$3"; fi
+      [ -z "${STUB_PREFLIGHT:-}" ] || [ "${2%%:*}" != cid ] || echo "Die Vorprüfung ist nicht bestanden" >> "$3" ;;
     esac ;;
   "service inspect")
     case "$*" in
@@ -580,6 +581,7 @@ case "$1 ${2:-}" in
       *Image*) echo "ghcr.io/magicalwig34653/newsletter-rs:${STUB_TAG:-sha-bbbbbbb}|Running 2 seconds ago" ;;
       *" -q "*) echo t-alt ;;
       *'{{.ID}}'*) echo "t-neu ${STUB_MIGRATION:-Complete 1 second ago}" ;;
+      *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "Failed 1 second ago"; else echo "Complete 1 second ago"; fi ;;
       *) echo "Complete 1 second ago" ;;
     esac ;;
 esac
@@ -643,6 +645,19 @@ swarm_up() { # Ausgabedatei Argumente...
   NEWSLETTER_WARTEN=0 PATH="$BIN2:$PATH" timeout 60 "$B" "$U/deploy/swarm/update.sh" "$@" --skip-backup --yes > "$aus" 2>&1 </dev/null
 }
 stack_kaputt() { STUB_SEQ_BEI=deploy STUB_SEQ=99 STUB_SEQ_TEXT="secret not found" swarm_up "$@"; }
+echo "== update.sh: preflight of the new image before anything changes (Swarm)"
+ausgang sha-aaaaaaa; cp "$U/.env" "$WORK/env-preflight"
+STUB_PREFLIGHT=fail swarm_up "$WORK/pf.out" --tag sha-bbbbbbb; rc=$?
+pruefe "preflight fails: update stops" nicht gleich "$rc" 0
+pruefe "  nothing migrated or rolled out" nicht grep -q "stack deploy\|service update\|service scale" "$STUB_LOG"
+pruefe "  .env unchanged" cmp -s "$U/.env" "$WORK/env-preflight"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "2 innere Listen" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/pf.out"
+ausgang sha-aaaaaaa; STUB_PREFLIGHT=fail swarm_up "$WORK/pf-dry.out" --tag sha-bbbbbbb --dry-run; rc=$?
+pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "service create.*newsletter_preflight.*access preflight" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  and changes nothing" bash -c '! grep -q "stack deploy\|service update\|service scale" "$1" && cmp -s "$2" "$3"' _ "$STUB_LOG" "$U/.env" "$WORK/env-preflight"
+ausgang sha-aaaaaaa; STUB_PREFLIGHT=ok swarm_up "$WORK/pf-ok.out" --tag sha-bbbbbbb; rc=$?
+pruefe "preflight passes: update runs" gleich "$rc" 0
+pruefe "  preflight comes before the migration job" bash -c '[ "$(grep -n "newsletter_preflight\|newsletter_migrate=0" "$1" | head -1 | grep -c preflight)" = 1 ]' _ "$STUB_LOG"
 ausgang sha-aaaaaaa sha-9999999
 stack_kaputt "$WORK/st-deploy.out" --tag sha-bbbbbbb; rc=$?
 pruefe "stack deploy scheitert: Abbruch" nicht gleich "$rc" 0
@@ -814,13 +829,20 @@ case "$*" in
   *"inspect --format"*) echo "${STUB_GESUND:-healthy}" ;;
   *"image inspect"*) exit 0 ;;
   "create "*) echo "cid-${2##*:}" ;;
-  "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac ;;
+  "cp cid-"*":/usr/local/bin/newsletter"*) case "$2" in cid-"${STUB_OHNE_TRENNUNG:-keins}":*) echo alt > "$3" ;; *) echo "x mandant_mitglieder x" > "$3" ;; esac
+    tag="${2#cid-}"; case " ${STUB_PREFLIGHT_IMAGES:-} " in *" ${tag%%:*} "*) echo "Die Vorprüfung ist nicht bestanden" >> "$3" ;; esac ;;
   *" run --rm "*"app migrate") [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;;
 esac
 if [ "$1" = compose ]; then
   printf 'compose-env tag=%s migrate=%s\n' "${NEWSLETTER_IMAGE_TAG:-}" "${NEWSLETTER_MIGRATE_ON_START:-}" >> "$STUB_LOG"
   case "$*" in
     *" pull "*) [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
+    *" run --rm "*"app access preflight")
+      case "${STUB_PREFLIGHT:-ok}" in
+        fail) echo "  Beispielpraxis: 2 innere Listen"; echo 'Error: "Die Vorprüfung ist nicht bestanden."' >&2; exit 1 ;;
+        error) echo "connection refused" >&2; exit 1 ;;
+        *) echo "Die Umstellung kann laufen." ;;
+      esac ;;
     *" run --rm "*"app migrate") [ "${STUB_COMPOSE_FEHLER:-}" != migrate ] || { echo "preflight failed" >&2; exit 1; } ;;
     *" up -d"*) [ "${STUB_COMPOSE_FEHLER:-}" != up ] || { echo "Port belegt" >&2; exit 1; } ;;
   esac
@@ -928,6 +950,37 @@ pruefe "  nennt die Version" enthaelt "$WORK/health.out" "9.8.7"
 "$B" "$CP/deploy/compose/healthcheck.sh" --url "http://127.0.0.1:1" > "$WORK/health2.out" 2>&1; rc=$?
 pruefe "healthcheck.sh: Exit 1 ohne Antwort" gleich "$rc" 1
 kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null
+
+echo "== update.sh: preflight of the new image before anything changes (Compose)"
+cp "$CP/.env" "$WORK/env-compose-before-preflight"
+cpf() { # output file, arguments...
+  local aus="$1"; shift
+  cp "$WORK/env-compose-before-preflight" "$CP/.env"; : > "$STUB_LOG"
+  STUB_PREFLIGHT_IMAGES="sha-eeeeeee latest" PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/update.sh" "$@" > "$aus" 2>&1 </dev/null
+}
+unveraendert() { nicht grep -q "up -d\|app migrate\|mariadb-dump" "$STUB_LOG" && cmp -s "$CP/.env" "$WORK/env-compose-before-preflight"; }
+STUB_PREFLIGHT=fail cpf "$WORK/cpf.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preflight fails: update stops" nicht gleich "$rc" 0
+pruefe "  no backup, no migration, app not replaced, .env unchanged" unveraendert
+pruefe "  runs with the new image" grep -A1 -q "run --rm .*app access preflight" "$STUB_LOG"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "2 innere Listen" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-dry.out" --tag sha-eeeeeee --dry-run; rc=$?
+pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "app access preflight" "$2"' _ "$rc" "$STUB_LOG"
+pruefe "  and changes nothing" unveraendert
+STUB_PREFLIGHT=ok cpf "$WORK/cpf-dry-ok.out" --tag sha-eeeeeee --dry-run; rc=$?
+pruefe "--dry-run with a passing preflight: Exit 0, nothing changed" bash -c '[ "$1" = 0 ] && grep -q "Die Umstellung kann laufen" "$2"' _ "$rc" "$WORK/cpf-dry-ok.out"
+pruefe "  and changes nothing" unveraendert
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-latest.out" --dry-run; rc=$?
+pruefe "--dry-run without --tag checks the image behind latest" bash -c '[ "$1" != 0 ] && grep -q "compose-env tag=latest" "$2"' _ "$rc" "$STUB_LOG"
+STUB_PREFLIGHT=error cpf "$WORK/cpf-error.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preflight cannot run (database down): update stops" bash -c '[ "$1" != 0 ] && grep -q "connection refused" "$2" && grep -q "ließ sich nicht ausführen" "$2"' _ "$rc" "$WORK/cpf-error.out"
+pruefe "  nothing changed" unveraendert
+STUB_PREFLIGHT=ok cpf "$WORK/cpf-ok.out" --tag sha-eeeeeee --yes --skip-backup; rc=$?
+pruefe "preflight passes: update runs" gleich "$rc" 0
+pruefe "  preflight comes before migration and start" bash -c '[ "$(grep -n "access preflight\|app migrate\| up -d" "$1" | head -1 | grep -c "access preflight")" = 1 ]' _ "$STUB_LOG"
+echo "NEWSLETTER_IMAGE_TAG_PREVIOUS=sha-eeeeeee" >> "$WORK/env-compose-before-preflight"
+STUB_PREFLIGHT=fail cpf "$WORK/cpf-again.out" --tag sha-eeeeeee --yes --skip-backup; rc=$?
+pruefe "back to a version that already ran here (after a rollback): no preflight" bash -c '[ "$1" = 0 ] && ! grep -q "access preflight" "$2"' _ "$rc" "$STUB_LOG"
 
 # ---------------------------------------------------------------- Einrichtung: wenige Fragen, ohne Absender
 echo "== setup.sh: Fragen"
