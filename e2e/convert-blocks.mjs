@@ -100,10 +100,10 @@ const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('but
 const dialog = p.getByTestId('convert-dialog');
 const saved = () => p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 
-async function image(name, { phoneToo = true, focus = null } = {}) {
+async function image(name, { phoneToo = true, desktopToo = true, focus = null } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
-  for (const [device, size] of phoneToo ? [['rechner', DESKTOP], ['handy', PHONE]] : [['rechner', DESKTOP]]) {
+  for (const [device, size] of [...(desktopToo ? [['rechner', DESKTOP]] : []), ...(phoneToo ? [['handy', PHONE]] : [])]) {
     await p.setViewportSize(size);
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
@@ -354,6 +354,41 @@ const got = await readable(sent.HTML);
 const at = got.words.findIndex((_, i) => want.words.every((w, j) => got.words[i + j] === w));
 assert.ok(at >= 0, `the test mail shows the words of the pasted mail\nwant ${want.words.join(' ')}\ngot ${got.words.join(' ')}`);
 assert.deepEqual(got.links.slice(0, want.links.length), want.links, 'and its links, in the same order');
+
+// ---------------------------------------------------------------- Both ways back show the old mail, not an empty one
+const oldMailShows = async (way, name) => {
+  await p.getByTestId('convert-hint').waitFor({ timeout: 10000 });
+  assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', `${way}: the old mail opens in „Text ändern“`);
+  assert.equal(await p.getByTestId('mail-empty').count(), 0, `${way}: no empty canvas`);
+  await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
+  await saved();
+  assert.equal(
+    sql(`SELECT CONCAT(blocks IS NULL, ' ', MD5(body_html)) FROM campaigns WHERE id = ${id}`),
+    `1 ${createHash('md5').update(PASTED).digest('hex')}`,
+    `${way}: the pasted mail is stored again`,
+  );
+  await image(name, { phoneToo: false, focus: editor });
+  await p.setViewportSize(PHONE);
+  await editor.getByRole('button', { name: 'Handy' }).click();
+  await p.waitForTimeout(500);
+  await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
+  await image(name, { desktopToo: false, focus: editor });
+  await p.setViewportSize(DESKTOP);
+  await editor.getByRole('button', { name: 'Rechner' }).click();
+};
+await editor.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+await oldMailShows('undo', 'nach-rueckgaengig');
+await editor.getByRole('button', { name: 'Wiederholen', exact: true }).click();
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 6);
+await saved();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('version-history');
+// The oldest version is the pasted mail.
+await versions.getByRole('button', { name: /^Fassung / }).last().click();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await oldMailShows('restored version', 'nach-wiederherstellen');
 
 // ---------------------------------------------------------------- Nothing to recognise: a plain message
 await p.goto(`${BASE}/verwaltung/drafts/neu`);

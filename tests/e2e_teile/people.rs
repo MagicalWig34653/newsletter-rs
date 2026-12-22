@@ -122,7 +122,7 @@ async fn edit_everything(app: &App, chef: &Verwalter, id: u64, state: &str) {
     app.ok_post(
         chef,
         &format!("people/{id}/customers"),
-        json!({"action": "groups", "customer": 1, "groups": ["Verwaltung"]}),
+        json!({"action": "roles", "customer": 1, "roles": ["Verwaltung"]}),
     )
     .await;
     app.sign_in_somewhere(id).await;
@@ -272,7 +272,7 @@ async fn people_history_names_customer_and_content() {
     app.ok_post(
         &chef,
         &format!("people/{id}/customers"),
-        json!({"action": "groups", "customer": 1, "groups": ["Verwaltung"]}),
+        json!({"action": "roles", "customer": 1, "roles": ["Verwaltung"]}),
     )
     .await;
     for n in 1..=6 {
@@ -288,6 +288,6 @@ async fn people_history_names_customer_and_content() {
         .iter()
         .find(|a| a["action"] == "benutzer.gruppen")
         .unwrap_or_else(|| panic!("{page}"));
-    assert_eq!(groups["details"], "Gruppen: Verwaltung", "{page}");
+    assert_eq!(groups["details"], "Rollen: Verwaltung", "{page}");
     assert_eq!(groups["customer"], page["customers"][0]["name"], "{page}");
 }

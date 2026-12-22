@@ -167,10 +167,12 @@ impl Store {
             sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
                 .fetch_all(&self.pool)
                 .await?;
-        Ok(sqlx::migrate!("./migrations")
+        let migrated = sqlx::migrate!("./migrations")
             .iter()
             .filter(|m| !m.migration_type.is_down_migration())
-            .all(|m| eingespielt.contains(&m.version)))
+            .all(|m| eingespielt.contains(&m.version));
+        // The tables alone grant nothing: rights count as current only once they are converted.
+        Ok(migrated && crate::access_conversion::done(self).await?)
     }
 
     /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
@@ -232,11 +234,20 @@ impl Store {
                 }
             );
         }
+        // Before the first change: is the stock fit for roles? If not, the database stays as the previous version
+        // left it, which keeps running.
+        if !crate::access_conversion::done(self).await? {
+            let preflight = crate::access_preflight::run(&self.pool).await?;
+            if !preflight.passes() {
+                return Err(StoreError::State(preflight.report()));
+            }
+        }
         sqlx::migrate!("./migrations")
             .run(&self.pool)
             .await
             .map_err(|e| StoreError::Db(e.into()))?;
         crate::benutzer::mitgliedschaften_nachziehen(self).await?;
+        crate::access_conversion::run(self).await?;
         // Photos of the table `fotos` (also those stored by the previous image after a way back) become media.
         self.adopt_photos().await?;
         self.repair_media_sizes().await?;

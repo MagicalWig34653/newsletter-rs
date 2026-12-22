@@ -152,6 +152,9 @@ MIGRATIONEN_AN=0 # nach einem Rückweg stehen sie auf „aus“; ein Update brau
 if grep -qx 'NEWSLETTER_MIGRATE_ON_START=aus' "$ENV_FILE"; then MIGRATIONEN_AN=1; export NEWSLETTER_MIGRATE_ON_START=an; fi
 if [ -z "$CUR" ]; then step "Abbild ziehen und App starten"; else step "Abbild ziehen und App ersetzen (kurze Unterbrechung)"; fi
 [ "$NO_PULL" = 1 ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull app || nicht_ausgerollt
+# Migrate while the old app still runs: a migration that refuses (e.g. the preflight before rights move to roles)
+# leaves the installation on its old state.
+[ -z "$CUR" ] || run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" run --rm -T app migrate || nicht_ausgerollt
 run docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d || nicht_ausgerollt
 # Ab hier läuft der neue Container, auch wenn er nicht gesund meldet: --rollback führt auf den Vorgänger.
 [ "$MIGRATIONEN_AN" = 0 ] || set_env NEWSLETTER_MIGRATE_ON_START an

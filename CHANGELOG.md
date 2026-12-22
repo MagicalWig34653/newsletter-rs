@@ -6,6 +6,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- **Rollen statt Rechtegruppen je Newsletter.** Eine Person bekommt je Newsletter eine oder mehrere Rollen; eine Rolle
+  gilt bei jedem Newsletter gleich (Seite „Personen & Rechte“, Reiter „Rollen“; im Assistenten `roles`, `role_save`,
+  `role_delete`). Das Update übernimmt die bisherigen Rechtegruppen: gleiche Gruppen verschiedener Newsletter werden eine
+  Rolle, abweichende behalten den Namen mit Zusatz. Niemand bekommt dabei ein Recht dazu oder verliert eines. Wer bei
+  einem Newsletter bisher gar kein Recht hatte, sieht ihn jetzt nicht mehr. Die Auswahl einzelner Adresslisten je Gruppe
+  entfällt.
+- **Rollen für ganze Newsletter-Gruppen.** Wer alle Newsletter verwaltet, gibt einer Person auf ihrer Seite (im
+  Assistenten `person_newsletters` mit `group_roles`) Rollen für eine Gruppe; sie gelten auch bei später
+  hinzukommenden Newslettern. Beim Löschen einer Gruppe steht dabei, wer seine Rollen dafür verliert.
+- **Vor dem Update prüfen:** `newsletter access preflight` sagt, ob die Umstellung möglich ist. Schlägt die Prüfung beim
+  Update fehl, ändert sich nichts und die bisherige Version läuft weiter.
+- Ohne freigegebenen Newsletter steht nach der Anmeldung „Ihnen ist noch kein Newsletter freigegeben.“
+- `deploy/compose/update.sh` spielt die Datenbank-Änderungen ein, bevor es die laufende App ersetzt.
 - `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
   dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 - Ein Tag hat nie eine eigene Bestätigung: Wer sich über ein Formular oder die Schnittstelle mit einem Tag einträgt und den
@@ -26,7 +39,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Neu: Schalter „Anmeldeseite“ je Newsletter (Einstellungen; Assistent: `newsletter_settings_save` mit `signup_page`,
   erst nach dem Ja der Person). Aus: `/anmelden` und `/api/anmelden` antworten mit einer neutralen Seite bzw. 404;
   Formulare, Website-Anbindung sowie Bestätigungs- und Abmelde-Links in Mails gehen weiter, ihre Seiten bieten die
-  Anmeldung nicht mehr an. Migration 0067.
+  Anmeldung nicht mehr an. Migration 0067. Die neutrale Seite sieht aus wie die übrigen Leserseiten (hell und dunkel).
+  Ein umgelegter, noch nicht gespeicherter Schalter zeigt „Noch nicht gespeichert“ mit eigenem Knopf „Übernehmen“;
+  beim Verlassen der Seite fragt die Verwaltung nach.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
@@ -144,6 +159,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
+  wieder die alte Mail (in „Text ändern“) statt einer leeren Fläche.
 - Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.
 - Am Handy ist eine Mail im Entwurf nicht mehr rechts abgeschnitten: Die Ansicht startet dort in „Handy“-Breite.
 - „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer

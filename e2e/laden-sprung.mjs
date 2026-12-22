@@ -123,7 +123,7 @@ export const ansichten = ({ versandNr }) => [
             email: `person${id}@example.test`,
             gesperrt: false,
             eingerichtet: true,
-            gruppen: ['Adresspflege'],
+            roles: ['Adresspflege'],
             sperrbar: true,
             sperr_grund: null,
             angelegt: '2026-12-14T10:00:00',

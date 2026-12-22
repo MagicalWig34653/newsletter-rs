@@ -126,7 +126,7 @@ await button('Hinzufügen', dialog()).click();
 // Every newsletter sends over the default mail server (card 9BF35111), so the person is told by mail.
 await message(`Mia Muster gehört jetzt zu ${NORTH}. Eine E-Mail sagt Bescheid.`);
 await card('Standard').getByLabel('Adresspflege').check();
-await message('Gruppen bei Standard gespeichert.');
+await message('Rollen bei Standard gespeichert.');
 await p.reload();
 await h1('Mia Muster');
 assert.ok(await card('Standard').getByLabel('Adresspflege').isChecked(), 'group gone after reload');
@@ -164,8 +164,8 @@ await p.getByText('noch nicht eingerichtet', { exact: true }).waitFor({ state: '
 assert.equal(await p.getByText('noch nicht eingerichtet', { exact: true }).count(), 0, 'extra badge on the blocked page');
 // The customer is still listed with its groups: the card says that it rests, so the reason does not contradict it.
 // Said once above the cards, so that two customers still fit into the window.
-const access = p.getByRole('region', { name: 'Newsletter und Gruppen' });
-await access.getByText('Ruht: Mia Muster kann sich nicht anmelden. Zuordnung und Gruppen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.').waitFor();
+const access = p.getByRole('region', { name: 'Newsletter und Rollen' });
+await access.getByText('Ruht: Mia Muster kann sich nicht anmelden. Zuordnung und Rollen bleiben gespeichert; Änderungen gelten, sobald der Zugang wieder offen ist.').waitFor();
 await images('person-blocked');
 
 // ---------------------------------------------------------------- A blocked person stays editable: everything, then back
@@ -189,7 +189,7 @@ await dialog().getByLabel('Adresspflege').check();
 await button('Hinzufügen', dialog()).click();
 await message('Mia Sommer gehört jetzt zu Beispielwerkstatt Süd. Es ging keine E-Mail raus.');
 await card('Beispielwerkstatt Süd').getByLabel('Verwaltung').check();
-await message('Gruppen bei Beispielwerkstatt Süd gespeichert.');
+await message('Rollen bei Beispielwerkstatt Süd gespeichert.');
 await button('Von allen Geräten abmelden').click();
 await images('person-sign-out-question');
 await button('Von allen Geräten abmelden', dialog()).click();
@@ -197,7 +197,7 @@ await message('Mia Sommer ist auf allen Geräten abgemeldet.');
 const history = p.getByRole('region', { name: 'Verlauf' });
 await history.getByText('Von allen Geräten abgemeldet').waitFor();
 // Each entry says at which customer and what changed.
-await history.getByText('Newsletter: Beispielwerkstatt Süd; Gruppen: Adresspflege, Verwaltung').waitFor();
+await history.getByText('Newsletter: Beispielwerkstatt Süd; Rollen: Adresspflege, Verwaltung').waitFor();
 assert.equal(await history.getByRole('listitem').count(), 4, 'history not shortened');
 await fits('blocked person after changes');
 assert.equal(await p.getByText('Ruht: ').count(), 1, 'note per card');
@@ -280,7 +280,6 @@ for (const [path, title, name] of [
   ['tags', 'Tags', 'tag'],
   ['formulare', 'Formulare', 'form'],
   [`drafts/${draft}`, 'Sommerprogramm', 'draft'],
-  ['personen/gruppen', 'Personen & Rechte', 'group'],
 ]) {
   await p.goto(`${BASE}/verwaltung/${path}`);
   await h1(title);
@@ -382,7 +381,7 @@ release = await hold(personApi);
 await p.goto(BASE + address);
 await p.getByTestId('platzhalter').waitFor();
 // The placeholder has the shape of the page: its four parts.
-assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Newsletter und Gruppen', 'Verlauf']);
+assert.deepEqual(await p.getByTestId('platzhalter').locator('h2').allTextContents(), ['Profil', 'Anmeldung und Geräte', 'Newsletter und Rollen', 'Verlauf']);
 await images('person-loading');
 await release();
 await p.getByRole('heading', { name: 'Profil' }).waitFor();
@@ -401,7 +400,7 @@ await p.getByText('Diese Person gibt es nicht.').waitFor();
 await images('person-missing');
 
 // Removed by the customer's administration (its only customer): the page says the same as its list and history.
-await post('benutzer', { name: 'Paul Pflege', email: 'paul.pflege@example.test', gruppen: ['Adresspflege'] });
+await post('benutzer', { name: 'Paul Pflege', email: 'paul.pflege@example.test', roles: ['Adresspflege'] });
 await p.route(session, async (route) => {
   const answer = await route.fetch();
   await route.fulfill({ response: answer, json: { ...(await answer.json()), superadmin: false } });
@@ -419,7 +418,7 @@ await p.getByText('Paul Pflege ist entfernt und kann sich nicht anmelden. „Ent
 await p.getByText('Grund: „Entfernen“ beim letzten Newsletter (Standard) sperrt den Zugang.', { exact: false }).waitFor();
 assert.equal(await p.getByText('Letzter Newsletter entfernt').count(), 0, 'stored reason shown');
 assert.equal(await p.getByText('hat keinen Zugang mehr zu').count(), 0, 'success message contradicts the card below');
-await p.getByRole('region', { name: 'Gruppen' }).or(p.getByRole('region', { name: 'Newsletter und Gruppen' })).getByText('Ruht: Paul Pflege kann sich nicht anmelden.', { exact: false }).waitFor();
+await p.getByRole('region', { name: 'Rollen' }).or(p.getByRole('region', { name: 'Newsletter und Rollen' })).getByText('Ruht: Paul Pflege kann sich nicht anmelden.', { exact: false }).waitFor();
 await p.getByRole('region', { name: 'Verlauf' }).getByText('Beim letzten Newsletter entfernt, Zugang gesperrt').waitFor();
 await fits('removed person');
 await images('person-removed');

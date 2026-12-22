@@ -13,16 +13,29 @@ pub struct Group {
     pub name: String,
     /// How many newsletters are in it.
     pub newsletters: i64,
+    /// Names of the people with a role for the whole group; they lose it when the group is deleted.
+    #[sqlx(skip)]
+    pub people: Vec<String>,
 }
 
 /// All groups by name, with the number of newsletters in each.
 pub async fn list(st: &Store) -> Result<Vec<Group>, StoreError> {
-    Ok(sqlx::query_as(
+    let mut groups: Vec<Group> = sqlx::query_as(
         "SELECT g.id, g.name, COUNT(m.id) AS newsletters FROM newsletter_groups g \
          LEFT JOIN mandanten m ON m.newsletter_group_id = g.id GROUP BY g.id, g.name ORDER BY g.name",
     )
     .fetch_all(st.pool())
-    .await?)
+    .await?;
+    for g in &mut groups {
+        g.people = sqlx::query_scalar(
+            "SELECT u.name FROM users u WHERE u.id IN \
+             (SELECT a.user_id FROM access_grants a WHERE a.newsletter_group_id = ?) ORDER BY u.name, u.id",
+        )
+        .bind(g.id)
+        .fetch_all(st.pool())
+        .await?;
+    }
+    Ok(groups)
 }
 
 /// The group of every newsletter that is in one: newsletter id to (group id, group name).
@@ -55,7 +68,7 @@ fn taken(e: sqlx::Error) -> StoreError {
 }
 
 /// The newsletter a group change is logged under: the first one (the log is kept per newsletter).
-async fn log_newsletter(st: &Store) -> Result<u64, StoreError> {
+pub(crate) async fn log_newsletter(st: &Store) -> Result<u64, StoreError> {
     Ok(sqlx::query_scalar("SELECT MIN(id) FROM mandanten")
         .fetch_one(st.pool())
         .await?)

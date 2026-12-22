@@ -571,3 +571,285 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["confirm_mail"], key, "{v}");
 }
+
+#[tokio::test]
+async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let public = || async {
+        app.get("/api/einstellungen")
+            .await
+            .json::<serde_json::Value>()
+            .await
+            .unwrap()
+    };
+    assert!(
+        public().await.get("contact").is_none(),
+        "nothing entered yet"
+    );
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"contact_name": "  Beispielpraxis am Markt ", "contact_street": "Musterweg 1",
+                   "contact_city": "12345 Musterstadt", "contact_phone": "+49 30 1234567",
+                   "contact_email": " Praxis@Example.test ", "contact_website": "https://praxis.example.test"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert_eq!(
+        v["eigene"]["contact_name"], "Beispielpraxis am Markt",
+        "{v}"
+    );
+    assert_eq!(v["kunde"]["contact"]["phone"], "+49 30 1234567", "{v}");
+    let contact = public().await["contact"].clone();
+    assert_eq!(contact["street"], "Musterweg 1", "{contact}");
+    assert_eq!(contact["email"], "Praxis@example.test", "{contact}");
+
+    for (field, value, named) in [
+        ("contact_email", "praxis", "Kontakt-E-Mail"),
+        ("contact_website", "javascript:alert(1)", "Kontakt-Website"),
+        ("contact_phone", "+49\n30", "Telefon"),
+        ("contact_phone", "no number", "Telefon"),
+        ("contact_street", "a\nb", "Straße"),
+    ] {
+        let (status, v) = app
+            .v_post(&chef, "einstellungen", json!({field: value}))
+            .await;
+        assert_eq!(status, 422, "{field} {value}: {v}");
+        assert!(v["fehler"].as_str().unwrap().starts_with(named), "{v}");
+    }
+    assert_eq!(public().await["contact"]["street"], "Musterweg 1");
+
+    // The assistant sees and changes the same fields.
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(data["contact_city"], "12345 Musterstadt", "{data}");
+    let (err, text, _) = mcp.werkzeug(
+        "newsletter_settings_save",
+        json!({"contact_phone": "", "contact_city": "54321 Beispielstadt"}),
+    );
+    assert!(!err, "{text}");
+    let contact = public().await["contact"].clone();
+    assert!(contact.get("phone").is_none(), "{contact}");
+    assert_eq!(contact["city"], "54321 Beispielstadt", "{contact}");
+}
+
+/// A small PNG as base64 upload; returns the medium's id.
+async fn upload_logo(app: &App, chef: &Verwalter) -> u64 {
+    use base64::Engine;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(160, 64, image::Rgba([0, 84, 163, 255]))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    let (status, v) = app
+        .v_post(
+            chef,
+            "media",
+            json!({"filename": "logo.png", "data": data, "alt_text": "Logo Beispielpraxis"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    v["medium"]["id"]
+        .as_u64()
+        .or_else(|| v["id"].as_u64())
+        .unwrap_or_else(|| panic!("{v}"))
+}
+
+#[tokio::test]
+async fn signup_mails_logo_is_chosen_from_media_and_counts_as_a_use() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = upload_logo(&app, &chef).await;
+
+    let (status, v) = app
+        .v_post(&chef, "einstellungen", json!({"logo_media_id": "999999"}))
+        .await;
+    assert!(status == 409 || status == 422, "{status} {v}");
+
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"logo_media_id": id.to_string()}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert_eq!(v["eigene"]["logo_media_id"], id, "{v}");
+    assert_eq!(v["logo_choices"][0]["id"], id, "{v}");
+
+    // Deleting the logo from "Medien" asks first and says why.
+    let (_, detail) = app.v_get(&chef, &format!("media/{id}")).await;
+    assert_eq!(detail["logo"], true, "{detail}");
+    let (status, v) = app
+        .v_post(&chef, &format!("media/{id}/delete"), json!({}))
+        .await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["confirm_needed"], true, "{v}");
+
+    let mut mcp = app.mcp(&[]);
+    let (err, text, data) = mcp.werkzeug("newsletter_settings", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(data["logo_media_id"], id, "{data}");
+    let (err, text, _) = mcp.werkzeug("newsletter_settings_save", json!({"logo_media_id": ""}));
+    assert!(!err, "{text}");
+    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    assert!(v["eigene"]["logo_media_id"].is_null(), "{v}");
+}
+
+async fn received(app: &App, id: &str) -> serde_json::Value {
+    app.http
+        .get(format!("{}/api/v1/message/{id}", app.mailpit))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// The frame every system mail shares: logo flush at the top, half a logo width from the left, contact details,
+/// legal links, no rule line.
+fn assert_frame(mail: &serde_json::Value, what: &str) {
+    let html = mail["HTML"].as_str().unwrap();
+    let text = mail["Text"].as_str().unwrap();
+    assert!(!html.contains("<hr"), "{what}: {html}");
+    // The 160×64 logo is shown at 160×64: 80 px from the left, nothing above it.
+    assert!(html.contains("padding:0 0 0 80px"), "{what}: {html}");
+    assert!(
+        html.contains("width=\"160\" height=\"64\""),
+        "{what}: {html}"
+    );
+    assert!(html.contains("src=\"cid:media-"), "{what}: {html}");
+    assert_eq!(
+        mail["Inline"].as_array().map(Vec::len),
+        Some(1),
+        "{what}: {mail}"
+    );
+    assert!(html.contains("<h1"), "{what}: {html}");
+    for part in [
+        "Beispielpraxis am Markt",
+        "Musterweg 1",
+        "12345 Musterstadt",
+        "href=\"tel:+49301234567\"",
+        "href=\"mailto:praxis@example.test\"",
+        "https://praxis.example.test/impressum",
+    ] {
+        assert!(html.contains(part), "{what} {part}: {html}");
+    }
+    for part in [
+        "Musterweg 1",
+        "Telefon: +49 30 1234567",
+        "E-Mail: praxis@example.test",
+    ] {
+        assert!(text.contains(part), "{what} {part}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = upload_logo(&app, &chef).await;
+    let (status, v) = app
+        .v_post(
+            &chef,
+            "einstellungen",
+            json!({"logo_media_id": id.to_string(), "contact_name": "Beispielpraxis am Markt",
+                   "contact_street": "Musterweg 1", "contact_city": "12345 Musterstadt",
+                   "contact_phone": "+49 30 1234567", "contact_email": "praxis@example.test",
+                   "impressum_url": "https://praxis.example.test/impressum"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let reader = unique("frame");
+
+    let link_url = app.signup_link(&reader).await;
+    let confirm_id = app.mail_id(&reader, "Bitte bestätigen Sie").await;
+    let confirm_mail = received(&app, &confirm_id).await;
+    assert_frame(&confirm_mail, "confirm");
+    let html = confirm_mail["HTML"].as_str().unwrap();
+    assert!(html.contains("Fast geschafft!"), "{html}");
+    assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+    let text = confirm_mail["Text"].as_str().unwrap();
+    assert!(
+        text.contains("Nicht angemeldet? Dann tun Sie einfach nichts."),
+        "{text}"
+    );
+
+    let r = app
+        .post_json("/api/bestaetigen", json!({"token": token(&link_url)}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let welcome = app.mail_id(&reader, "Willkommen").await;
+    assert_frame(&received(&app, &welcome).await, "welcome");
+
+    let r = app
+        .post_json("/api/abmeldelink", json!({"email": reader}))
+        .await;
+    assert_eq!(r.status(), 200);
+    let unsubscribe = app.mail_id(&reader, "Vom Newsletter abmelden").await;
+    let unsubscribe = received(&app, &unsubscribe).await;
+    assert_frame(&unsubscribe, "unsubscribe link");
+    assert!(
+        unsubscribe["HTML"]
+            .as_str()
+            .unwrap()
+            .contains("Abmelden</a>")
+    );
+
+    // "Already subscribed" only goes out for a tag form; its test mail is the same frame and wording.
+    let key = newsletter_key(&app, &chef, "already_subscribed").await;
+    let (status, v) = app
+        .v_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let test = app
+        .mail_id(&chef.email, "[Test] Sie sind bereits angemeldet")
+        .await;
+    let test = received(&app, &test).await;
+    assert_frame(&test, "already subscribed");
+
+    // The pages get the logo and the contact details.
+    let public: serde_json::Value = app.get("/api/einstellungen").await.json().await.unwrap();
+    assert!(
+        public["logo"]["src"]
+            .as_str()
+            .unwrap()
+            .starts_with("/media/"),
+        "{public}"
+    );
+    assert_eq!(public["logo"]["width"], 160, "{public}");
+    assert_eq!(public["logo"]["alt"], "Logo Beispielpraxis", "{public}");
+    assert_eq!(
+        public["contact"]["name"], "Beispielpraxis am Markt",
+        "{public}"
+    );
+    // The preview in the editor shows the embedded logo by its link.
+    let key = newsletter_key(&app, &chef, "confirm").await;
+    let (_, detail) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+    let (status, v) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}/preview"),
+            detail["current"].clone(),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let shown = app
+        .http
+        .get(format!("{}{}", app.base, v["url"].as_str().unwrap()))
+        .header("cookie", format!("nl_verwaltung={}", chef.token))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(!shown.contains("cid:media-"), "{shown}");
+}

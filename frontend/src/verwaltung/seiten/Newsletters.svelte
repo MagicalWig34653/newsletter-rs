@@ -21,7 +21,7 @@
     archived_at: string | null;
     group: { id: number; name: string } | null;
   };
-  type Group = { id: number; name: string; newsletters: number };
+  type Group = { id: number; name: string; newsletters: number; people: string[] };
   let newsletters = $state<Entry[] | null>(null);
   let groups = $state<Group[]>([]);
   let fehler = $state<string | null>(null);
@@ -198,7 +198,7 @@
 </script>
 
 {#snippet zeile(k: Entry)}
-  <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+  <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
         <strong>{k.name}</strong>
@@ -304,7 +304,10 @@
         <Meldung art="warnung">
           {inGruppe(gruppe.id).length
             ? `Beim Löschen bleiben die Newsletter erhalten (${inGruppe(gruppe.id).map((k) => k.name).join(', ')}), sie sind danach ohne Gruppe.`
-            : 'Die Gruppe ist leer, beim Löschen geht nichts verloren.'}
+            : gruppe.people.length
+              ? 'Die Gruppe enthält keinen Newsletter.'
+              : 'Die Gruppe ist leer, beim Löschen geht nichts verloren.'}
+          {#if gruppe.people.length}Diese Personen verlieren ihre Rollen für die Gruppe: {gruppe.people.join(', ')}.{/if}
         </Meldung>
       {/if}
       <Dialog.Footer>

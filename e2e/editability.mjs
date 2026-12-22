@@ -1,4 +1,4 @@
-// Browser E2E: every object stays editable later (card D3F4F627): rights group, newsletter name, paused campaign,
+// Browser E2E: every object stays editable later (card D3F4F627): role, newsletter name, paused campaign,
 // sent campaign. Started by scripts/e2e.sh (own instance; sets BASE, MAILPIT_API, ADMIN_LINK, MEMBER_LINK). With
 // EDIT_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -17,11 +17,11 @@ const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 // The line under each image: what the person who looks at it should check.
 const CAPTIONS = {
-  'group-card': 'Rechtegruppe · Hier prüfen: Jede Gruppe hat den Knopf „Ändern“ für Name und Beschreibung, auch mit Mitgliedern.',
-  'group-rename-taken': 'Gruppe ändern · Hier prüfen: Ein Name, den es schon gibt, wird am Feld gemeldet; nichts wird gespeichert.',
-  'group-rename': 'Gruppe ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
-  'group-renamed': 'Rechtegruppe · Hier prüfen: Die Meldung „Gruppe … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
-  'group-no-rights': 'Rechtegruppe ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Gruppe nicht geändert werden darf.',
+  'role-card': 'Rolle · Hier prüfen: Jede Rolle hat den Knopf „Ändern“ für Name und Beschreibung, auch mit Mitgliedern.',
+  'role-rename-taken': 'Rolle ändern · Hier prüfen: Ein Name, den es schon gibt, wird am Feld gemeldet; nichts wird gespeichert.',
+  'role-rename': 'Rolle ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
+  'role-renamed': 'Rolle · Hier prüfen: Die Meldung „Rolle … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
+  'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
   'signup-page-off': 'Einstellungen · Hier prüfen: Die Anmeldeseite ist ausgeschaltet, der Text darunter sagt, was weiter geht.',
   'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
@@ -87,28 +87,28 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 const rows = ['anna.beispiel', 'ben.beispiel', 'cem.beispiel'].map((n) => `${n}@example.test`).join('\n');
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: `Email Address\n${rows}\n` }] });
 
-// ---------------------------------------------------------------- Rights group: name and description
-await post('gruppen', { name: 'Aushilfen', beschreibung: 'Im Sommer', rechte: ['versand.lesen', 'einstellungen.lesen', 'gruppen.verwalten'] });
-await p.goto(`${BASE}/verwaltung/personen/gruppen`);
+// ---------------------------------------------------------------- Role: name and description
+await post('roles', { name: 'Aushilfen', description: 'Im Sommer', rights: ['versand.lesen', 'einstellungen.lesen', 'gruppen.verwalten'] });
+await p.goto(`${BASE}/verwaltung/personen/rollen`);
 await h1('Personen & Rechte');
-const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Gruppe ${name} ändern` });
+const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Rolle ${name} ändern` });
 await rename('Aushilfen').waitFor();
 // The button and the window say what they do: name and description change, so it is not "Umbenennen".
 assert.equal((await rename('Aushilfen').innerText()).trim(), 'Ändern');
-await images('group-card', rename('Aushilfen'));
+await images('role-card', rename('Aushilfen'));
 await rename('Aushilfen').click();
-await dialog().getByRole('heading', { name: 'Gruppe ändern', exact: true }).waitFor();
+await dialog().getByRole('heading', { name: 'Rolle ändern', exact: true }).waitFor();
 await dialog().getByLabel('Name').fill('Verwaltung');
 await button('Speichern', dialog()).click();
 await dialog().getByRole('alert').waitFor();
-await images('group-rename-taken');
+await images('role-rename-taken');
 await dialog().getByLabel('Name').fill('Aushilfen Herbst');
 await dialog().getByLabel('Beschreibung').fill('Für das Herbstprogramm');
-await images('group-rename');
+await images('role-rename');
 await button('Speichern', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
-await message('Gruppe „Aushilfen Herbst“ gespeichert.');
-await images('group-renamed', rename('Aushilfen Herbst'));
+await message('Rolle „Aushilfen Herbst“ gespeichert.');
+await images('role-renamed', rename('Aushilfen Herbst'));
 await p.reload();
 await rename('Aushilfen Herbst').waitFor();
 await message('Für das Herbstprogramm');
@@ -123,8 +123,13 @@ assert.equal(await p.getByRole('button', { name: 'Umbenennen' }).count(), 0, 'no
 // A visitor of its own: the 404 of the switched-off page is expected, not an error of the administration.
 const visitor = await browser.newPage();
 await signup.click();
-await button('Speichern').click();
+// Switched but not saved: the page says so right below the switch, with a button of its own.
+await p.getByText('Noch nicht gespeichert').waitFor();
+await images('signup-page-unsaved', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
+assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200, 'nothing changes before saving');
+await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
 await message('Gespeichert.');
+await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
 await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
@@ -258,7 +263,7 @@ assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
 
 // ---------------------------------------------------------------- Without the rights: nothing to change is offered
 const user = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${user.id}/gruppen`, { gruppen: ['Aushilfen Herbst'] });
+await post(`benutzer/${user.id}/roles`, { roles: ['Aushilfen Herbst'] });
 sql('UPDATE mailserver SET pro_minute = 1');
 const another = (await post('versaende', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
 await post(`versaende/${another}/freigeben`, { code: await testMail(another, 'Winterangebot') });
@@ -278,10 +283,10 @@ await m.goto(`${BASE}/verwaltung/einstellungen`);
 await m.locator('h1').filter({ hasText: 'Einstellungen' }).waitFor();
 await m.getByRole('heading', { name: 'Absender und Anmeldeseite' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Umbenennen' }).count(), 0);
-await m.goto(`${BASE}/verwaltung/personen/gruppen`);
-await message('Ändern kann die Gruppe nur, wer mindestens so viel darf.', m);
-assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Gruppe Verwaltung ändern' }).count(), 0);
-await images('group-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
+await m.goto(`${BASE}/verwaltung/personen/rollen`);
+await message('Ändern kann die Rolle nur, wer mindestens so viel darf.', m);
+assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Rolle Verwaltung ändern' }).count(), 0);
+await images('role-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
 
 assert.deepEqual(errors, []);
 await browser.close();
