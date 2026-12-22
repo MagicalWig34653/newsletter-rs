@@ -5,6 +5,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.26.0] – 2026-12-22
+
+### Update-Skript
+- **Vorabprüfung im Update:** `update.sh` prüft vor dem Umschalten selbst mit der neuen Version, ob die Umstellung der
+  Zugriffsrechte möglich ist (auch mit `--dry-run`). Geht sie nicht, ändert sich nichts, die bisherige Version läuft
+  weiter, und die Meldung nennt Grund und nächsten Schritt. Von Hand ist nichts auszuführen.
+- `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
+  dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
+
 ## [0.25.0] – 2026-12-22
 
 ### Absender und Domains
@@ -50,13 +59,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Rollen für ganze Newsletter-Gruppen.** Wer alle Newsletter verwaltet, gibt einer Person auf ihrer Seite (im
   Assistenten `person_newsletters` mit `group_roles`) Rollen für eine Gruppe; sie gelten auch bei später
   hinzukommenden Newslettern. Beim Löschen einer Gruppe steht dabei, wer seine Rollen dafür verliert.
-- **Vorabprüfung im Update:** `update.sh` prüft vor dem Umschalten selbst mit der neuen Version, ob die Umstellung
-  möglich ist (auch mit `--dry-run`). Geht sie nicht, ändert sich nichts, die bisherige Version läuft weiter, und die
-  Meldung nennt Grund und nächsten Schritt. Von Hand ist nichts auszuführen.
+- **Vor dem Update prüfen:** `newsletter access preflight` sagt, ob die Umstellung möglich ist. Schlägt die Prüfung beim
+  Update fehl, ändert sich nichts und die bisherige Version läuft weiter.
 - Ohne freigegebenen Newsletter steht nach der Anmeldung „Ihnen ist noch kein Newsletter freigegeben.“
 - `deploy/compose/update.sh` spielt die Datenbank-Änderungen ein, bevor es die laufende App ersetzt.
-- `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
-  dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 - Ein Tag hat nie eine eigene Bestätigung: Wer sich über ein Formular oder die Schnittstelle mit einem Tag einträgt und den
   Newsletter schon bestätigt hat, bekommt den Tag sofort (kurze Info-Mail „Sie sind bereits angemeldet“); alle anderen
   bekommen die eine Bestätigungs-Mail zum Newsletter, und derselbe Klick setzt den Tag. Eine Adresse bekommt pro
