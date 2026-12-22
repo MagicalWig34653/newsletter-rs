@@ -6,6 +6,7 @@
   import { anfrage } from '../api.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import type { Block } from './blocks';
 
   // "Text ändern": type right in the mail, for any HTML (also pasted from another program). The server marks the
   // texts and links of the mail (`campaigns/text-edit`) and serves it into a frame of the same origin without
@@ -13,25 +14,42 @@
   // escapes them and leaves the rest of the HTML byte for byte. The result goes to `onchange` and is saved like
   // any other change of the draft. Meant for the `textEdit` place of the mail editor, which owns the mode switch,
   // the phone/desktop width and the footer note.
+  //
+  // A mail from blocks sends `blocks` instead: the server writes what was typed into the block it stands in, so
+  // bold, italics, links and lists stay, and the editor builds HTML and text from the blocks as always.
   let {
-    html,
+    html = '',
+    blocks = null,
     text,
+    syncText = true,
     width = 'desktop',
-    onchange,
-  }: { html: string; text: string; width?: 'phone' | 'desktop'; onchange: (html: string, text: string) => void } = $props();
+    onchange = () => {},
+    onblocks = () => {},
+  }: {
+    html?: string;
+    blocks?: Block[] | null;
+    text: string;
+    /** False while the text version is built from the blocks anyway. */
+    syncText?: boolean;
+    width?: 'phone' | 'desktop';
+    onchange?: (html: string, text: string) => void;
+    onblocks?: (blocks: Block[], text: string) => void;
+  } = $props();
 
   type Opened = { url: string; texts: string[]; links: string[] };
-  type Applied = { html: string; text: string; text_unchanged: number[] };
+  type Applied = { html?: string; blocks?: Block[]; text: string; text_unchanged: number[] };
 
   let opened = $state<Opened | null>(null);
   let failure = $state<string | null>(null);
   let linkError = $state<string | null>(null);
   let applyFailed = $state<string | null>(null);
-  // The HTML when "Text ändern" opened: every change counts from there, so applying is repeatable.
-  let baseHtml = '';
+  // The server said no to what was typed: sending the same again would not help.
+  let refused = $state(false);
+  // The mail when "Text ändern" opened: every change counts from there, so applying is repeatable.
+  let base: { html: string } | { blocks: Block[] } = { html: '' };
   // What each text is in the text version by now (it follows typed passages one step at a time).
   let synced: string[] = [];
-  // Last result handed to the page: when `html` comes back as that, it is our own change, not a new mail.
+  // The mail as last opened or handed to the page: when it comes back as that, it is our own change, not a new mail.
   let emitted: string | null = null;
   let frame = $state<HTMLIFrameElement | null>(null);
   let doc: Document | null = null;
@@ -76,6 +94,12 @@
   let linkPicked = $state<number | null>(null);
   let textUnchanged = $state<number[]>([]);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let waiting = false;
+  function later() {
+    clearTimeout(timer);
+    waiting = true;
+    timer = setTimeout(() => void apply(), 500);
+  }
   let round = 0;
   // Said once a key does nothing here (a line break, bold, italics), so a key press is never silently lost.
   let blocked = $state<string | null>(null);
@@ -84,8 +108,8 @@
     const mine = ++round;
     failure = null;
     linkPicked = null;
-    baseHtml = html;
-    const r = await anfrage<Opened>('POST', 'campaigns/text-edit', { html });
+    base = blocks ? { blocks: $state.snapshot(blocks) as Block[] } : { html };
+    const r = await anfrage<Opened>('POST', 'campaigns/text-edit', base);
     if (mine !== round) return;
     if (r.status === 200) {
       opened = r.daten;
@@ -100,11 +124,15 @@
   }
 
   $effect(() => {
-    const now = html;
+    const now = blocks ? JSON.stringify(blocks) : html;
     if (now === emitted) return;
+    emitted = now;
     untrack(() => void open());
   });
-  onMount(() => () => clearTimeout(timer));
+  // Typed within the last half second and already switching away: it still goes into the mail.
+  onMount(() => () => {
+    if (waiting) void apply();
+  });
 
   // Reads the typed texts from the frame; numbers follow the marks of the server.
   function read() {
@@ -118,8 +146,7 @@
   function changed() {
     read();
     fit();
-    clearTimeout(timer);
-    timer = setTimeout(() => void apply(), 500);
+    later();
   }
 
   const textChanges = $derived(
@@ -132,6 +159,8 @@
   // One request after the other: each one builds on what the previous one wrote into the text version.
   let queue: Promise<void> = Promise.resolve();
   function apply() {
+    clearTimeout(timer);
+    waiting = false;
     queue = queue.then(send);
     return queue;
   }
@@ -140,24 +169,30 @@
     if (!opened) return;
     const sync = texts.flatMap((value, index) => (value !== synced[index] ? [{ index, old: synced[index], new: value }] : []));
     const r = await anfrage<Applied>('POST', 'campaigns/text-edit/apply', {
-      html: baseHtml,
+      ...base,
       text,
       texts: textChanges,
       links: linkChanges,
-      text_sync: sync,
+      text_sync: syncText ? sync : [],
     });
     if (r.status === 200) {
       linkError = null;
       for (const s of sync) synced[s.index] = s.new;
       // A passage the text version does not have stays named until it is the original again.
       textUnchanged = [...new Set([...textUnchanged, ...r.daten.text_unchanged])].filter((i) => texts[i] !== opened!.texts[i]);
-      emitted = r.daten.html;
-      onchange(r.daten.html, r.daten.text);
-    } else if (r.status === 422 && linkChanges.length) {
-      linkError = r.fehler ?? 'Diese Link-Adresse geht nicht.';
+      if (r.daten.blocks) {
+        emitted = JSON.stringify(r.daten.blocks);
+        onblocks(r.daten.blocks, r.daten.text);
+      } else if (r.daten.html !== undefined) {
+        emitted = r.daten.html;
+        onchange(r.daten.html, r.daten.text);
+      }
+    } else if (r.status === 422 && linkPicked !== null && r.fehler?.includes('Link-Adresse')) {
+      linkError = r.fehler;
     } else {
       // The typed text stays in the frame; trying again sends it once more.
       applyFailed = r.fehler ?? 'Die Änderung ließ sich gerade nicht übernehmen.';
+      refused = r.status === 422;
       return;
     }
     applyFailed = null;
@@ -188,7 +223,7 @@
     doc.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        blocked = 'Ein Text bleibt ein Absatz: Zeilenumbrüche gehen hier nicht, neue Absätze unter „HTML“.';
+        blocked = `Ein Text bleibt ein Absatz: Zeilenumbrüche gehen hier nicht, neue Absätze unter „${blocks ? 'Gestalten' : 'HTML'}“.`;
       }
     });
     // Plain text only, so line breaks and indents of the source stay invisible as in the mail itself
@@ -196,7 +231,7 @@
     doc.addEventListener('beforeinput', (e) => {
       if (e.inputType.startsWith('format')) {
         e.preventDefault();
-        blocked = 'Fett und Kursiv gehen unter „HTML“; hier ändern Sie nur den Wortlaut.';
+        blocked = `Fett und Kursiv gehen unter „${blocks ? 'Gestalten' : 'HTML'}“; hier ändern Sie nur den Wortlaut.`;
       }
     });
     const plain = (e: Event, data: DataTransfer | null) => {
@@ -218,14 +253,12 @@
     texts[i] = opened!.texts[i];
     const el = doc?.querySelector<HTMLElement>(`[data-edit-text="${i}"]`);
     if (el) el.textContent = texts[i];
-    clearTimeout(timer);
     void apply();
   }
 
   function revertLink(i: number) {
     links[i] = opened!.links[i];
     linkError = null;
-    clearTimeout(timer);
     void apply();
   }
 
@@ -257,8 +290,12 @@
 <section class="text-edit flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
   <p class="m-0 text-sm text-muted-foreground">
-    Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse. Nur Texte und Links ändern
-    sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
+    Klicken Sie in einen Text und tippen Sie; ein Klick auf einen Link zeigt seine Adresse.
+    {#if blocks}
+      Fett, Kursiv, Links und Listen bleiben erhalten. Neue Absätze und neue Formatierung gehen unter „Gestalten“.
+    {:else}
+      Nur Texte und Links ändern sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
+    {/if}
   </p>
 
   {#if failure}
@@ -270,7 +307,11 @@
     {#if applyFailed}
       <Meldung>
         {applyFailed} Ihre Änderung steht weiter in der Mail und ist noch nicht gespeichert.
-        <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void apply()}>Erneut versuchen</button>
+        {#if refused}
+          Bis die Stelle anders lautet oder unten zurückgenommen ist, wird hier nichts gespeichert.
+        {:else}
+          <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void apply()}>Erneut versuchen</button>
+        {/if}
       </Meldung>
     {/if}
     {#if linkPicked !== null}
@@ -285,8 +326,7 @@
             value={links[linkPicked]}
             oninput={(e) => {
               links[linkPicked!] = e.currentTarget.value;
-              clearTimeout(timer);
-              timer = setTimeout(() => void apply(), 500);
+              later();
             }}
             aria-invalid={linkError ? 'true' : undefined}
             aria-describedby={linkError ? 'text-edit-link-error' : undefined}

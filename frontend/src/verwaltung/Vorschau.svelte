@@ -11,11 +11,13 @@
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
-  let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, pfad, fussnote, ohneHtml, bare = false }: {
+  let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, textManual = true, pfad, fussnote, ohneHtml, bare = false }: {
     id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
     pfad?: string; fussnote?: string;
     /** A signup or system mail built from blocks: the server builds it from them, as for test mail and sending. */
-    blocks?: Block[] | null; ohneHtml?: string;
+    blocks?: Block[] | null;
+    /** Its text version is written by hand; otherwise the server builds it from the blocks. */
+    textManual?: boolean; ohneHtml?: string;
     /** Without its heading, where the place around it already says what this is. */
     bare?: boolean;
   } = $props();
@@ -39,7 +41,7 @@
     const mein = ++zaehler;
     fehler = null;
     const r = pfad
-      ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html: blocks ? null : html, blocks })
+      ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html: blocks ? null : html, blocks, text_manual: textManual })
       : await anfrage<Antwort>('POST', 'campaigns/preview', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
@@ -53,7 +55,7 @@
 
   // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
   // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
-  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, blocks, pfad]));
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, blocks, textManual, pfad]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {

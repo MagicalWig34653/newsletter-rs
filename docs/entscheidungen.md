@@ -2937,6 +2937,13 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
 - **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
 
+## 2026-12-22 – Menügruppen: feste Gruppen (Variante A, Karte 9F055689)
+
+- **Entscheidung:** Lino 22.12.: Variante A. Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ mit festen
+  Überschriften, nichts zum Einklappen. Eine Gruppe ohne sichtbaren Eintrag zeigt keine Überschrift.
+- **Grund:** Alles bleibt ohne Klick sichtbar. Dass man am Laptop (1280 × 800) weiter scrollen muss, ist in Kauf genommen.
+- **Ersetzt:** „Antwort offen“ vom 21.12.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
@@ -3359,6 +3366,18 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   arrangement still changes, because the placeholder of the draft and of "Mails an Leser" is a generic form.
 - **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
   page), so the mid-change pictures from WebKit only show that the old page is gone.
+
+## 2026-12-22 – „Text ändern“ in Mails aus Bausteinen (Karte BDCDE5EA)
+
+- **Derselbe Reiter, kein zweiter Weg:** Baustein-Mails bekommen „Text ändern“ (dieselbe Oberfläche wie eingefügtes
+  HTML) statt eines zweiten Eingabewegs auf der Fläche von „Gestalten“. Ersetzt „Nicht für Mails aus Bausteinen“ vom
+  21.12. für die Verwaltung; der Assistent ändert Bausteine weiter mit `entwurf_speichern` (`blocks`).
+- **Die Änderung geht in den Baustein, nicht ins HTML:** `campaigns/text-edit` nimmt `blocks`; `src/mail_blocks/places.rs`
+  ersetzt nur die getippte Stelle im Markup, HTML und Textfassung baut der Baukasten wie bisher.
+- **Formatierung bleibt:** Eingaben, die das Markup verändern würden (etwa `**`), und das Leeren einer Stelle werden mit
+  Hinweis abgelehnt. Grund: Fett, Kursiv, Link und Liste dürfen beim Tippen nicht unbemerkt kippen.
+- **Wo:** Entwürfe und Mails unter „Mails an Leser“, nicht die Leserseiten (die ändert man in ihren Bausteinen; 106CCA0B
+  für eingefügtes HTML dort bleibt offen).
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 
