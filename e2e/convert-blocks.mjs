@@ -162,7 +162,38 @@ await mode('HTML').click();
 assert.equal(await hint.count(), 0, 'no second hint under „HTML“');
 await mode('Text ändern').click();
 await hint.waitFor();
-await image('hinweis', { focus: hint });
+await image('hinweis', { phoneToo: false });
+
+// Opened on a phone the mail stands at phone width: whole, nothing cut off on the right.
+await p.setViewportSize(PHONE);
+await p.reload();
+await hint.waitFor();
+const textFrame = p.locator('iframe[title="Mail zum Ändern"]');
+await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
+await p.waitForTimeout(500);
+assert.equal(await editor.getByRole('button', { name: 'Handy' }).getAttribute('aria-pressed'), 'true', 'a phone starts at phone width');
+const cut = await textFrame.evaluate((f) => ({
+  box: f.parentElement.scrollWidth - f.parentElement.clientWidth,
+  mail: f.contentDocument.documentElement.scrollWidth - f.clientWidth,
+}));
+assert.ok(cut.box <= 0 && cut.mail <= 0, `the mail is cut off on the right: ${JSON.stringify(cut)}`);
+if (IMAGES) {
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await hint.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' });
+      let box = el.parentElement;
+      while (box && box.scrollHeight <= box.clientHeight) box = box.parentElement;
+      (box ?? document.scrollingElement).scrollBy(0, -96);
+    });
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: `${IMAGES}/hinweis-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
+await p.setViewportSize(DESKTOP);
+await p.reload();
+await hint.waitFor();
 
 // ---------------------------------------------------------------- Before and after; cancel changes nothing
 await hint.getByRole('button', { name: 'In Bausteine umwandeln …' }).click();

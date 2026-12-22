@@ -95,9 +95,24 @@
   }
 
   // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
+  /** The words a reader sees in an HTML mail (no styles, no tags). */
+  function visibleText(html: string): string {
+    const doc = new DOMParser().parseFromString(
+      html.replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' '),
+      'text/html',
+    );
+    return doc.body.textContent ?? '';
+  }
   type Line = { kind: 'same' | 'ins' | 'del'; text: string };
   function compare(then: VersionContent, now: VersionContent): Line[] {
-    const lines = (c: VersionContent) => [`Betreff: ${c.subject}`, ...c.text.split('\n').map((l) => l.trimEnd()).filter(Boolean)];
+    // A mail with HTML is read as the person sees it: the words of the HTML, then the separate plain-text version.
+    const clean = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const lines = (c: VersionContent) => {
+      const seen = c.html?.trim() ? clean(visibleText(c.html)) : [];
+      // The plain-text version only where it says something the HTML does not.
+      const extra = c.html?.trim() ? clean(c.text).filter((l) => !seen.some((h) => h.includes(l) || l.includes(h))).map((l) => `Textfassung: ${l}`) : clean(c.text);
+      return [`Betreff: ${c.subject}`, ...(c.html?.trim() ? seen : []), ...extra];
+    };
     const a = lines(now).slice(0, 600);
     const b = lines(then).slice(0, 600);
     // Longest common subsequence.
@@ -119,6 +134,8 @@
   }
   const diff = $derived(shown ? compare(shown, current) : []);
   const changed = $derived(diff.some((l) => l.kind !== 'same'));
+  // Same words, but the HTML itself differs: only colours, spacing or layout changed.
+  const onlyLayout = $derived(!changed && !!shown && (shown.html ?? '') !== (current.html ?? ''));
   const tab = 'inline-flex h-9 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
 </script>
 
@@ -137,10 +154,10 @@
     {:else}
       <div class="grid min-w-0 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
-          {#each versions as v (v.id)}
+          {#each versions as v, n (v.id)}
             <li>
               <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}" onclick={() => void pick(v.id)}>
-                <span class="text-xs text-muted-foreground">{v.when}</span>
+                <span class="text-xs text-muted-foreground"><span class="font-semibold text-foreground">Fassung {versions.length - n}</span> · {v.when}</span>
                 <span class="w-full truncate text-sm font-medium">{v.subject}</span>
                 {#if v.excerpt}<span class="line-clamp-2 text-xs text-muted-foreground">{v.excerpt}</span>{/if}
               </button>
@@ -186,7 +203,7 @@
                     {/each}
                   </div>
                 {:else}
-                  <p class="m-0 text-sm text-muted-foreground">Betreff und Text sind gleich. Unterschiede gibt es höchstens in der Gestaltung, siehe die beiden Ansichten.</p>
+                  <p class="m-0 text-sm text-muted-foreground">{onlyLayout ? 'Betreff und Wortlaut sind gleich. Nur die Gestaltung unterscheidet sich, siehe die beiden Ansichten darunter.' : 'Diese Fassung und der jetzige Stand sind gleich.'}</p>
                 {/if}
               </div>
               <div class="grid min-w-0 gap-3 lg:grid-cols-2">
