@@ -150,6 +150,7 @@
       const o = await anfrage<Record<string, unknown>>('POST', 'passkey/optionen');
       if (o.status !== 200) {
         if (!gesperrt(o.daten, 'passkey')) fehler = o.fehler;
+        offerPasskey();
         return;
       }
       let antwort: Record<string, unknown>;
