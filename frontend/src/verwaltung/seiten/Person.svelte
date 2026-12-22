@@ -18,6 +18,7 @@
   let { id }: { id: string } = $props();
 
   type Access = { id: number; name: string; member: boolean; roles: string[]; selected: string[]; via_group: string[]; locked: Record<string, string> };
+  type GroupAccess = { id: number; name: string; newsletters: string[]; roles: string[]; selected: string[] };
   type Page = {
     person: {
       id: number;
@@ -32,6 +33,7 @@
       block: { reason: string; by: string | null; at: string } | null;
     };
     customers: Access[];
+    groups: GroupAccess[];
     own: boolean;
     account_customer: number;
     created_by: string | null;
@@ -145,6 +147,11 @@
     const done = () => `Rollen bei ${k.name} gespeichert.`;
     if (superadmin) void change(people('customers'), { action: 'roles', customer: k.id, roles }, done);
     else void change(`benutzer/${person!.id}/roles`, { roles }, done);
+  }
+
+  function setGroupRole(g: GroupAccess, role: string, on: boolean) {
+    const roles = on ? [...g.selected, role] : g.selected.filter((r) => r !== role);
+    void change(people('customers'), { action: 'group_roles', group: g.id, roles }, () => `Rollen für die Gruppe ${g.name} gespeichert.`);
   }
 
   function askRemove(k: Access) {
@@ -475,6 +482,21 @@
         </ul>
         {#if superadmin && others.length}
           <Button class="mt-2" variant="outline" size="sm" disabled={busy} onclick={openAdd}><Plus size={16} aria-hidden="true" />Newsletter hinzufügen</Button>
+        {/if}
+        {#if superadmin && page.groups.length}
+          <h3 class="m-0 mt-4 text-sm font-semibold">Für ganze Newsletter-Gruppen</h3>
+          <p class="m-0 mb-2 text-xs text-muted-foreground">Eine Rolle hier gilt bei jedem Newsletter der Gruppe, auch bei später hinzukommenden.</p>
+          <ul class="m-0 grid list-none gap-2 p-0">
+            {#each page.groups as g (g.id)}
+              <li class="min-w-0 rounded-xl border p-3" aria-label="Gruppe {g.name}">
+                <fieldset class="m-0 border-0 p-0">
+                  <legend class="mb-0.5 text-sm font-semibold break-words">Gruppe {g.name}</legend>
+                  <p class="m-0 text-xs break-words text-muted-foreground">{g.newsletters.length ? `Zurzeit: ${g.newsletters.join(', ')}` : 'Noch kein Newsletter in dieser Gruppe.'}</p>
+                  {@render boxes(g.roles, g.selected, {}, (role, on) => setGroupRole(g, role, on))}
+                </fieldset>
+              </li>
+            {/each}
+          </ul>
         {/if}
         <p class="m-0 mt-2 text-xs text-muted-foreground">
           {#if !person.blocked}Rollen gelten sofort. Sie bestimmen, was die Person darf.{/if}

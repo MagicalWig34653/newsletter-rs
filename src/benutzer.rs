@@ -713,7 +713,7 @@ pub(crate) async fn require_no_group_access(
     }
 }
 
-async fn role_ids(tx: &mut sqlx::MySqlConnection, names: &[&str]) -> Result<Vec<u64>, StoreError> {
+pub(crate) async fn role_ids(tx: &mut sqlx::MySqlConnection, names: &[&str]) -> Result<Vec<u64>, StoreError> {
     let mut ids = Vec::new();
     for n in names {
         let id: Option<u64> = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")
