@@ -973,6 +973,17 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     assert!(g.contains("technische Betreuung"), "{g}");
 }
 
+/// The sender created along with a mail server (card CE415332).
+async fn sender_on(st: &Store, server: u64) -> u64 {
+    st.senders()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.mail_server_id == server)
+        .expect("sender")
+        .id
+}
+
 #[tokio::test]
 async fn two_mail_servers_the_assigned_one_is_used() {
     let st = frisch().await;
@@ -984,7 +995,9 @@ async fn two_mail_servers_the_assigned_one_is_used() {
     assert_eq!(st.campaign(a).await.unwrap().mailserver_id, Some(standard));
     st.approve_campaign(a, t0()).await.unwrap();
     // Zugewiesen: der zweite, auch für danach angelegte Entwürfe.
-    st.assign_mail_server(1, Some(zweiter)).await.unwrap();
+    st.assign_sender(1, Some(sender_on(&st, zweiter).await))
+        .await
+        .unwrap();
     let b = neuer_newsletter(&st).await;
     assert_eq!(st.campaign(b).await.unwrap().mailserver_id, Some(zweiter));
     st.approve_campaign(b, t0()).await.unwrap();
@@ -1004,7 +1017,7 @@ async fn two_mail_servers_the_assigned_one_is_used() {
     erwartet.sort();
     assert_eq!(ueber, erwartet, "the approved send keeps its server");
     // Unbekannter Mailserver.
-    assert!(st.assign_mail_server(1, Some(999_999)).await.is_err());
+    assert!(st.assign_sender(1, Some(999_999)).await.is_err());
 }
 
 #[tokio::test]
@@ -1017,7 +1030,9 @@ async fn grenzen_gelten_je_mailserver() {
     kontakte(&st, 3).await;
     let a = neuer_newsletter(&st).await;
     st.approve_campaign(a, t0()).await.unwrap();
-    st.assign_mail_server(1, Some(zweiter)).await.unwrap();
+    st.assign_sender(1, Some(sender_on(&st, zweiter).await))
+        .await
+        .unwrap();
     let b = neuer_newsletter(&st).await;
     st.approve_campaign(b, t0()).await.unwrap();
     let m = MemMailer::default();

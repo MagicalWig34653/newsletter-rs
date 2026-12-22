@@ -150,17 +150,7 @@ impl App {
     /// Absendername eines Kunden für die Seiten: der seines Standard-Mailservers, ohne ihn der Name des
     /// Kunden (beim ersten Kunden leer, er hat noch keinen eigenen Namen).
     pub(crate) async fn absender_name(&self, mandant: u64) -> String {
-        match self.o.store.mailserver_standard(mandant).await {
-            Ok(Some(m)) => m.absender_name,
-            Ok(None) => match self.o.store.fuer(mandant).kunde().await {
-                Ok(m) if m.kennung.is_some() => m.name,
-                _ => String::new(),
-            },
-            Err(e) => {
-                tracing::error!("Absender lesen: {e}");
-                String::new()
-            }
-        }
+        sender_name(&self.o.store, mandant).await
     }
 
     /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
@@ -2895,6 +2885,21 @@ async fn one_click(
                 "Das hat leider nicht geklappt",
                 "Bitte versuchen Sie es später noch einmal.",
             )
+        }
+    }
+}
+
+/// The sender name readers see for a newsletter: the one of its default mail server, otherwise its own name.
+pub(crate) async fn sender_name(store: &Store, mandant: u64) -> String {
+    match store.mailserver_standard(mandant).await {
+        Ok(Some(m)) => m.absender_name,
+        Ok(None) => match store.fuer(mandant).kunde().await {
+            Ok(m) if m.kennung.is_some() => m.name,
+            _ => String::new(),
+        },
+        Err(e) => {
+            tracing::error!("Absender lesen: {e}");
+            String::new()
         }
     }
 }

@@ -62,7 +62,8 @@ const north = customers.find((c) => c.name === NORTH);
 const south = customers.find((c) => c.name === SOUTH);
 // North sends over its own server: one default for all, another one assigned per newsletter (card 9BF35111).
 const { id: northServer } = await post('mail-servers', { bezeichnung: 'Post Nord', host, port: Number(port), tls: 'none', absender_name: 'Beispielverein', absender_adresse: 'nord@example.test', standard: false });
-await post('mail-servers/assignment', { mailserver: northServer }, { 'X-Mandant': String(north.id) });
+const northSender = (await get('senders')).senders.find((x) => x.mail_server.id === northServer).id;
+await post('senders/assignment', { sender: northSender }, { 'X-Mandant': String(north.id) });
 // Something to lose: recipients and a draft at the newsletter that gets deleted.
 for (const email of ['anna.beispiel@example.test', 'ben.beispiel@example.test']) await post('recipients', { email }, { 'X-Mandant': String(north.id) });
 await post('campaigns', { betreff: 'Frühjahrsgruß', text: 'Hallo zusammen' }, { 'X-Mandant': String(north.id) });

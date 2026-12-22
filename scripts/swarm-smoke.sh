@@ -194,6 +194,10 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
   fehler "Mailserver nicht eingetragen"
+# The sender over that server, as the page „Absender“ stores it.
+docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO senders \
+  (name, address, mail_server_id, is_default) SELECT absender_name, absender_adresse, id, 1 FROM mailserver" 2>/dev/null ||
+  fehler "Absender nicht eingetragen"
 # Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
 # hier direkt in der Datenbank; das Programm liest die Einstellung nach höchstens 2 Sekunden). Der Browser-Test
 # schaltet den Schalter später selbst um und prüft die Sperre.
