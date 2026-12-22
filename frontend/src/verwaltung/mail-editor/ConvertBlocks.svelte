@@ -24,7 +24,7 @@
 
   // The mail as it goes out (with sender and footer), served by the server into a frame without scripts.
   async function previewUrl(mail: string): Promise<string | null> {
-    const r = await anfrage<Preview>('POST', 'versaende/vorschau', { id: null, betreff: '', text: '', html: mail });
+    const r = await anfrage<Preview>('POST', 'campaigns/preview', { id: null, betreff: '', text: '', html: mail });
     return r.status === 200 ? r.daten.url : null;
   }
 
@@ -104,8 +104,9 @@
         {:else}
           <span class="max-lg:hidden">Links die Mail, wie sie jetzt ist, rechts mit Bausteinen.</span>
           <span class="lg:hidden">Oben zwischen Vorher und Nachher wechseln.</span>
-          Texte und Links bleiben; Schrift und Abstände folgen dem Baukasten. Bilder und alles, was das Programm nicht sicher
-          erkennt, bleiben als HTML-Stück, wie sie waren, und sind im Editor zu sehen. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
+          Texte und Links bleiben; Schrift und Abstände folgen dem Baukasten. Bilder aus „Medien“ werden zu „Bild“-Bausteinen.
+          Andere Bilder und alles, was das Programm nicht sicher erkennt, bleiben als HTML-Stück, wie sie waren, und sind im
+          Editor zu sehen. Gespeichert wird erst mit „Übernehmen“; zurück geht es danach mit „Rückgängig“ oder unter
           „Frühere Fassungen“.
         {/if}
       </Dialog.Description>

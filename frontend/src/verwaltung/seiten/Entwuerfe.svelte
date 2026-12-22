@@ -32,7 +32,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ versaende: V[] }>('GET', 'versaende');
+    const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
     // Nur was noch nicht freigegeben ist; neueste zuerst (die Liste kommt so vom Server).
     if (r.status === 200) liste = r.daten.versaende.filter((v) => v.status === 'draft');
     else fehler = r.fehler;
@@ -74,7 +74,7 @@
   {#snippet aktionen()}
     {#if app.darf('versand.bearbeiten')}
       <PickTemplate />
-      <Button href={href('/drafts/neu')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
+      <Button href={href('/drafts/new')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
     {/if}
   {/snippet}
 </Kopf>
@@ -103,7 +103,7 @@
       <ul class="m-0 flex list-none flex-col gap-2 p-0">
         {#each liste as v (v.id)}
           <SelectableCard column={editable.length > 0} selectable={!!v.editable} checked={selection.has(v.id)} label={`Entwurf „${v.betreff}“ auswählen`} onchange={(on) => toggle(v.id, on)}>
-            <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 hover:bg-muted sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
+            <a class="flex min-w-0 flex-1 flex-col gap-2 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between" class:pl-0={editable.length > 0} href={href(`/drafts/${v.id}`)}>
               <span class="min-w-0">
                 <span class="block truncate font-medium">{v.betreff}</span>
                 <span class="block text-xs text-muted-foreground">Angelegt {datum(v.angelegt)}</span>

@@ -39,7 +39,7 @@
       grund = 'Der Link ist unvollständig. Bitte den Link aus der E-Mail vollständig öffnen.';
       return;
     }
-    const r = await anfrage<typeof person>('GET', `einrichten?token=${encodeURIComponent(token)}`);
+    const r = await anfrage<typeof person>('GET', `setup?token=${encodeURIComponent(token)}`);
     if (r.status === 200) {
       person = r.daten;
       if (!person.passwort_erlaubt) wahl = 'passkey';
@@ -77,7 +77,7 @@
     if (laeuft) return;
     laeuft = true;
     fehler = codeFehler = null;
-    const r = await anfrage<Sitzung>('POST', 'einrichten/passwort', { token, passwort, code });
+    const r = await anfrage<Sitzung>('POST', 'setup/password', { token, passwort, code });
     if (r.status === 200) await fertig(r.daten, 'passwort');
     else melden(r);
     laeuft = false;
@@ -88,7 +88,7 @@
     laeuft = true;
     fehler = codeFehler = null;
     try {
-      const o = await anfrage<Record<string, unknown>>('POST', 'einrichten/optionen', { token });
+      const o = await anfrage<Record<string, unknown>>('POST', 'setup/options', { token });
       if (o.status !== 200) {
         fehler = o.fehler;
         return;
@@ -100,7 +100,7 @@
         fehler = passkeyFehler(err);
         return;
       }
-      const r = await anfrage<Sitzung>('POST', 'einrichten', { token, name: geraetename(), credential: antwort, code });
+      const r = await anfrage<Sitzung>('POST', 'setup', { token, name: geraetename(), credential: antwort, code });
       if (r.status === 200) await fertig(r.daten, 'passkey');
       else melden(r);
     } finally {

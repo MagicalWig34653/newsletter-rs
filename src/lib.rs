@@ -1,6 +1,8 @@
 //! Newsletter-System: Anmeldung mit Bestätigungs-Mail (Double-Opt-in) und Abmeldung.
 
 pub mod abos;
+pub mod access_conversion;
+pub mod access_preflight;
 pub mod anmeldung;
 pub mod assign;
 pub mod assignments;
@@ -20,6 +22,7 @@ pub mod host_routing;
 pub mod html_read;
 pub mod import;
 pub mod installation;
+mod legacy_paths;
 pub mod link_address;
 pub mod links;
 pub mod mail_blocks;

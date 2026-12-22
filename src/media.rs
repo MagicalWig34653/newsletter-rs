@@ -1,15 +1,17 @@
 //! Media of a customer (docs/konzept/media.md): images are reduced on upload, kept without Exif data (no place,
 //! no device), stored in the database and served publicly under `/media/<token>/<filename>`. The link never
 //! changes: replacing a file keeps it, and the previous version stays for [`PREVIOUS_DAYS`] days. The old path
-//! `/fotos/<token>.jpg` keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
+//! `/photos/<token>.jpg` (and its former path) keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
 //! rule here.
 
 pub mod storage;
 
+use crate::legacy_paths::PHOTOS;
 use crate::rechte::Umfang;
 use crate::store::Store;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde_json::{Value, json};
+use sqlx::{MySql, MySqlConnection, Transaction};
 use std::time::Duration;
 use storage::{DatabaseStorage, MediaStorage, Slot};
 
@@ -289,7 +291,7 @@ pub fn to_customer_address(
     c
 }
 
-/// Rewrites `<system>/media/<token>/<name>` and `<system>/fotos/<token>.jpg` for the customer's address: the same
+/// Rewrites `<system>/media/<token>/<name>` and `<system>/photos/<token>.jpg` for the customer's address: the same
 /// path on an own subdomain, or `<page>?action=photo&id=<token>` on a page of the customer's website (way A, the
 /// page serves the image; `photo` also works with an SDK from before the media library).
 pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, html: bool) -> String {
@@ -301,7 +303,8 @@ pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, htm
         let own = basis.trim_end_matches('/');
         return text
             .replace(&format!("{system}/media/"), &format!("{own}/media/"))
-            .replace(&format!("{system}/fotos/"), &format!("{own}/fotos/"));
+            .replace(&format!("{system}/photos/"), &format!("{own}/photos/"))
+            .replace(&format!("{system}{PHOTOS}"), &format!("{own}{PHOTOS}"));
     }
     let amp = if html { "&amp;" } else { "&" };
     let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -312,7 +315,12 @@ pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, htm
         let after = &rest[i + system.len()..];
         let (old, tail) = match after.strip_prefix("/media/") {
             Some(t) => (false, Some(t)),
-            None => (true, after.strip_prefix("/fotos/")),
+            None => (
+                true,
+                after
+                    .strip_prefix("/photos/")
+                    .or_else(|| after.strip_prefix(PHOTOS)),
+            ),
         };
         let found = tail.and_then(|tail| {
             let token = &tail[..tail.find(|c| !word(c)).unwrap_or(tail.len())];
@@ -350,7 +358,8 @@ pub const IMAGE_RULE_MESSAGE: &str = "Ein Bild wird so nicht bei allen ankommen:
 /// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
 pub fn images_allowed(html: &str, public_url: &str) -> bool {
     let system = public_url.trim_end_matches('/').to_ascii_lowercase();
-    let own = [format!("{system}/media/"), format!("{system}/fotos/")];
+    let former = PHOTOS.to_ascii_lowercase();
+    let own = ["/media/", "/photos/", &former].map(|p| format!("{system}{p}"));
     let lower = html.to_ascii_lowercase();
     lower.split("<img").skip(1).all(|rest| {
         // `<imgfoo` is another element.
@@ -496,11 +505,13 @@ pub struct Uses {
     pub hidden: usize,
     /// Any of them (also a hidden one) has left the drafts.
     pub in_sent: bool,
+    /// It is the logo of the system mails and reader pages.
+    pub logo: bool,
 }
 
 impl Uses {
     pub fn is_empty(&self) -> bool {
-        self.used_in.is_empty() && self.hidden == 0
+        self.used_in.is_empty() && self.hidden == 0 && !self.logo
     }
 
     /// „A“, „B“ und 2 weitere Newsletter
@@ -513,6 +524,9 @@ impl Uses {
             .collect();
         if self.hidden > 0 {
             names.push(format!("{} weitere ohne Zugriff", self.hidden));
+        }
+        if self.logo {
+            names.push("das Logo in den E-Mails zum Anmelden".into());
         }
         names.join(", ")
     }
@@ -575,7 +589,7 @@ macro_rules! select_medium {
 impl Store {
     /// Where the bytes of the media are kept (see [`storage`]).
     pub fn media_storage(&self) -> DatabaseStorage {
-        DatabaseStorage::new(self.pool().clone())
+        DatabaseStorage
     }
 
     /// All media of the customer, newest first.
@@ -708,7 +722,8 @@ impl Store {
         let Some((id, mime)) = row else {
             return Ok(None);
         };
-        let bytes = self.media_storage().read(id, Slot::Current).await?;
+        let mut conn = self.pool().acquire().await?;
+        let bytes = DatabaseStorage.read(&mut conn, id, Slot::Current).await?;
         Ok(bytes.map(|bytes| (mime, bytes)))
     }
 
@@ -745,7 +760,17 @@ impl Store {
                 .bind(token)
                 .fetch_all(self.pool())
                 .await?;
-        let mut uses = Uses::default();
+        let logo: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id WHERE n.id = ? AND m.token = ?",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .fetch_one(self.pool())
+        .await?;
+        let mut uses = Uses {
+            logo: logo > 0,
+            ..Uses::default()
+        };
         for (id, subject, status, finished, visible) in rows {
             let sent = status != "draft";
             uses.in_sent |= sent;
@@ -774,7 +799,11 @@ impl Store {
     }
 
     /// A changed image needs a new test mail for every draft that shows it.
-    async fn retest_drafts(&self, token: &str) -> Result<(), sqlx::Error> {
+    async fn retest_drafts(
+        &self,
+        conn: &mut MySqlConnection,
+        token: &str,
+    ) -> Result<(), sqlx::Error> {
         // nl-frei: Kundenrecht `versand.bearbeiten` on the medium; only the test mail of drafts is reset
         sqlx::query(
             "UPDATE campaigns SET tested_hash = NULL, test_code = NULL WHERE mandant_id = ? AND status = 'draft' \
@@ -783,9 +812,24 @@ impl Store {
         .bind(self.mandant())
         .bind(token)
         .bind(token)
-        .execute(self.pool())
+        .execute(conn)
         .await?;
         Ok(())
+    }
+
+    /// Starts the change of a medium: the row stays locked until the commit, so a second change waits and then sees
+    /// the result of this one. Nothing in the transaction may use the pool.
+    async fn lock_medium(&self, id: u64) -> Result<Transaction<'static, MySql>, Refusal> {
+        let mut tx = self.pool().begin().await?;
+        sqlx::query_scalar::<_, u64>(
+            "SELECT id FROM media WHERE id = ? AND customer_id = ? FOR UPDATE",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Refusal::NotFound)?;
+        Ok(tx)
     }
 
     pub async fn add_medium(
@@ -797,6 +841,7 @@ impl Store {
     ) -> Result<Medium, Refusal> {
         let description = alt_text(description)?;
         let p = prepare(original).await.map_err(Refusal::Invalid)?;
+        let mut tx = self.pool().begin().await?;
         let id = sqlx::query(
             "INSERT INTO media (customer_id, token, filename, mime, bytes, width, height, original_bytes, \
              original_width, original_height, original_format, first_frame_only, alt_text, created_at) \
@@ -816,17 +861,13 @@ impl Store {
         .bind(p.first_frame_only)
         .bind(description)
         .bind(now.naive_utc())
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?
         .last_insert_id();
-        if let Err(e) = self.media_storage().write(id, Slot::Current, &p.data).await {
-            // No medium without bytes.
-            sqlx::query("DELETE FROM media WHERE id = ?")
-                .bind(id)
-                .execute(self.pool())
-                .await?;
-            return Err(e.into());
-        }
+        DatabaseStorage
+            .write(&mut tx, id, Slot::Current, &p.data)
+            .await?;
+        tx.commit().await?;
         self.medium(id).await
     }
 
@@ -859,13 +900,14 @@ impl Store {
         if uses.in_sent && !confirm {
             return Err(Refusal::Confirm(uses));
         }
+        let mut tx = self.lock_medium(id).await?;
         // The bytes first: the current file becomes the previous one (an older one is dropped).
         let storage = self.media_storage();
-        match storage.read(id, Slot::Current).await? {
-            Some(current) => storage.write(id, Slot::Previous, &current).await?,
-            None => storage.remove(id, Slot::Previous).await?,
+        match storage.read(&mut tx, id, Slot::Current).await? {
+            Some(current) => storage.write(&mut tx, id, Slot::Previous, &current).await?,
+            None => storage.remove(&mut tx, id, Slot::Previous).await?,
         }
-        storage.write(id, Slot::Current, &p.data).await?;
+        storage.write(&mut tx, id, Slot::Current, &p.data).await?;
         // MariaDB assigns from left to right: the previous columns take the current values first.
         sqlx::query(
             "UPDATE media SET previous_mime = mime, previous_width = width, previous_height = height, \
@@ -886,9 +928,10 @@ impl Store {
         .bind(now.naive_utc())
         .bind(id)
         .bind(self.mandant())
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?;
-        self.retest_drafts(&m.token).await?;
+        self.retest_drafts(&mut tx, &m.token).await?;
+        tx.commit().await?;
         self.medium(id).await
     }
 
@@ -902,13 +945,14 @@ impl Store {
         type Version = (String, u32, u32, u32, bool, i64);
         let m = self.medium(id).await?;
         self.changeable(&m.token, edit).await?;
+        let mut tx = self.lock_medium(id).await?;
         let current: Version = sqlx::query_as(
             "SELECT mime, width, height, original_bytes, first_frame_only, CAST(bytes AS SIGNED) FROM media \
              WHERE id = ? AND customer_id = ?",
         )
         .bind(id)
         .bind(self.mandant())
-        .fetch_one(self.pool())
+        .fetch_one(&mut *tx)
         .await?;
         let previous: Option<Version> = sqlx::query_as(
             "SELECT previous_mime, previous_width, previous_height, previous_original_bytes, \
@@ -917,7 +961,7 @@ impl Store {
         )
         .bind(id)
         .bind(self.mandant())
-        .fetch_optional(self.pool())
+        .fetch_optional(&mut *tx)
         .await?;
         let Some(previous) = previous else {
             return Err(Refusal::Invalid(
@@ -927,16 +971,20 @@ impl Store {
         // The bytes swap places.
         let storage = self.media_storage();
         let (now_current, now_previous) = (
-            storage.read(id, Slot::Previous).await?,
-            storage.read(id, Slot::Current).await?,
+            storage.read(&mut tx, id, Slot::Previous).await?,
+            storage.read(&mut tx, id, Slot::Current).await?,
         );
         let (Some(now_current), Some(now_previous)) = (now_current, now_previous) else {
             return Err(Refusal::Invalid(
                 "Es gibt keine frühere Fassung mehr.".into(),
             ));
         };
-        storage.write(id, Slot::Current, &now_current).await?;
-        storage.write(id, Slot::Previous, &now_previous).await?;
+        storage
+            .write(&mut tx, id, Slot::Current, &now_current)
+            .await?;
+        storage
+            .write(&mut tx, id, Slot::Previous, &now_previous)
+            .await?;
         sqlx::query(
             "UPDATE media SET original_width = NULL, original_height = NULL, original_format = NULL, \
              mime = ?, width = ?, height = ?, original_bytes = ?, first_frame_only = ?, bytes = ?, \
@@ -958,9 +1006,10 @@ impl Store {
         .bind(now.naive_utc())
         .bind(id)
         .bind(self.mandant())
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?;
-        self.retest_drafts(&m.token).await?;
+        self.retest_drafts(&mut tx, &m.token).await?;
+        tx.commit().await?;
         self.medium(id).await
     }
 
@@ -987,12 +1036,12 @@ impl Store {
             .bind(&m.token)
             .execute(&mut *tx)
             .await?;
-        tx.commit().await?;
         // The row is gone; a storage that keeps the bytes elsewhere drops them here.
         let storage = self.media_storage();
-        storage.remove(id, Slot::Current).await?;
-        storage.remove(id, Slot::Previous).await?;
-        self.retest_drafts(&m.token).await?;
+        storage.remove(&mut tx, id, Slot::Current).await?;
+        storage.remove(&mut tx, id, Slot::Previous).await?;
+        self.retest_drafts(&mut tx, &m.token).await?;
+        tx.commit().await?;
         Ok(m)
     }
 
@@ -1011,16 +1060,31 @@ impl Store {
         Ok(r.rows_affected())
     }
 
+    /// Stores the sizes again where an older image wrote bytes without them (after a way back). Columns without bytes
+    /// keep their size, as another storage holds them.
+    pub async fn repair_media_sizes(&self) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE media SET bytes = COALESCE(LENGTH(data), bytes), \
+             previous_bytes = COALESCE(LENGTH(previous_data), previous_bytes)",
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Drops previous versions older than [`PREVIOUS_DAYS`] days.
     pub async fn purge_previous_media(&self, now: DateTime<Utc>) -> Result<u64, sqlx::Error> {
         let limit = (now - chrono::Duration::days(PREVIOUS_DAYS)).naive_utc();
-        let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM media WHERE replaced_at < ?")
-            .bind(limit)
-            .fetch_all(self.pool())
-            .await?;
+        // Locked until the commit: a version that a replace renews meanwhile is left alone.
+        let mut tx = self.pool().begin().await?;
+        let ids: Vec<u64> =
+            sqlx::query_scalar("SELECT id FROM media WHERE replaced_at < ? FOR UPDATE")
+                .bind(limit)
+                .fetch_all(&mut *tx)
+                .await?;
         let storage = self.media_storage();
         for id in ids {
-            storage.remove(id, Slot::Previous).await?;
+            storage.remove(&mut tx, id, Slot::Previous).await?;
         }
         let r = sqlx::query(
             "UPDATE media SET previous_mime = NULL, previous_width = NULL, previous_height = NULL, \
@@ -1028,8 +1092,9 @@ impl Store {
              replaced_at = NULL WHERE replaced_at < ?",
         )
         .bind(limit)
-        .execute(self.pool())
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(r.rows_affected())
     }
 }
@@ -1066,21 +1131,42 @@ mod tests {
         }
     }
 
+    /// Mails and drafts written before the paths became English contain `/fotos/…`.
+    #[test]
+    fn photo_links_stored_under_the_former_path_keep_working() {
+        let system = "https://sys.example.test";
+        let token = "A".repeat(43);
+        let source = format!("<img src=\"{system}/fotos/{token}.jpg\">");
+        assert_eq!(
+            super::rewrite_media_links(&source, system, "https://news.example.test", true),
+            format!("<img src=\"https://news.example.test/fotos/{token}.jpg\">")
+        );
+        let page = "https://www.example.test/newsletter.php";
+        assert_eq!(
+            super::rewrite_media_links(&source, system, page, false),
+            format!("<img src=\"{page}?action=photo&id={token}\">")
+        );
+        assert!(super::images_allowed(
+            "<img src=\"http://localhost:8080/fotos/a.jpg\">",
+            "http://localhost:8080"
+        ));
+    }
+
     #[test]
     fn media_links_follow_the_customer_address() {
         let system = "https://sys.example.test";
         let token = "A".repeat(43);
         let source = format!(
-            "<img src=\"{system}/fotos/{token}.jpg\"><img src=\"{system}/media/{token}/logo.png\"> \
-             {system}/media/{token}/logo.png. {system}/abmelden"
+            "<img src=\"{system}/photos/{token}.jpg\"><img src=\"{system}/media/{token}/logo.png\"> \
+             {system}/media/{token}/logo.png. {system}/unsubscribe"
         );
         // Own subdomain: same path on the customer's host.
         assert_eq!(
             super::rewrite_media_links(&source, system, "https://news.example.test", true),
             source
                 .replace(
-                    &format!("{system}/fotos"),
-                    "https://news.example.test/fotos"
+                    &format!("{system}/photos"),
+                    "https://news.example.test/photos"
                 )
                 .replace(
                     &format!("{system}/media"),
@@ -1093,12 +1179,12 @@ mod tests {
             let url = format!("{page}?action=photo{amp}id={token}");
             assert_eq!(
                 super::rewrite_media_links(&source, system, page, html),
-                format!("<img src=\"{url}\"><img src=\"{url}\"> {url}. {system}/abmelden")
+                format!("<img src=\"{url}\"><img src=\"{url}\"> {url}. {system}/unsubscribe")
             );
         }
         // System address: nothing changes.
         assert_eq!(
-            super::rewrite_media_links(&source, system, &format!("{system}/k/x"), true),
+            super::rewrite_media_links(&source, system, &format!("{system}/c/x"), true),
             source
         );
     }
@@ -1114,7 +1200,7 @@ mod tests {
             r#"<img alt="src=data:x" src="https://example.test/a.jpg">"#,
             r#"<IMG SRC=https://example.test/a.jpg>"#,
             "<img\nsrc = 'https://example.test/a.jpg'/>",
-            r#"<img src="https://sys.example.test/fotos/a.jpg">"#,
+            r#"<img src="https://sys.example.test/photos/a.jpg">"#,
             r#"<img src="https://sys.example.test/media/a/a.jpg">"#,
             "<p>no image</p>",
         ] {

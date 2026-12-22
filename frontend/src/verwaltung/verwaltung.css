@@ -1,5 +1,5 @@
 /* Verwalter-Oberfläche: Design-Tokens und Hülle nach dem Vorbild der thermoctl-Weboberfläche (shadcn-svelte,
-   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /thema.css (Konfiguration). */
+   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /theme.css (Konfiguration). */
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
@@ -419,7 +419,7 @@
   border-color: var(--border);
 }
 
-/* The draft view: a flex column inside the page, or over the whole window in fullscreen. */
+/* The draft view: a flex column inside the page. */
 @media (min-width: 1024px) and (min-height: 640px) {
   .app-main:has(.page-scroll) > .draft-view {
     display: flex;
@@ -431,14 +431,16 @@
     flex-shrink: 0;
   }
 }
-.draft-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  flex-direction: column;
-  background: var(--background);
-  padding: 0.75rem 1rem 1rem;
+
+/* Pages with the mail editor use the whole width (card 8F14B715). */
+.app-main:has(.mail-editor) {
+  max-width: none;
+}
+/* Room below the last line for the save button that floats on a phone. */
+@media (max-width: 639px) {
+  .app-main:has(.mail-editor) {
+    padding-bottom: 5rem;
+  }
 }
 
 /* Platzhalter beim Laden (Laden.svelte): fliegen dezent ein, die Balken pulsieren leise und etwas versetzt.
@@ -514,6 +516,55 @@
 .platz-puls:nth-child(3n) {
   animation-delay: -1.6s;
 }
+/* One entry of any list: the whole entry (tick area and rounded corners included) turns grey under the pointer. */
+.list-row {
+  transition: background-color 150ms ease;
+}
+@media (hover: hover) {
+  .list-row:hover {
+    background-color: var(--muted);
+  }
+}
+
+/* Page transitions (see navigation-transition.ts): only the content slides, a few pixels and quickly. */
+html[data-slide] .app-main {
+  view-transition-name: page;
+}
+::view-transition-group(page) {
+  animation: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(page) {
+  animation: 120ms ease-in both page-out-forward;
+}
+::view-transition-new(page) {
+  animation: 200ms ease-out both page-in-forward;
+}
+html[data-slide='back']::view-transition-old(page) {
+  animation-name: page-out-back;
+}
+html[data-slide='back']::view-transition-new(page) {
+  animation-name: page-in-back;
+}
+@keyframes page-in-forward {
+  from { opacity: 0; transform: translateX(28px); }
+}
+@keyframes page-in-back {
+  from { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes page-out-forward {
+  to { opacity: 0; transform: translateX(-28px); }
+}
+@keyframes page-out-back {
+  to { opacity: 0; transform: translateX(28px); }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -586,4 +637,23 @@ input[type='radio']:disabled:checked {
 /* Legend swatch of the hatched series (a class, not a style attribute: the CSP forbids inline styles). */
 .chart-hatch {
   background: repeating-linear-gradient(45deg, var(--chart-2) 0 1.5px, transparent 1.5px 3px);
+}
+
+/* The editor's toolbar sticks under the bar at the top: what is scrolled into view must not end up behind them. */
+html:has(.mail-editor:not(.editor-fullscreen)) {
+  scroll-padding-top: 9rem;
+}
+@media (max-width: 639px) {
+  html:has(.mail-editor:not(.editor-fullscreen)) {
+    scroll-padding-top: 15rem;
+  }
+}
+/* Where the editor's column scrolls by itself (laptop), the toolbar sticks to that column, not to the window. */
+@media (min-width: 1024px) and (min-height: 640px) {
+  .page-scroll .mail-editor .mail-toolbar {
+    top: 0;
+  }
+  .page-scroll:has(.mail-editor:not(.editor-fullscreen)) {
+    scroll-padding-top: 4.5rem;
+  }
 }

@@ -6,7 +6,6 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import { Label } from '$lib/components/ui/label';
   import { Card } from '$lib/components/ui/card';
-  import { Alert, AlertDescription } from '$lib/components/ui/alert';
 
   type Ansicht =
     | 'laden'
@@ -30,7 +29,7 @@
     | 'stoerung'
     | 'unbekannt';
 
-  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/einstellungen); dies sind die Standardwerte.
+  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/settings); dies sind die Standardwerte.
   let texte = $state({
     ueberschrift: 'Newsletter',
     einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
@@ -62,16 +61,16 @@
 
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') ?? '';
-  // Public pages of further customers live under /k/<id>/…; the first customer has them at the root.
-  // On a customer's own address (news.…) there is no /k/…; the server then names the customer in the page head.
-  const ausPfad = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
+  // Public pages of further customers live under /c/<id>/…; the first customer has them at the root.
+  // On a customer's own address (news.…) there is no /c/…; the server then names the customer in the page head.
+  const ausPfad = window.location.pathname.match(/^\/c\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
   const kunde =
     ausPfad ||
     (document.querySelector('meta[name="newsletter-customer"]')?.getAttribute('content') ?? '');
-  const basis = ausPfad ? `/k/${ausPfad}` : '';
+  const basis = ausPfad ? `/c/${ausPfad}` : '';
   const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
-  // /anmelden/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
-  const seite = pfad.match(/^\/anmelden\/([a-z0-9-]+)$/)?.[1] ?? '';
+  // /subscribe/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
+  const seite = pfad.match(/^\/subscribe\/([a-z0-9-]+)$/)?.[1] ?? '';
 
   type Newsletter = { kennung: string; name: string; beschreibung: string };
   // Öffentliche Newsletter; mit mehr als einem wird aus dem Formular eine Auswahl.
@@ -98,10 +97,18 @@
   let ansicht = $state<Ansicht>('laden');
   let absender = $state('');
   // Links zu Datenschutz und Impressum, nur die beim Kunden eingetragenen.
+  // Switched off for this newsletter: no page offers the way there.
+  let signupOff = $state(false);
   let rechtliches = $state<{ name: string; adresse: string }[]>([]);
+  type Logo = { src: string; alt: string; width: number; height: number };
+  type Contact = Partial<Record<'name' | 'street' | 'city' | 'phone' | 'email' | 'website', string>>;
+  let logo = $state<Logo | null>(null);
+  let contact = $state<Contact>({});
+  const dial = (phone: string) => `tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
-  // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
-  const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
+  // Links aus der Mail zur Vormerkung (`/preregistration/…`): welcher Schritt und für welchen Tag.
+  const vormerkung = pfad === '/preregistration/confirm' ? 'bestaetigen' : pfad === '/preregistration/unsubscribe' ? 'abmelden' : null;
+  const vormerkungApi = `/api/preregistration/${vormerkung === 'bestaetigen' ? 'confirm' : 'unsubscribe'}`;
   let tag = $state('');
   let email = $state('');
   let einwilligung = $state(false);
@@ -114,8 +121,12 @@
   let schutzWartet: (() => void) | null = null;
   type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
   const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
-  let fehler = $state('');
-  let fehlerFeld = $state('');
+  let errorText = $state('');
+  // What the security check says when it does not work (it shows nothing while all is well).
+  let checkError = $state('');
+  let checkDone = $state('');
+  const shownError = $derived(errorText || checkError);
+  let errorField = $state('');
   let sendet = $state(false);
   let ueberschrift = $state<HTMLElement | null>(null);
   // Woher die Drosselung kam: Anmeldung oder Anfrage eines neuen Abmelde-Links.
@@ -165,7 +176,9 @@
     // Preview from "Mails an Leser": the page with its frame, without asking the server.
     const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
     if (preview) {
-      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[] };
+      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null };
+      contact = p.contact ?? {};
+      logo = p.logo ?? null;
       absender = p.sender;
       rechtliches = p.legal;
       page = { title: p.title, html: p.html };
@@ -175,13 +188,16 @@
     const q = new URLSearchParams();
     if (kunde) q.set('kunde', kunde);
     if (seite) q.set('newsletter', seite);
-    const einst = api('GET', `/api/einstellungen${q.size ? `?${q}` : ''}`).then((r) => {
+    const einst = api('GET', `/api/settings${q.size ? `?${q}` : ''}`).then((r) => {
+      signupOff = r.daten.signup_page === false;
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
         const v = r.daten[k];
         if (typeof v === 'string' && (v || k === 'thema')) texte[k] = v;
       }
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      contact = (r.daten.contact as Contact | undefined) ?? {};
+      logo = (r.daten.logo as Logo | undefined) ?? null;
       const p = r.daten.protection as Schutz | undefined;
       if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
@@ -191,22 +207,22 @@
       return r;
     });
     if (vormerkung) {
-      const [r] = await Promise.all([api('GET', `/api/interesse/${vormerkung}?token=${encodeURIComponent(token)}`), einst]);
+      const [r] = await Promise.all([api('GET', `${vormerkungApi}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
       if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
       else vormerkFehler(r.status);
-    } else if (pfad === '/anmelden' || seite) {
+    } else if (pfad === '/subscribe' || seite) {
       const r = await einst;
       if (seite && r.status === 404) zeige('unbekannt');
       else if (r.daten.paused === true || (Array.isArray(r.daten.liste) && !liste.length)) zeige('geschlossen');
       else zeige('anmelden');
-    } else if (pfad === '/abmelden' && !token) {
+    } else if (pfad === '/unsubscribe' && !token) {
       await einst;
       zeige('abmeldelink');
-    } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
-      const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
+    } else if (pfad === '/confirm' || pfad === '/unsubscribe') {
+      const a = pfad === '/confirm' ? 'bestaetigen' : 'abmelden';
       const kundeParam = kunde ? `&kunde=${encodeURIComponent(kunde)}` : '';
-      const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
+      const [r] = await Promise.all([api('GET', `/api/${a === 'bestaetigen' ? 'confirm' : 'unsubscribe'}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
       if (typeof r.daten.newsletter === 'string') newsletter = r.daten.newsletter;
       if (r.status === 200) zeige(a);
       else linkFehler(r.status, a, r.daten);
@@ -221,25 +237,39 @@
     const el = schutzFeld;
     const s = schutz;
     if (!el || !s) return;
+    // Errors of the check (not working, try again) go to the line under the button; its own line stays unseen.
+    const failedStates = ['retry', 'unavailable'];
+    const observer = new MutationObserver(() => {
+      const note = el.querySelector<HTMLElement>('.torwache-status');
+      if (!note) return;
+      const failed = failedStates.includes(note.dataset.state ?? '');
+      // Screen readers hear only that the check is done: the widget's own region is silenced (it also says "not sent
+      // yet" and "please send again", though the form sends by itself), the region below announces the success.
+      if (note.getAttribute('aria-live') !== 'off') note.setAttribute('aria-live', 'off');
+      checkDone = note.dataset.state === 'done' ? (note.textContent ?? '') : '';
+      checkError = failed ? (note.textContent ?? '') : '';
+    });
+    observer.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
     const start = () =>
       widget()?.render(el, {
         sitekey: s.sitekey,
         action: s.action,
+        status: 'screen-reader',
         callback: (t: string) => {
           schutzToken = t;
           schutzWartet?.();
         },
         'expired-callback': () => (schutzToken = ''),
       });
-    if (widget()) {
-      start();
-      return;
+    if (widget()) start();
+    else {
+      const tag = document.createElement('script');
+      tag.src = `${s.script}?render=explicit`;
+      tag.dataset.apiBase = s.api;
+      tag.onload = start;
+      document.head.append(tag);
     }
-    const tag = document.createElement('script');
-    tag.src = `${s.script}?render=explicit`;
-    tag.dataset.apiBase = s.api;
-    tag.onload = start;
-    document.head.append(tag);
+    return () => observer.disconnect();
   });
 
   /** Waits until the widget has its answer (it is usually ready before the person submits). */
@@ -259,14 +289,14 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    fehler = '';
-    fehlerFeld = '';
+    errorText = '';
+    errorField = '';
     await schutzBereit();
     const antwort = schutzToken;
     // Each answer counts once: after this attempt the widget computes a new one.
     schutzToken = '';
     if (schutz && schutzFeld) widget()?.reset(schutzFeld);
-    const r = await api('POST', '/api/anmelden', {
+    const r = await api('POST', '/api/subscribe', {
       protection: antwort,
       email: email.trim(),
       // In der Auswahl sind die Haken selbst die Einwilligung.
@@ -279,7 +309,7 @@
     sendet = false;
     if (r.status === 200) takePage(r.daten);
     if (r.status === 200) zeige(r.daten.sofort === true ? 'angemeldet' : 'danke');
-    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 422 || r.status === 400) await showError(r.daten);
     else if (r.status === 429) {
       retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'anmelden';
@@ -287,23 +317,23 @@
     } else zeige('stoerung');
   }
 
-  async function fehlerZeigen(daten: Record<string, unknown>) {
-    fehler = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
-    fehlerFeld = String(daten.feld ?? 'email');
+  async function showError(daten: Record<string, unknown>) {
+    errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+    errorField = String(daten.feld ?? 'email');
     await tick();
-    document.getElementById('fehler')?.focus();
+    document.getElementById('error')?.focus();
   }
 
   async function linkAnfordern(e: SubmitEvent) {
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    fehler = '';
-    fehlerFeld = '';
-    const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website, kunde });
+    errorText = '';
+    errorField = '';
+    const r = await api('POST', '/api/unsubscribe-link', { email: email.trim(), website, kunde });
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
-    else if (r.status === 422 || r.status === 400) await fehlerZeigen(r.daten);
+    else if (r.status === 422 || r.status === 400) await showError(r.daten);
     else if (r.status === 429) {
       retryHour = r.daten.retry === 'hour';
       zuvieleBei = 'abmeldelink';
@@ -316,7 +346,7 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/bestaetigen', { token, kunde });
+    const r = await api('POST', '/api/confirm', { token, kunde });
     sendet = false;
     if (r.status !== 200) return linkFehler(r.status, 'bestaetigen', r.daten);
     takePage(r.daten);
@@ -327,7 +357,7 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/abmelden', { token, alle });
+    const r = await api('POST', '/api/unsubscribe', { token, alle });
     sendet = false;
     if (r.status !== 200) return linkFehler(r.status, 'abmelden');
     takePage(r.daten);
@@ -342,7 +372,7 @@
     e.preventDefault();
     if (sendet || !vormerkung) return;
     sendet = true;
-    const r = await api('POST', `/api/interesse/${vormerkung}`, { token });
+    const r = await api('POST', vormerkungApi, { token });
     sendet = false;
     if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigt' : 'vormerkung-ausgetragen');
     else vormerkFehler(r.status);
@@ -373,17 +403,15 @@
   {#if page}<div class="reader-page" data-testid="page-content">{@html page.html}</div>{/if}
 {/snippet}
 
-{#snippet fehlerHinweis()}
-  {#if fehler}
-    <Alert
-      variant="destructive"
-      id="fehler"
-      tabindex={-1}
-      class="mb-5 rounded-md border-0 border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold"
-    >
-      <AlertDescription class="text-base font-semibold text-pretty text-destructive">{@render ungetrennt(fehler)}</AlertDescription>
-    </Alert>
-  {/if}
+<!-- The one place for every message of the form (field, server, check), under the button. Its room is always there, so the form keeps its height. -->
+{#snippet errorLine()}
+  <div id="error" role="alert" tabindex="-1" class="mt-4 min-h-40 outline-none min-[400px]:min-h-36 sm:min-h-20" data-testid="error-line">
+    {#if shownError}
+      <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
+        {@render ungetrennt(shownError)}
+      </p>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet emailFeld()}
@@ -398,8 +426,8 @@
       maxlength={254}
       autocomplete="email"
       spellcheck={false}
-      aria-invalid={fehlerFeld === 'email' ? 'true' : undefined}
-      aria-describedby={fehlerFeld === 'email' ? 'fehler' : undefined}
+      aria-invalid={errorField === 'email' ? 'true' : undefined}
+      aria-describedby={errorField === 'email' ? 'error' : undefined}
       class="h-[52px] rounded-md border-[1.5px] border-input bg-card px-3.5 text-[1.0625rem] md:text-[1.0625rem] dark:bg-card aria-invalid:border-2 aria-invalid:border-destructive dark:aria-invalid:border-destructive"
     />
   </div>
@@ -409,7 +437,6 @@
   <p class={absatz}>
     Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
-  {@render fehlerHinweis()}
   <form method="post" class="mt-7" onsubmit={linkAnfordern}>
     {@render emailFeld()}
     <div class="versteckt" aria-hidden="true">
@@ -417,16 +444,22 @@
       <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
     </div>
     <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Abmelde-Link senden</Button>
+    {@render errorLine()}
   </form>
 {/snippet}
 
 <main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
   <Card
-    class="h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0"
+    class={`h-fit w-full max-w-xl gap-0 rounded-xl border border-border p-[clamp(24px,6vw,48px)] text-[1.0625rem] shadow-(--schatten) ring-0 [&>:last-child]:mb-0 ${logo ? 'pt-0' : ''}`}
   >
-    <p class="mb-7 border-b border-border pb-4 text-lg font-bold tracking-wide text-primary" data-testid="marke">
-      {absender || ' '}
-    </p>
+    {#if logo}
+      <!-- Flush at the top edge, half its width from the left edge of the card. -->
+      <p class="mb-7" data-testid="marke" style:margin-left={`calc(${logo.width / 2}px - clamp(24px, 6vw, 48px))`}>
+        <img class="block dark:bg-white" src={logo.src} alt={logo.alt} width={logo.width} height={logo.height} />
+      </p>
+    {:else}
+      <p class="mb-7 text-lg font-bold text-primary" data-testid="marke">{absender || ' '}</p>
+    {/if}
 
     {#if ansicht === 'laden'}
       <p class="text-muted-foreground" aria-live="polite">Einen Moment bitte …</p>
@@ -442,10 +475,9 @@
 
     {#if ansicht === 'anmelden'}
       <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
-      {@render fehlerHinweis()}
-      <form method="post" action={`${basis}/anmelden`} class="mt-7" onsubmit={anmelden}>
+      <form method="post" action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
-          <fieldset class="mb-6" aria-describedby={fehlerFeld === 'newsletter' ? 'fehler' : undefined}>
+          <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
               Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:
             </legend>
@@ -456,7 +488,7 @@
                     id={`nl-${n.kennung}`}
                     checked={gewaehlt.includes(n.kennung)}
                     onCheckedChange={(an) => waehle(n.kennung, an)}
-                    aria-invalid={fehlerFeld === 'newsletter' ? 'true' : undefined}
+                    aria-invalid={errorField === 'newsletter' ? 'true' : undefined}
                     class={haken}
                   />
                   <Label for={`nl-${n.kennung}`} class="block cursor-pointer text-[1.0625rem] leading-normal font-normal">
@@ -482,8 +514,8 @@
               name="einwilligung"
               value="ja"
               bind:checked={einwilligung}
-              aria-invalid={fehlerFeld === 'einwilligung' ? 'true' : undefined}
-              aria-describedby={fehlerFeld === 'einwilligung' ? 'fehler' : undefined}
+              aria-invalid={errorField === 'einwilligung' ? 'true' : undefined}
+              aria-describedby={errorField === 'einwilligung' ? 'error' : undefined}
               class={haken}
             />
             <!-- Wer diesen Satz ändert, setzt `STANDARD_EINWILLIGUNG` (src/newsletter.rs) hoch: Er ist der Nachweis. -->
@@ -498,10 +530,15 @@
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         {#if schutz}
-          <div bind:this={schutzFeld} class="mb-4 min-h-6 text-[0.975rem] text-muted-foreground" data-testid="schutz"></div>
+          <!-- Nothing of the check shows: screen readers hear its success, its errors come up in the line under the button. -->
+          <div class="sr-only" data-testid="schutz">
+            <div bind:this={schutzFeld}></div>
+            <span role="status" data-testid="check-done">{checkDone}</span>
+          </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>
+        {@render errorLine()}
       </form>
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">
@@ -533,7 +570,7 @@
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
       <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
-      <form method="post" action={`${basis}/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+      <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
         <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
@@ -591,30 +628,46 @@
       <p class={absatz}>
         {retryHour ? 'Zurzeit gehen zu viele Anfragen ein.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
-      <p><Button href={`${basis}/abmelden`} class={knopf}>Zurück zum Formular</Button></p>
+      <p><Button href={`${basis}/unsubscribe`} class={knopf}>Zurück zum Formular</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
         {retryHour ? 'Zurzeit gehen zu viele Anmeldungen ein. Ihre Adresse wurde noch nicht eingetragen.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      <p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      {#if !vormerkung}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
+      {#if !vormerkung && !signupOff}<p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>{/if}
     {:else if ansicht === 'unbekannt'}
-      <p class={absatz}>
-        Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
-        an.
-      </p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      {#if signupOff}
+        <p class={absatz}>Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse.</p>
+      {:else}
+        <p class={absatz}>
+          Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
+          an.
+        </p>
+        <p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>
+      {/if}
     {/if}
 
-    {#if ansicht !== 'laden' && rechtliches.length}
-      <nav aria-label="Rechtliches" class="mt-8 flex flex-wrap gap-x-6 gap-y-1 border-t border-border pt-3 text-[0.975rem]">
-        {#each rechtliches as l (l.name)}
-          <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
-          <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
-        {/each}
-      </nav>
+    {#if ansicht !== 'laden' && (rechtliches.length || Object.keys(contact).length)}
+      <footer class="mt-8 text-sm text-muted-foreground">
+        {#if Object.keys(contact).length}
+          <address class="mb-2 break-words not-italic" data-testid="contact">
+            {#each [contact.name, contact.street, contact.city] as line}{#if line}<span class="block">{line}</span>{/if}{/each}
+            {#if contact.phone}<span class="block">Telefon: <a class={link} href={dial(contact.phone)}>{contact.phone}</a></span>{/if}
+            {#if contact.email}<span class="block">E-Mail: <a class={link} href={`mailto:${contact.email}`}>{contact.email}</a></span>{/if}
+            {#if contact.website}<a class={`${link} block`} href={contact.website} target="_blank" rel="noopener">{contact.website.replace(/^https:\/\//, '').replace(/\/$/, '')}</a>{/if}
+          </address>
+        {/if}
+        {#if rechtliches.length}
+          <nav aria-label="Rechtliches" class="flex flex-wrap gap-x-6 gap-y-1">
+            {#each rechtliches as l (l.name)}
+              <!-- Neuer Tab: die eingetragene Adresse im Formular bleibt stehen. -->
+              <a class={`${link} inline-block py-1`} href={l.adresse} target="_blank" rel="noopener">{l.name}</a>
+            {/each}
+          </nav>
+        {/if}
+      </footer>
     {/if}
   </Card>
 </main>

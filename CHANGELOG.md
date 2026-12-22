@@ -5,7 +5,35 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Englische Adressen
+- **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
+  `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,
+  `/k/<kennung>/…`), die Schnittstelle für Websites unter `/api/website/subscribe` und `/api/website/preregister`.
+  Oberfläche und Mails bleiben deutsch.
+- **Alte Adressen funktionieren weiter:** Links aus verschickten Mails (auch die Ein-Klick-Abmeldung), Einladungslinks,
+  Lesezeichen, die installierte App, Sitzungen und ältere Kopien der PHP-Bibliothek. Niemand muss sich neu anmelden.
+- **Vorgeschalteten Proxy anpassen:** Wer die Bremse aus `deploy/proxy/nginx.conf.example` nutzt, übernimmt die neue
+  Zeile `location ~ …`, sonst werden die neuen Adressen nicht gebremst.
+- **Rückweg:** Eine ältere Version kennt die neuen Adressen nicht; Links in Mails, die nach dem Update verschickt
+  wurden, gehen nach einem Rückweg ins Leere.
+
 ### Geändert
+- **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
+  „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
+  Stilllegen, Löschen und Gruppen bleiben bei Personen, die alles verwalten dürfen.
+- **Rollen statt Rechtegruppen je Newsletter.** Eine Person bekommt je Newsletter eine oder mehrere Rollen; eine Rolle
+  gilt bei jedem Newsletter gleich (Seite „Personen & Rechte“, Reiter „Rollen“; im Assistenten `roles`, `role_save`,
+  `role_delete`). Das Update übernimmt die bisherigen Rechtegruppen: gleiche Gruppen verschiedener Newsletter werden eine
+  Rolle, abweichende behalten den Namen mit Zusatz. Niemand bekommt dabei ein Recht dazu oder verliert eines. Wer bei
+  einem Newsletter bisher gar kein Recht hatte, sieht ihn jetzt nicht mehr. Die Auswahl einzelner Adresslisten je Gruppe
+  entfällt.
+- **Rollen für ganze Newsletter-Gruppen.** Wer alle Newsletter verwaltet, gibt einer Person auf ihrer Seite (im
+  Assistenten `person_newsletters` mit `group_roles`) Rollen für eine Gruppe; sie gelten auch bei später
+  hinzukommenden Newslettern. Beim Löschen einer Gruppe steht dabei, wer seine Rollen dafür verliert.
+- **Vor dem Update prüfen:** `newsletter access preflight` sagt, ob die Umstellung möglich ist. Schlägt die Prüfung beim
+  Update fehl, ändert sich nichts und die bisherige Version läuft weiter.
+- Ohne freigegebenen Newsletter steht nach der Anmeldung „Ihnen ist noch kein Newsletter freigegeben.“
+- `deploy/compose/update.sh` spielt die Datenbank-Änderungen ein, bevor es die laufende App ersetzt.
 - Ein Tag hat nie eine eigene Bestätigung: Wer sich über ein Formular oder die Schnittstelle mit einem Tag einträgt und den
   Newsletter schon bestätigt hat, bekommt den Tag sofort (kurze Info-Mail „Sie sind bereits angemeldet“); alle anderen
   bekommen die eine Bestätigungs-Mail zum Newsletter, und derselbe Klick setzt den Tag. Eine Adresse bekommt pro
@@ -15,6 +43,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Schnittstelle mit 422). Alte Tag-Bestätigungen in der Warteschlange werden beim erneuten Senden verworfen.
 - Auf der Seite einer Adresse steht die Herkunft nur noch im Verlauf; das Protokoll des Objekts heißt dort „Im Protokoll
   ansehen“.
+
+- Einstellungen: Das Feld „Name des Newsletters“ ist weg; der Name wird nur noch auf der Seite „Newsletter“ geändert
+  (Umbenennen). Die Route `POST /verwaltung/api/newsletter/{id}/name` entfällt; der Assistent ändert den Namen einer
+  Liste weiter mit `newsletter_aendern`. Das Recht „Name eines Newsletters ändern“ heißt jetzt „… im Chat ändern“.
+- Die Startadresse `/` führt zur Anmeldung der Verwaltung (angemeldet: zur Übersicht) statt zur Anmeldeseite; auf der
+  Adresse eines Kunden bleibt `/` bei der Anmeldeseite.
+- Neu: Schalter „Anmeldeseite“ je Newsletter (Einstellungen; Assistent: `newsletter_settings_save` mit `signup_page`,
+  erst nach dem Ja der Person). Aus: `/anmelden` und `/api/anmelden` antworten mit einer neutralen Seite bzw. 404;
+  Formulare, Website-Anbindung sowie Bestätigungs- und Abmelde-Links in Mails gehen weiter, ihre Seiten bieten die
+  Anmeldung nicht mehr an. Migration 0067. Die neutrale Seite sieht aus wie die übrigen Leserseiten (hell und dunkel).
+  Ein umgelegter, noch nicht gespeicherter Schalter zeigt „Noch nicht gespeichert“ mit eigenem Knopf „Übernehmen“;
+  beim Verlassen der Seite fragt die Verwaltung nach.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter
@@ -28,6 +68,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wer sich vom Newsletter abmeldet, bekommt auch keine Tag-Sendung mehr.
 
 ### Neu
+- Anmeldung: Der Browser bietet den Passkey jetzt direkt im E-Mail-Feld zum Ausfüllen an (etwa in Safari). Der Knopf
+  „Mit Passkey anmelden“ bleibt.
 - Übersicht: drei Diagramme (Angemeldete Empfänger, Anmeldungen und Abmeldungen, Letzte Versände) für 30 Tage oder
   12 Monate. Ein Klick öffnet die Großansicht mit genauen Zahlen, dem Zeitraum „Alles“ und einer Tabelle; jedes
   Diagramm hat einen Text für Vorlesegeräte. Die Warnungen stehen jetzt als eine Zeile oben („Keine Hinweise“ bzw.
@@ -130,11 +172,22 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
+  anzeigen“ fehl.
+- Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
+  wieder die alte Mail (in „Text ändern“) statt einer leeren Fläche.
+- Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.
+- Am Handy ist eine Mail im Entwurf nicht mehr rechts abgeschnitten: Die Ansicht startet dort in „Handy“-Breite.
+- „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer
+  HTML-Stück); der Satz dazu im Dialog stimmt jetzt.
 - Formular-Code ohne Sicherheitsprüfung enthält nichts mehr zu Cloudflare Turnstile (vorher blieben ein leeres Feld,
   ein Feldname im PHP-Beispiel und die Klasse `nl-turnstile` im Hinweis stehen). Mit dem Schutz vor automatischen
   Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.
 - Formular-Code mit dem Schutz vor automatischen Anmeldungen nennt nichts mehr nach Turnstile (Objekt
   `window.nlProtection`, Antwort als `check`). Bereits eingefügter Code mit Schutz funktioniert weiter.
+- Medien: Bricht „Ersetzen“ oder „Frühere Fassung zurückholen“ ab oder laufen zwei Aufrufe gleichzeitig, bleibt der
+  alte oder der neue Stand ganz erhalten; keine Fassung geht mehr verloren. Nach einem Rückweg auf ein älteres Abbild
+  stimmen die Dateigrößen beim nächsten Start wieder.
 
 ## [0.17.0] – 2026-12-20
 

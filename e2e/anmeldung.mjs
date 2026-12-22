@@ -10,7 +10,7 @@ import { createHash, createHmac } from 'node:crypto';
 import http from 'node:http';
 import { mkdirSync } from 'node:fs';
 
-const { BASE, MAILPIT_API: API, EINLADUNG, BILDER, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+const { BASE, MAILPIT_API: API, EINLADUNG, BILDER, EINLADUNG3, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && EINLADUNG && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, EINLADUNG, DB_CONTAINER oder DB_NAME fehlt');
 const WER = 'mia.muster@example.test';
 const warte = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -89,7 +89,7 @@ function totp(base32, schritt = 0) {
 }
 
 async function anmeldeformular(p, passwort) {
-  await p.goto(`${BASE}/verwaltung`);
+  await p.goto(`${BASE}/admin`);
   await h1(p, 'Willkommen zurück.');
   await p.getByLabel('E-Mail-Adresse').fill(WER);
   await p.getByLabel('Passwort', { exact: true }).fill(passwort);
@@ -120,7 +120,7 @@ await bild(p, '04-einladung-fertig');
 
 // ---------------------------------------------------------------- Neues Gerät: Code per Mail, dann gemerkt
 const q = await neueSeite();
-await q.goto(`${BASE}/verwaltung`);
+await q.goto(`${BASE}/admin`);
 await h1(q, 'Willkommen zurück.');
 await bild(q, '05-anmelden');
 await anmeldeformular(q, 'falsch-aber-lang-genug');
@@ -190,7 +190,7 @@ await o.waitForURL(/\/callback\?.*code=/);
 assistent.close();
 
 // ---------------------------------------------------------------- Konto: Geräte, zweite Stufe
-await q.goto(`${BASE}/verwaltung/konto`);
+await q.goto(`${BASE}/admin/account`);
 await h1(q, 'Mein Konto');
 const gemerkt = q.getByRole('list', { name: 'Gemerkte Geräte' });
 await gemerkt.getByRole('button', { name: /entfernen/ }).first().waitFor();
@@ -226,7 +226,7 @@ await h1(r, 'Übersicht');
 // ---------------------------------------------------------------- Erneute Bestätigung mit Passwort und Code
 execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
   'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
-await r.goto(`${BASE}/verwaltung/konto`);
+await r.goto(`${BASE}/admin/account`);
 await h1(r, 'Mein Konto');
 await knopf(r, 'Passwort ändern').click();
 await r.getByRole('dialog').getByLabel('Neues Passwort').fill(`${passwort}-neu`);
@@ -242,7 +242,7 @@ await r.getByText('Passwort gespeichert.').waitFor();
 
 // ---------------------------------------------------------------- Passwort vergessen
 const s = await neueSeite();
-await s.goto(`${BASE}/verwaltung`);
+await s.goto(`${BASE}/admin`);
 await h1(s, 'Willkommen zurück.');
 seit = Date.now() - 1000;
 await s.getByRole('button', { name: /Link per E-Mail anfordern/ }).click();
@@ -251,7 +251,7 @@ await bild(s, '17-vergessen');
 await knopf(s, 'Link anfordern').click();
 await s.getByText(/Wenn die Adresse einen Zugang hat/).waitFor();
 await bild(s, '18-vergessen-gesendet');
-const link = await mail(/(http\S+\/einrichten\?token=\S+)/, seit);
+const link = await mail(/(http\S+\/setup\?token=\S+)/, seit);
 await s.goto(link);
 await h1(s, 'Willkommen, Mia Muster.');
 await s.getByRole('button', { name: /^Passwort/ }).click();
@@ -280,7 +280,7 @@ await h1(r, 'Willkommen zurück.');
 const { EINLADUNG2, MAIL_CONTAINER } = process.env;
 if (EINLADUNG2) {
   const u = await neueSeite();
-  await u.goto(EINLADUNG2.match(/http\S+\/einrichten\?token=\S+/)[0]);
+  await u.goto(EINLADUNG2.match(/http\S+\/setup\?token=\S+/)[0]);
   await u.getByRole('button', { name: /^Passwort/ }).click();
   await knopf(u, 'Passwort vorschlagen').click();
   await u.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
@@ -289,13 +289,88 @@ if (EINLADUNG2) {
   await h1(u, 'Passwort gespeichert');
   execFileSync('docker', ['stop', MAIL_CONTAINER]);
   const v = await neueSeite();
-  await v.goto(`${BASE}/verwaltung`);
+  await v.goto(`${BASE}/admin`);
   await v.getByLabel('E-Mail-Adresse').fill('tom.muster@example.test');
   await v.getByLabel('Passwort', { exact: true }).fill(dritte);
   await v.getByRole('button', { name: /^Anmelden/ }).click();
   await v.getByText(/Code konnte gerade nicht verschickt werden/).waitFor();
   await bild(v, '21-mailserver-gestoert');
   execFileSync('docker', ['start', MAIL_CONTAINER]);
+}
+
+// ---------------------------------------------------------------- Passkey offered by the autofill
+// Its own person and a virtual authenticator. Chromium cannot show the suggestion list headless: with presence
+// simulation on a request picks the passkey at once, with it off the request stays pending like an unused list.
+// The setting counts for requests made after it is changed.
+{
+  const context = await neueSeite();
+  await context.addInitScript(() => {
+    window.passkeyRequests = [];
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    navigator.credentials.get = (options) => {
+      const entry = { mediation: options.mediation ?? 'modal', allowed: options.publicKey.allowCredentials.length, signal: options.signal };
+      window.passkeyRequests.push(entry);
+      return get(options);
+    };
+  });
+  const cdp = await context.context().newCDPSession(context);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  const presence = (enabled) => cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
+  const requests = () => context.evaluate(() => window.passkeyRequests.map((r) => ({ mediation: r.mediation, allowed: r.allowed, aborted: r.signal?.aborted ?? false })));
+  const pending = () => context.waitForFunction(() => window.passkeyRequests.at(-1)?.mediation === 'conditional' && !window.passkeyRequests.at(-1).signal.aborted);
+  const signOut = async () => {
+    await context.context().clearCookies();
+    await context.goto(`${BASE}/admin`);
+    await h1(context, 'Willkommen zurück.');
+  };
+
+  await context.goto(EINLADUNG3.match(/http\S+\/setup\?token=\S+/)[0]);
+  await context.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
+  await context.getByRole('button', { name: 'Passkey einrichten' }).click();
+  await context.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();
+
+  // Nothing is chosen yet: the offer waits, the field asks Safari for passkeys, the button stays.
+  await presence(false);
+  await signOut();
+  assert.equal(await context.getByLabel('E-Mail-Adresse').getAttribute('autocomplete'), 'username webauthn');
+  await pending();
+  assert.deepEqual(await requests(), [{ mediation: 'conditional', allowed: 0, aborted: false }]);
+  await context.getByLabel('E-Mail-Adresse').click();
+  await knopf(context, 'Mit Passkey anmelden').waitFor();
+  await bild(context, '24-passkey-autofill');
+
+  // Leaving for "Passwort vergessen" ends the offer, coming back renews it.
+  await context.getByRole('button', { name: /Passwort vergessen/ }).click();
+  await context.waitForFunction(() => window.passkeyRequests[0].signal.aborted);
+  await context.getByRole('link', { name: 'Zurück zur Anmeldung' }).click();
+  await pending();
+
+  // The button ends the pending offer and opens the ordinary passkey dialog.
+  await presence(true);
+  await knopf(context, 'Mit Passkey anmelden').click();
+  await context.waitForFunction(() => window.passkeyRequests.at(-1).mediation === 'modal');
+  assert.deepEqual((await requests()).map((r) => [r.mediation, r.aborted]), [['conditional', true], ['conditional', true], ['modal', false]]);
+  const signedIn = () => context.waitForFunction(() => !document.querySelector('#anmelden-email') && !document.querySelector('h1')?.textContent.includes('Willkommen zurück'));
+  await signedIn();
+
+  // Choosing the offered passkey signs in without any click.
+  await context.context().clearCookies();
+  await context.goto(`${BASE}/admin`);
+  await signedIn();
+  assert.deepEqual((await requests()).map((r) => r.mediation), ['conditional']);
+  await bild(context, '25-passkey-autofill-angemeldet');
+
+  // Many page loads never use up the button's attempts.
+  await presence(false);
+  for (let i = 0; i < 12; i++) await signOut();
+  await pending(); // otherwise the last offer could still start after presence is switched on
+  await presence(true);
+  await knopf(context, 'Mit Passkey anmelden').click();
+  await signedIn();
+  await context.close();
 }
 
 // ---------------------------------------------------------------- Gesperrt

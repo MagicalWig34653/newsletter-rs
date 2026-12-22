@@ -204,19 +204,19 @@ pub fn router(o: Options) -> Router {
         sperren: Default::default(),
         mail_klicks: Default::default(),
     });
-    // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /abmelden (RFC 8058).
+    // Nur die API bekommt die Prüfung gegen fremde Webseiten, nicht POST /unsubscribe (RFC 8058).
     let api_routes = Router::new()
-        .route("/api/einstellungen", get(settings))
-        .route("/api/anmelden", post(signup))
-        .route("/api/bestaetigen", get(check_confirm).post(confirm))
-        .route("/api/abmelden", get(check_unsubscribe).post(unsubscribe))
-        .route("/api/abmeldelink", post(unsubscribe_link))
+        .route("/api/settings", get(settings))
+        .route("/api/subscribe", post(signup))
+        .route("/api/confirm", get(check_confirm).post(confirm))
+        .route("/api/unsubscribe", get(check_unsubscribe).post(unsubscribe))
+        .route("/api/unsubscribe-link", post(unsubscribe_link))
         .route(
-            "/api/interesse/bestaetigen",
+            "/api/preregistration/confirm",
             get(vormerkung_pruefen).post(vormerkung_bestaetigen),
         )
         .route(
-            "/api/interesse/abmelden",
+            "/api/preregistration/unsubscribe",
             get(austragen_pruefen).post(austragen),
         )
         .route_layer(axum::middleware::from_fn_with_state(
@@ -271,41 +271,42 @@ pub fn router(o: Options) -> Router {
             crate::link_address::CHECK_PATH,
             get(crate::host_routing::check_answer),
         )
-        .route("/", get(|| async { Redirect::to("/anmelden") }))
-        .route("/anmelden", get(spa))
-        .route("/anmelden/{newsletter}", get(newsletter_spa))
-        .route("/bestaetigen", get(spa))
+        // The sign-in of the administration; signed in, it opens the overview. Customer addresses: host_routing.
+        .route("/", get(|| async { Redirect::to("/admin") }))
+        .route("/subscribe", get(first_signup_spa))
+        .route("/subscribe/{newsletter}", get(newsletter_spa))
+        .route("/confirm", get(spa))
         .route(
             crate::signup_mails::TEST_PAGE,
             get(crate::signup_mails::test_page),
         )
         .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST auf den Abmelde-Link: Ein-Klick-Abmeldung der Mail-Programme (RFC 8058), ohne JavaScript.
-        .route("/abmelden", get(spa).post(one_click))
+        .route("/unsubscribe", get(spa).post(one_click))
         // Ziele der Links in der Vormerk-Mail.
-        .route("/vormerkung/bestaetigen", get(spa))
+        .route("/preregistration/confirm", get(spa))
         .route(
-            "/vormerkung/abmelden",
+            "/preregistration/unsubscribe",
             get(spa).post(one_click_preregistration),
         )
         .route("/assets/{*path}", get(asset))
         .route("/media/{token}/{filename}", get(media_file))
-        .route("/fotos/{datei}", get(photo))
-        .route("/thema.css", get(theme_css))
+        .route("/photos/{datei}", get(photo))
+        .route("/theme.css", get(theme_css))
         // Die öffentlichen Seiten weiterer Kunden.
-        .route("/k/{kennung}/anmelden", get(kunden_spa))
+        .route("/c/{kennung}/subscribe", get(customer_signup_spa))
         .route(
-            "/k/{kennung}/anmelden/{newsletter}",
+            "/c/{kennung}/subscribe/{newsletter}",
             get(kunden_newsletter_spa),
         )
-        .route("/k/{kennung}/bestaetigen", get(kunden_spa))
-        .route("/k/{kennung}/abmelden", get(kunden_spa).post(one_click))
-        .route("/k/{kennung}/vormerkung/bestaetigen", get(kunden_spa))
+        .route("/c/{kennung}/confirm", get(kunden_spa))
+        .route("/c/{kennung}/unsubscribe", get(kunden_spa).post(one_click))
+        .route("/c/{kennung}/preregistration/confirm", get(kunden_spa))
         .route(
-            "/k/{kennung}/vormerkung/abmelden",
+            "/c/{kennung}/preregistration/unsubscribe",
             get(kunden_spa).post(one_click_preregistration),
         )
-        .route("/k/{kennung}/thema.css", get(kunden_thema_css))
+        .route("/c/{kennung}/theme.css", get(kunden_thema_css))
         // Server zu Server mit Signatur, daher ohne die Ursprungsprüfung der Browser-API.
         // Opt-in ways: posted from any website by the embed code, open to every origin (no cookies involved).
         .route("/api/ways/{public_id}", post(way_signup))
@@ -327,23 +328,26 @@ pub fn router(o: Options) -> Router {
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
         .with_state(app.clone());
-    // The host mapping runs before routing (it rewrites customer addresses to `/k/<kennung>/…`).
+    // The host mapping runs before routing (it rewrites customer addresses to `/c/<kennung>/…`).
     Router::new()
         .fallback_service(routes)
         .layer(axum::middleware::from_fn_with_state(
-            app,
+            app.clone(),
             crate::host_routing::gate,
         ))
+        // Former paths first, so everything behind it knows the English ones only.
+        .layer(axum::middleware::from_fn_with_state(
+            app,
+            crate::legacy_paths::gate,
+        ))
+        .layer(axum::middleware::map_response(security_headers))
 }
 
-/// Server-to-server API of the customer's website (signed, see [`crate::website`]). `anmelden` and `interesse` are the
-/// former names of `subscribe` and `preregister`, still sent by libraries already installed.
+/// Server-to-server API of the customer's website (signed, see [`crate::website`]).
 fn website_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/website/subscribe", post(website_signup))
         .route("/api/website/preregister", post(website_preregister))
-        .route("/api/website/anmelden", post(website_signup))
-        .route("/api/website/interesse", post(website_preregister))
         .route("/api/website/link", post(website_link))
         .route("/api/website/photo", post(website_photo))
         .route("/api/website/forms", post(website_form_signup))
@@ -552,6 +556,37 @@ async fn spa() -> Response {
     }
 }
 
+/// Where a switched-off signup page was: names no newsletter and offers nothing.
+fn no_signup_page() -> Response {
+    plain_page(
+        StatusCode::NOT_FOUND,
+        "Diese Seite gibt es nicht",
+        "Bitte prüfen Sie die Adresse.",
+        "",
+    )
+}
+
+async fn first_signup_spa(State(a): St) -> Response {
+    match a.kunde("").await {
+        Ok(m) if !m.signup_page => no_signup_page(),
+        Ok(_) => spa().await,
+        Err(r) => r,
+    }
+}
+
+async fn customer_signup_spa(
+    state: St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Path(kennung): Path<String>,
+) -> Response {
+    match state.0.kunde(&kennung).await {
+        Ok(m) if !m.signup_page => no_signup_page(),
+        // Unknown ones are handled there.
+        _ => kunden_spa(state, uri, host, Path(kennung)).await,
+    }
+}
+
 /// Die Oberfläche mit Farbe des Kunden aus der Adresse.
 async fn kunden_spa(
     State(a): St,
@@ -574,7 +609,7 @@ async fn kunden_spa(
     };
     let kennung = m.kennung.unwrap_or_default();
     let html = String::from_utf8_lossy(&f.data);
-    // On the customer's own address the paths have no `/k/…`; the page learns the customer from the meta tag.
+    // On the customer's own address the paths have no `/c/…`; the page learns the customer from the meta tag.
     let html = if host.is_some() {
         html.replace(
             "<head>",
@@ -582,8 +617,8 @@ async fn kunden_spa(
         )
     } else {
         html.replace(
-            "href=\"/thema.css\"",
-            &format!("href=\"/k/{kennung}/thema.css\""),
+            "href=\"/theme.css\"",
+            &format!("href=\"/c/{kennung}/theme.css\""),
         )
     };
     let mut r = Html(html).into_response();
@@ -597,10 +632,10 @@ async fn kunden_spa(
 /// working link there; everyone else learns that no mails come any more.
 pub(crate) async fn deleted_link(a: &App, key: &str, uri: &axum::http::Uri) -> Option<Response> {
     let page = [
-        "/abmelden",
-        "/bestaetigen",
-        "/vormerkung/bestaetigen",
-        "/vormerkung/abmelden",
+        "/unsubscribe",
+        "/confirm",
+        "/preregistration/confirm",
+        "/preregistration/unsubscribe",
     ]
     .into_iter()
     .find(|p| uri.path().ends_with(p))?;
@@ -641,7 +676,7 @@ pub(crate) fn gone_page() -> Response {
 /// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
 async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
     match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
-        Ok(true) => spa().await,
+        Ok(true) => first_signup_spa(State(a)).await,
         Ok(false) => not_found(uri).await,
         Err(e) => failure("Newsletter lesen", e),
     }
@@ -660,7 +695,7 @@ async fn kunden_newsletter_spa(
         Err(r) => return r,
     };
     match oeffentlich(a, m.id, &nl).await {
-        Ok(true) => kunden_spa(state, uri, host, Path(kennung)).await,
+        Ok(true) => customer_signup_spa(state, uri, host, Path(kennung)).await,
         Ok(false) => not_found(uri).await,
         Err(e) => failure("Newsletter lesen", e),
     }
@@ -723,7 +758,7 @@ async fn media_file(
     .await
 }
 
-/// Photos from before the media library: `/fotos/<token>.jpg`.
+/// Photos from before the media library: `/photos/<token>.jpg`.
 async fn photo(State(a): St, Path(file): Path<String>) -> Response {
     let token = file.strip_suffix(".jpg").unwrap_or_default();
     serve_counted(&a, token, a.o.store.public_medium(token).await, true).await
@@ -798,7 +833,7 @@ async fn farbe_css(a: &App, kennung: &str) -> Response {
 #[serde(default)]
 struct KundeParam {
     kunde: String,
-    /// Kennung des Newsletters der Seite `/anmelden/<kennung>`.
+    /// Kennung des Newsletters der Seite `/subscribe/<kennung>`.
     newsletter: String,
 }
 
@@ -837,6 +872,12 @@ async fn settings(
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
     });
+    if !m.contact().is_empty() {
+        v["contact"] = json!(m.contact());
+    }
+    if let Some(logo) = a.o.store.fuer(m.id).newsletter_page_logo(&m).await {
+        v["logo"] = json!(logo);
+    }
     let way = if host.is_some() {
         Way::Domain
     } else {
@@ -854,6 +895,10 @@ async fn settings(
             }
         }
         Err(r) => return r,
+    }
+    // Confirmation and unsubscribe pages use this too; they must not lead to a page that is switched off.
+    if !m.signup_page {
+        v["signup_page"] = json!(false);
     }
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {
@@ -878,7 +923,7 @@ struct SignupBody {
     einwilligung: bool,
     website: String,
     quelle: String,
-    /// Kennung des Kunden (Anmeldeseite unter `/k/<kennung>/`); leer: der erste.
+    /// Kennung des Kunden (Anmeldeseite unter `/c/<kennung>/`); leer: der erste.
     kunde: String,
     /// Angekreuzte Newsletter (Kennungen); ohne das Feld der einzige öffentliche bzw. der Standard.
     newsletters: Option<Vec<String>>,
@@ -1076,6 +1121,10 @@ async fn signup(
     };
     if kunde.archived_at.is_some() {
         return paused();
+    }
+    // Only the signup page posts here; opt-in forms and the website have their own endpoints.
+    if !kunde.signup_page {
+        return api(StatusCode::NOT_FOUND, json!({"fehler": "keine_seite"}));
     }
     let wahl = match wahl(&a, &kunde, b.newsletters.as_deref()).await {
         Ok(w) => w,
@@ -2315,7 +2364,7 @@ struct TokenParam {
     token: String,
     /// Nur beim Abmelden: auch von allen anderen Newslettern.
     alle: bool,
-    /// Customer of the page (`/k/<id>/…`), for the page "Link abgelaufen" of an unknown link.
+    /// Customer of the page (`/c/<id>/…`), for the page "Link abgelaufen" of an unknown link.
     kunde: String,
 }
 
@@ -2680,37 +2729,58 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     )
 }
 
-/// Back to the signup page of the same customer (on its own address without `/k/…`).
-fn signup_path(
+/// Back to the signup page of the same customer (on its own address without `/c/…`). `None`: it is switched off.
+async fn signup_path(
+    a: &App,
     uri: &axum::http::Uri,
     host: Option<&Extension<CustomerHost>>,
     page: &str,
-) -> String {
-    match host {
-        Some(_) => "/anmelden".to_string(),
-        None => format!(
-            "{}/anmelden",
-            uri.path().strip_suffix(page).unwrap_or_default()
-        ),
+) -> Option<String> {
+    let base = uri.path().strip_suffix(page).unwrap_or_default();
+    let key = base.strip_prefix("/c/").unwrap_or_default();
+    if a.kunde(key).await.is_ok_and(|m| !m.signup_page) {
+        return None;
     }
+    Some(match host {
+        Some(_) => "/subscribe".to_string(),
+        None => format!("{base}/subscribe"),
+    })
 }
 
-fn one_click_page(signup: &str, status: StatusCode, title: &str, text: &str) -> Response {
-    let more = format!("<p><a href=\"{signup}\">Zur Anmeldung</a></p>");
+fn one_click_page(signup: Option<&str>, status: StatusCode, title: &str, text: &str) -> Response {
+    let more = signup.map_or_else(String::new, |s| {
+        format!("<p><a href=\"{s}\">Zur Anmeldung</a></p>")
+    });
     plain_page(status, title, text, &more)
 }
 
-/// Page without script.
+/// Page without script, styled like the reader pages: calm, centred, light or dark by the visitor's setting.
 fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Response {
+    const STYLE: &str = "html{color-scheme:light dark}\
+        body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;box-sizing:border-box;\
+        font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f7f9;color:#1b1f24}\
+        main{box-sizing:border-box;max-width:30rem;width:100%;background:#fff;border:1px solid #d9dde3;border-radius:.75rem;padding:1.75rem}\
+        h1{font-size:1.4rem;line-height:1.25;margin:0 0 .75rem}p{margin:0 0 .75rem}p:last-child{margin-bottom:0}\
+        a{color:#0054a3}\
+        @media(prefers-color-scheme:dark){body{background:#14171b;color:#e8eaed}\
+        main{background:#1d2126;border-color:#343a42}a{color:#7db4f0}}";
     let html = format!(
         "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title></head>\
+         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title>\
+         <style>{STYLE}</style></head>\
          <body><main><h1>{title}</h1><p>{text}</p>{more}</main></body></html>"
     );
     let mut r = (status, Html(html)).into_response();
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Only fixed text and no script: the inline style of this one page may be allowed.
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ),
+    );
     r
 }
 
@@ -2721,10 +2791,10 @@ async fn one_click_preregistration(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<TokenParam>,
 ) -> Response {
-    let signup = signup_path(&uri, host.as_ref(), "/vormerkung/abmelden");
+    let signup = signup_path(&a, &uri, host.as_ref(), "/preregistration/unsubscribe").await;
     match a.o.store.austragen(&q.token, (a.o.clock)()).await {
         Ok(()) => one_click_page(
-            &signup,
+            signup.as_deref(),
             StatusCode::OK,
             "Sie sind ausgetragen",
             "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
@@ -2736,7 +2806,7 @@ async fn one_click_preregistration(
                 _ => StatusCode::SERVICE_UNAVAILABLE,
             };
             one_click_page(
-                &signup,
+                signup.as_deref(),
                 status,
                 "Das hat leider nicht geklappt",
                 "Wir konnten den Eintrag mit diesem Link nicht löschen.",
@@ -2753,8 +2823,8 @@ async fn one_click(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<TokenParam>,
 ) -> Response {
-    let signup = signup_path(&uri, host.as_ref(), "/abmelden");
-    let page = |status, title, text| one_click_page(&signup, status, title, text);
+    let signup = signup_path(&a, &uri, host.as_ref(), "/unsubscribe").await;
+    let page = |status, title, text| one_click_page(signup.as_deref(), status, title, text);
     match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
         Ok(r) => {
             let text = match benannt(&a, r.newsletter).await {
@@ -2774,7 +2844,7 @@ async fn one_click(
             // A mail program unsubscribing from a deleted customer: nothing comes any more, so this succeeded.
             let key = uri
                 .path()
-                .strip_prefix("/k/")
+                .strip_prefix("/c/")
                 .and_then(|p| p.split('/').next());
             if matches!(e, StoreError::NotFound)
                 && let Some(key) = key

@@ -16,7 +16,7 @@ fn sample_blocks() -> Value {
 }
 
 async fn draft(app: &App, w: &Verwalter, id: u64) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"].clone()
 }
@@ -44,7 +44,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     let ui = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Bausteine", "text": "", "blocks": sample_blocks()}),
         )
         .await["id"]
@@ -85,7 +85,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     assert_eq!(data["blocks"], a["blocks"], "{data}");
 
     // The test mail shows the blocks and always ends with the unsubscribe link.
-    app.ok_post(&w, &format!("versaende/{ui}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{ui}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, "[Test] Bausteine").await;
     let sent = mail_html(&app, &mail).await;
@@ -113,7 +113,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     changed[0]["text"] = json!("Neue Überschrift");
     app.ok_post(
         &w,
-        &format!("versaende/{ui}"),
+        &format!("campaigns/{ui}"),
         json!({"betreff": "Bausteine", "text": "Eigene Textfassung.", "text_manual": true, "blocks": changed}),
     )
     .await;
@@ -130,7 +130,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     // Pasted HTML replaces the blocks: they are gone, the HTML is kept as given.
     app.ok_post(
         &w,
-        &format!("versaende/{ui}"),
+        &format!("campaigns/{ui}"),
         json!({"betreff": "Bausteine", "text": "Text", "html": "<p>Eingefügt</p>", "blocks": null}),
     )
     .await;
@@ -143,7 +143,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
     let (s, v) = app
         .v_post(
             &w,
-            &format!("versaende/{ui}"),
+            &format!("campaigns/{ui}"),
             json!({"betreff": "Bausteine", "text": "", "blocks": bad}),
         )
         .await;
@@ -199,7 +199,7 @@ async fn image_blocks_by_link_or_embedded() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Bilder", "text": "", "blocks": blocks}),
         )
         .await["id"]
@@ -208,7 +208,7 @@ async fn image_blocks_by_link_or_embedded() {
 
     // Without a description the test mail is refused and names the block.
     let (s, v) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 409, "{v}");
     let msg = v["fehler"].as_str().unwrap_or_default();
@@ -222,7 +222,7 @@ async fn image_blocks_by_link_or_embedded() {
     assert!(text.contains("Beschreibung"), "{text}");
     // Large embedded images: a hint in the spam check, never a block.
     assert!(text.contains("eingebettet"), "{text}");
-    let (s, spam) = app.v_get(&w, &format!("versaende/{id}/spam-check")).await;
+    let (s, spam) = app.v_get(&w, &format!("campaigns/{id}/spam-check")).await;
     assert_eq!(s, 200);
     assert!(spam.to_string().contains("eingebettet"), "{spam}");
 
@@ -232,7 +232,7 @@ async fn image_blocks_by_link_or_embedded() {
         .execute(app.store.pool())
         .await
         .unwrap();
-    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, "[Test] Bilder").await;
     let html = mail_html(&app, &mail).await;
@@ -296,7 +296,7 @@ async fn two_columns_image_and_text() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Spalten", "text": "", "blocks": blocks}),
         )
         .await["id"]
@@ -305,7 +305,7 @@ async fn two_columns_image_and_text() {
 
     // The image needs a description before the test mail goes out, as in an image block.
     let (s, v) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 409, "{v}");
     assert!(
@@ -323,7 +323,7 @@ async fn two_columns_image_and_text() {
     // Saved again, the mail carries the description.
     app.ok_post(
         &w,
-        &format!("versaende/{id}"),
+        &format!("campaigns/{id}"),
         json!({"betreff": "Spalten", "text": "", "blocks": blocks}),
     )
     .await;
@@ -357,7 +357,7 @@ async fn two_columns_image_and_text() {
     );
 
     // The test mail carries the image as a part of the mail, beside the text.
-    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, "[Test] Spalten").await;
     let sent = mail_html(&app, &mail).await;
@@ -372,7 +372,7 @@ async fn two_columns_image_and_text() {
     right[0]["image_right"] = json!(true);
     app.ok_post(
         &w,
-        &format!("versaende/{id}"),
+        &format!("campaigns/{id}"),
         json!({"betreff": "Spalten", "text": "", "blocks": right}),
     )
     .await;
@@ -392,7 +392,7 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Fassungen", "text": "", "blocks": sample_blocks()}),
         )
         .await["id"]
@@ -404,7 +404,7 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     changed[0]["text"] = json!("Zweite Überschrift");
     app.ok_post(
         &w,
-        &format!("versaende/{id}"),
+        &format!("campaigns/{id}"),
         json!({"betreff": "Fassungen", "text": "", "blocks": changed}),
     )
     .await;
@@ -412,11 +412,11 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     // Blocks turned into HTML within the 2 minutes: the blocks are kept anyway.
     app.ok_post(
         &w,
-        &format!("versaende/{id}"),
+        &format!("campaigns/{id}"),
         json!({"betreff": "Fassungen", "text": "Text", "html": "<p>Eingefügt</p>", "blocks": null}),
     )
     .await;
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}/versions")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}/versions")).await;
     assert_eq!(s, 200, "{v}");
     let versions = v["versions"].as_array().unwrap();
     assert_eq!(versions.len(), 2, "{v}");
@@ -425,9 +425,30 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
 
     // Back from the administration: the blocks with the second heading.
     let newest = versions[0]["id"].as_u64().unwrap();
+    // One version with its content, for the preview and the comparison before restoring it.
+    let (s, one) = app
+        .v_get(&w, &format!("campaigns/{id}/versions/{newest}"))
+        .await;
+    assert_eq!(s, 200, "{one}");
+    assert_eq!(one["subject"], "Fassungen");
+    assert!(
+        one["text"].as_str().unwrap().contains("Zweite Überschrift"),
+        "{one}"
+    );
+    assert!(
+        one["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Zweite Überschrift</h1>"),
+        "{one}"
+    );
+    let (s, _) = app
+        .v_get(&w, &format!("campaigns/{id}/versions/999999"))
+        .await;
+    assert_eq!(s, 404);
     app.ok_post(
         &w,
-        &format!("versaende/{id}/versions/restore"),
+        &format!("campaigns/{id}/versions/restore"),
         json!({"version": newest}),
     )
     .await;
@@ -449,7 +470,7 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
             .contains(">Zweite Überschrift</h1>")
     );
     // The pasted HTML is an earlier version now.
-    let (_, v) = app.v_get(&w, &format!("versaende/{id}/versions")).await;
+    let (_, v) = app.v_get(&w, &format!("campaigns/{id}/versions")).await;
     assert_eq!(v["versions"][0]["kind"], "html", "{v}");
 
     // The assistant sees the same list and brings back the first version.
@@ -457,6 +478,15 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let (err, text, data) = mcp.werkzeug("draft_versions", json!({"id": id}));
     assert!(!err, "{text}");
     assert_eq!(data["versions"], v["versions"]);
+    let (err, text, one) = mcp.werkzeug("draft_versions", json!({"id": id, "version": newest}));
+    assert!(!err, "{text}");
+    assert!(
+        one["version"]["html"]
+            .as_str()
+            .unwrap()
+            .contains(">Zweite Überschrift</h1>"),
+        "{one}"
+    );
     let oldest = v["versions"].as_array().unwrap().last().unwrap()["id"]
         .as_u64()
         .unwrap();
@@ -469,14 +499,14 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     assert_eq!(read["blocks"], created, "{read}");
     // A version of another draft is refused in both ways.
     let other = app
-        .ok_post(&w, "versaende", json!({"betreff": "Andere", "text": "x"}))
+        .ok_post(&w, "campaigns", json!({"betreff": "Andere", "text": "x"}))
         .await["id"]
         .as_u64()
         .unwrap();
     let (s, _) = app
         .v_post(
             &w,
-            &format!("versaende/{other}/versions/restore"),
+            &format!("campaigns/{other}/versions/restore"),
             json!({"version": oldest}),
         )
         .await;

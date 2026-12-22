@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
-  import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
+  import { anfrage, app, fassung, href, leave, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Assign from '../Assign.svelte';
@@ -12,11 +12,10 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
-  import NewsletterNames from '../NewsletterNames.svelte';
   import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
   type Daten = {
@@ -31,17 +30,28 @@
     kunde: {
       name: string;
       anmeldeseite: string;
+      signup_page: boolean;
       akzentfarbe: string;
       datenschutz_url: string | null;
       impressum_url: string | null;
+    contact?: Record<string, string>;
       website: boolean;
     };
     link_address: LinkAddress;
-    /** Those this person may rename. */
-    newsletters: { id: number; name: string }[];
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
+    logo_choices?: { id: number; name: string; src: string }[];
   };
+  // Contact details in the footer of system mails and reader pages (API keys `contact_*`).
+  const CONTACT = [
+    ['contact_name', 'Name oder Einrichtung', 'text', 'organization'],
+    ['contact_street', 'Straße und Hausnummer', 'text', 'street-address'],
+    ['contact_city', 'PLZ und Ort', 'text', 'off'],
+    ['contact_phone', 'Telefon', 'tel', 'tel'],
+    ['contact_email', 'E-Mail', 'email', 'email'],
+    ['contact_website', 'Website', 'url', 'url'],
+  ] as const;
+  const contactLines = (x: Daten) => Object.values(x.kunde.contact ?? {}).filter(Boolean);
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text. Gewählt wie die
   // Werte einer frischen Einrichtung (nur Name als Absender, Bericht aus, Website nicht angebunden), damit die Zeilen
   // so umbrechen wie später im Inhalt.
@@ -53,9 +63,8 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
-    newsletters: [],
   };
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -69,16 +78,24 @@
     thema: '',
     datenschutz_url: '',
     impressum_url: '',
+    contact_name: '',
+    contact_street: '',
+    contact_city: '',
+    contact_phone: '',
+    contact_email: '',
+    contact_website: '',
+    logo_media_id: '',
     rueckmeldung_an: '',
     pruefadressen: '',
   });
   let mailAn = $state(true);
+  let signupPage = $state(true);
 
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
   // Der Server nennt das Feld am Anfang der Meldung; so steht sie auch dort.
   /** Address of the confirmation mail's text, for people who may change it. */
-  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/mails-an-leser/${x.confirm_mail}`) : null);
+  const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${x.confirm_mail}`) : null);
   const feldfehler = (name: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(name) ? meldung.text : null);
   const farbfehler = $derived(feldfehler('Akzentfarbe'));
   const datenschutzfehler = $derived(feldfehler('Datenschutz'));
@@ -87,22 +104,33 @@
   // keepForm: the address card below saved something of its own; what is typed above and not yet saved stays.
   async function laden(keepForm = false) {
     fehler = null;
-    const r = await anfrage<Daten>('GET', 'einstellungen');
+    const r = await anfrage<Daten>('GET', 'settings');
     if (r.status !== 200) {
       fehler = r.fehler;
       return;
     }
     d = r.daten;
     if (keepForm) return;
-    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = String(r.daten.eigene?.[k] ?? '');
     mailAn = r.daten.bestaetigungsmail;
+    signupPage = r.daten.kunde.signup_page;
   }
   onMount(() => void laden());
+
+  // The two switches take effect only after saving; say so right below them and ask before leaving with a changed one.
+  const switchesChanged = $derived(!!d && (signupPage !== d.kunde.signup_page || mailAn !== d.bestaetigungsmail));
+  const leaveQuestion = () => !switchesChanged || confirm('Die Änderung an den Schaltern ist noch nicht gespeichert. Trotzdem verlassen?');
+  onMount(() => {
+    leave.ask = leaveQuestion;
+  });
+  onDestroy(() => {
+    if (leave.ask === leaveQuestion) leave.ask = null;
+  });
 
   async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
     meldung = null;
-    const r = await anfrage('POST', 'einstellungen', inhalt);
+    const r = await anfrage('POST', 'settings', inhalt);
     laeuft = false;
     if (r.status === 200) {
       meldung = { art: 'ok', text: ok };
@@ -112,7 +140,7 @@
 
   function speichern(e: SubmitEvent) {
     e.preventDefault();
-    void senden({ ...f, bestaetigungsmail: mailAn }, 'Gespeichert.');
+    void senden({ ...f, bestaetigungsmail: mailAn, signup_page: signupPage }, 'Gespeichert.');
   }
 </script>
 
@@ -124,7 +152,7 @@
       <dl class="m-0 text-sm [&>dd]:m-0 [&>dd]:mb-3 [&>dd:last-child]:mb-0 [&>dd]:min-h-5">
         <dt class="text-muted-foreground">Newsletter</dt><dd class="truncate" title={d.kunde.name}><span class="laden-wert">{d.kunde.name}</span></dd>
         <dt class="text-muted-foreground">Absender (Standard-Mailserver)</dt><dd class="truncate" title={d.absender}><span class="laden-wert">{oderStrich(d.absender)}</span></dd>
-        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.anmeldeseite}><a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a></dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.signup_page ? d.kunde.anmeldeseite : undefined}>{#if d.kunde.signup_page}<a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a>{:else}<span class="laden-wert">ausgeschaltet</span>{/if}</dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
         <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
@@ -146,7 +174,7 @@
 
 <div class="mb-4">
   <Meldung art="info">
-    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mailserver')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
+    Absender, Postfach und Versandgrenzen stehen je Mailserver{#if app.darf('mailserver.verwalten')}: <a href={href('/mail-servers')}>zu den Mailservern</a>{:else}{' '}unter „Mailserver“ (dafür braucht es das Recht, Mailserver einzurichten){/if}.
   </Meldung>
 </div>
 
@@ -160,10 +188,6 @@
   <div class="inhalt-ein grid grid-cols-1 gap-4 lg:grid-cols-2">
     {@render karten(d)}
 
-    {#if d.newsletters.length > 0}
-      <NewsletterNames newsletters={d.newsletters} saved={() => laden(true)} />
-    {/if}
-
     {#if !d.eigene}
       <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
         <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
@@ -172,9 +196,11 @@
           <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
+          <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</dd>
           <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink(d)} <a class="underline underline-offset-2" href={mailLink(d)}>Text der Mail ansehen</a>{/if}</dd>
           <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
           <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
+          <dt class="text-muted-foreground">Kontaktdaten</dt><dd class="m-0 [overflow-wrap:anywhere]">{#each contactLines(d) as line}<span class="block">{line}</span>{:else}{oderStrich('')}{/each}</dd>
         </dl>
       </section>
     {:else}
@@ -185,11 +211,24 @@
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
           <MailSchalter
+            id="signup-page"
+            title="Anmeldeseite"
+            bind:an={signupPage}
+            wenn_an="Unter der Adresse oben kann man sich anmelden."
+            wenn_aus="Die Adresse zeigt nur „Diese Seite gibt es nicht“. Anmelden kann man sich weiter über Ihre Formulare; Links zum Bestätigen und Abmelden in E-Mails funktionieren wie bisher. Prüfen Sie vorher, ob Ihre Website noch auf die Anmeldeseite verlinkt."
+          />
+          <MailSchalter
             id="bestaetigungsmail"
             bind:an={mailAn}
             wenn_an="Wer sich anmeldet, bekommt eine E-Mail und ist erst nach dem Klick darin angemeldet. Gilt für die Anmeldeseite und das Formular der Website."
             wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
           />
+          {#if switchesChanged}
+            <div id="switches-unsaved" class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm" role="status">
+              <span class="min-w-0 flex-1">Noch nicht gespeichert: Die Änderung gilt erst, wenn Sie sie übernehmen oder unten auf „Speichern“ drücken.</span>
+              <Button type="submit" size="sm" disabled={laeuft}>Übernehmen</Button>
+            </div>
+          {/if}
           {#if mailLink(d)}<a class="-mt-2 self-start text-sm underline underline-offset-2" href={mailLink(d)}>Text der Bestätigungs-Mail bearbeiten</a>{/if}
           {#if !mailAn}
             <Meldung art="warnung">
@@ -227,6 +266,37 @@
           </Feld>
         </section>
 
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="logo">
+          <div>
+            <h2 id="logo" class="text-base">Logo</h2>
+            <p class="m-0 text-sm text-muted-foreground">Steht oben in den E-Mails zum Anmelden und Abmelden und auf den Seiten dazu. Die Bilder kommen aus <a class="underline underline-offset-2" href={href('/media')}>Medien</a>.</p>
+          </div>
+          <Feld id="logo-image" titel="Bild" fehler={feldfehler('Logo')}>
+            <select id="logo-image" class="h-10 w-full rounded-md border bg-background px-3 text-base" bind:value={f.logo_media_id}>
+              <option value="">Ohne Logo</option>
+              {#each d.logo_choices ?? [] as m (m.id)}<option value={String(m.id)}>{m.name}</option>{/each}
+            </select>
+          </Feld>
+          {#each (d.logo_choices ?? []).filter((m) => String(m.id) === f.logo_media_id) as m (m.id)}
+            <img class="max-h-24 max-w-full justify-self-start rounded border bg-white p-2" src={m.src} alt="Gewähltes Logo" />
+          {/each}
+        </section>
+
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="contact">
+          <div>
+            <h2 id="contact" class="text-base">Kontaktdaten</h2>
+            <p class="m-0 text-sm text-muted-foreground">Stehen unten in den E-Mails zum Anmelden und Abmelden und auf den Seiten dazu. Alles freiwillig: Ein leeres Feld erscheint nicht.</p>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {#each CONTACT as [key, title, type, complete]}
+              {@const problem = feldfehler(key === 'contact_email' ? 'Kontakt-E-Mail' : key === 'contact_website' ? 'Kontakt-Website' : title)}
+              <Feld id={key} titel={title} fehler={problem}>
+                <Input id={key} {type} autocomplete={complete} placeholder={type === 'url' ? 'https://' : ''} bind:value={f[key]} aria-invalid={problem ? 'true' : undefined} />
+              </Feld>
+            {/each}
+          </div>
+        </section>
+
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="adressen">
           <h2 id="adressen" class="m-0 text-base">Adressen</h2>
           <Feld id="rueckmeldung" titel="Bericht nach dem Versand an" hinweis="Mehrere Adressen mit Komma trennen.">
@@ -252,11 +322,11 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
-    <SignupProtectionCard systemUrl={d.kunde.anmeldeseite} />
+    <SignupProtectionCard systemUrl={d.kunde.signup_page ? d.kunde.anmeldeseite : '(zurzeit ausgeschaltet)'} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>

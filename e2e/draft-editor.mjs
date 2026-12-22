@@ -30,7 +30,7 @@ async function newPage() {
   p.on('console', (m) => {
     // 4xx answers and the offline and conflict steps below are expected.
     if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
-    if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     errors.push(m.text());
   });
   p.on('pageerror', (e) => errors.push(String(e)));
@@ -68,7 +68,7 @@ const releaseButton = release.getByRole('button', { name: /freigeben und versend
 const fullscreen = p.getByRole('button', { name: 'Vollbild', exact: true });
 const leaveFullscreen = p.getByRole('button', { name: 'Vollbild beenden' });
 const tab = (name) => p.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const currentStep = async (n) => {
   await release.locator(`li[aria-current="step"]:nth-child(${n})`).waitFor();
   assert.equal(await release.locator('li[aria-current="step"]').count(), 1);
@@ -131,7 +131,7 @@ async function image(name, { details = false, phone = true } = {}) {
 }
 
 // ---------------------------------------------------------------- New draft: nothing is created before the person says so
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await subject.waitFor();
 await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
@@ -153,15 +153,15 @@ const closingAsks = () =>
   });
 assert.equal(await closingAsks(), false, 'closing an untouched new draft asks');
 await menuLink.click();
-await p.waitForURL(/\/verwaltung\/?$/);
+await p.waitForURL(/\/admin\/?$/);
 assert.deepEqual(asked, [], 'leaving an untouched new draft asks');
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await subject.fill('Halb geschrieben');
 assert.equal(await closingAsks(), true, 'closing a typed new draft does not ask');
 await menuLink.click();
 assert.equal(asked.length, 1, 'leaving a typed new draft does not ask');
 assert.match(asked[0], /noch nicht angelegt/);
-assert.match(p.url(), /\/drafts\/neu$/);
+assert.match(p.url(), /\/drafts\/new$/);
 assert.equal(await subject.inputValue(), 'Halb geschrieben');
 await subject.fill('');
 assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
@@ -169,7 +169,7 @@ p.off('dialog', stay);
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
 await body.fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const id = p.url().match(/drafts\/(\d+)$/)[1];
 
 // ---------------------------------------------------------------- Computer: everything in the window, release without scrolling
@@ -207,7 +207,7 @@ await leftOutLink.scrollIntoViewIfNeeded();
 await onScreen(leftOutLink, 'link to the people left out');
 await image('entwurf-nicht-dabei', { details: true });
 await send.getByRole('button', { name: 'Liste ansehen' }).click();
-await p.waitForURL(new RegExp(`/verwaltung/empfaenger\\?.*campaign=${id}`));
+await p.waitForURL(new RegExp(`/admin/recipients\\?.*campaign=${id}`));
 await p.getByText(`Bekommt Entwurf ${id}`).waitFor();
 await p.getByText('3 Empfänger', { exact: true }).waitFor();
 for (const name of ['anna', 'ben', 'clara']) await p.getByText(`${name}@example.test`).first().waitFor();
@@ -220,7 +220,7 @@ for (const name of ['dora', 'emil', 'finn']) await p.getByText(`${name}@example.
 assert.equal(await p.getByText('anna@example.test').count(), 0, 'a recipient is listed as left out');
 await image('empfaenger-nicht-dabei');
 await p.getByRole('link', { name: 'Zurück zum Entwurf' }).click();
-await p.waitForURL(new RegExp(`/verwaltung/drafts/${id}$`));
+await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
 await saved();
 
 // Nobody reached: the number is 0 and the reasons are open, with the way to the people.
@@ -296,14 +296,14 @@ assert.match(await body.inputValue(), /ohne Verbindung/);
 
 // ---------------------------------------------------------------- Somebody else changed it: nothing is overwritten
 const q = await newPage();
-await q.goto(`${BASE}/verwaltung/drafts/${id}`);
+await q.goto(`${BASE}/admin/drafts/${id}`);
 const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
 const otherState = q.getByTestId('save-state');
-await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
+await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
   await q.reload();
-  await otherState.filter({ hasText: /^Gespeichert/ }).waitFor();
-  const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/versaende/${id}`));
+  await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+  const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/campaigns/${id}`));
   await otherBody.fill(text);
   assert.equal((await answered).status(), 200);
 };
@@ -324,18 +324,19 @@ await saved();
 assert.equal(await body.inputValue(), 'Meine Fassung gilt.');
 await q.close();
 
-// ---------------------------------------------------------------- Fullscreen: the mail fills the window
+// ---------------------------------------------------------------- Fullscreen: only the editor fills the window
 const narrow = (await canvas.boundingBox()).width;
 await fullscreen.click();
 await leaveFullscreen.waitFor();
-assert.equal(await send.isVisible(), false, '"Versand" stays in fullscreen');
+assert.ok(await send.evaluate((el) => el.closest('[inert]') !== null), '"Versand" can be used behind the fullscreen editor');
 await startsOnScreen(canvas, 'mail in fullscreen');
 assert.ok((await canvas.boundingBox()).width > narrow, 'mail is not wider in fullscreen');
 await uncovered(leaveFullscreen, 'leave fullscreen');
-await image('entwurf-vollbild', { phone: false }); // the phone has no fullscreen: its tab "Vorschau" is the big view
+await image('entwurf-vollbild', { phone: false });
 await p.keyboard.press('Escape');
-await send.waitFor();
+await fullscreen.waitFor();
 assert.equal(await leaveFullscreen.count(), 0);
+assert.equal(await send.evaluate((el) => el.closest('[inert]')), null);
 
 // ---------------------------------------------------------------- Phone: "Versand" on top, then "Gestalten | Vorschau"
 await p.setViewportSize(PHONE);
@@ -344,7 +345,6 @@ await saved();
 await uncovered(subject, 'subject');
 await onScreen(testButton, 'test mail button on the phone');
 await currentStep(1);
-assert.equal(await fullscreen.isVisible(), false, 'on the phone the tab "Vorschau" is the fullscreen view');
 await tab('Gestalten').waitFor();
 assert.equal(await tab('Gestalten').getAttribute('aria-pressed'), 'true');
 assert.ok((await tab('Gestalten').boundingBox()).y > (await release.boundingBox()).y, '"Versand" is not above the tabs');
@@ -363,7 +363,7 @@ assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), '
 await p.setViewportSize(DESKTOP[1]);
 
 // ---------------------------------------------------------------- Without the right to edit: view only
-const session = (url) => url.pathname.endsWith('/api/sitzung');
+const session = (url) => url.pathname.endsWith('/api/session');
 await p.route(session, async (route) => {
   const response = await route.fetch();
   const s = await response.json();
@@ -379,7 +379,7 @@ assert.equal(await body.count(), 0);
 assert.equal(await testButton.count(), 0);
 await onScreen(preview, 'preview without the right');
 assert.equal(await p.getByText('bleibt Pflicht').count(), 0, 'the duty to test is told to somebody who may not test');
-await onScreen(fullscreen, 'fullscreen without the right');
+assert.equal(await fullscreen.count(), 0, 'without the right there is no editor to enlarge');
 await image('entwurf-ohne-recht');
 await p.unroute(session);
 
@@ -413,7 +413,7 @@ for (let i = 0; i < 100 && !fresh; i++) {
 assert.ok(fresh, 'no new test mail');
 await codeField.fill(fresh);
 await releaseButton.click();
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${id}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
 
 assert.deepEqual(errors, []);
 await browser.close();

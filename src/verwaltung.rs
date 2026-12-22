@@ -1,4 +1,4 @@
-//! Verwalter-Oberfläche: JSON-API unter `/verwaltung/api/…` und Auslieferung der Oberfläche
+//! Verwalter-Oberfläche: JSON-API unter `/admin/api/…` und Auslieferung der Oberfläche
 //! (`verwaltung.html`). Jede Route prüft genau ein Recht (siehe `docs/konzept/verwaltung.md`).
 //!
 //! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
@@ -35,439 +35,382 @@ const SEITE: u32 = 50;
 
 pub(crate) fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/verwaltung", get(spa))
-        .route("/verwaltung/", get(spa))
-        .route("/verwaltung/thema.js", get(thema_js))
-        .route("/verwaltung/icon/{datei}", get(icon_datei))
-        .route("/verwaltung/{*rest}", get(spa))
-        .route("/verwaltung/api/sitzung", get(sitzung))
-        .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
-        .route("/verwaltung/api/anmelden", post(anmelden))
+        .route("/admin", get(spa))
+        .route("/admin/", get(spa))
+        .route("/admin/theme.js", get(thema_js))
+        .route("/admin/icon/{datei}", get(icon_datei))
+        .route("/admin/{*rest}", get(spa))
+        .route("/admin/api/session", get(sitzung))
+        .route("/admin/api/passkey/options", post(passkey_optionen))
+        .route("/admin/api/sign-in", post(anmelden))
         .route(
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             post(zugang::anmelden_passwort),
         )
-        .route("/verwaltung/api/anmelden/code", post(zugang::anmelden_code))
+        .route("/admin/api/sign-in/code", post(zugang::anmelden_code))
         .route(
-            "/verwaltung/api/passwort-vorschlag",
+            "/admin/api/password-suggestion",
             get(zugang::passwort_vorschlag),
         )
         .route(
-            "/verwaltung/api/einrichten/passwort",
+            "/admin/api/setup/password",
             post(zugang::einrichten_passwort),
         )
+        .route("/admin/api/account/sign-in", get(zugang::konto_anmeldung))
+        .route("/admin/api/account/password", post(zugang::konto_passwort))
         .route(
-            "/verwaltung/api/konto/anmeldung",
-            get(zugang::konto_anmeldung),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort",
-            post(zugang::konto_passwort),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort/entfernen",
+            "/admin/api/account/password/remove",
             post(zugang::konto_passwort_entfernen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/beginnen",
+            "/admin/api/account/two-factor/begin",
             post(zugang::zweistufig_beginnen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aktivieren",
+            "/admin/api/account/two-factor/activate",
             post(zugang::zweistufig_aktivieren),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aus",
+            "/admin/api/account/two-factor/disable",
             post(zugang::zweistufig_aus),
         )
         .route(
-            "/verwaltung/api/konto/geraete/{id}/entfernen",
+            "/admin/api/account/devices/{id}/remove",
             post(zugang::geraet_entfernen),
         )
-        .route("/verwaltung/api/abmelden", post(abmelden))
-        .route("/verwaltung/api/link-anfordern", post(link_anfordern))
+        .route("/admin/api/sign-out", post(abmelden))
+        .route("/admin/api/request-link", post(link_anfordern))
+        .route("/admin/api/setup", get(einrichten_pruefen).post(einrichten))
+        .route("/admin/api/setup/options", post(einrichten_optionen))
         .route(
-            "/verwaltung/api/einrichten",
-            get(einrichten_pruefen).post(einrichten),
-        )
-        .route(
-            "/verwaltung/api/einrichten/optionen",
-            post(einrichten_optionen),
-        )
-        .route(
-            "/verwaltung/api/konto/passkeys",
+            "/admin/api/account/passkeys",
             get(konto_passkeys).post(konto_passkey_anlegen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/optionen",
+            "/admin/api/account/passkeys/options",
             post(konto_passkey_optionen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/name",
+            "/admin/api/account/passkeys/{id}/name",
             post(konto_passkey_name),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/entfernen",
+            "/admin/api/account/passkeys/{id}/remove",
             post(konto_passkey_entfernen),
         )
-        .route("/verwaltung/api/konto/sitzungen", get(konto_sitzungen))
+        .route("/admin/api/account/sessions", get(konto_sitzungen))
         .route(
-            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            "/admin/api/account/sessions/sign-out-others",
             post(konto_andere_abmelden),
         )
         .route(
-            "/verwaltung/api/konto/sitzungen/{id}/abmelden",
+            "/admin/api/account/sessions/{id}/sign-out",
             post(konto_sitzung_abmelden),
         )
-        .route("/verwaltung/api/konto/name", post(konto_name))
-        .route("/verwaltung/api/konto/adresse", post(konto_adresse))
+        .route("/admin/api/account/name", post(konto_name))
+        .route("/admin/api/account/address", post(konto_adresse))
         .route(
-            "/verwaltung/api/adresse",
+            "/admin/api/address",
             get(adresse_pruefen).post(adresse_bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung",
+            "/admin/api/confirmation",
             get(bestaetigung_stand).post(bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung/optionen",
+            "/admin/api/confirmation/options",
             post(bestaetigung_optionen),
         )
-        .route("/verwaltung/api/uebersicht", get(uebersicht))
-        .route("/verwaltung/api/overview/series", get(overview_series))
+        .route("/admin/api/overview", get(uebersicht))
+        .route("/admin/api/overview/series", get(overview_series))
         .route(
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
-        .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
-        .route("/verwaltung/api/tags", get(tags::liste).post(tags::anlegen))
-        .route("/verwaltung/api/tags/{id}", post(tags::aendern))
-        .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
-        .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
-        .route("/verwaltung/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
+        .route("/admin/api/tags/{id}", post(tags::aendern))
+        .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
+        .route("/admin/api/recipients/{id}/tags", post(tags::setzen))
+        .route("/admin/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/resubscribe", post(assignments::resubscribe))
         .route(
-            "/verwaltung/api/tag-assignments/preview",
+            "/admin/api/resubscribe/preview",
+            post(assignments::resubscribe_preview),
+        )
+        .route(
+            "/admin/api/tag-assignments/preview",
             post(assignments::preview),
         )
         .route(
-            "/verwaltung/api/tag-assignments/targets",
+            "/admin/api/tag-assignments/targets",
             get(assignments::targets),
         )
         .route(
-            "/verwaltung/api/tag-assignments/failed",
+            "/admin/api/tag-assignments/failed",
             get(assignments::failed),
         )
+        .route("/admin/api/tag-assignments/retry", post(assignments::retry))
         .route(
-            "/verwaltung/api/tag-assignments/retry",
-            post(assignments::retry),
-        )
-        .route(
-            "/verwaltung/api/contact-groups",
+            "/admin/api/contact-groups",
             get(contact_groups::list).post(contact_groups::create),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}",
+            "/admin/api/contact-groups/{id}",
             post(contact_groups::rename),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/delete",
+            "/admin/api/contact-groups/{id}/delete",
             post(contact_groups::delete),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/members",
+            "/admin/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
-        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route("/admin/api/signup-mails", get(signup_mails::list))
         .route(
-            "/verwaltung/api/signup-mails/{key}",
+            "/admin/api/signup-mails/{key}",
             get(signup_mails::read).post(signup_mails::save),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/preview",
+            "/admin/api/signup-mails/{key}/preview",
             post(signup_mails::preview),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/test",
+            "/admin/api/signup-mails/{key}/test",
             post(signup_mails::test),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/publish",
+            "/admin/api/signup-mails/{key}/publish",
             post(signup_mails::publish),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/reset",
+            "/admin/api/signup-mails/{key}/reset",
             post(signup_mails::reset),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/restore",
+            "/admin/api/signup-mails/{key}/restore",
             post(signup_mails::restore),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/enabled",
+            "/admin/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
-        .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
-        .route("/verwaltung/api/ways/{id}", post(ways::update))
-        .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
-        .route("/verwaltung/api/ways/{id}/test", post(ways::test))
-        .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/ways", get(ways::list).post(ways::create))
+        .route("/admin/api/ways/{id}", post(ways::update))
+        .route("/admin/api/ways/{id}/delete", post(ways::delete))
+        .route("/admin/api/ways/{id}/test", post(ways::test))
+        .route("/admin/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/contacts/delete", post(contact_delete::delete))
+        .route("/admin/api/recipients/{id}", get(empfaenger_einzeln))
         .route(
-            "/verwaltung/api/contacts/delete",
-            post(contact_delete::delete),
-        )
-        .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
-        .route(
-            "/verwaltung/api/empfaenger/{id}/abmelden",
+            "/admin/api/recipients/{id}/unsubscribe",
             post(empfaenger_abmelden),
         )
         .route(
-            "/verwaltung/api/empfaenger/{id}/adresse",
+            "/admin/api/recipients/{id}/address",
             post(empfaenger_adresse),
         )
-        .route("/verwaltung/api/empfaenger/{id}/note", post(recipient_note))
+        .route("/admin/api/recipients/{id}/note", post(recipient_note))
         .route(
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             get(versand_liste).post(versand_anlegen),
         )
         .route(
-            "/verwaltung/api/versaende/{id}",
+            "/admin/api/campaigns/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions",
+            "/admin/api/campaigns/{id}/versions",
             get(draft_versions_list),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions/restore",
+            "/admin/api/campaigns/{id}/versions/{version}",
+            get(draft_version_read),
+        )
+        .route(
+            "/admin/api/campaigns/{id}/versions/restore",
             post(draft_version_restore),
         )
-        .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/admin/api/campaigns/preview", post(versand_vorschau))
+        .route("/admin/api/mail-blocks/render", post(mail_editor::render))
+        .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route(
-            "/verwaltung/api/mail-blocks/render",
-            post(mail_editor::render),
-        )
-        .route(
-            "/verwaltung/api/mail-blocks/convert",
-            post(mail_editor::convert),
-        )
-        .route(
-            "/verwaltung/api/templates",
+            "/admin/api/templates",
             get(templates::list).post(templates::save),
         )
-        .route("/verwaltung/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}/delete", post(templates::delete))
         .route(
-            "/verwaltung/api/templates/{id}/delete",
-            post(templates::delete),
-        )
-        .route(
-            "/verwaltung/api/templates/{id}/draft",
+            "/admin/api/templates/{id}/draft",
             post(templates::create_draft),
         )
+        .route("/admin/api/templates/{id}/preview", get(templates::preview))
+        .route("/admin/api/drafts/delete", post(drafts_delete))
+        .route("/admin/api/campaigns/tags", get(campaign_tags))
+        .route("/admin/preview/{token}", get(vorschau_seite))
+        .route("/admin/api/campaigns/text-edit", post(text_edit::open))
         .route(
-            "/verwaltung/api/templates/{id}/preview",
-            get(templates::preview),
-        )
-        .route("/verwaltung/api/drafts/delete", post(drafts_delete))
-        .route("/verwaltung/api/versaende/tags", get(campaign_tags))
-        .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
-        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
-        .route(
-            "/verwaltung/api/versaende/text-edit/apply",
+            "/admin/api/campaigns/text-edit/apply",
             post(text_edit::apply),
         )
-        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
+        .route("/admin/text-edit/{token}", get(text_edit::page))
+        .route("/admin/page-preview/{token}", get(page_preview_document))
+        .route("/admin/api/campaigns/{id}/test", post(versand_test))
+        .route("/admin/api/campaigns/{id}/copy", post(campaign_copy))
         .route(
-            "/verwaltung/page-preview/{token}",
-            get(page_preview_document),
-        )
-        .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
-        .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
-        .route(
-            "/verwaltung/api/versaende/{id}/spam-check",
+            "/admin/api/campaigns/{id}/spam-check",
             get(campaign_spam_check),
         )
+        .route("/admin/api/campaigns/{id}/release", post(versand_freigeben))
+        .route("/admin/api/campaigns/{id}/pause", post(versand_anhalten))
+        .route("/admin/api/campaigns/{id}/resume", post(versand_fortsetzen))
         .route(
-            "/verwaltung/api/versaende/{id}/freigeben",
-            post(versand_freigeben),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/anhalten",
-            post(versand_anhalten),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/fortsetzen",
-            post(versand_fortsetzen),
-        )
-        .route(
-            "/verwaltung/api/import",
+            "/admin/api/import",
             post(import_lauf).layer(DefaultBodyLimit::max(MAX_IMPORT)),
         )
         .route(
-            "/verwaltung/api/benutzer",
+            "/admin/api/users",
             get(benutzer_liste).post(benutzer_anlegen),
         )
-        .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
-        .route("/verwaltung/api/people/{id}/setup-link", post(setup_link))
-        .route("/verwaltung/api/benutzer/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/link", post(benutzer_link))
+        .route("/admin/api/people/{id}/setup-link", post(setup_link))
+        .route("/admin/api/users/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/block", post(benutzer_sperren))
+        .route("/admin/api/users/{id}/unblock", post(benutzer_entsperren))
+        .route("/admin/api/users/{id}/roles", post(set_user_roles))
+        .route("/admin/api/audit-log", get(audit_log))
+        .route("/admin/api/audit-log/export", get(audit_log_export))
+        .route("/admin/api/audit-log/last", get(audit_log_last))
+        .route("/admin/api/people/{id}", get(people::person))
         .route(
-            "/verwaltung/api/benutzer/{id}/sperren",
-            post(benutzer_sperren),
-        )
-        .route(
-            "/verwaltung/api/benutzer/{id}/entsperren",
-            post(benutzer_entsperren),
-        )
-        .route(
-            "/verwaltung/api/benutzer/{id}/gruppen",
-            post(benutzer_gruppen),
-        )
-        .route("/verwaltung/api/audit-log", get(audit_log))
-        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
-        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
-        .route("/verwaltung/api/people/{id}", get(people::person))
-        .route(
-            "/verwaltung/api/people/{id}/customers",
+            "/admin/api/people/{id}/customers",
             post(people::person_change),
         )
-        .route("/verwaltung/api/people/{id}/name", post(people::name))
-        .route("/verwaltung/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/name", post(people::name))
+        .route("/admin/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
-            "/verwaltung/api/people/{id}/sign-out",
-            post(people::sign_out),
-        )
-        .route(
-            "/verwaltung/api/people/{id}/manages-all",
+            "/admin/api/people/{id}/manages-all",
             post(people::manages_all),
         )
-        .route("/verwaltung/api/assign/targets", get(assign::targets))
-        .route("/verwaltung/api/assign/preview", post(assign::preview))
-        .route("/verwaltung/api/assign", post(assign::apply))
+        .route("/admin/api/assign/targets", get(assign::targets))
+        .route("/admin/api/assign/preview", post(assign::preview))
+        .route("/admin/api/assign", post(assign::apply))
+        .route("/admin/api/roles", get(role_list).post(role_create))
+        .route("/admin/api/roles/{id}", post(role_edit))
+        .route("/admin/api/roles/{id}/rights", post(role_rights))
+        .route("/admin/api/roles/{id}/delete", post(role_delete))
+        .route("/admin/api/newsletter/{id}/slug", post(newsletter_kennung))
         .route(
-            "/verwaltung/api/gruppen",
-            get(gruppen_liste).post(gruppe_anlegen),
-        )
-        .route("/verwaltung/api/gruppen/{id}", post(group_edit))
-        .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
-        .route(
-            "/verwaltung/api/newsletter/{id}/name",
-            post(newsletter_name),
-        )
-        .route(
-            "/verwaltung/api/newsletter/{id}/kennung",
-            post(newsletter_kennung),
-        )
-        .route(
-            "/verwaltung/api/einstellungen",
+            "/admin/api/settings",
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
-            "/verwaltung/api/signup-protection",
+            "/admin/api/signup-protection",
             get(signup_protection).post(signup_protection_save),
         )
         .route(
-            "/verwaltung/api/ways/{id}/link-address",
+            "/admin/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
         .route(
-            "/verwaltung/api/website-files",
+            "/admin/api/website-files",
             english(get(link_address::website_files)),
         )
         .route(
-            "/verwaltung/api/link-address",
+            "/admin/api/link-address",
             english(get(link_address::read).post(link_address::save)),
         )
         .route(
-            "/verwaltung/api/link-address/remove",
+            "/admin/api/link-address/remove",
             english(post(link_address::remove)),
         )
         .route(
-            "/verwaltung/api/link-address/key",
+            "/admin/api/link-address/key",
             english(post(link_address::new_key)),
         )
         .route(
-            "/verwaltung/api/mandanten",
+            "/admin/api/customers",
             get(mandanten_liste).post(mandant_anlegen),
         )
-        .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
+        .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
-            "/verwaltung/api/mandanten/{id}/group",
+            "/admin/api/customers/{id}/group",
             post(newsletter_group_assign),
         )
         .route(
-            "/verwaltung/api/newsletter-groups",
+            "/admin/api/newsletter-groups",
             get(newsletter_groups_list).post(newsletter_group_create),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}",
+            "/admin/api/newsletter-groups/{id}",
             post(newsletter_group_rename),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}/delete",
+            "/admin/api/newsletter-groups/{id}/delete",
             post(newsletter_group_delete),
         )
         .route(
-            "/verwaltung/api/customers/{id}/archive",
+            "/admin/api/customers/{id}/archive",
             english(post(customers::archive)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/restore",
+            "/admin/api/customers/{id}/restore",
             english(post(customers::restore)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/deletion",
+            "/admin/api/customers/{id}/deletion",
             english(get(customers::deletion)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/delete",
+            "/admin/api/customers/{id}/delete",
             english(post(customers::delete)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            "/admin/api/customers/{id}/consent-proofs.csv",
             get(customers::consent_proofs),
         )
         .route(
-            "/verwaltung/api/installation",
+            "/admin/api/installation",
             get(installation_lesen).post(installation_speichern),
         )
         .route(
-            "/verwaltung/api/mailserver",
+            "/admin/api/mail-servers",
             get(mailserver_liste).post(mailserver_anlegen),
         )
-        .route("/verwaltung/api/mailserver/{id}", post(mailserver_aendern))
+        .route("/admin/api/mail-servers/{id}", post(mailserver_aendern))
         .route(
-            "/verwaltung/api/mailserver/{id}/loeschen",
+            "/admin/api/mail-servers/{id}/delete",
             post(mailserver_loeschen),
         )
         .route(
-            "/verwaltung/api/mailserver/{id}/standard",
+            "/admin/api/mail-servers/{id}/default",
             post(mailserver_zum_standard),
         )
         .route(
-            "/verwaltung/api/mailserver/{id}/check",
+            "/admin/api/mail-servers/{id}/check",
             post(mail_server_check),
         )
+        .route("/admin/api/mail-servers/{id}/test", post(mailserver_test))
         .route(
-            "/verwaltung/api/mailserver/{id}/test",
-            post(mailserver_test),
-        )
-        .route(
-            "/verwaltung/api/mailserver/assignment",
+            "/admin/api/mail-servers/assignment",
             post(mail_server_assignment),
         )
         .route(
-            "/verwaltung/api/media",
+            "/admin/api/media",
             get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}", get(media::detail))
-        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route("/admin/api/media/{id}", get(media::detail))
+        .route("/admin/api/media/{id}/alt-text", post(media::describe))
         .route(
-            "/verwaltung/api/media/{id}/replace",
+            "/admin/api/media/{id}/replace",
             post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
-        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
+        .route("/admin/api/media/{id}/restore", post(media::restore))
+        .route("/admin/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -516,7 +459,7 @@ fn admin_csp() -> String {
 }
 
 async fn spa(uri: Uri) -> Response {
-    if uri.path().starts_with("/verwaltung/api/") {
+    if uri.path().starts_with("/admin/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
     }
     match Assets::get("verwaltung.html") {
@@ -567,7 +510,28 @@ fn cookie(a: &App, name: &str, wert: &str, pfad: &str, alter: i64) -> Option<Hea
 
 /// Setzt das Cookie der Sitzung; mit leerem Token und `alter` 0 löscht es.
 fn sitzungs_cookie(a: &App, token: &str, alter: i64) -> Option<HeaderValue> {
-    cookie(a, COOKIE, token, "/verwaltung", alter)
+    cookie(a, COOKIE, token, "/admin", alter)
+}
+
+/// A session cookie set before the paths became English is bound to `/verwaltung`: a live session gets it again for
+/// `/admin`, and the old one is removed.
+pub(crate) async fn move_former_cookie(a: &App, h: &HeaderMap) -> Vec<HeaderValue> {
+    let token = cookie_token(h);
+    if token.is_empty() {
+        return Vec::new();
+    }
+    let live = matches!(
+        benutzer::sitzung(&a.o.store, &token, (a.o.clock)()).await,
+        Ok(Some(_))
+    );
+    let max_age = benutzer::sitzung_hoechstens().num_seconds();
+    [
+        live.then(|| sitzungs_cookie(a, &token, max_age)).flatten(),
+        cookie(a, COOKIE, "", "/verwaltung", 0),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Routes of the addresses in mails answer with `error`/`field`, also for refusals of the session checks.
@@ -1019,9 +983,15 @@ fn anmeldetor(a: &App, peer: SocketAddr, h: &HeaderMap, wofuer: &str) -> Result<
     json_vom_eigenen_ursprung(a, h)?;
     let now = (a.o.clock)();
     let ip = client_ip(h, peer, &a.o.installation.proxys());
+    // The passkey offer runs on every page load, shared by everyone behind one connection.
+    let limit = if wofuer == "anmelden-autofill" {
+        60
+    } else {
+        10
+    };
     if !a.allow_n(
         &format!("{wofuer}:{}", limit_key(&ip)),
-        10,
+        limit,
         chrono::Duration::minutes(1),
         now,
     ) {
@@ -1080,13 +1050,26 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     r
 }
 
+#[derive(serde::Deserialize)]
+struct PasskeyOptionsQuery {
+    #[serde(default)]
+    autofill: bool,
+}
+
 async fn passkey_optionen(
     State(a): St,
+    Query(query): Query<PasskeyOptionsQuery>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     h: HeaderMap,
 ) -> Response {
     let rp = rp!(a);
-    let ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    // Its own budget: the offer is requested on every page load and must not use up the button's attempts.
+    let bucket = if query.autofill {
+        "anmelden-autofill"
+    } else {
+        "anmelden-optionen"
+    };
+    let ip = anmeldetor!(a, peer, h, bucket);
     if let Some(bis) = a
         .sperren
         .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
@@ -2399,6 +2382,10 @@ async fn empfaenger_daten(
                 "eine Bestätigungs-Mail für einen Tag angefordert"
             }
             "kontakt.tag_entfernen" => "ein Tag entfernt",
+            "kontakt.wieder_anmelden_bestaetigung" => {
+                "eine Bestätigungs-Mail zum Wiederanmelden angefordert"
+            }
+            "kontakt.wieder_anmelden_ohne_bestaetigung" => "ohne Bestätigung wieder angemeldet",
             _ => "geändert",
         };
         // Tag entries say which tag and how; the address at the end of the details is this page anyway.
@@ -3235,6 +3222,28 @@ async fn vorschau_merken(
     html: &str,
     jetzt: DateTime<Utc>,
 ) -> Result<String, sqlx::Error> {
+    // Previews saved at the same moment (before and after in one dialog) can deadlock; the database then drops one
+    // statement, and every step here is safe to run again.
+    let mut retries = 3;
+    loop {
+        match save_preview(store, benutzer, html, jetzt).await {
+            Err(e)
+                if retries > 0
+                    && e.as_database_error().and_then(|d| d.code()).as_deref() == Some("40001") =>
+            {
+                retries -= 1;
+            }
+            result => return result,
+        }
+    }
+}
+
+async fn save_preview(
+    store: &crate::store::Store,
+    benutzer: u64,
+    html: &str,
+    jetzt: DateTime<Utc>,
+) -> Result<String, sqlx::Error> {
     let pool = store.pool();
     sqlx::query("DELETE FROM vorschauen WHERE expires_at <= ?")
         .bind(jetzt.naive_utc())
@@ -3428,7 +3437,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Ok(t) => t,
                 Err(e) => return failure("Vorschau speichern", e),
             };
-            Some(format!("/verwaltung/vorschau/{token}"))
+            Some(format!("/admin/preview/{token}"))
         }
         None => None,
     };
@@ -3524,6 +3533,9 @@ struct Entwurf {
     blocks: Option<Value>,
     /// The text version is the person's own (with blocks); otherwise it follows the blocks.
     text_manual: bool,
+    /// Saved with the button or Ctrl/Cmd+S, not by itself: the saved state is kept as a version, whatever the time.
+    #[serde(default)]
+    pressed: bool,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
@@ -3835,6 +3847,14 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
         mark_edited(&a, &s, &st, id).await;
         log_draft_change(&a, &s, id).await;
     }
+    // "Speichern" pressed: the stored state is kept as a version, even if the draft saved itself a moment ago.
+    if b.pressed
+        && let Err(e) = st
+            .keep_version(id, crate::draft_versions::Reason::Pressed, (a.o.clock)())
+            .await
+    {
+        return store_fehler("Entwurf ändern", e);
+    }
     match draft_state(&st, id).await {
         Ok(state) => ok(state),
         Err(e) => store_fehler("Entwurf lesen", e),
@@ -3850,6 +3870,26 @@ async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     match a.o.store.fuer(s.mandant).draft_versions(id).await {
         Ok(v) => ok(json!({"versions": v})),
         Err(e) => store_fehler("Frühere Fassungen lesen", e),
+    }
+}
+
+/// One earlier version with its content.
+async fn draft_version_read(
+    State(a): St,
+    h: HeaderMap,
+    Path((id, version)): Path<(u64, u64)>,
+) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    match a.o.store.fuer(s.mandant).draft_version(id, version).await {
+        Ok(v) => ok(json!(v)),
+        Err(StoreError::NotFound) => fehler(
+            StatusCode::NOT_FOUND,
+            "Diese frühere Fassung gibt es nicht (mehr).",
+        ),
+        Err(e) => store_fehler("Frühere Fassung lesen", e),
     }
 }
 
@@ -4015,7 +4055,15 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             }
         ));
     }
-    match versand::send_test(&st, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
+    let sent = versand::send_test(
+        versand::CodeEntry::DraftField,
+        &st,
+        a.o.mailer.as_ref(),
+        &a.o.versand,
+        id,
+        &an,
+    );
+    match sent.await {
         Ok((_, empfaenger)) => {
             if let Some(k) = klick {
                 k.fertig();
@@ -4238,21 +4286,21 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
         Ok(l) => l,
         Err(e) => return failure("Benutzer lesen", e),
     };
-    let groups = match benutzer::gruppen(&st).await {
-        Ok(g) => g,
-        Err(e) => return failure("Gruppen lesen", e),
+    let roles = match benutzer::roles(&st).await {
+        Ok(r) => r,
+        Err(e) => return failure("read roles", e),
     };
     let people: Vec<u64> = liste.iter().map(|b| b.id).collect();
-    let group_ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
-    let reach = match benutzer::reach(&st, s.benutzer.id, &people, &group_ids).await {
+    let role_ids: Vec<u64> = roles.iter().map(|r| r.id).collect();
+    let reach = match benutzer::reach(&st, s.benutzer.id, &people, &role_ids).await {
         Ok(r) => r,
         Err(e) => return failure("Rechte lesen", e),
     };
-    let locked: serde_json::Map<String, Value> = groups
+    let locked: serde_json::Map<String, Value> = roles
         .iter()
-        .filter_map(|g| Some((g.name.clone(), json!(reach.locked.get(&g.id)?))))
+        .filter_map(|r| Some((r.name.clone(), json!(reach.locked.get(&r.id)?))))
         .collect();
-    let gruppen: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
+    let names: Vec<&str> = roles.iter().map(|r| r.name.as_str()).collect();
     let verwalter = match benutzer::verwalter_ids(&st).await {
         Ok(v) => v,
         Err(e) => return failure("Benutzer lesen", e),
@@ -4286,9 +4334,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
             v
         })
         .collect();
-    ok(
-        json!({"benutzer": liste, "gruppen": gruppen, "locked_groups": locked, "ich": s.benutzer.id}),
-    )
+    ok(json!({"benutzer": liste, "roles": names, "locked_roles": locked, "ich": s.benutzer.id}))
 }
 
 #[derive(Deserialize, Default)]
@@ -4296,7 +4342,7 @@ async fn benutzer_liste(State(a): St, h: HeaderMap) -> Response {
 struct NeuerBenutzer {
     email: String,
     name: String,
-    gruppen: Vec<String>,
+    roles: Vec<String>,
     /// `false`: no mail, the answer carries the link to pass on.
     send_mail: Option<bool>,
 }
@@ -4317,7 +4363,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             json!({"fehler": "Bitte einen Namen eingeben.", "feld": "name"}),
         );
     }
-    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    let g: Vec<&str> = b.roles.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
     if let Err(e) = benutzer::check_grant(&st, s.benutzer.id, &g).await {
         return store_fehler("Benutzer anlegen", e);
@@ -4447,7 +4493,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/admin\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -4617,24 +4663,19 @@ async fn benutzer_entsperren(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Gruppenwahl {
-    gruppen: Vec<String>,
+struct RoleChoice {
+    roles: Vec<String>,
 }
 
-async fn benutzer_gruppen(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
+async fn set_user_roles(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Gruppen einer Person.");
-    let b: Gruppenwahl = koerper!(body);
-    let g: Vec<&str> = b.gruppen.iter().map(String::as_str).collect();
+    bestaetigt!(a, s, "Sie ändern die Rollen einer Person.");
+    let b: RoleChoice = koerper!(body);
+    let g: Vec<&str> = b.roles.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
-    match benutzer::gruppen_setzen(&st, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
+    match benutzer::set_person_roles(&st, id, &g, Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Gruppen setzen", e),
+        Err(e) => store_fehler("set roles", e),
     }
 }
 
@@ -4781,92 +4822,56 @@ fn rechte_liste() -> Vec<Value> {
     benutzer::rechte_namen(None)
 }
 
-async fn gruppen_liste(State(a): St, h: HeaderMap) -> Response {
+async fn role_list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("gruppen.verwalten"));
-    match benutzer::gruppen(&a.o.store.fuer(s.mandant)).await {
-        Ok(g) => {
-            let alle = match crate::rechte::newsletter_im_umfang(
-                &a.o.store.fuer(s.mandant),
-                &Umfang::Alle,
-            )
-            .await
-            {
-                Ok(n) => n,
-                Err(e) => return failure("Newsletter lesen", e),
-            };
-            let newsletter: Vec<Value> = alle
-                .iter()
-                .map(|(id, kennung, name)| json!({"id": id, "kennung": kennung, "name": name}))
-                .collect();
-            let ids: Vec<u64> = g.iter().map(|g| g.id).collect();
-            let reach =
-                match benutzer::reach(&a.o.store.fuer(s.mandant), s.benutzer.id, &[], &ids).await {
-                    Ok(r) => r,
-                    Err(e) => return failure("Rechte lesen", e),
-                };
-            let own: serde_json::Map<String, Value> = reach
-                .own
-                .entries()
-                .map(|(right, scope)| {
-                    let v = match scope {
-                        Umfang::Alle => json!({"alle": true, "ids": []}),
-                        Umfang::Auswahl(ids) => json!({"alle": false, "ids": ids}),
-                    };
-                    (right.clone(), v)
-                })
-                .collect();
-            let g: Vec<Value> = g
-                .into_iter()
-                .map(|g| {
-                    let reason = reach.locked.get(&g.id);
-                    let mut v = json!(g);
-                    v["changeable"] = json!(reason.is_none());
-                    v["locked_reason"] = json!(reason);
-                    v
-                })
-                .collect();
-            ok(json!({
-                "own_rights": own,
-                "gruppen": g,
-                "rechte": rechte_liste(),
-                "newsletter": newsletter,
-                "newsletter_rechte": crate::rechte::NEWSLETTER_RECHTE,
-            }))
-        }
-        Err(e) => failure("Gruppen lesen", e),
-    }
+    let st = a.o.store.fuer(s.mandant);
+    let roles = match benutzer::roles(&st).await {
+        Ok(r) => r,
+        Err(e) => return failure("read roles", e),
+    };
+    let ids: Vec<u64> = roles.iter().map(|r| r.id).collect();
+    let reach = match benutzer::reach(&st, s.benutzer.id, &[], &ids).await {
+        Ok(r) => r,
+        Err(e) => return failure("Rechte lesen", e),
+    };
+    let own: Vec<&String> = reach
+        .own
+        .entries()
+        .filter(|(_, scope)| matches!(scope, Umfang::Alle))
+        .map(|(right, _)| right)
+        .collect();
+    let roles: Vec<Value> = roles
+        .into_iter()
+        .map(|r| {
+            let reason = reach.fixed.get(&r.id);
+            let mut v = json!(r);
+            v["changeable"] = json!(reason.is_none());
+            v["locked_reason"] = json!(reason);
+            v
+        })
+        .collect();
+    ok(json!({"own_rights": own, "roles": roles, "rights": rechte_liste()}))
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct NeueGruppe {
+struct NewRole {
     name: String,
-    beschreibung: String,
-    rechte: Vec<String>,
-    /// Ohne Angabe gelten die Rechte für alle Newsletter.
-    newsletter: Option<NewsletterWahl>,
+    description: String,
+    rights: Vec<String>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct NewsletterWahl {
-    alle: bool,
-    #[serde(default)]
-    ids: Vec<u64>,
-}
-
-async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+async fn role_create(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie legen eine Gruppe an.");
-    let b: NeueGruppe = koerper!(body);
-    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
-    let scope = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::create_group_with_scope(
+    bestaetigt!(a, s, "Sie legen eine Rolle an.");
+    let b: NewRole = koerper!(body);
+    let r: Vec<&str> = b.rights.iter().map(String::as_str).collect();
+    match benutzer::create_role(
         &a.o.store.fuer(s.mandant),
         &b.name,
-        &b.beschreibung,
+        &b.description,
         &r,
-        scope,
+        "web",
         Some(s.benutzer.id),
         (a.o.clock)(),
     )
@@ -4874,27 +4879,23 @@ async fn gruppe_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     {
         Ok(id) => ok(json!({"id": id})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
-        Err(e) => store_fehler("Gruppe anlegen", e),
+        Err(e) => store_fehler("create role", e),
     }
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Rechtewahl {
-    rechte: Vec<String>,
-    /// Newsletter-Auswahl der Gruppe; mit den Rechten zusammen in einer Transaktion gespeichert.
-    newsletter: Option<NewsletterWahl>,
+struct RoleRights {
+    rights: Vec<String>,
 }
 
-async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+async fn role_rights(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    bestaetigt!(a, s, "Sie ändern die Rechte einer Gruppe.");
-    let b: Rechtewahl = koerper!(body);
-    let r: Vec<&str> = b.rechte.iter().map(String::as_str).collect();
+    bestaetigt!(a, s, "Sie ändern die Rechte einer Rolle.");
+    let b: RoleRights = koerper!(body);
+    let r: Vec<&str> = b.rights.iter().map(String::as_str).collect();
     let st = a.o.store.fuer(s.mandant);
-    let nl = b.newsletter.as_ref().map(|n| (n.alle, n.ids.as_slice()));
-    match benutzer::gruppe_setzen(&st, id, &r, nl, "web", Some(s.benutzer.id), (a.o.clock)()).await
-    {
+    match benutzer::set_role_rights(&st, id, &r, "web", Some(s.benutzer.id), (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Rechte setzen", e),
@@ -4903,19 +4904,29 @@ async fn gruppe_rechte(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: By
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct GroupText {
+struct RoleText {
     name: String,
-    beschreibung: String,
+    description: String,
 }
 
-async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+async fn role_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("gruppen.verwalten"));
-    let b: GroupText = koerper!(body);
+    let b: RoleText = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
     let by = Some(s.benutzer.id);
-    match benutzer::edit_group(&st, id, &b.name, &b.beschreibung, "web", by, (a.o.clock)()).await {
+    match benutzer::edit_role(&st, id, &b.name, &b.description, "web", by, (a.o.clock)()).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("Edit group", e),
+        Err(e) => store_fehler("edit role", e),
+    }
+}
+
+async fn role_delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("gruppen.verwalten"));
+    bestaetigt!(a, s, "Sie löschen eine Rolle.");
+    let st = a.o.store.fuer(s.mandant);
+    match benutzer::delete_role(&st, id, "web", Some(s.benutzer.id), (a.o.clock)()).await {
+        Ok(()) => ok(json!({"ergebnis": "gelöscht"})),
+        Err(e) => store_fehler("delete role", e),
     }
 }
 
@@ -4923,24 +4934,8 @@ async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Name {
-    name: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
 struct Kennung {
     kennung: String,
-}
-
-async fn newsletter_name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("newsletter.bearbeiten"));
-    // Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
-    if !s.zugriff.umfang("newsletter.bearbeiten").enthaelt(id) {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
-    }
-    let b: Name = koerper!(body);
-    newsletter_aendern(&a, &s, id, Some(&b.name), None).await
 }
 
 async fn newsletter_kennung(
@@ -4952,20 +4947,9 @@ async fn newsletter_kennung(
     // Kundenrecht: gilt für alle Newsletter des Kunden.
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     let b: Kennung = koerper!(body);
-    newsletter_aendern(&a, &s, id, None, Some(&b.kennung)).await
-}
-
-async fn newsletter_aendern(
-    a: &App,
-    s: &Sitzung,
-    id: u64,
-    name: Option<&str>,
-    kennung: Option<&str>,
-) -> Response {
     let st = a.o.store.fuer(s.mandant);
-    let von = Some(s.benutzer.id);
-    match crate::newsletter::aendern(&st, id, name, kennung, None, von, "web", (a.o.clock)()).await
-    {
+    let (von, now) = (Some(s.benutzer.id), (a.o.clock)());
+    match crate::newsletter::aendern(&st, id, None, Some(&b.kennung), None, von, "web", now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Newsletter ändern", e),
@@ -5019,27 +5003,18 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
-            "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "anmeldeseite": format!("{}/subscribe", k.basis(&o.public_url)),
+            "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
+            "contact": k.contact(),
             "website": k.website_schluessel.is_some(),
         },
     });
     match link_address::state(&a, &k).await {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
-    }
-    // The newsletters this person may rename.
-    let own = s.zugriff.umfang("newsletter.bearbeiten");
-    match crate::rechte::newsletter_im_umfang(&o.store.fuer(s.mandant), &own).await {
-        Ok(n) => {
-            v["newsletters"] = n
-                .iter()
-                .map(|(id, _, name)| json!({"id": id, "name": name}))
-                .collect();
-        }
-        Err(e) => return failure("Newsletter lesen", e),
     }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
@@ -5048,7 +5023,25 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
             "pruefadressen": k.pruefadressen, "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
+            "contact_name": k.contact_name, "contact_street": k.contact_street,
+            "contact_city": k.contact_city, "contact_phone": k.contact_phone,
+            "contact_email": k.contact_email, "contact_website": k.contact_website,
+            "logo_media_id": k.logo_media_id,
         });
+        match o.store.fuer(s.mandant).media().await {
+            Ok(list) => {
+                v["logo_choices"] = json!(
+                    list.iter()
+                        .map(|m| json!({
+                            "id": m.id,
+                            "name": m.filename,
+                            "src": crate::media::path(&m.token, &m.filename),
+                        }))
+                        .collect::<Vec<_>>()
+                )
+            }
+            Err(e) => return failure("Medien lesen", e),
+        }
     }
     ok(v)
 }
@@ -5133,12 +5126,38 @@ async fn superadmin(a: &App, h: &HeaderMap, aendert: bool) -> Result<Sitzung, Re
     Ok(s)
 }
 
+/// Renaming a newsletter; who holds it for a newsletter sees that one on the page „Newsletter“.
+const RENAME_RIGHT: &str = "newsletter.bearbeiten";
+
+/// May this person rename that newsletter? Superadmins hold every right everywhere.
+async fn may_rename(a: &App, s: &Sitzung, newsletter: u64) -> Result<bool, StoreError> {
+    let st = a.o.store.fuer(newsletter);
+    Ok(crate::rechte::zugriff(&st, s.benutzer.id)
+        .await?
+        .hat(RENAME_RIGHT))
+}
+
 async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
-    if let Err(r) = superadmin(&a, &h, false).await {
-        return r;
-    }
+    let s = tor!(a, h, false, None);
     match mandanten::liste(&a.o.store).await {
-        Ok(l) => {
+        Ok(mut l) => {
+            if !s.benutzer.superadmin {
+                let mut own = vec![];
+                for m in l {
+                    match may_rename(&a, &s, m.id).await {
+                        Ok(true) => own.push(m),
+                        Ok(false) => {}
+                        Err(e) => return failure("read access", e),
+                    }
+                }
+                if own.is_empty() {
+                    return api(
+                        StatusCode::FORBIDDEN,
+                        json!({"fehler": "recht", "recht": RENAME_RIGHT}),
+                    );
+                }
+                l = own;
+            }
             let groups = match newsletter_groups::of_newsletters(&a.o.store).await {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
@@ -5147,7 +5166,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "id": m.id, "name": m.name, "kennung": m.kennung,
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "anmeldeseite": format!("{}/subscribe", m.basis(&a.o.public_url)),
+                "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}))
         }
@@ -5274,10 +5294,17 @@ async fn mandant_umbenennen(
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    let s = match superadmin(&a, &h, true).await {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
+    let s = tor!(a, h, true, None);
+    match may_rename(&a, &s, id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api(
+                StatusCode::FORBIDDEN,
+                json!({"fehler": "recht", "recht": RENAME_RIGHT}),
+            );
+        }
+        Err(e) => return failure("read access", e),
+    }
     bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();

@@ -9,7 +9,7 @@
   import Schritte from './Schritte.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
-  import { passkeyFehler, passkeyHolen, passkeysMoeglich } from './passkey';
+  import { autofillAvailable, passkeyFehler, passkeyHolen, passkeysMoeglich } from './passkey';
 
   // Ein Satz je Weg für jede gescheiterte Anmeldung, damit nichts verrät, woran es lag.
   const FEHLGESCHLAGEN = 'Anmeldung fehlgeschlagen. Bitte Passkey prüfen oder einen Link per E-Mail anfordern.';
@@ -38,6 +38,55 @@
   });
   onDestroy(() => clearTimeout(wecker));
 
+  // The passkey offer in the email field's autofill list: pending while the sign-in form is shown.
+  let autofill: AbortController | undefined;
+  let autofillRenewal: ReturnType<typeof setTimeout> | undefined;
+  const formShown = $derived(!schritt && !verloren);
+  $effect(() => {
+    if (!formShown) return;
+    offerPasskey();
+    return stopOffer;
+  });
+
+  function stopOffer() {
+    autofill?.abort();
+    clearTimeout(autofillRenewal);
+  }
+
+  // Silent on every failure: nobody asked for anything yet, the button below reports problems.
+  async function offerPasskey() {
+    const controller = (autofill = new AbortController());
+    if (!(await autofillAvailable()) || controller.signal.aborted) return;
+    const o = await anfrage<Record<string, unknown>>('POST', 'passkey/options?autofill=true');
+    if (o.status !== 200 || controller.signal.aborted) return;
+    // The server's challenge expires, so renew the pending request shortly before.
+    autofillRenewal = setTimeout(() => {
+      stopOffer();
+      offerPasskey();
+    }, Number(o.daten.timeout) - 30_000);
+    let credential: Record<string, unknown>;
+    try {
+      credential = await passkeyHolen(o.daten, controller.signal);
+    } catch {
+      return;
+    }
+    if (controller.signal.aborted) return;
+    stopOffer();
+    laeuft = true;
+    fehler = null;
+    await signInWithPasskey(credential);
+    laeuft = false;
+  }
+
+  /** Sends the device's answer; after a refusal the autofill offer is renewed. */
+  async function signInWithPasskey(credential: Record<string, unknown>) {
+    const r = await anfrage<Sitzung>('POST', 'sign-in', { credential });
+    if (r.status === 200) return angemeldet(r.daten);
+    if (!gesperrt(r.daten, 'passkey')) fehler = r.fehler;
+    stopOffer();
+    offerPasskey();
+  }
+
   /** Antwortet der Server mit einer Sperre, bleibt der Knopf bis zu deren Ende aus. */
   function gesperrt(daten: unknown, weg: Weg): boolean {
     const d = daten as { gesperrt_bis?: string; konto?: boolean };
@@ -60,7 +109,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage<Record<string, unknown>>('POST', 'anmelden/passwort', { email: email.trim(), passwort });
+    const r = await anfrage<Record<string, unknown>>('POST', 'sign-in/password', { email: email.trim(), passwort });
     laeuft = false;
     if (r.status !== 200) {
       if (!gesperrt(r.daten, 'passwort')) fehler = r.fehler;
@@ -80,7 +129,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage<Sitzung>('POST', 'anmelden/code', { vorgang: schritt.vorgang, code: code.trim(), merken });
+    const r = await anfrage<Sitzung>('POST', 'sign-in/code', { vorgang: schritt.vorgang, code: code.trim(), merken });
     laeuft = false;
     if (r.status === 200) angemeldet(r.daten);
     else if (gesperrt(r.daten, 'passwort')) schritt = null;
@@ -94,12 +143,14 @@
 
   async function anmelden() {
     if (laeuft || passkeyGesperrt) return;
+    stopOffer();
     laeuft = true;
     fehler = null;
     try {
-      const o = await anfrage<Record<string, unknown>>('POST', 'passkey/optionen');
+      const o = await anfrage<Record<string, unknown>>('POST', 'passkey/options');
       if (o.status !== 200) {
         if (!gesperrt(o.daten, 'passkey')) fehler = o.fehler;
+        offerPasskey();
         return;
       }
       let antwort: Record<string, unknown>;
@@ -108,11 +159,10 @@
       } catch (e) {
         const name = e instanceof Error ? e.name : '';
         fehler = name === 'NotAllowedError' || name === 'AbortError' ? FEHLGESCHLAGEN : passkeyFehler(e);
+        offerPasskey();
         return;
       }
-      const r = await anfrage<Sitzung>('POST', 'anmelden', { credential: antwort });
-      if (r.status === 200) angemeldet(r.daten);
-      else if (!gesperrt(r.daten, 'passkey')) fehler = r.fehler;
+      await signInWithPasskey(antwort);
     } finally {
       laeuft = false;
     }
@@ -127,7 +177,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage('POST', 'link-anfordern', { email: email.trim() });
+    const r = await anfrage('POST', 'request-link', { email: email.trim() });
     laeuft = false;
     if (r.status === 200) gesendet = true;
     else fehler = r.fehler;
@@ -182,7 +232,7 @@
     {#if app.hinweis && !fehler && !sperre}<div class="meldung"><Meldung art="info">{app.hinweis}</Meldung></div>{/if}
     <form class="flex flex-col gap-3.5" onsubmit={mitPasswort} novalidate>
       <Feld id="anmelden-email" titel="E-Mail-Adresse">
-        <Input id="anmelden-email" name="email" type="email" class="h-11" autocomplete="username" autocapitalize="none" spellcheck="false" required bind:value={email} />
+        <Input id="anmelden-email" name="email" type="email" class="h-11" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" required bind:value={email} />
       </Feld>
       <Feld id="anmelden-passwort" titel="Passwort">
         <Input id="anmelden-passwort" name="passwort" type="password" class="h-11" autocomplete="current-password" required bind:value={passwort} />

@@ -10,9 +10,11 @@
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
-  let { id = null, betreff, text, html, mailserverId = null, tags, pfad, fussnote, ohneHtml }: {
+  let { id = null, betreff, text, html, mailserverId = null, tags, pfad, fussnote, ohneHtml, bare = false }: {
     id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
     pfad?: string; fussnote?: string; ohneHtml?: string;
+    /** Without its heading, where the place around it already says what this is. */
+    bare?: boolean;
   } = $props();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
@@ -31,7 +33,7 @@
     fehler = null;
     const r = pfad
       ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html })
-      : await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
+      : await anfrage<Antwort>('POST', 'campaigns/preview', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;
@@ -60,9 +62,9 @@
   const reiter = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
 
-<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby="vorschau-titel">
+<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby={bare ? undefined : 'vorschau-titel'} aria-label={bare ? 'Vorschau' : undefined}>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>
+    {#if !bare}<h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>{/if}
     <div class="flex flex-wrap gap-2">
       <div class="flex gap-1" role="group" aria-label="Fassung">
         <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>

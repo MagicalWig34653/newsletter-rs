@@ -180,7 +180,7 @@
           </div>
           {#if !medium.own_address}
             <p class="m-0 text-xs text-muted-foreground">
-              Der Link läuft über die Adresse dieses Systems.{#if app.darf('einstellungen.lesen')}{' '}Eine eigene richten Sie in den <a class="underline" href={href('/einstellungen')}>Einstellungen</a> unter „Adresse in E-Mails“ ein.{/if}
+              Der Link läuft über die Adresse dieses Systems.{#if app.darf('einstellungen.lesen')}{' '}Eine eigene richten Sie in den <a class="underline" href={href('/settings')}>Einstellungen</a> unter „Adresse in E-Mails“ ein.{/if}
             </p>
           {/if}
         </section>
@@ -264,8 +264,9 @@
 
         <section class="rounded-xl border p-4" aria-labelledby="uses-title">
           <h2 id="uses-title" class="mt-0 mb-2 text-base">Verwendet in</h2>
+          {#if medium.logo}<p class="mt-0 mb-2 text-sm">Logo in den E-Mails zum Anmelden und auf den Seiten dazu. <a class="underline" href={href('/settings')}>Ändern</a></p>{/if}
           {#if !medium.used_in.length && !medium.hidden}
-            <p class="m-0 text-sm text-muted-foreground">Noch in keinem Newsletter.</p>
+            <p class="m-0 text-sm text-muted-foreground">{medium.logo ? 'In keinem Newsletter.' : 'Noch in keinem Newsletter.'}</p>
           {:else}
             <ul class="m-0 flex list-none flex-col gap-1 p-0 text-sm">
               {#each medium.used_in as use (use.id)}

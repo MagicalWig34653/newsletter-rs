@@ -10,7 +10,7 @@ const SECOND: &str = "Gruene-Wiese-hinterm-Haus-9";
 async fn set_password(app: &App, ip: &str, token: &str, password: &str) -> (u16, Value) {
     let r = browser(app, ip)
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": token, "passwort": password}),
         )
         .await;
@@ -25,7 +25,7 @@ async fn password_accepted(app: &App, ip: &str, email: &str, password: &str) -> 
 
 async fn link_of(app: &App, link: &str) -> Value {
     let r = browser(app, "10.20.0.99")
-        .get(&format!("einrichten?token={}", token(link)))
+        .get(&format!("setup?token={}", token(link)))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     r.v
@@ -53,13 +53,13 @@ async fn access_person_without_mail_gets_a_link_to_hand_over() {
     let (s, v) = app
         .v_post_roh(
             &chef,
-            "benutzer",
-            json!({"name": "Mia Muster", "email": email, "gruppen": ["Adresspflege"], "send_mail": false}),
+            "users",
+            json!({"name": "Mia Muster", "email": email, "roles": ["Adresspflege"], "send_mail": false}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
     let first = v["link"].as_str().expect("link").to_string();
-    assert!(first.contains("/verwaltung/einrichten?token="), "{first}");
+    assert!(first.contains("/admin/setup?token="), "{first}");
     let id = person_id(&app, &email).await;
     let (_, page) = app.v_get(&chef, &format!("people/{id}")).await;
     assert_eq!(page["person"]["set_up"], false, "{page}");
@@ -112,8 +112,8 @@ async fn access_link_to_hand_over_has_limits() {
     let v = app
         .ok_post(
             &chef,
-            "benutzer",
-            json!({"name": "Bo", "email": boss, "gruppen": ["Verwaltung"], "send_mail": false}),
+            "users",
+            json!({"name": "Bo", "email": boss, "roles": ["Verwaltung"], "send_mail": false}),
         )
         .await;
     assert!(v["link"].is_string(), "{v}");
@@ -133,12 +133,12 @@ async fn access_link_to_hand_over_has_limits() {
     let locked = unique("locked");
     app.ok_post(
         &chef,
-        "benutzer",
-        json!({"name": "Lo", "email": locked, "gruppen": ["Adresspflege"], "send_mail": false}),
+        "users",
+        json!({"name": "Lo", "email": locked, "roles": ["Adresspflege"], "send_mail": false}),
     )
     .await;
     let id = person_id(&app, &locked).await;
-    app.ok_post(&chef, &format!("benutzer/{id}/sperren"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/block"), json!({}))
         .await;
     let (s, v) = setup_link(&chef, &locked).await;
     assert!(s >= 400 && v.get("link").is_none(), "{s} {v}");
@@ -152,8 +152,8 @@ async fn access_reset_replaces_password_and_passkeys_only_when_used() {
     let v = app
         .ok_post(
             &chef,
-            "benutzer",
-            json!({"name": "Rika", "email": email, "gruppen": ["Adresspflege"], "send_mail": false}),
+            "users",
+            json!({"name": "Rika", "email": email, "roles": ["Adresspflege"], "send_mail": false}),
         )
         .await;
     let (s, v) = set_password(
@@ -176,13 +176,13 @@ async fn access_reset_replaces_password_and_passkeys_only_when_used() {
 
     // A mail goes out, so the server asks first.
     let (s, v) = app
-        .v_post_roh(&chef, &format!("benutzer/{id}/link"), json!({}))
+        .v_post_roh(&chef, &format!("users/{id}/link"), json!({}))
         .await;
     assert_eq!(s, 428, "{v}");
-    app.ok_post(&chef, &format!("benutzer/{id}/link"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/link"), json!({}))
         .await;
     let link = app
-        .mail_mit_link(&email, "Neuer Zugangslink", "/verwaltung/einrichten", false)
+        .mail_mit_link(&email, "Neuer Zugangslink", "/admin/setup", false)
         .await;
     assert!(
         password_accepted(&app, "10.21.0.2", &email, FIRST).await,
@@ -216,15 +216,15 @@ async fn access_mail_that_does_not_go_out_is_said() {
     let v = app
         .ok_post(
             &chef,
-            "benutzer",
-            json!({"name": "Nico", "email": email, "gruppen": ["Adresspflege"]}),
+            "users",
+            json!({"name": "Nico", "email": email, "roles": ["Adresspflege"]}),
         )
         .await;
     assert_eq!(v["mail_sent"], false, "{v}");
     assert!(v.get("link").is_none(), "{v}");
     let id = person_id(&app, &email).await;
     let (s, v) = app
-        .v_post(&chef, &format!("benutzer/{id}/link"), json!({}))
+        .v_post(&chef, &format!("users/{id}/link"), json!({}))
         .await;
     assert_eq!(s, 502, "{v}");
     assert_eq!(
@@ -241,7 +241,7 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
 
     let (err, text, d) = mcp.werkzeug(
         "person_create",
-        json!({"email": email, "name": "Ada", "newsletter": "Standard", "groups": ["Adresspflege"],
+        json!({"email": email, "name": "Ada", "newsletter": "Standard", "roles": ["Adresspflege"],
                "send_invitation": false}),
     );
     assert!(!err, "{text}");
@@ -263,7 +263,7 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
     );
     assert!(!err, "{text}");
     let invite = app
-        .mail_mit_link(&email, "Ihr Zugang", "/verwaltung/einrichten", false)
+        .mail_mit_link(&email, "Ihr Zugang", "/admin/setup", false)
         .await;
     let (s, v) = set_password(&app, "10.22.0.1", &token(&invite), FIRST).await;
     assert_eq!(s, 200, "{v}");
@@ -279,6 +279,6 @@ async fn access_assistant_creates_and_resets_but_never_shows_the_link() {
     );
     assert!(!err, "{text}");
     assert!(!format!("{text}{d}").contains("token="), "{text} {d}");
-    app.mail_mit_link(&email, "Neuer Zugangslink", "/verwaltung/einrichten", false)
+    app.mail_mit_link(&email, "Neuer Zugangslink", "/admin/setup", false)
         .await;
 }

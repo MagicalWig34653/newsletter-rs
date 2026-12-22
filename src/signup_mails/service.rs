@@ -132,6 +132,7 @@ struct Target {
     sender: String,
     topic: String,
     row: Option<Row>,
+    logo: Option<Logo>,
     /// Off: the newsletter's switch "Bestätigungs-Mail" is off, so neither mail goes out.
     sent: bool,
     versions: Vec<Version>,
@@ -205,7 +206,11 @@ impl Target {
             // The page "Das war eine Test-Mail" lives on the system address only, for every customer.
             public_url,
         );
-        render(t, &values, &footer, to)
+        let footer = Footer {
+            logo: self.logo.clone(),
+            ..footer
+        };
+        render(t, &values, &footer, self.customer.farbe(), to)
     }
 
     /// `subject` is what readers see now (placeholders filled in).
@@ -287,6 +292,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     let topic = newsletter.texte(&customer).topic;
     let row = ctx.store.signup_mail(newsletter.id, kind).await?;
     let sent = ctx.store.signup_mails_sent(newsletter.id).await?;
+    let logo = ctx.store.newsletter_logo(&customer).await;
     let versions = ctx.store.signup_mail_versions(newsletter.id, kind).await?;
     Ok(Target {
         kind,
@@ -295,6 +301,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         sender,
         topic,
         row,
+        logo,
         sent,
         versions,
     })
@@ -357,6 +364,8 @@ pub async fn page_preview(
         sender: target.sender.clone(),
         legal: reader_legal_links(&crate::mailer::Legal::of(&target.customer)),
         customer: target.customer.kennung.clone(),
+        contact: target.customer.contact(),
+        logo: ctx.store.newsletter_page_logo(&target.customer).await,
     };
     Ok((target.sample_page(&t, ctx.public_url), frame))
 }
@@ -379,6 +388,8 @@ pub struct PageFrame {
     pub legal: Vec<(String, String)>,
     /// The customer's identifier, for its colours.
     pub customer: Option<String>,
+    pub contact: Contact,
+    pub logo: Option<PageLogo>,
 }
 
 /// Saves a change as draft after checking the fixed parts. With `revision` (what the editor loaded) a newer

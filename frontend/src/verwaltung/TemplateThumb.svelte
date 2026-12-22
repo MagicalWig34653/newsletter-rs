@@ -7,7 +7,7 @@
 <div class="template-thumb relative h-44 overflow-hidden rounded-lg border bg-white" aria-hidden="true">
   <iframe
     title={`Vorschau der Vorlage ${name}`}
-    src={`/verwaltung/api/templates/${id}/preview`}
+    src={`/admin/api/templates/${id}/preview`}
     sandbox=""
     referrerpolicy="no-referrer"
     tabindex="-1"

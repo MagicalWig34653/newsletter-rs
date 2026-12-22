@@ -3,6 +3,7 @@
   import { app, geheZu, mailfrage, nachfrage, sitzungLaden, teilpfad, verweiseAbfangen } from './api.svelte';
   import { bereichZu, sichtbar } from './navigation';
   import Anmelden from './Anmelden.svelte';
+  import NoAccess from './NoAccess.svelte';
   import Einrichten from './Einrichten.svelte';
   import Adresse from './Adresse.svelte';
   import Bestaetigung from './Bestaetigung.svelte';
@@ -23,7 +24,6 @@
   import Templates from './seiten/Templates.svelte';
   import Versaende from './seiten/Versaende.svelte';
   import Versand from './seiten/Versand.svelte';
-  import AlterVersandLink from './seiten/AlterVersandLink.svelte';
   import AuditLog from './seiten/AuditLog.svelte';
   import Media from './seiten/Media.svelte';
   import MediumDetail from './seiten/MediumDetail.svelte';
@@ -42,19 +42,15 @@
   const teil = $derived(teilpfad());
   const bereich = $derived(bereichZu(teil));
   const teile = $derived(teil.split('/').filter(Boolean));
-  const titel = $derived(teil === '/konto' ? 'Mein Konto' : (bereich?.titel ?? 'Nicht gefunden'));
+  const titel = $derived(teil === '/account' ? 'Mein Konto' : (bereich?.titel ?? 'Nicht gefunden'));
   const erlaubt = $derived(!bereich || sichtbar(bereich, (r) => app.darf(r)));
-  // The log was a tab of „Personen & Rechte“ before it got its own page.
-  $effect(() => {
-    if (teil === '/personen/protokoll') geheZu('/audit-log', true);
-  });
 </script>
 
 <svelte:document onclick={verweiseAbfangen} />
 
-{#if teil === '/einrichten'}
+{#if teil === '/setup'}
   <Einrichten />
-{:else if teil === '/adresse'}
+{:else if teil === '/address'}
   <Adresse />
 {:else if !app.geladen}
   <main class="mx-auto min-h-screen w-full max-w-3xl p-4 sm:p-8"><Laden /></main>
@@ -73,17 +69,19 @@
   </AuthRahmen>
 {:else if !app.sitzung}
   <Anmelden />
+{:else if !app.sitzung.mandant}
+  <NoAccess />
 {:else}
   <Shell {titel}>
     {#key app.pfad}
-      {#if teil === '/konto'}
+      {#if teil === '/account'}
         <Konto />
       {:else if !bereich}
         <Hinweisseite titel="Seite nicht gefunden" text="Diese Adresse gibt es in der Verwaltung nicht." />
       {:else if !erlaubt}
         <Hinweisseite
           titel="Nicht freigegeben"
-          text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Gruppe zuweist."
+          text="Für diese Seite fehlt Ihnen die Berechtigung. Fragen Sie eine Person mit Zugang zu „Personen & Rechte“, ob sie Ihnen eine passende Rolle gibt."
         />
       {:else if bereich.id === 'uebersicht'}
         <Uebersicht />
@@ -100,7 +98,7 @@
       {:else if bereich.id === 'vorlagen'}
         <Templates />
       {:else if bereich.id === 'versaende'}
-        {#if teile[0] === 'versaende'}<AlterVersandLink id={teile[1]} />{:else if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
+        {#if teile[2] === 'edit'}<DraftEditor id={teile[1]} resume />{:else if teile[1]}<Versand id={teile[1]} />{:else}<Versaende />{/if}
       {:else if bereich.id === 'media'}
         {#if teile[1]}<MediumDetail id={teile[1]} />{:else}<Media />{/if}
       {:else if bereich.id === 'import'}

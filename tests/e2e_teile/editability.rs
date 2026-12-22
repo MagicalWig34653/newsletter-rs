@@ -38,19 +38,19 @@ async fn editability_paused_campaign_is_corrected_tested_and_resumed() {
     let id = app.newsletter("Herbstangebot");
     app.freigeben(&id).await;
     app.warte_auf_bericht(&id, |b| b["sent"] == 1).await;
-    app.ok_post(&w, &format!("versaende/{id}/anhalten"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{id}/pause"), json!({}))
         .await;
     lift_limit(&app).await;
 
     let change = json!({"betreff": "Herbstangebot, korrigiert", "text": "Neuer Termin: Freitag."});
-    app.ok_post(&w, &format!("versaende/{id}"), change).await;
+    app.ok_post(&w, &format!("campaigns/{id}"), change).await;
     // The new version was never tested: it must not go out.
     let (s, v) = app
-        .v_post(&w, &format!("versaende/{id}/fortsetzen"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/resume"), json!({}))
         .await;
     assert_eq!(s, 409, "{v}");
 
-    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app
         .mail_id(&w.email, "[Test] Herbstangebot, korrigiert")
@@ -60,17 +60,13 @@ async fn editability_paused_campaign_is_corrected_tested_and_resumed() {
     let (s, v) = app
         .v_post(
             &w,
-            &format!("versaende/{id}/fortsetzen"),
+            &format!("campaigns/{id}/resume"),
             json!({"code": wrong}),
         )
         .await;
     assert_eq!(s, 409, "{v}");
-    app.ok_post(
-        &w,
-        &format!("versaende/{id}/fortsetzen"),
-        json!({"code": code}),
-    )
-    .await;
+    app.ok_post(&w, &format!("campaigns/{id}/resume"), json!({"code": code}))
+        .await;
     app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
 
     let mut old = 0;
@@ -84,7 +80,7 @@ async fn editability_paused_campaign_is_corrected_tested_and_resumed() {
     }
     assert_eq!((old, new), (1, 2));
     // The report says that the text changed on the way and how many already had the mail.
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert!(v["bericht"]["changed_at"].is_string(), "{v}");
     assert_eq!(v["bericht"]["sent_before_change"], 1, "{v}");
@@ -100,19 +96,19 @@ async fn editability_sent_campaign_becomes_a_new_draft() {
     app.warte_auf_bericht(&id, |b| b["status"] == "done").await;
 
     let v = app
-        .ok_post(&w, &format!("versaende/{id}/copy"), json!({}))
+        .ok_post(&w, &format!("campaigns/{id}/copy"), json!({}))
         .await;
     let copy = v["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
     app.ok_post(
         &w,
-        &format!("versaende/{copy}"),
+        &format!("campaigns/{copy}"),
         json!({"betreff": "Winterpause", "text": "Bis bald."}),
     )
     .await;
-    let (_, draft) = app.v_get(&w, &format!("versaende/{copy}")).await;
+    let (_, draft) = app.v_get(&w, &format!("campaigns/{copy}")).await;
     assert_eq!(draft["versand"]["status"], "draft", "{draft}");
     assert_eq!(draft["versand"]["betreff"], "Winterpause", "{draft}");
-    let (_, sent) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (_, sent) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(sent["versand"]["status"], "done", "{sent}");
     assert_eq!(sent["versand"]["betreff"], "Sommerpause", "{sent}");
 }
@@ -225,14 +221,14 @@ async fn editability_sent_campaign_becomes_a_new_draft_through_the_assistant() {
 }
 
 #[tokio::test]
-async fn editability_rights_group_with_members_is_renamed() {
+async fn editability_role_with_members_is_renamed() {
     let app = start().await;
     let chef = app.chef().await;
     let v = app
         .ok_post(
             &chef,
-            "gruppen",
-            json!({"name": "Aushilfen", "beschreibung": "Im Sommer", "rechte": ["kontakte.lesen"]}),
+            "roles",
+            json!({"name": "Aushilfen", "description": "Im Sommer", "rights": ["kontakte.lesen"]}),
         )
         .await;
     let id = v["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
@@ -251,50 +247,50 @@ async fn editability_rights_group_with_members_is_renamed() {
 
     app.ok_post(
         &chef,
-        &format!("gruppen/{id}"),
-        json!({"name": "Vertretung", "beschreibung": "Das ganze Jahr"}),
+        &format!("roles/{id}"),
+        json!({"name": "Vertretung", "description": "Das ganze Jahr"}),
     )
     .await;
-    let (_, v) = app.v_get(&chef, "gruppen").await;
-    let group = v["gruppen"]
+    let (_, v) = app.v_get(&chef, "roles").await;
+    let role = v["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == id)
+        .find(|r| r["id"] == id)
         .unwrap_or_else(|| panic!("{v}"));
-    assert_eq!(group["name"], "Vertretung", "{group}");
-    assert_eq!(group["beschreibung"], "Das ganze Jahr", "{group}");
-    assert_eq!(group["mitglieder"], 1, "{group}");
+    assert_eq!(role["name"], "Vertretung", "{role}");
+    assert_eq!(role["description"], "Das ganze Jahr", "{role}");
+    assert_eq!(role["members"], 1, "{role}");
     // A name another group has is refused.
     let (s, v) = app
         .v_post(
             &chef,
-            &format!("gruppen/{id}"),
-            json!({"name": "Verwaltung", "beschreibung": ""}),
+            &format!("roles/{id}"),
+            json!({"name": "Verwaltung", "description": ""}),
         )
         .await;
     assert_eq!(s, 409, "{v}");
 
     // The same through the assistant, rights only after the person's yes.
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("rights_groups", json!({}));
+    let (err, text, d) = mcp.werkzeug("roles", json!({}));
     assert!(!err && d.to_string().contains("Vertretung"), "{text}");
-    let mut args = json!({"group": "Vertretung", "name": "Springer", "rights": ["versand.lesen"]});
-    let (err, text, d) = mcp.werkzeug("rights_group_edit", args.clone());
+    let mut args = json!({"role": "Vertretung", "name": "Springer", "rights": ["versand.lesen"]});
+    let (err, text, d) = mcp.werkzeug("role_save", args.clone());
     assert!(!err && d["changed"] == false, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, text, d) = mcp.werkzeug("rights_group_edit", args);
+    let (err, text, d) = mcp.werkzeug("role_save", args);
     assert!(!err && d["changed"] == true, "{text}");
-    let (_, v) = app.v_get(&chef, "gruppen").await;
-    let group = v["gruppen"]
+    let (_, v) = app.v_get(&chef, "roles").await;
+    let role = v["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == id)
+        .find(|r| r["id"] == id)
         .unwrap();
-    assert_eq!(group["name"], "Springer", "{group}");
-    assert_eq!(group["rechte"], json!(["versand.lesen"]), "{group}");
-    assert_eq!(group["beschreibung"], "Das ganze Jahr", "{group}");
+    assert_eq!(role["name"], "Springer", "{role}");
+    assert_eq!(role["rights"], json!(["versand.lesen"]), "{role}");
+    assert_eq!(role["description"], "Das ganze Jahr", "{role}");
 }
 
 #[tokio::test]
@@ -302,7 +298,7 @@ async fn editability_customer_name_and_settings_through_the_assistant() {
     let app = start().await;
     let chef = app.chef().await;
     let v = app
-        .ok_post(&chef, "mandanten", json!({"name": "Praxis Nord"}))
+        .ok_post(&chef, "customers", json!({"name": "Praxis Nord"}))
         .await;
     let id = v["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
     let mut mcp = app.mcp(&[]);
@@ -378,22 +374,23 @@ async fn editability_tag_form_recipient_and_mail_server_stay_editable() {
         let next = unique("neu");
         app.ok_post(
             &chef,
-            &format!("empfaenger/{id}/adresse"),
+            &format!("recipients/{id}/address"),
             json!({"email": next}),
         )
         .await;
-        let (_, v) = app.v_get(&chef, &format!("empfaenger/{id}")).await;
+        let (_, v) = app.v_get(&chef, &format!("recipients/{id}")).await;
         assert!(v.to_string().contains(&next), "{status}: {v}");
     }
 
     // Mail server: the default server that already sent mail can still be edited.
-    let (_, v) = app.v_get(&chef, "mailserver").await;
+    let (_, v) = app.v_get(&chef, "mail-servers").await;
     let server = v["mailserver"][0].clone();
     let id = server["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
     let mut body = server.clone();
     body["bezeichnung"] = json!("Postfach der Praxis");
-    app.ok_post(&chef, &format!("mailserver/{id}"), body).await;
-    let (_, v) = app.v_get(&chef, "mailserver").await;
+    app.ok_post(&chef, &format!("mail-servers/{id}"), body)
+        .await;
+    let (_, v) = app.v_get(&chef, "mail-servers").await;
     assert_eq!(
         v["mailserver"][0]["bezeichnung"], "Postfach der Praxis",
         "{v}"

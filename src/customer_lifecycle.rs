@@ -165,9 +165,11 @@ async fn persons_only_here(
 ) -> Result<Vec<(u64, String)>, StoreError> {
     Ok(sqlx::query_as(
         "SELECT u.id, COALESCE(NULLIF(u.name, ''), u.email) FROM users u \
-         JOIN mandant_mitglieder k ON k.user_id = u.id AND k.mandant_id = ? \
-         WHERE u.superadmin = 0 AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder o \
-           WHERE o.user_id = u.id AND o.mandant_id <> ?) ORDER BY 2, 1",
+         JOIN newsletter_members k ON k.user_id = u.id AND k.newsletter_id = ? \
+         WHERE u.superadmin = 0 AND NOT EXISTS (SELECT 1 FROM newsletter_members o \
+           WHERE o.user_id = u.id AND o.newsletter_id <> ?) \
+         AND NOT EXISTS (SELECT 1 FROM access_grants g \
+           WHERE g.user_id = u.id AND g.newsletter_group_id IS NOT NULL) ORDER BY 2, 1",
     )
     .bind(id)
     .bind(id)

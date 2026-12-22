@@ -1,4 +1,6 @@
 // Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+import { tick } from 'svelte';
+import { withSlide } from './navigation-transition';
 
 export type Benutzer = {
   id: number;
@@ -10,7 +12,8 @@ export type Benutzer = {
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
-  gruppen: string[];
+  roles: string[];
+  group_roles: string[];
   /** In the list of people: may the signed-in person change this one, and remove them here? */
   changeable?: boolean;
   removable?: boolean;
@@ -41,6 +44,9 @@ export type Sitzung = {
   /** Der gewählte Kunde und alle, zu denen die Person Zugang hat. */
   mandant: NewsletterShort;
   mandanten: NewsletterShort[];
+  /** Deactivated newsletters of the person, and who to ask about them. */
+  paused?: string[];
+  operator?: string;
 };
 
 export type Antwort<T = Record<string, unknown>> = {
@@ -51,7 +57,16 @@ export type Antwort<T = Record<string, unknown>> = {
   abgebrochen?: boolean;
 };
 
-export const BASIS = '/verwaltung';
+/** Paths before they became English. An app installed back then starts there and may only navigate below them. */
+const FORMER_BASE = '/verwaltung';
+const installed = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+const former = location.pathname === FORMER_BASE || location.pathname.startsWith(`${FORMER_BASE}/`);
+// In a browser a former address moves on to the English one.
+if (former && !installed) history.replaceState(null, '', `/admin${location.pathname.slice(FORMER_BASE.length)}${location.search}`);
+
+export const BASIS = former && installed ? FORMER_BASE : '/admin';
+/** The API has one address, also for an app installed before. */
+export const API = '/admin/api';
 
 class Zustand {
   sitzung = $state<Sitzung | null>(null);
@@ -194,7 +209,7 @@ export async function anfrage<T = Record<string, unknown>>(
   let status = 0;
   let daten: Record<string, unknown> = {};
   try {
-    const r = await fetch(`${BASIS}/api/${pfad}`, {
+    const r = await fetch(`${API}/${pfad}`, {
       method: methode,
       headers: kopf,
       body: methode === 'POST' ? JSON.stringify(inhalt ?? {}) : undefined,
@@ -234,7 +249,7 @@ export async function anfrage<T = Record<string, unknown>>(
 }
 
 export async function sitzungLaden() {
-  const r = await anfrage<Sitzung>('GET', 'sitzung');
+  const r = await anfrage<Sitzung>('GET', 'session');
   // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
   const weg = r.status === 0 || r.status >= 500;
   app.ausfall = weg && !app.sitzung ? r.fehler : null;
@@ -252,8 +267,8 @@ export async function sitzungLaden() {
 export async function angemeldet(s: Sitzung) {
   app.hinweis = null;
   const gemerkt = chosenNewsletter();
-  if (gemerkt !== String(s.mandant.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
-  kundeMerken(s.mandant.id);
+  if (gemerkt !== String(s.mandant?.id) && s.mandanten.some((m) => String(m.id) === gemerkt)) return sitzungLaden();
+  kundeMerken(s.mandant?.id ?? null);
   app.sitzung = s;
 }
 
@@ -267,14 +282,14 @@ export async function adminRequest<T>(method: 'GET' | 'POST', path: string, payl
 }
 
 export async function abmelden() {
-  await anfrage('POST', 'abmelden');
+  await anfrage('POST', 'sign-out');
   kundeMerken(null);
   app.sitzung = null;
   app.hinweis = 'Sie sind abgemeldet.';
   geheZu('/');
 }
 
-/** Pfad innerhalb der Verwaltung, ohne `/verwaltung` und ohne Schrägstrich am Ende. */
+/** Pfad innerhalb der Verwaltung, ohne `/admin` und ohne Schrägstrich am Ende. */
 export function teilpfad(): string {
   const p = app.pfad.startsWith(BASIS) ? app.pfad.slice(BASIS.length) : app.pfad;
   return p.replace(/\/+$/, '') || '/';
@@ -293,10 +308,15 @@ export function geheZu(p: string, ersetzen = false) {
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
   const u = new URL(ziel, location.origin);
-  if (u.pathname !== app.pfad) app.detail = null;
-  app.pfad = u.pathname;
-  app.suche = u.search;
-  window.scrollTo({ top: 0 });
+  const swap = async () => {
+    if (u.pathname !== app.pfad) app.detail = null;
+    app.pfad = u.pathname;
+    app.suche = u.search;
+    window.scrollTo({ top: 0 });
+    await tick();
+  };
+  if (ersetzen) void swap();
+  else withSlide(app.pfad, u.pathname, swap);
 }
 
 /** Klicks auf eigene Verweise ohne Neuladen behandeln. */
@@ -306,15 +326,21 @@ export function verweiseAbfangen(event: MouseEvent) {
   const a = (event.target as Element).closest('a[href]') as HTMLAnchorElement | null;
   if (!a || a.target || a.hasAttribute('download')) return;
   const u = new URL(a.href, location.href);
-  if (u.origin !== location.origin || !u.pathname.startsWith(BASIS) || u.pathname.startsWith(`${BASIS}/api/`)) return;
+  if (u.origin !== location.origin || !u.pathname.startsWith(BASIS) || u.pathname.startsWith(`${API}/`)) return;
   event.preventDefault();
   geheZu(u.pathname + u.search);
 }
 
-window.addEventListener('popstate', () => {
-  if (location.pathname !== app.pfad) app.detail = null;
-  app.pfad = location.pathname;
-  app.suche = location.search;
+window.addEventListener('popstate', (event) => {
+  const swap = async () => {
+    if (location.pathname !== app.pfad) app.detail = null;
+    app.pfad = location.pathname;
+    app.suche = location.search;
+    await tick();
+  };
+  // A swipe back in the browser already animates itself.
+  if ((event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) void swap();
+  else withSlide(app.pfad, location.pathname, swap);
 });
 
 // Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.

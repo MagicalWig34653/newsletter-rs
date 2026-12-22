@@ -155,9 +155,21 @@ pub(super) async fn preview(
     };
     let url = match mail.html.as_deref() {
         Some(html) => {
-            let html = crate::versand::vorschau_html(html);
+            // The preview is a page: the logo inside the mail loads by its link there.
+            let html = match crate::mail_blocks::embedded_as_links(
+                a.o.store.pool(),
+                s.mandant,
+                &a.o.public_url,
+                html,
+            )
+            .await
+            {
+                Ok(h) => h,
+                Err(e) => return failure("Medien lesen", e),
+            };
+            let html = crate::versand::vorschau_html(&html);
             match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
-                Ok(token) => Some(format!("/verwaltung/vorschau/{token}")),
+                Ok(token) => Some(format!("/admin/preview/{token}")),
                 Err(e) => return failure("Vorschau speichern", e),
             }
         }
@@ -323,7 +335,7 @@ fn reader_view(kind: Kind) -> &'static str {
 }
 
 /// Preview of a page in the real reader app: the app's page with the page and its frame in a meta tag, kept like
-/// the mail previews and shown at `/verwaltung/page-preview/<token>`.
+/// the mail previews and shown at `/admin/page-preview/<token>`.
 async fn page_preview(
     a: &App,
     s: &Sitzung,
@@ -348,6 +360,8 @@ async fn page_preview(
         "html": page.html,
         "sender": frame.sender,
         "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
+        "contact": frame.contact,
+        "logo": frame.logo,
     });
     let mut html = String::from_utf8_lossy(&index.data).replace(
         "<head>",
@@ -357,13 +371,13 @@ async fn page_preview(
         ),
     );
     if let Some(k) = frame.customer.filter(|k| !k.is_empty()) {
-        html = html.replace("href=\"/thema.css\"", &format!("href=\"/k/{k}/thema.css\""));
+        html = html.replace("href=\"/theme.css\"", &format!("href=\"/c/{k}/theme.css\""));
     }
     match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
         Ok(token) => ok(json!({
             "betreff": page.title,
             "hat_html": true,
-            "url": format!("/verwaltung/page-preview/{token}"),
+            "url": format!("/admin/page-preview/{token}"),
         })),
         Err(e) => failure("Vorschau speichern", e),
     }

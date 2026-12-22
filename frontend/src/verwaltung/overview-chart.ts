@@ -1,4 +1,4 @@
-// Data and wording for the three charts of the overview: types of `GET /verwaltung/api/overview/series`, the labels
+// Data and wording for the three charts of the overview: types of `GET /admin/api/overview/series`, the labels
 // on the axes, and the sentences for screen readers. One place, so tile, large view and table say the same.
 import { zahl } from './api.svelte';
 

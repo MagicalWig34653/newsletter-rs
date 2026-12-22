@@ -8,7 +8,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
+import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, ADMIN_LINK, SIGNUP_MAIL_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
@@ -32,10 +32,16 @@ const HINTS = {
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
   'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach; der eigene Text bleibt unter „Frühere Fassungen“.',
   versions: 'Hier prüfen: Nach „Zurück auf Standard“ steht der eigene Text unter „Frühere Fassungen“, mit Datum, Name und Text.',
-  'restore-ask': 'Hier prüfen: Vor dem Zurückholen sagt die Seite, dass Leser die Fassung erst nach Test-Mail und Übernehmen bekommen.',
+  'restore-ask': 'Hier prüfen: Vor dem Wiederherstellen sagt die Seite, dass Leser die Fassung erst nach Test-Mail und Übernehmen bekommen.',
   restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
   conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
   'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
+  'contact-phone-error': 'Hier prüfen: Falsche Telefonnummer; die Meldung am Feld sagt, wie sie aussehen muss.',
+  'contact-email-error': 'Hier prüfen: Unvollständige E-Mail-Adresse; die Meldung steht am Feld, nichts wird gespeichert.',
+  'contact-website-error': 'Hier prüfen: Adresse ohne https://; die Meldung am Feld sagt, was fehlt.',
+  'contact-filled': 'Hier prüfen: Die Kontaktdaten sind ausgefüllt, alle Felder freiwillig.',
+  'contact-saved': 'Hier prüfen: Nach „Speichern“ steht über dem Knopf „Gespeichert.“.',
+  'logo-chosen': 'Hier prüfen: Das Logo aus „Medien“ ist gewählt und darunter zu sehen; die Wahl bleibt nach dem Neuladen.',
   'settings-link': 'Hier prüfen: Beim Schalter „Bestätigungs-Mail“ in den Einstellungen führt ein Verweis zum Text der Mail.',
   'confirm-off': 'Hier prüfen: Ist die Bestätigungs-Mail in den Einstellungen aus, sagt der Editor, dass die Mail gerade nicht rausgeht.',
   'list-confirm-off': 'Hier prüfen: In der Liste steht bei beiden Mails „geht gerade nicht raus“.',
@@ -127,7 +133,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 
 // Without imprint and privacy policy the editor says what the footer lacks.
-await p.goto(`${BASE}/verwaltung/mails-an-leser`);
+await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
 await legalHint.waitFor();
@@ -140,14 +146,52 @@ await p.getByLabel('Link zur Datenschutzerklärung').fill('https://praxis.exampl
 await p.getByLabel('Link zum Impressum').fill('https://praxis.example.test/impressum');
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+// ---------------------------------------------------------------- contact details and logo: fill, errors, save
+const { post: adminPost } = await verwaltungsApi(p.context(), BASE);
+const logoPage = await newPage();
+await logoPage.setViewportSize({ width: 320, height: 128 });
+await logoPage.setContent('<body style="margin:0;background:#0054a3;color:#fff;font:bold 44px Arial;display:flex;height:128px;align-items:center;justify-content:center">Beispiel</body>');
+await adminPost('media', { filename: 'logo-beispiel.png', data: (await logoPage.screenshot()).toString('base64'), alt_text: 'Logo Beispielpraxis' });
+await logoPage.context().close();
+await p.reload();
+const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true });
+const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
+const field = (name) => p.getByLabel(name, { exact: true });
+await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await field('Name oder Einrichtung').fill('Beispielpraxis am Markt');
+await field('Straße und Hausnummer').fill('Musterstraße 12');
+await field('PLZ und Ort').fill('12345 Musterstadt');
+/** A value the browser accepts and the server refuses: the message stands at its field, nothing is saved. */
+async function refused(name, wrong, right, message, shot) {
+  await field(name).fill(wrong);
+  await saveSettings.click();
+  const error = p.getByText(message).first();
+  await error.waitFor();
+  if (shot) await shoot(p, shot, { show: field(name) });
+  await field(name).fill(right);
+}
+await refused('Telefon', 'bitte anrufen', '+49 30 1234567', /Telefon: bitte eine Telefonnummer/, 'contact-phone-error');
+await refused('E-Mail', 'kontakt@praxis', 'kontakt@praxis.example.test', /Kontakt-E-Mail: bitte eine gültige/, 'contact-email-error');
+await refused('Website', 'ftp://praxis.example.test', 'https://praxis.example.test', /Kontakt-Website: bitte die ganze Adresse/, 'contact-website-error');
+await shoot(p, 'contact-filled', { show: contactCard });
+await saveSettings.click();
+await p.getByText('Gespeichert.').waitFor();
+await shoot(p, 'contact-saved', { show: p.getByText('Gespeichert.') });
+await p.reload();
+assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
+assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
+assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
+await shoot(p, 'logo-chosen', { show: p.locator('#logo-image') });
 // The switch „Bestätigungs-Mail“ leads to the text of the mail.
 const mailLink = p.getByRole('link', { name: 'Text der Bestätigungs-Mail bearbeiten' });
 await shoot(p, 'settings-link', { show: mailLink });
 await mailLink.click();
 await h1(p, 'Bestätigungs-Mail');
 assert.equal(await p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt' }).count(), 0, 'imprint hint after setting it');
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await p.getByText(/Noch keine\. Sobald Sie eine Änderung übernehmen/).waitFor();
-await p.goto(`${BASE}/verwaltung/`);
+await p.keyboard.press('Escape');
+await p.goto(`${BASE}/admin/`);
 await h1(p, 'Übersicht');
 
 // ---------------------------------------------------------------- navigation, loading, error, empty
@@ -206,15 +250,18 @@ assert.match(await textField.inputValue(), /\{\{confirm_link\}\}/);
 await p.getByTestId('mail-editor').waitFor();
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 1, 'mails keep their HTML mode');
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
-await preview.getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
+await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
 await p.getByRole('button', { name: /Bestätigungslink/ }).waitFor();
 // The text version says what really happens to this mail: no "attached automatically" for the confirmation mail.
 assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
-await p.locator('#text-version-hinweis').getByText(/Bestätigungslink muss darin stehen/).waitFor();
+await p.locator('#text-version-hinweis').getByText(/Entsteht automatisch aus der Mail/).waitFor();
+/** The default mail is built from blocks and its text version follows them; one's own text needs the switch. */
+const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schreiben').check();
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
 const publish = p.getByRole('button', { name: 'Übernehmen' });
+await writeOwnText();
 await textField.fill('Hallo, bitte bestätigen.');
 await p.getByText(/Der Bestätigungslink fehlt/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the confirmation link');
@@ -291,8 +338,11 @@ async function changePage(name, title, firstText, image) {
   await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
   assert.equal(await p.getByLabel('Titel der Seite', { exact: true }).inputValue(), title);
   // Right after the first publish there is no earlier version yet, and the box says why without "Noch keine".
-  const versionsBox = p.getByRole('region', { name: 'Frühere Fassungen' });
-  if (!(await versionsBox.getByRole('listitem').count())) assert.doesNotMatch(await versionsBox.innerText(), /Noch keine/);
+  await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+  const history = p.getByTestId('version-history');
+  if (!(await history.getByRole('listitem').count())) assert.doesNotMatch(await history.innerText(), /Noch keine/);
+  await p.keyboard.press('Escape');
+  await history.waitFor({ state: 'detached' });
 }
 
 await changePage('Bitte bestätigen', `Fast da ${run}`, 'Schauen Sie bitte in Ihr Postfach, ein Klick fehlt noch.', 'page-editor');
@@ -301,7 +351,7 @@ await shoot(p, 'page-published');
 await changePage('Anmeldung bestätigt', `Willkommen an Bord ${run}`, 'Schön, dass Sie dabei sind. Die nächste Ausgabe kommt bald.', 'page-confirmed-editor');
 
 const email = `signup-reader-${run}@example.test`;
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.fill('#email', email);
 await reader.click('#einwilligung');
 await reader.click('button[type=submit]');
@@ -311,7 +361,7 @@ await shoot(reader, 'reader-pending');
 const readerMail = await mail(email, subject);
 assert.match(readerMail, /ein Klick fehlt noch für den Newsletter von/);
 await shootMail(email, subject, 'reader-mail');
-await reader.goto(link(readerMail, '/bestaetigen'));
+await reader.goto(link(readerMail, '/confirm'));
 await h1(reader, 'Anmeldung bestätigen');
 await reader.click('button[type=submit]');
 await h1(reader, `Willkommen an Bord ${run}`);
@@ -323,12 +373,12 @@ await open('Neuer Abmelde-Link');
 await h1(p, 'Neuer Abmelde-Link');
 assert.match(await textField.inputValue(), /\{\{unsubscribe_link\}\}/);
 const systemText = await textField.inputValue();
+await writeOwnText();
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();
 assert.doesNotMatch(await p.getByText(/kann sich niemand abmelden/).innerText(), /\{\{/, 'lock notice shows a code');
-await p.locator('#text-version-hinweis').getByText(/Der Abmeldelink muss darin stehen/).waitFor();
-assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
+await p.locator('#text-version-hinweis').getByText(/Ihr eigener Text/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the unsubscribe link');
 assert.equal(await publish.isDisabled(), true, 'publish possible without the unsubscribe link');
 await shoot(p, 'system-lock');
@@ -355,13 +405,13 @@ assert.match(await mail('chef@example.test', `[Test] ${knownSubject}`), /Sie sin
 await nav(p, 'Mails an Leser');
 
 await changePage('Abgemeldet', `Schade ${run}`, 'Sie bekommen keine Mails mehr von uns.');
-await reader.goto(`${BASE}/abmelden`);
+await reader.goto(`${BASE}/unsubscribe`);
 await reader.fill('#email', email);
 await reader.getByRole('button', { name: 'Abmelde-Link senden' }).click();
 await reader.getByText(/Abmelde-Link geschickt/).waitFor();
 const systemMail = await mail(email, systemSubject);
 await shootMail(email, systemSubject, 'system-mail');
-await reader.goto(link(systemMail, '/abmelden'));
+await reader.goto(link(systemMail, '/unsubscribe'));
 await h1(reader, 'Vom Newsletter abmelden');
 await reader.click('button[type=submit]');
 await h1(reader, `Schade ${run}`);
@@ -370,10 +420,10 @@ await shoot(reader, 'reader-unsubscribed');
 
 // ---------------------------------------------------------------- page "Link abgelaufen"
 await changePage('Link abgelaufen', `Link verbraucht ${run}`, 'Dieser Link gilt nicht mehr. Melden Sie sich einfach neu an.');
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
-assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/anmelden'), true);
+assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/subscribe'), true);
 await shoot(reader, 'reader-expired');
 
 await nav(p, 'Mails an Leser');
@@ -394,22 +444,26 @@ await open('Link abgelaufen');
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Leser sehen den Standardtext/).waitFor();
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, 'Dieser Link ist nicht mehr gültig');
 
 // ---------------------------------------------------------------- earlier versions
 await open('Bestätigungs-Mail');
-const versions = p.getByRole('region', { name: 'Frühere Fassungen' });
-const version = versions.getByRole('listitem').filter({ hasText: subject });
-await version.getByText(/^Übernommen .* von .*, ersetzt /).waitFor();
-await version.getByRole('button', { name: 'Text ansehen' }).click();
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('version-history');
+const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject });
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
-await shoot(p, 'versions', { show: version });
-await version.getByRole('button', { name: 'Zurückholen' }).click();
-await dialog(p).getByText(/erst nach Test-Mail und Übernehmen/).waitFor();
+assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
+await version.click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).getByText('Betreff', { exact: true }).waitFor();
+await shoot(p, 'versions');
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await versions.getByTestId('version-diff').locator('ins').first().waitFor();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await versions.getByText(/kommt als Änderung in den Editor/).waitFor();
 await shoot(p, 'restore-ask');
-await dialog(p).getByRole('button', { name: 'Zurückholen' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
 await p.getByText(/steht jetzt im Editor/).waitFor();
 assert.equal(await subjectField.inputValue(), subject);
 assert.equal(await publish.isDisabled(), true, 'a restored version can be published without a test mail');
@@ -432,6 +486,7 @@ await subjectField.fill(`Meine Fassung ${run}`);
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await dialog(p).getByText(/inzwischen geändert/).waitFor();
 await shoot(p, 'conflict');
+await p.getByTestId('save-state').filter({ hasText: /^Nicht gespeichert/ }).waitFor({ state: 'attached' });
 await dialog(p).getByRole('button', { name: 'Neu laden' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 assert.equal(await subjectField.inputValue(), `Von nebenan ${run}`, 'reload shows the other change');
@@ -448,7 +503,6 @@ await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 // Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
 const editor = p.getByTestId('mail-editor');
-await editor.getByRole('button', { name: 'Überschrift und Text' }).click();
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);
@@ -494,17 +548,17 @@ await p.getByText('Gespeichert.').waitFor();
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();
 await limited.context().addCookies(await p.context().cookies());
-await limited.route((url) => url.pathname.endsWith('/api/sitzung'), async (route) => {
+await limited.route((url) => url.pathname.endsWith('/api/session'), async (route) => {
   const response = await route.fetch();
   const session = await response.json();
   session.rechte = (session.rechte ?? []).filter((right) => right !== 'newsletter.verwalten');
   await route.fulfill({ response, json: session });
 });
-await limited.goto(`${BASE}/verwaltung/`);
+await limited.goto(`${BASE}/admin/`);
 await h1(limited, 'Übersicht');
 const limitedItems = await limited.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link').allInnerTexts();
 assert.ok(!limitedItems.map((t) => t.trim()).includes('Mails an Leser'), `entry visible without right: ${limitedItems}`);
-await limited.goto(`${BASE}/verwaltung/mails-an-leser`);
+await limited.goto(`${BASE}/admin/reader-mails`);
 await h1(limited, 'Nicht freigegeben');
 await limited.getByText(/Für diese Seite fehlt Ihnen die Berechtigung/).waitFor();
 await shoot(limited, 'no-right');

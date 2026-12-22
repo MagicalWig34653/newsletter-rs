@@ -97,7 +97,7 @@
   {#if tag.anzahl === 0}
     <span class="{classes} text-muted-foreground">Noch niemand</span>
   {:else}
-    <a class="{classes} underline underline-offset-2" href={href(`/empfaenger?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
+    <a class="{classes} underline underline-offset-2" href={href(`/recipients?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
   {/if}
 {/snippet}
 
@@ -127,7 +127,7 @@
           </thead>
           <tbody>
             {#each tags as t (t.id)}
-              <tr class="border-t hover:bg-muted/40">
+              <tr class="list-row border-t">
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
@@ -145,7 +145,7 @@
       </div>
       <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
         {#each tags as t (t.id)}
-          <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+          <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">
               <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
               {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}
@@ -174,7 +174,7 @@
       {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (schritt = 'bearbeiten')}>Abbrechen</Button>
-        <Button variant="destructive" disabled={laeuft} onclick={() => senden(`tags/${gewaehlt!.id}/loeschen`)}>{laeuft ? 'Wird gelöscht …' : 'Löschen'}</Button>
+        <Button variant="destructive" disabled={laeuft} onclick={() => senden(`tags/${gewaehlt!.id}/delete`)}>{laeuft ? 'Wird gelöscht …' : 'Löschen'}</Button>
       </Dialog.Footer>
     {:else}
       <form onsubmit={speichern} novalidate class="grid gap-4">

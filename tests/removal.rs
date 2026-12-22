@@ -1,8 +1,8 @@
-//! The store's deletion path for a customer and for one newsletter (card 2599BBF6, groundwork: no page and no
-//! assistant tool calls it yet). Everything that hangs on it goes, in the order of the foreign keys, nothing else.
+//! Deleting a newsletter for good (`customer_lifecycle::delete`, which wipes through `removal::wipe_customer`):
+//! everything that hangs on it goes, in the order of the foreign keys, nothing else.
 
 use chrono::Utc;
-use newsletter::removal;
+use newsletter::customer_lifecycle;
 use newsletter::store::{Store, StoreError, testdb};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -119,74 +119,6 @@ fn refused<T: std::fmt::Debug>(r: Result<T, StoreError>, part: &str) {
 }
 
 #[tokio::test]
-async fn deleting_a_newsletter_removes_its_sends_and_subscriptions_only() {
-    let st = testdb::fresh().await;
-    let standard = standard_newsletter(&st, 1).await;
-    let second = run(
-        &st,
-        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Second')",
-        &[],
-    )
-    .await;
-    let (_, keep) = recipient_and_campaign(&st, 1, standard).await;
-    let (contact, gone) = recipient_and_campaign(&st, 1, second).await;
-    let now = Utc::now();
-
-    refused(
-        removal::delete_newsletter(&st, standard, "web", None, now).await,
-        "erste Newsletter",
-    );
-    assert!(matches!(
-        removal::delete_newsletter(&st.fuer(2), second, "web", None, now).await,
-        Err(StoreError::NotFound)
-    ));
-    run(
-        &st,
-        "UPDATE deliveries SET status = 'sending' WHERE campaign_id = ?",
-        &[gone],
-    )
-    .await;
-    refused(
-        removal::delete_newsletter(&st, second, "web", None, now).await,
-        "unterwegs",
-    );
-    run(
-        &st,
-        "UPDATE deliveries SET status = 'sent' WHERE campaign_id = ?",
-        &[gone],
-    )
-    .await;
-
-    removal::delete_newsletter(&st, second, "web", None, now)
-        .await
-        .unwrap();
-    for (sql, id, n) in [
-        ("SELECT COUNT(*) FROM newsletters WHERE id = ?", second, 0),
-        ("SELECT COUNT(*) FROM campaigns WHERE id = ?", gone, 0),
-        (
-            "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?",
-            gone,
-            0,
-        ),
-        (
-            "SELECT COUNT(*) FROM abos WHERE newsletter_id = ?",
-            second,
-            0,
-        ),
-        // The person stays: whether they belong anywhere else is not decided here.
-        ("SELECT COUNT(*) FROM contacts WHERE id = ?", contact, 1),
-        ("SELECT COUNT(*) FROM campaigns WHERE id = ?", keep, 1),
-        (
-            "SELECT COUNT(*) FROM abos WHERE newsletter_id = ?",
-            standard,
-            1,
-        ),
-    ] {
-        assert_eq!(count(&st, sql, id).await, n, "{sql} {id}");
-    }
-}
-
-#[tokio::test]
 async fn deleting_a_customer_removes_exactly_this_customer() {
     let st = testdb::fresh().await;
     let now = Utc::now();
@@ -199,6 +131,14 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     let nl = standard_newsletter(&st, other).await;
     let (first_contact, first_campaign) = recipient_and_campaign(&st, 1, first_nl).await;
     let (contact, campaign) = recipient_and_campaign(&st, other, nl).await;
+    // A further list of the deleted customer goes with its sends and subscriptions too.
+    let second = run(
+        &st,
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (?, 'second', 'Second')",
+        &[other],
+    )
+    .await;
+    let (_, second_campaign) = recipient_and_campaign(&st, other, second).await;
     // Assigned from the first customer to the other one earlier: the old report keeps its line.
     let (moved, old_report) = recipient_and_campaign(&st, 1, first_nl).await;
     run(&st, "DELETE FROM abos WHERE contact_id = ?", &[moved]).await;
@@ -279,7 +219,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     .await;
     run(
         &st,
-        "UPDATE campaigns SET body_html = '<img src=\"/fotos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
+        "UPDATE campaigns SET body_html = '<img src=\"/photos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
          WHERE id = ?",
         &[first_campaign],
     )
@@ -289,7 +229,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     person(&st, 1, "both@example.test").await;
 
     refused(
-        removal::delete_customer(&st, 1, "web", Some(chef), now).await,
+        customer_lifecycle::delete(&st, 1, "Beispielpraxis", "web", Some(chef), now).await,
         "erste Newsletter",
     );
     run(
@@ -299,7 +239,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     )
     .await;
     refused(
-        removal::delete_customer(&st, other, "web", Some(chef), now).await,
+        customer_lifecycle::delete(&st, other, "Beispielverein", "web", Some(chef), now).await,
         "unterwegs",
     );
     assert_eq!(
@@ -309,7 +249,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
             other
         )
         .await,
-        2,
+        3,
         "all or nothing"
     );
     run(
@@ -319,17 +259,31 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     )
     .await;
 
-    let done = removal::delete_customer(&st, other, "web", Some(chef), now)
+    refused(
+        customer_lifecycle::delete(&st, other, "Beispiel", "web", Some(chef), now).await,
+        "Name stimmt",
+    );
+    let done = customer_lifecycle::delete(&st, other, "Beispielverein", "web", Some(chef), now)
         .await
         .unwrap();
     assert_eq!(
-        (done.name.as_str(), done.recipients, done.persons),
-        ("Beispielverein", 2, 1)
+        (done.name.as_str(), done.recipients, done.persons.len()),
+        ("Beispielverein", 3, 1)
     );
     assert_eq!(leftovers(&st, other).await, Vec::<String>::new());
     for (sql, id, n) in [
         ("SELECT COUNT(*) FROM mandanten WHERE id = ?", other, 0),
         ("SELECT COUNT(*) FROM campaigns WHERE id = ?", campaign, 0),
+        (
+            "SELECT COUNT(*) FROM campaigns WHERE id = ?",
+            second_campaign,
+            0,
+        ),
+        (
+            "SELECT COUNT(*) FROM abos WHERE newsletter_id = ?",
+            second,
+            0,
+        ),
         ("SELECT COUNT(*) FROM users WHERE id = ?", only_here, 0),
         ("SELECT COUNT(*) FROM users WHERE id = ?", both, 1),
         ("SELECT COUNT(*) FROM users WHERE id = ?", chef, 1),

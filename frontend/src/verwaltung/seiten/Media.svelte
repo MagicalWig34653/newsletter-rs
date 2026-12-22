@@ -46,7 +46,7 @@
     <Meldung art="info">
       Die Links laufen über die Adresse dieses Systems.
       {#if app.darf('einstellungen.lesen')}
-        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/einstellungen')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
+        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
       {:else}
         Eine eigene Adresse richtet eine Person mit Zugang zu den Einstellungen ein.
       {/if}
@@ -83,7 +83,7 @@
       <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
         {#each list.media as medium (medium.id)}
           <li class="min-w-0">
-            <a href={href(`/media/${medium.id}`)} class="flex h-full flex-col gap-1.5 rounded-xl border p-2 text-foreground no-underline hover:bg-muted/50">
+            <a href={href(`/media/${medium.id}`)} class="list-row flex h-full flex-col gap-1.5 rounded-xl border p-2 text-foreground no-underline">
               <span class="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted">
                 <img src={medium.preview} alt={medium.alt_text} loading="lazy" class="size-full object-contain" />
               </span>

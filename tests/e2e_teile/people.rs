@@ -122,7 +122,7 @@ async fn edit_everything(app: &App, chef: &Verwalter, id: u64, state: &str) {
     app.ok_post(
         chef,
         &format!("people/{id}/customers"),
-        json!({"action": "groups", "customer": 1, "groups": ["Verwaltung"]}),
+        json!({"action": "roles", "customer": 1, "roles": ["Verwaltung"]}),
     )
     .await;
     app.sign_in_somewhere(id).await;
@@ -187,7 +187,7 @@ async fn people_invited_person_can_be_edited() {
     // The invitation went to the old address and no longer counts; a new one goes to the new address.
     let page = app.page(&chef, id).await;
     assert_eq!(page["sign_in"]["invitation_until"], Value::Null, "{page}");
-    app.ok_post(&chef, &format!("benutzer/{id}/link"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/link"), json!({}))
         .await;
     let email = page["person"]["email"].as_str().unwrap();
     app.mail_id(email, "Ihr Zugang zur Newsletter-Verwaltung")
@@ -199,7 +199,7 @@ async fn people_blocked_person_can_be_edited() {
     let app = start().await;
     let chef = app.chef().await;
     let (id, _) = app.member("Mia Muster").await;
-    app.ok_post(&chef, &format!("benutzer/{id}/sperren"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/block"), json!({}))
         .await;
     edit_everything(&app, &chef, id, "gesperrt").await;
     let page = app.page(&chef, id).await;
@@ -207,7 +207,7 @@ async fn people_blocked_person_can_be_edited() {
         page["person"]["blocked"], true,
         "editing does not unlock: {page}"
     );
-    app.ok_post(&chef, &format!("benutzer/{id}/entsperren"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/unblock"), json!({}))
         .await;
     assert_eq!(app.page(&chef, id).await["person"]["blocked"], false);
 }
@@ -217,7 +217,7 @@ async fn people_removed_person_can_be_edited() {
     let app = start().await;
     let chef = app.chef().await;
     let (id, _) = app.member("Mia Muster").await;
-    app.ok_post(&chef, &format!("benutzer/{id}/remove"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/remove"), json!({}))
         .await;
     let page = app.page(&chef, id).await;
     assert_eq!(page["person"]["removed"], true, "{page}");
@@ -231,7 +231,7 @@ async fn people_assistant_edits_a_blocked_person() {
     let app = start().await;
     let chef = app.chef().await;
     let (id, email) = app.member("Mia Muster").await;
-    app.ok_post(&chef, &format!("benutzer/{id}/sperren"), json!({}))
+    app.ok_post(&chef, &format!("users/{id}/block"), json!({}))
         .await;
     app.sign_in_somewhere(id).await;
     let mut mcp = app.mcp(&[]);
@@ -272,7 +272,7 @@ async fn people_history_names_customer_and_content() {
     app.ok_post(
         &chef,
         &format!("people/{id}/customers"),
-        json!({"action": "groups", "customer": 1, "groups": ["Verwaltung"]}),
+        json!({"action": "roles", "customer": 1, "roles": ["Verwaltung"]}),
     )
     .await;
     for n in 1..=6 {
@@ -288,6 +288,6 @@ async fn people_history_names_customer_and_content() {
         .iter()
         .find(|a| a["action"] == "benutzer.gruppen")
         .unwrap_or_else(|| panic!("{page}"));
-    assert_eq!(groups["details"], "Gruppen: Verwaltung", "{page}");
+    assert_eq!(groups["details"], "Rollen: Verwaltung", "{page}");
     assert_eq!(groups["customer"], page["customers"][0]["name"], "{page}");
 }
