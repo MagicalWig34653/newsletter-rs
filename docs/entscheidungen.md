@@ -2958,6 +2958,12 @@ Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach 
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
 
+## 2026-12-22 – Eingefügte Mails am Handy (Karte C67540B4)
+
+Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
+auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
+Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
+
 ## 2026-12-22 – update.sh holt selbst, hält den Git-Ordner klein und gleicht lokale Änderungen ab (Karte C8FE5D64)
 
 - **Eine Quelle:** Alles rund um Git steht in `scripts/pull-deploy.sh`; `update.sh` beider Wege ruft es auf und startet
