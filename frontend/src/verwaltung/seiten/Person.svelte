@@ -460,7 +460,7 @@
                 <p class="sr-only">Rollen bei {k.name}{person.blocked ? '' : ' – Änderungen gelten sofort'}</p>
                 {@render boxes(k.roles, k.selected, k.locked, (g, on) => setRole(k, g, on))}
                 {#if k.via_group.length}
-                  <p class="m-0 text-xs text-muted-foreground">Zusätzlich über die Newsletter-Gruppe: {k.via_group.join(', ')}. {superadmin ? 'Geändert wird das unten bei der Gruppe.' : 'Ändern kann das nur, wer alle Newsletter verwaltet.'}</p>
+                  <p class="m-0 text-xs text-muted-foreground">{k.selected.length ? 'Zusätzlich über' : 'Über'} die Newsletter-Gruppe: {k.via_group.join(', ')}. {superadmin ? 'Geändert wird das unten bei der Gruppe.' : 'Ändern kann das nur, wer alle Newsletter verwaltet.'}</p>
                 {/if}
                 {#if !k.selected.length && !k.via_group.length && !person.manages_all}
                   <p class="m-0 text-xs text-muted-foreground">Keine Rolle – darf hier nichts.</p>
