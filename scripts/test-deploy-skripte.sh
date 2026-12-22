@@ -2082,12 +2082,13 @@ done
 # Acceptance finding 1: a folder git refuses to read (other owner) must never end the fetch silently.
 for way in swarm compose; do
   R="$DS/foreign-$way"; server "$R"; deploy_commit "echo '# owner' >> README.md"; old="$(head_of "$R")"
-  export GIT_TEST_ASSUME_DIFFERENT_OWNER=1
+  # CI runners ship safe.directory=*, so keep system and user config out of this test.
+  export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   pruefe "$way: folder of another user stops the update" nicht update "$R" "$way"
   pruefe "  says that git cannot read it, and what to do" bash -c 'grep -q "Git kann" "$1" && grep -q "safe.directory" "$1" && grep -q -- "--no-fetch" "$1"' _ "$DS/update.out"
   pruefe "  the update itself is not reached" nicht said "läuft bereits"
   pruefe "  --no-fetch still runs" update "$R" "$way" --no-fetch
-  unset GIT_TEST_ASSUME_DIFFERENT_OWNER
+  unset GIT_TEST_ASSUME_DIFFERENT_OWNER GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL
   pruefe "  nothing was changed meanwhile" gleich "$(head_of "$R")" "$old"
   rm -rf "$R/.git"
   pruefe "$way: folder without git: update runs" update "$R" "$way"
