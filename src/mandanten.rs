@@ -56,6 +56,15 @@ pub struct Mandant {
     pub link_url: Option<String>,
     /// Off: the signup page answers with a neutral page; links from mails and opt-in forms keep working.
     pub signup_page: bool,
+    pub contact_name: Option<String>,
+    pub contact_street: Option<String>,
+    /// Postcode and town.
+    pub contact_city: Option<String>,
+    pub contact_phone: Option<String>,
+    pub contact_email: Option<String>,
+    pub contact_website: Option<String>,
+    /// The medium shown as logo in system mails and reader pages.
+    pub logo_media_id: Option<u64>,
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
@@ -66,6 +75,7 @@ macro_rules! select_mandant {
         concat!(
             "SELECT id, name, kennung, akzentfarbe, ueberschrift, einleitung, knopf, thema, rueckmeldung_an, ",
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, ",
+            "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, ",
             "archived_at, archived_by FROM mandanten ",
             $rest
         )
@@ -125,6 +135,17 @@ impl Mandant {
     }
 
     /// Akzentfarbe: eigene Angabe, sonst die Standardfarbe.
+    pub fn contact(&self) -> Contact {
+        Contact {
+            name: self.contact_name.clone(),
+            street: self.contact_street.clone(),
+            city: self.contact_city.clone(),
+            phone: self.contact_phone.clone(),
+            email: self.contact_email.clone(),
+            website: self.contact_website.clone(),
+        }
+    }
+
     pub fn farbe(&self) -> &str {
         self.akzentfarbe.as_deref().unwrap_or(STANDARD_FARBE)
     }
@@ -160,6 +181,84 @@ pub struct Angaben {
     /// Gehört zum Anmeldeformular (Standard-Newsletter), nicht zum Kunden.
     pub bestaetigungsmail: Option<bool>,
     pub signup_page: Option<bool>,
+    pub contact_name: Option<String>,
+    pub contact_street: Option<String>,
+    pub contact_city: Option<String>,
+    pub contact_phone: Option<String>,
+    pub contact_email: Option<String>,
+    pub contact_website: Option<String>,
+    /// Id of a medium; empty removes the logo.
+    pub logo_media_id: Option<String>,
+}
+
+/// Contact details of a newsletter as readers see them; only what is filled in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Contact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub street: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+}
+
+impl Contact {
+    pub fn is_empty(&self) -> bool {
+        *self == Contact::default()
+    }
+}
+
+/// Checks and trims the contact fields; the message starts with the field's label.
+fn check_contact(a: &mut Angaben) -> Result<(), String> {
+    for (field, label, max) in [
+        (&mut a.contact_name, "Name oder Einrichtung", 200),
+        (&mut a.contact_street, "Straße und Hausnummer", 200),
+        (&mut a.contact_city, "PLZ und Ort", 200),
+        (&mut a.contact_phone, "Telefon", 40),
+        (&mut a.contact_email, "Kontakt-E-Mail", 254),
+        (&mut a.contact_website, "Kontakt-Website", MAX_ADRESSE),
+    ] {
+        let Some(v) = field else { continue };
+        *v = v.trim().to_string();
+        if v.chars().count() > max || v.chars().any(char::is_control) {
+            return Err(format!(
+                "{label}: bitte eine Zeile mit höchstens {max} Zeichen."
+            ));
+        }
+    }
+    if let Some(v) = &a.contact_phone
+        && !v.is_empty()
+        && !(v.chars().filter(char::is_ascii_digit).count() >= 3
+            && v.chars()
+                .all(|c| c.is_ascii_digit() || "+-/(). ".contains(c)))
+    {
+        return Err("Telefon: bitte eine Telefonnummer, z. B. +49 30 1234567.".into());
+    }
+    if let Some(v) = &mut a.contact_email
+        && !v.is_empty()
+    {
+        *v = crate::web::normalize_email(v)
+            .ok_or("Kontakt-E-Mail: bitte eine gültige E-Mail-Adresse.")?;
+    }
+    if let Some(v) = &a.contact_website
+        && !v.is_empty()
+        && !webadresse(v)
+    {
+        return Err("Kontakt-Website: bitte die ganze Adresse mit https:// am Anfang.".into());
+    }
+    if let Some(v) = &mut a.logo_media_id {
+        *v = v.trim().to_string();
+        if !v.is_empty() && v.parse::<u64>().is_err() {
+            return Err("Logo: bitte ein Bild aus „Medien“ wählen.".into());
+        }
+    }
+    Ok(())
 }
 
 /// Länge der Spalten `datenschutz_url` und `impressum_url`.
@@ -177,6 +276,7 @@ fn webadresse(s: &str) -> bool {
 impl Angaben {
     /// Prüft und glättet die Eingaben; Fehlertext in Alltagssprache.
     pub fn pruefen(mut self) -> Result<Angaben, String> {
+        check_contact(&mut self)?;
         for (feld, name, max) in [
             (&mut self.ueberschrift, "Überschrift", MAX_TEXT),
             (&mut self.einleitung, "Einleitung", MAX_TEXT),
@@ -462,7 +562,7 @@ pub async fn angaben_setzen_via(
             }
         })
     };
-    let spalten: [(&str, &str, Option<String>); 10] = [
+    let spalten: [(&str, &str, Option<String>); 17] = [
         ("akzentfarbe", "Farbe", a.akzentfarbe.clone()),
         ("ueberschrift", "Überschrift", a.ueberschrift.clone()),
         ("einleitung", "Einleitung", a.einleitung.clone()),
@@ -481,7 +581,40 @@ pub async fn angaben_setzen_via(
             "Website-Schlüssel",
             geheim(&a.website_schluessel),
         ),
+        ("contact_name", "Kontakt: Name", a.contact_name.clone()),
+        (
+            "contact_street",
+            "Kontakt: Straße",
+            a.contact_street.clone(),
+        ),
+        (
+            "contact_city",
+            "Kontakt: PLZ und Ort",
+            a.contact_city.clone(),
+        ),
+        ("contact_phone", "Kontakt: Telefon", a.contact_phone.clone()),
+        ("contact_email", "Kontakt: E-Mail", a.contact_email.clone()),
+        (
+            "contact_website",
+            "Kontakt: Website",
+            a.contact_website.clone(),
+        ),
+        ("logo_media_id", "Logo", a.logo_media_id.clone()),
     ];
+    // Only an image of this newsletter's own "Medien".
+    if let Some(id) = a.logo_media_id.as_deref().filter(|v| !v.is_empty()) {
+        let own: Option<u64> =
+            sqlx::query_scalar("SELECT id FROM media WHERE id = ? AND customer_id = ?")
+                .bind(id)
+                .bind(st.mandant())
+                .fetch_optional(st.pool())
+                .await?;
+        if own.is_none() {
+            return Err(StoreError::State(
+                "Logo: Dieses Bild gibt es unter „Medien“ nicht.".into(),
+            ));
+        }
+    }
     let mut tx = st.pool().begin().await?;
     let mut geaendert = Vec::new();
     for (spalte, name, wert) in spalten {

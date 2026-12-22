@@ -671,7 +671,7 @@ assert.equal(await editor.getByRole('link', { name: /Bestätigungs-Mail bearbeit
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 const subject = 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung';
-const mailText = 'Bitte bestätigen Sie Ihre Anmeldung';
+const mailText = 'Ein Klick, und Sie erhalten den Newsletter';
 
 const testEmail = 'kartenverkauf-test@example.test';
 await openForm(domainName);
