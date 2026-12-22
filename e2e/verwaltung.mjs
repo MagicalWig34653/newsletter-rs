@@ -1821,7 +1821,7 @@ await h1(p, 'Übersicht');
 await kopf(p).filter({ hasText: 'Beispielverein Nord' }).waitFor();
 await nav(p, 'Empfänger');
 await h1(p, 'Empfänger');
-await p.getByText('Keine Empfänger für diese Auswahl.').waitFor();
+await p.getByText('Noch keine Empfänger.').waitFor();
 assert.ok(!(await p.locator('main').innerText()).includes(annaDoch), 'Empfänger des anderen Kunden sichtbar');
 // Die Wahl gilt je Reiter und bleibt beim Neuladen.
 await p.reload();

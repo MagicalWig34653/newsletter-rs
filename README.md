@@ -476,7 +476,8 @@ rollierend, Rückweg), Abbild `ghcr.io/magicalwig34653/newsletter-rs` (linux/amd
 Schritte: [Deploy-Anleitung, Abschnitt Swarm](docs/deploy-anleitung.md#swarm); Werte: [docs/BETRIEB.md](docs/BETRIEB.md);
 Begründungen: [docs/entscheidungen.md](docs/entscheidungen.md).
 Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft die Übernahme alter `.env`-Werte). Zeilen, die das
-Programm nicht mehr liest, nennt `settings.sh --check`; `settings.sh --unset NAME` entfernt sie.
+Programm nicht mehr liest, nennt `settings.sh --check` als Hinweis; „Alte Zeilen aufräumen“ im Menü (oder `--cleanup`)
+entfernt sie mit Sicherung.
 
 | Variable | Standard | Bedeutung |
 |---|---|---|

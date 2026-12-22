@@ -5,6 +5,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.26.0] – 2026-12-22
+
+### Bedienbarkeit (HIG-Prüfung)
+- Auf Handy und Tablet sind Knöpfe, Felder und Reiter mindestens 44 Pixel hoch (Editor und Seitenmenü ausgenommen).
+- Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
+  leeren Kästen stehen.
+- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste
+  werden auf dem Handy ganz gezeigt, das Protokoll zeigt keine Kürzel wie „S(“ mehr.
+
 ### Gestaltete Verwaltungsmails (Anfang)
 - **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
   führt mit „Bericht ansehen“ direkt zum Versand im richtigen Newsletter.
@@ -13,9 +22,20 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
 
-### KI-Hilfe im Mail-Editor
-- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
-  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
+### Alte Zeilen in der `.env`
+- **`settings.sh` sperrt das Speichern nicht mehr** wegen Zeilen, die eine frühere Version gebraucht hat. Sie gelten als
+  Hinweis („wird nicht mehr gebraucht, steht jetzt in der Verwaltung“), nicht mehr als Tippfehler. Echte Tippfehler
+  bleiben Fehler.
+- Neuer Menüpunkt **„Alte Zeilen aufräumen“** (ohne Menü: `settings.sh --cleanup`): kommentiert diese Zeilen aus, Zeilen
+  mit Passwörtern oder Schlüsseln werden gelöscht; vorher entsteht eine Sicherung. `update.sh` bietet das einmal an.
+- `--unset` mit einem abgeschafften Namen, der nicht in der Datei steht, ist kein Fehler mehr.
+
+### Update-Skript
+- **Vorabprüfung im Update:** `update.sh` prüft vor dem Umschalten selbst mit der neuen Version, ob die Umstellung der
+  Zugriffsrechte möglich ist (auch mit `--dry-run`). Geht sie nicht, ändert sich nichts, die bisherige Version läuft
+  weiter, und die Meldung nennt Grund und nächsten Schritt. Von Hand ist nichts auszuführen.
+- `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
+  dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 
 ### Behoben
 - **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
@@ -44,6 +64,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `mail_server_default` sind durch `sender_assign` und `sender_default` ersetzt.
 - **Beim Update** wird aus jedem Mailserver ein Absender mit seinem Namen und seiner Adresse; Standard und Zuweisung je
   Newsletter bleiben. Niemand versendet danach anders.
+
+### KI-Hilfe im Mail-Editor
+- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
+  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
 
 ### Englische Adressen
 - **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
