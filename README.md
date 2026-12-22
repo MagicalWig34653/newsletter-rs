@@ -2,7 +2,9 @@
 
 Nur Betriebsdateien, erzeugt aus `main` (`.github/workflows/deploy-branch.yml`). Nicht hier entwickeln.
 Alle Skripte haben eine Terminal-Oberfläche (`whiptail`, sonst Zeilenmodus) und laufen ohne Terminal mit Optionen
-(`--help`, `--yes`, `--no-tui`). Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
+(`--help`, `--yes`, `--no-tui`).
+
+**Update:** `deploy/swarm/update.sh` bzw. `deploy/compose/update.sh`. git pull ist nicht nötig, update.sh holt alles selbst. Ausführlich: `docs/deploy-anleitung.md`; Werte, Secrets, Sicherung: `docs/BETRIEB.md`.
 
 ## Mit Docker Compose (alles in einem: App, Datenbank, Test-Mailserver)
 

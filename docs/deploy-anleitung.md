@@ -562,6 +562,8 @@ gefunden wurde. In einem Ordner mit Quellcode oder ohne `.env` passiert das nie.
 
 ### Update
 
+**git pull ist nicht nötig, update.sh holt alles selbst.**
+
 ```sh
 cd /srv/newsletter
 deploy/swarm/update.sh --dry-run                    # Änderungsliste, Vorabprüfung, Schritte
