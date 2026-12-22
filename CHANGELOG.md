@@ -15,6 +15,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   bleiben.
 - Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
 
+### Aus Kunden werden Newsletter, Restteile
+- Gruppen von Adressen heißen überall „Adressgruppe“; „Gruppe“ meint nur noch die Newsletter-Gruppe.
+- **Ein Tag hat keinen Schalter „Bestätigungs-Mail“ mehr.** Das legen die Newsletter-Anmeldung und jedes Formular fest.
+  Formulare ohne eigene Einstellung übernehmen beim Update die ihres Tags. Ältere Kopien der PHP-Bibliothek, die noch
+  `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
+- **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
@@ -48,7 +55,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 
 ### Behoben
-
+- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
+  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
+  Seite mehr, bis das Programm neu gestartet wurde.
+- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
+- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
 - „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der

@@ -2978,6 +2978,24 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
 
+## 2026-12-22 – Aus Kunden werden Newsletter: die Restteile (Karte 0192E472)
+
+Stand gegen origin/main: Konzeptschritte 1 (Wortwahl, Gruppen), 2 (Rollen), 3 (Verschieben, Stilllegen, Löschen) und der
+Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. Gefehlt haben drei Punkte:
+
+- **„Adressgruppe“:** Gruppen von Adressen heißen in Oberfläche, Assistent und Protokoll so. **Grund:** Konzept, „Gruppe“
+  meint nur noch die Newsletter-Gruppe.
+- **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
+  Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0076 übernimmt den Wert des Tags in Formulare ohne eigene
+  Einstellung; die Spalte bleibt für den Rückweg.
+- **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
+  **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
+  Mail. Ihr Entfernen gehört zum Aufräum-Schritt.
+- **Nicht gebaut:** Schritt 5 (innere Liste, alte Tabellen und Datenbanknamen) laut Konzept „erst nach längerem Betrieb“.
+- **Im Tag-Fenster steht keine Kennung „Für die Website“ mehr** (22.12.). **Grund:** die Website trägt Personen über
+  ein Formular ein; die Kennung wird dort nicht mehr gebraucht. MCP nennt sie weiter.
+
 ## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
 
 - **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
@@ -3382,6 +3400,34 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 
 - **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
   dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.
+
+## 2026-12-22 – Unterseiten bleiben im Ladezustand: Ursache und Zeitgrenze (Karte 360BE715)
+
+- **Ursache (nachgestellt):** Bricht der Browser eine laufende Anfrage ab (neu laden, Tab schließen, Newsletter
+  wechseln), verwarf der Server sie mitten im Lesen einer Datenbankantwort. Die Verbindung war danach unbrauchbar, und
+  ihr Platz im Vorrat (10) kam nicht zurück. Mit jedem verlorenen Platz warten alle Seiten länger; ohne freien Platz
+  antwortet nichts mehr, bis die Gesundheitsprüfung im Swarm das Programm neu startet. Im Swarm mit 1 ms Weg zur
+  Datenbank reichten 75 abgebrochene Seitenaufrufe. Spur im Log: „error occurred while testing the connection
+  on-release“ und „pool timed out while waiting for an open connection“.
+- **Entscheidung:** Jede Anfrage läuft auf dem Server zu Ende, auch wenn niemand mehr wartet (`run_to_the_end` in
+  `web.rs`, äußerste Schicht); die Prüfung hinter `/ready` ebenso. **Grund:** behebt es für alle Wege an einer Stelle,
+  und eine Änderung bleibt nie halb liegen.
+- **Zweite Ursache (nachgestellt):** Bei schnellem Hin und Zurück lief der ältere Seitenwechsel nach dem neueren und
+  zeigte dauerhaft die falsche Seite. Ein Seitenwechsel liest die Adresse jetzt erst, wenn er wirklich läuft
+  (`showAddress` in `api.svelte.ts`).
+- **Ausgeschlossen:** Leerlauf. Im lokalen Swarm (nginx mit HTTP/2, Routing Mesh) luden alle Seiten nach 17 Minuten
+  Pause in rund 0,2 s; das Programm fragt die Datenbank alle 5 Sekunden, die Verbindungen ruhen also nie lange.
+- **Zeitgrenze:** Lesende Anfragen 10 s, dann genau eine stille Wiederholung, danach Meldung mit „Erneut versuchen“.
+  Wiederholt wird nur, wenn keine brauchbare Antwort kam (Zeit, Verbindung, abgeschnitten, kein JSON); einen Fehler, den
+  der Server selbst nennt, zeigt die Seite sofort. **Ändert** „Kein automatisches Wiederholen“ vom 16.12.
+  (Karte 6665C074), wie auf der Karte gewünscht.
+- **Schreibende Anfragen** werden nie wiederholt und haben keine Zeitgrenze (ein Import dauert Minuten). Ist ihre
+  Antwort unlesbar, bittet die Seite, neu zu laden und nachzusehen, statt „gespeichert“ zu behaupten. Vorschauen
+  (POST, ändern nichts) haben 20 s, ohne Wiederholung.
+- **„Zuletzt benutzt“ einer Sitzung** wird höchstens einmal je Minute gespeichert, vorher bei jeder Anfrage. **Grund:**
+  Alle Anfragen einer Person warteten auf dieselbe Zeile; unter Last gemessen bis 6 s. Die Abmeldung nach 8 Stunden
+  Leerlauf kommt dadurch höchstens eine Minute früher.
+- **Verlassene Seite:** Ihre Leseanfragen werden abgebrochen, damit eine langsame nicht die nächste Seite aufhält.
 
 ## 2026-12-22 – Eine Funktion für die deutsche Uhrzeit (Karte 299AC13E)
 

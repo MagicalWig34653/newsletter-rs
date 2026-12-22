@@ -325,7 +325,6 @@ async fn a_blocked_address_comes_back_neither_by_signup_nor_import_nor_preregist
         .tag_anlegen(
             &newsletter::tags::TagEingabe {
                 name: "Konzerte".into(),
-                bestaetigungsmail: Some(false),
             },
             None,
         )

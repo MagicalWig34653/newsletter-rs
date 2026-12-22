@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 fn fehler(e: StoreError) -> String {
     match e {
-        StoreError::NotFound => "Diese Gruppe gibt es nicht (siehe groups).".into(),
+        StoreError::NotFound => "Diese Adressgruppe gibt es nicht (siehe groups).".into(),
         e => tag_error(e),
     }
 }
@@ -18,7 +18,7 @@ fn all_newsletters(z: &Zugriff) -> Result<(), String> {
     if u == Umfang::Alle {
         Ok(())
     } else {
-        Err("Gruppen gelten für alle Newsletter. Dafür fehlt das Recht.".into())
+        Err("Adressgruppen gelten für alle Newsletter. Dafür fehlt das Recht.".into())
     }
 }
 
@@ -35,7 +35,7 @@ impl Server {
             .map(|g| format!("{}: {} Adressen", g.name, g.count))
             .collect();
         let message = if lines.is_empty() {
-            "Noch keine Gruppe.".to_string()
+            "Noch keine Adressgruppe.".to_string()
         } else {
             lines.join("\n")
         };
@@ -65,7 +65,7 @@ impl Server {
         self.protokoll(user, action, ("contact_group", id), name)
             .await;
         Ok((
-            format!("Gruppe „{}“ gespeichert.", name.trim()),
+            format!("Adressgruppe „{}“ gespeichert.", name.trim()),
             json!({"id": id}),
         ))
     }
@@ -81,7 +81,7 @@ impl Server {
         self.protokoll(user, "contact_group.delete", ("contact_group", id), &name)
             .await;
         Ok((
-            format!("Gruppe „{name}“ gelöscht. Die Adressen bleiben."),
+            format!("Adressgruppe „{name}“ gelöscht. Die Adressen bleiben."),
             json!({"id": id}),
         ))
     }
@@ -128,20 +128,20 @@ impl Server {
 }
 
 pub(super) fn tools() -> Vec<Value> {
-    let group = json!({"type": "string", "description": "Name der Gruppe (siehe groups)"});
+    let group = json!({"type": "string", "description": "Name der Adressgruppe (siehe groups)"});
     let writes = |destructive: bool| json!({"readOnlyHint": false, "destructiveHint": destructive, "openWorldHint": false});
     vec![
-        json!({"name": "groups", "title": "Gruppen auflisten",
-            "description": "Gruppen ordnen Adressen. Sie ändern nie, wer eine Mail bekommt.",
+        json!({"name": "groups", "title": "Adressgruppen auflisten",
+            "description": "Adressgruppen ordnen Adressen. Sie ändern nie, wer eine Mail bekommt.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
-        json!({"name": "group_save", "title": "Gruppe anlegen oder umbenennen",
+        json!({"name": "group_save", "title": "Adressgruppe anlegen oder umbenennen",
             "description": "Ohne group neu anlegen, mit group umbenennen.",
             "inputSchema": {"type": "object", "properties": {
                 "group": group, "name": {"type": "string"}
             }, "required": ["name"]},
             "annotations": writes(false)}),
-        json!({"name": "group_members", "title": "Adressen in eine Gruppe aufnehmen oder entfernen",
+        json!({"name": "group_members", "title": "Adressen in eine Adressgruppe aufnehmen oder entfernen",
             "description": "Nimmt vorhandene Adressen auf (active=true) oder entfernt sie. Verschickt nichts.",
             "inputSchema": {"type": "object", "properties": {
                 "group": group,
@@ -149,8 +149,8 @@ pub(super) fn tools() -> Vec<Value> {
                 "active": {"type": "boolean"}
             }, "required": ["group", "addresses", "active"]},
             "annotations": writes(false)}),
-        json!({"name": "group_delete", "title": "Gruppe löschen",
-            "description": "Löscht die Gruppe; die Adressen bleiben.",
+        json!({"name": "group_delete", "title": "Adressgruppe löschen",
+            "description": "Löscht die Adressgruppe; die Adressen bleiben.",
             "inputSchema": {"type": "object", "properties": {"group": group}, "required": ["group"]},
             "annotations": writes(true)}),
     ]
