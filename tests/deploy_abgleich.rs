@@ -211,6 +211,8 @@ const TESTHAKEN: (&str, &[&str]) = (
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -427,6 +429,8 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

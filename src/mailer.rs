@@ -120,7 +120,8 @@ pub fn reader_footer(
             headers,
             label: "Austragen".into(),
             reason: format!(
-                "Sie erhalten diese E-Mail, weil Sie sich bei {sender_name} {} eingetragen haben.",
+                "Sie erhalten diese E-Mail, weil Sie sich {} {} eingetragen haben.",
+                crate::signup_mails::after_bei(sender_name),
                 c.footer_tags()
             ),
         }
@@ -132,10 +133,12 @@ pub fn reader_footer(
             label: abmelde_text(list),
             reason: match list {
                 Some(name) => format!(
-                    "Sie erhalten diese E-Mail, weil Sie „{name}“ von {sender_name} abonniert haben."
+                    "Sie erhalten diese E-Mail, weil Sie „{name}“ {} abonniert haben.",
+                    crate::signup_mails::after_von(sender_name)
                 ),
                 None => format!(
-                    "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender_name} abonniert haben."
+                    "Sie erhalten diese E-Mail, weil Sie den Newsletter {} abonniert haben.",
+                    crate::signup_mails::after_von(sender_name)
                 ),
             },
         }
@@ -406,7 +409,9 @@ impl Mailer for SmtpMailer {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
         let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
-        let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        let mut msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        // A sender that signs itself: a key that cannot be read stops the mail rather than sending it unsigned.
+        crate::senders::sign(&mut msg, ms, &self.schluessel).map_err(SendError::Wartet)?;
         // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
         // Freigabe bzw. dem Eintragen von selbst weiterläuft.
         if !ms.benutzer.is_empty() && ms.passwort.is_none() {
@@ -669,7 +674,7 @@ mod tests {
             m.body
         );
         assert!(
-            m.body.contains("Newsletter von Beispielpraxis"),
+            m.body.contains("Newsletter von der Beispielpraxis"),
             "{}",
             m.body
         );
@@ -764,7 +769,7 @@ mod tests {
         );
         let html = m.html.as_deref().expect("HTML-Teil");
         assert!(
-            html.contains("Newsletter von Praxis &#39;Am See&#39; abonniert"),
+            html.contains("Newsletter von der Praxis &#39;Am See&#39; abonniert"),
             "{html}"
         );
     }

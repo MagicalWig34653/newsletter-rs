@@ -68,6 +68,19 @@ export const BASIS = former && installed ? FORMER_BASE : '/admin';
 /** The API has one address, also for an app installed before. */
 export const API = '/admin/api';
 
+// Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
+const KUNDE = 'nl-kunde';
+
+// Links in mails name their newsletter (`?newsletter=<id>`): the tab they open remembers none yet. Taken once, so a
+// newsletter the person may not see cannot make the page reload forever.
+const linked = new URL(location.href);
+const linkedNewsletter = linked.searchParams.get('newsletter');
+if (linkedNewsletter && /^\d+$/.test(linkedNewsletter)) {
+  kundeMerken(Number(linkedNewsletter));
+  linked.searchParams.delete('newsletter');
+  history.replaceState(null, '', `${linked.pathname}${linked.search}`);
+}
+
 class Zustand {
   sitzung = $state<Sitzung | null>(null);
   geladen = $state(false);
@@ -145,9 +158,6 @@ class MailRueckfrage {
 }
 
 export const mailfrage = new MailRueckfrage();
-
-// Welcher Kunde gewählt ist, merkt sich jeder Reiter für sich und schickt es mit jeder Anfrage mit.
-const KUNDE = 'nl-kunde';
 
 export function chosenNewsletter(): string | null {
   try {
@@ -249,7 +259,12 @@ export async function anfrage<T = Record<string, unknown>>(
 }
 
 export async function sitzungLaden() {
-  const r = await anfrage<Sitzung>('GET', 'session');
+  let r = await anfrage<Sitzung>('GET', 'session');
+  // A session from before the paths became English has a cookie for the former path only: have it handed on.
+  if (r.status === 401) {
+    await fetch(`${FORMER_BASE}/move-session`).catch(() => null);
+    r = await anfrage<Sitzung>('GET', 'session');
+  }
   // Kurzer Ausfall: nicht so tun, als wäre die Person abgemeldet; eine bekannte Sitzung bleibt stehen.
   const weg = r.status === 0 || r.status >= 500;
   app.ausfall = weg && !app.sitzung ? r.fehler : null;

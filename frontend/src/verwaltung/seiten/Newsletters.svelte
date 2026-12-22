@@ -76,7 +76,7 @@
     offen = false;
     meldung = current
       ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
+      : `${neu} ist angelegt und versendet mit dem Standard-Absender. Einen anderen wählen Sie unter „Absender“.`;
     // Der Umschalter in der Leiste zeigt den neuen Stand.
     await Promise.all([laden(), sitzungLaden()]);
   }

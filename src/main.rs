@@ -132,6 +132,7 @@ async fn run() -> Result<(), Fehler> {
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
+    installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     if store.schema_aktuell().await? {
         finish_start(&cfg, &store, &installation).await?;
     } else {
@@ -421,6 +422,7 @@ async fn mcp(cfg: &Config) -> Result<(), Fehler> {
     installation.link_check_local(cfg.link_check_local.then(|| cfg.listen.clone()));
     installation.dns_server(cfg.dns_server);
     installation.smtp_test_root(cfg.smtp_test_root.clone());
+    installation.claude_api(cfg.claude_api_url.clone(), cfg.claude_timeout_ms);
     finish_start(cfg, &store, &installation).await?;
     let server = mcp_server(
         cfg,
