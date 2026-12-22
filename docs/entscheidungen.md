@@ -3019,3 +3019,11 @@ erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML st
 Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
 auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
 Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.
+
+## 2026-12-22 – Hinweis zu unzustellbaren Adressen und Zeiten des Assistenten (Pflege-Runde)
+
+- **Entscheidung:** Rückmeldung, Versandbericht, Assistenten-Anleitung und README nennen „Adresse ändern“ unter
+  „Empfänger“ und die Anmeldung auf der Website. **Grund:** Der alte Satz („nicht von Hand eintragen oder ändern“)
+  stammt vom 4.12. und galt seit Karte 4C5531D9 nicht mehr.
+- **Entscheidung:** Sätze des Assistenten nennen deutsche Zeit, seine Datenfelder bleiben UTC. **Grund:** Wie in der
+  Verwaltung.

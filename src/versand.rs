@@ -2042,9 +2042,9 @@ const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Maila
 
 /// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
 /// und in der Antwort von `bericht` an den Assistenten.
-pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
-Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
-möchte, meldet sich dort damit an.";
+pub const HINWEIS_ADRESSEN: &str = "Was tun? Ist eine Adresse vertippt oder veraltet, ändern Sie sie in der \
+Verwaltung unter „Empfänger“ mit „Adresse ändern“. Die neue Adresse bekommt eine Bestätigungs-Mail. Die Person \
+kann die neue Adresse auch selbst über die Anmeldung auf der Website eintragen.";
 
 /// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
 /// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
@@ -2527,6 +2527,17 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_hint_and_assistant_instructions_name_the_ways_that_exist() {
+        // The administration adds and changes addresses; neither text may deny that.
+        for text in [super::HINWEIS_ADRESSEN, crate::mcp::ANLEITUNG] {
+            assert!(text.contains("„Adresse ändern“"), "{text}");
+            assert!(!text.contains("nicht von Hand"), "{text}");
+            assert!(!text.contains("Person kann keine Adressen"), "{text}");
+            assert!(text.contains("Anmeldung auf der Website"), "{text}");
+        }
+    }
 
     #[test]
     fn hinweis_kasten_maskiert_apostroph_und_sonderzeichen() {
