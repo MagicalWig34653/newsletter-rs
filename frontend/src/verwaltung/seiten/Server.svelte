@@ -31,9 +31,9 @@
   let askRemove = $state(false);
   const shortModel: Record<string, string> = { 'claude-sonnet-5-6': 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-haiku-5-5': 'Haiku 5.5' };
   const modelNames: Record<string, string> = {
-    'claude-sonnet-5-6': 'Claude Sonnet 5.6 (Standard, ausgewogen)',
+    'claude-sonnet-5-6': 'Claude Sonnet 5.6 (Standard)',
     'claude-opus-5-6': 'Claude Opus 5.6 (gründlicher, teurer)',
-    'claude-haiku-5-5': 'Claude Haiku 5.5 (am schnellsten und günstigsten)',
+    'claude-haiku-5-5': 'Claude Haiku 5.5 (am günstigsten)',
   };
 
   const installChanged = $derived(!!d && (assistent !== d.assistent_http || internRelay !== d.interne_mailserver || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
