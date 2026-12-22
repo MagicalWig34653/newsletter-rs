@@ -372,6 +372,22 @@ mod dkim {
         }
     }
 
+    #[cfg(test)]
+    mod rfc {
+        /// The example of RFC 6376 §3.4.5 (relaxed), and whitespace at the start of body lines.
+        #[test]
+        fn canonicalization_follows_rfc_6376() {
+            assert_eq!(super::relaxed_header("A", " X"), "a:X");
+            assert_eq!(super::relaxed_header("B ", " Y\t\r\n\tZ  "), "b:Y Z");
+            assert_eq!(
+                super::relaxed_body(" C \r\nD \t E\r\n\r\n\r\n"),
+                " C\r\nD E\r\n"
+            );
+            assert_eq!(super::relaxed_body("\t\t <p>\r\n   \r\n"), " <p>\r\n");
+            assert_eq!(super::relaxed_body("\r\n  \r\n"), "");
+        }
+    }
+
     /// The private key as DER: PKCS#1 PEM to bytes.
     fn der(pem: &str) -> Result<Vec<u8>, String> {
         let b64: String = pem
@@ -885,9 +901,14 @@ async fn store_new_key(
     Ok(())
 }
 
+/// The foreign DKIM verifier the tests share with the end-to-end suite.
+#[cfg(test)]
+#[path = "../tests/gemeinsam/dkim_check.rs"]
+mod dkim_check;
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{dkim_check::verify, *};
 
     #[test]
     fn domain_is_read_from_the_address() {
@@ -955,103 +976,16 @@ mod tests {
         assert!(w.contains("Das kann trotzdem stimmen"), "{w}");
     }
 
-    /// An independent check as a receiving server does it (RFC 6376, relaxed/relaxed): body hash, then the
-    /// signature over the named header fields, verified with the published public key only.
-    fn verify(raw: &str, public_b64: &str) -> Result<(), String> {
-        use base64::Engine;
-        use rsa::pkcs1::EncodeRsaPublicKey;
-        use rsa::pkcs8::DecodePublicKey;
-        use sha2::Digest;
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let (head, body) = raw.split_once("\r\n\r\n").ok_or("no body")?;
-        // Header fields, folded lines joined.
-        let mut fields: Vec<(String, String)> = vec![];
-        for line in head.split("\r\n") {
-            if line.starts_with([' ', '\t']) {
-                fields
-                    .last_mut()
-                    .ok_or("fold")?
-                    .1
-                    .push_str(&format!("\r\n{line}"));
-            } else {
-                let (n, v) = line.split_once(':').ok_or("field")?;
-                fields.push((n.to_string(), v.to_string()));
-            }
-        }
-        let relaxed = |n: &str, v: &str| {
-            let v = v.replace("\r\n", "");
-            let v = v.split_whitespace().collect::<Vec<_>>().join(" ");
-            format!("{}:{}", n.to_ascii_lowercase(), v)
-        };
-        let (_, sig) = fields
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case("DKIM-Signature"))
-            .ok_or("no signature")?;
-        let tags: std::collections::HashMap<String, String> = sig
-            .replace("\r\n", "")
-            .split(';')
-            .filter_map(|t| t.split_once('='))
-            .map(|(k, v)| {
-                (
-                    k.trim().to_string(),
-                    v.split_whitespace().collect::<String>(),
-                )
-            })
-            .collect();
-        // Body: whitespace runs to one space, none at line ends, no empty lines at the end, one final CRLF.
-        let mut lines: Vec<String> = body
-            .split("\r\n")
-            .map(|l| {
-                l.split([' ', '\t'])
-                    .filter(|w| !w.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .collect();
-        while lines.last().is_some_and(String::is_empty) {
-            lines.pop();
-        }
-        let canon_body = if lines.is_empty() {
-            String::new()
-        } else {
-            format!("{}\r\n", lines.join("\r\n"))
-        };
-        let bh = b64.encode(sha2::Sha256::digest(canon_body.as_bytes()));
-        if tags["bh"] != bh {
-            return Err(format!("body hash {} != {bh}", tags["bh"]));
-        }
-        let mut data = String::new();
-        let mut used = vec![false; fields.len()];
-        for name in tags["h"].split(':') {
-            // Bottom-up: the last unused field of that name.
-            if let Some(i) = (0..fields.len())
-                .rev()
-                .find(|&i| !used[i] && fields[i].0.eq_ignore_ascii_case(name))
-            {
-                used[i] = true;
-                data += &relaxed(&fields[i].0, &fields[i].1);
-                data += "\r\n";
-            }
-        }
-        // The signature field itself with an empty b= value (the last tag), without the final CRLF.
-        let unsigned = {
-            let at = sig.rfind(";").ok_or("no b=")?;
-            format!("{}; b=", &sig[..at])
-        };
-        data += &relaxed("DKIM-Signature", &unsigned);
-        let spki = b64.decode(public_b64).map_err(|e| e.to_string())?;
-        let public = rsa::PublicKey::from_public_key_der(&spki).map_err(|e| e.to_string())?;
-        let pkcs1 = public.to_pkcs1_der().map_err(|e| e.to_string())?;
-        let signature = b64.decode(&tags["b"]).map_err(|e| e.to_string())?;
-        ring::signature::UnparsedPublicKey::new(
-            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
-            pkcs1.as_bytes(),
-        )
-        .verify(data.as_bytes(), &signature)
-        .map_err(|_| "signature does not verify".to_string())
+    fn signed_mail(body: &str) -> (String, String) {
+        signed(body, None, vec![])
     }
 
-    fn signed_mail(body: &str) -> (String, String) {
+    /// The finished mail as it goes to the mail server, and the DNS value of its key.
+    fn signed(
+        body: &str,
+        html: Option<&str>,
+        inline: Vec<crate::mailer::InlineImage>,
+    ) -> (String, String) {
         let (pem, public) = generate_key().expect("key");
         let k = crate::schluessel::test_schluessel();
         let mut ms = crate::mailserver::test_mailserver();
@@ -1070,17 +1004,26 @@ mod tests {
                 "List-Unsubscribe".into(),
                 "<https://news.example.test/abmelden?t=1>".into(),
             )],
-            html: None,
-            inline: vec![],
+            html: html.map(str::to_string),
+            inline,
         };
         let mut msg = crate::mailer::build(&from, None, &mail).expect("build");
         sign(&mut msg, &ms, &k).expect("sign");
-        (String::from_utf8(msg.formatted()).expect("utf8"), public)
+        (
+            String::from_utf8(msg.formatted()).expect("utf8"),
+            dkim_value(&public),
+        )
     }
 
-    #[test]
-    fn own_key_signs_a_mail_that_verifies_with_the_published_key() {
-        let (raw, public) = signed_mail("Text  mit   Leerzeichen \r\n\r\nZweite Zeile\r\n\r\n\r\n");
+    async fn check(raw: &str, record: &str) {
+        verify(raw.as_bytes(), record)
+            .await
+            .unwrap_or_else(|e| panic!("{e}\n{raw}"));
+    }
+
+    #[tokio::test]
+    async fn own_key_signs_a_mail_that_verifies_with_the_published_key() {
+        let (raw, record) = signed_mail("Text  mit   Leerzeichen \r\n\r\nZweite Zeile\r\n\r\n\r\n");
         let unfolded = raw.replace("\r\n ", " ");
         assert!(
             unfolded.contains(
@@ -1088,25 +1031,58 @@ mod tests {
             ),
             "{raw}"
         );
-        verify(&raw, &public).unwrap_or_else(|e| panic!("{e}\n{raw}"));
-        assert!(dkim_value(&public).starts_with("v=DKIM1; k=rsa; p=MII"));
+        assert!(record.starts_with("v=DKIM1; k=rsa; p=MII"));
+        check(&raw, &record).await;
     }
 
-    #[test]
-    fn a_changed_mail_no_longer_verifies() {
-        let (raw, public) = signed_mail("Original\r\n");
-        let changed = raw.replace("Subject: Hallo", "Subject: Hallo!");
-        assert!(
-            verify(&changed, &public).is_err(),
-            "changed subject still verifies"
+    #[tokio::test]
+    async fn indented_lines_verify() {
+        let (raw, record) = signed_mail("Liste:\r\n  - eins\r\n\t\t- zwei  \r\n   \r\nEnde\r\n");
+        check(&raw, &record).await;
+    }
+
+    #[tokio::test]
+    async fn indented_html_with_long_lines_verifies() {
+        let long = "Ein langer Satz ohne Umbruch. ".repeat(40);
+        let html = format!(
+            "<html>\n  <body>\n    <table>\n      <tr><td>Grüße aus der Praxis</td></tr>\n    </table>\n    <p>{long}</p>\n  </body>\n</html>\n"
         );
-        let changed = raw.replace("Original", "Geaendert");
-        assert!(
-            verify(&changed, &public).is_err(),
-            "changed body still verifies"
+        let (raw, record) = signed(&format!("  {long}\r\n"), Some(&html), vec![]);
+        check(&raw, &record).await;
+    }
+
+    #[tokio::test]
+    async fn embedded_image_verifies() {
+        let image = crate::mailer::InlineImage {
+            cid: "media-1@newsletter".into(),
+            mime: "image/png".into(),
+            data: (0..=255u8).cycle().take(5000).collect(),
+        };
+        let (raw, record) = signed(
+            "Text\r\n",
+            Some("<p>Bild</p>\n  <img src=\"cid:media-1@newsletter\">"),
+            vec![image],
         );
+        // The folded boundary line of multipart/related is itself an indented body line.
+        assert!(raw.contains("\r\n boundary="), "{raw}");
+        check(&raw, &record).await;
+    }
+
+    #[tokio::test]
+    async fn a_changed_mail_no_longer_verifies() {
+        let (raw, record) = signed_mail("Original\r\n");
+        for changed in [
+            raw.replace("Subject: Hallo", "Subject: Hallo!"),
+            raw.replace("Original", "Geaendert"),
+            raw.replace("Original", " Original"),
+        ] {
+            assert!(
+                verify(changed.as_bytes(), &record).await.is_err(),
+                "{changed}"
+            );
+        }
         // A second, unrelated key does not verify it either.
         let (_, other) = generate_key().expect("key");
-        assert!(verify(&raw, &other).is_err());
+        assert!(verify(raw.as_bytes(), &dkim_value(&other)).await.is_err());
     }
 }

@@ -55,6 +55,7 @@ newsletter = { path = ".", features = ["testhilfen"] }
 http-body-util = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tower = { version = "0.5", features = ["util"] }
+mail-auth = { version = "0.17", default-features = false, features = ["aws-lc-rs"] }
 
 [profile.release]
 strip = true

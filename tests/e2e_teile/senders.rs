@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "../gemeinsam/dkim_check.rs"]
+mod dkim_check;
+
 /// Creates a sender on the Mailpit server over the administration and lets this newsletter send as it.
 async fn sender_on_mailpit(
     app: &App,
@@ -109,4 +112,70 @@ async fn sd_provider_key_is_only_checked_never_signed() {
         h.get("Dkim-Signature").is_none() && h.get("DKIM-Signature").is_none(),
         "{h}"
     );
+}
+
+/// The bytes Mailpit received over SMTP.
+async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
+    let r = app
+        .http
+        .get(format!("{}/api/v1/message/{id}/raw", app.mailpit))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    r.bytes().await.unwrap().to_vec()
+}
+
+/// After the real SMTP way a foreign verifier accepts the signature: welcome mail, and a designed mail with indented
+/// lines, a long line and an embedded image (card 5F2552BF).
+#[tokio::test]
+async fn sd_own_key_signature_passes_a_foreign_verifier_after_smtp() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = sender_on_mailpit(&app, &chef, "geprueft@example.test", "own", "").await;
+    let (s, r) = app
+        .v_post(&chef, &format!("senders/{id}/check"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let record = r["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == "dkim")
+        .and_then(|x| x["entry"]["value"].as_str())
+        .unwrap()
+        .to_string();
+
+    let welcome = app.subscribe(&unique("verified")).await;
+    let raw = raw_mail(&app, &welcome).await;
+    dkim_check::verify(&raw, &record)
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n{}", String::from_utf8_lossy(&raw)));
+
+    app.kontakt(&unique("dkimreader"), "subscribed").await;
+    let image = b"\x89PNG\r\n\x1a\n picture inside the mail".to_vec();
+    let (media, _) = super::mail_blocks::medium(&app, "praxis.png", &image, "Praxis").await;
+    let campaign = app
+        .ok_post(
+            &chef,
+            "campaigns",
+            json!({"betreff": "Unterschrift", "text": "", "blocks": [
+                {"type": "heading", "text": "Grüße"},
+                {"type": "text", "text": format!("{}\n\n- eins\n- zwei", "Ein langer Satz. ".repeat(80))},
+                {"type": "image", "media": media, "embed": true}
+            ]}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    app.ok_post(&chef, &format!("campaigns/{campaign}/test"), json!({}))
+        .await;
+    let mail = app.mail_id(&chef.email, "[Test] Unterschrift").await;
+    let raw = raw_mail(&app, &mail).await;
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.contains("\r\n boundary="), "{text}");
+    assert!(text.contains("\r\n "), "{text}");
+    dkim_check::verify(&raw, &record)
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n{text}"));
 }
