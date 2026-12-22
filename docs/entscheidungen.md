@@ -2779,6 +2779,31 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
 
+## 2026-12-21 – Lists: whole entry grey on hover, short sideways page transitions (card FCE7E435)
+
+- **Decision:** Every list entry carries the shared class `list-row` (`verwaltung.css`): the whole entry, tick area and
+  rounded corners included, turns grey (`--muted`) under the pointer, with a 150 ms fade. Only on devices that can hover.
+  The link inside an entry has no background of its own any more (that was the grey box that left out the tick area).
+  Used by: Entwürfe, Versände, Empfänger (table row and phone card), Tags, Mails an Leser, Medien.
+- **Decision:** Page changes use View Transitions (`navigation-transition.ts`, called from `geheZu` and `popstate`):
+  only the content slides, 28 px sideways, old page out in 120 ms, new page in in 200 ms. Redirects (`ersetzen`) and
+  query-only changes do not animate. With `prefers-reduced-motion` or without browser support the page just changes.
+  A browser swipe-back (`hasUAVisualTransition`) is left to the browser.
+- **Why the name is set only while sliding:** `view-transition-name` makes a stacking context; permanently on `.app-main`
+  it would trap the fullscreen draft and the selection bar below the top bar.
+- **Overview of the transitions:**
+
+  | Where | Direction |
+  | --- | --- |
+  | Open an entry of any list (draft, mailing, recipient, image, mail to readers) | from the right |
+  | Back (button or browser) to the list | from the left |
+  | Menu entry further down than the current one | from the right |
+  | Menu entry further up | from the left |
+  | Same page, other filter or tab with only a query change | none |
+  | Redirects, saving into the new address | none |
+  | Reduced motion | none |
+- **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
+
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
 
 - **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus
@@ -2889,3 +2914,19 @@ habe.“
 - **Ein Speichern-Knopf in der Werkzeugleiste** (Primär, „Speichern“/„Gespeichert“, Strg/⌘+S, am Handy fest unten rechts). Entwürfe speichern weiter von selbst (Entscheidung vom 18.12. bleibt); der Knopf speichert sofort. Neuer Entwurf: „Entwurf anlegen“, angehaltener Versand: nur per Knopf. Die Systemmail-Seite nutzt denselben Knopf.
 - **HTML-Feld nutzt die volle Breite;** die Vorschau steht darunter, im Vollbild daneben. Seiten mit Editor haben keine Breitenbegrenzung.
 - **Ein Versionsverlauf für alles:** `VersionHistory.svelte` (Liste, Vorschau, Vergleich Text + Ansicht, „Wiederherstellen“) für Entwürfe und Systemmails/Seiten; die eigene Liste auf der Systemmail-Seite entfällt. Neu: `GET versaende/{id}/versions/{version}` und `draft_versions` mit `version` für den Assistenten.
+
+## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
+
+- **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in
+  den Einstellungen und `POST …/newsletter/{id}/name` entfallen (kein toter Pfad). `mandanten::umbenennen` zieht die
+  einzige Liste darin mit. Der Assistent behält `newsletter_aendern`; die Seite „Newsletter“ ist Superadmin-Sache, wer
+  nur `newsletter.bearbeiten` hat, benennt jetzt nur noch im Chat um (Recht entsprechend beschriftet).
+- **Entscheidung:** Schalter `mandanten.signup_page` (Standard an), in Einstellungen und per `newsletter_settings_save`
+  (mit Ja der Person). Aus = neutrale 404-Seite ohne Namen; `/api/anmelden` 404; Opt-in-Formulare, Website-Endpunkte,
+  Bestätigen und Abmelden bleiben. Leserseiten und Ein-Klick-Seiten lassen Verweise auf die Anmeldeseite weg. Nichts
+  live umgestellt: Standard ist „an“.
+- **Entscheidung:** `/` führt auf `/verwaltung` (Login bzw. Übersicht); auf der Adresse eines Kunden bleibt es bei
+  `/anmelden`, weil dort keine Verwaltung liegt.
+- **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
+  je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
+  ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.

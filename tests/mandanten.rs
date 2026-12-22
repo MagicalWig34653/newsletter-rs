@@ -1286,32 +1286,25 @@ async fn the_newsletter_has_one_name_whichever_way_it_is_changed() {
     )
     .await
     .ok();
-    let (unit, list_id, list) = names().await;
+    let (unit, _, list) = names().await;
     assert_eq!(
         (unit.as_str(), list.as_str()),
         ("Verein Nord", "Verein Nord")
     );
-    // Renamed in the settings of the newsletter: the newsletter follows.
-    e.post(
-        Some(&chef.bei(id)),
-        &format!("/verwaltung/api/newsletter/{list_id}/name"),
-        json!({"name": "Verein Ost"}),
-    )
-    .await
-    .ok();
-    let (unit, _, list) = names().await;
-    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
     // A name another newsletter has changes nothing.
     let r = e
         .post(
-            Some(&chef.bei(id)),
-            &format!("/verwaltung/api/newsletter/{list_id}/name"),
+            Some(&chef),
+            &format!("/verwaltung/api/mandanten/{id}"),
             json!({"name": "Standard"}),
         )
         .await;
     assert!(!r.status.is_success(), "{}", r.body);
     let (unit, _, list) = names().await;
-    assert_eq!((unit.as_str(), list.as_str()), ("Verein Ost", "Verein Ost"));
+    assert_eq!(
+        (unit.as_str(), list.as_str()),
+        ("Verein Nord", "Verein Nord")
+    );
 }
 
 #[tokio::test]

@@ -360,7 +360,7 @@
         </thead>
         <tbody>
           {#each d.empfaenger as e (e.id)}
-            <tr class="border-t hover:bg-muted/40" class:bg-muted={everyHit || selected.includes(e.id)}>
+            <tr class="list-row border-t" class:bg-muted={everyHit || selected.includes(e.id)}>
               {#if mayAssign}
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
@@ -382,7 +382,7 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
-          <a class="block min-w-0 flex-1 rounded-xl p-3 hover:bg-muted" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
+          <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
               <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />

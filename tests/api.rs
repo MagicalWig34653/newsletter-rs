@@ -262,7 +262,7 @@ async fn unbekannter_pfad_404_und_startseite_leitet_um() {
     assert_eq!(e.get("/assets/gibtsnicht.js").await.status, 404);
     let r = e.get("/").await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
-    assert_eq!(r.headers["location"], "/anmelden");
+    assert_eq!(r.headers["location"], "/verwaltung");
 }
 
 #[tokio::test]

@@ -34,7 +34,10 @@ pub const RECHTE: &[(&str, &str)] = &[
         "Empfängerliste als Tabelle herunterladen",
     ),
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
-    ("newsletter.bearbeiten", "Name eines Newsletters ändern"),
+    (
+        "newsletter.bearbeiten",
+        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+    ),
     (
         "newsletter.verwalten",
         "Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
