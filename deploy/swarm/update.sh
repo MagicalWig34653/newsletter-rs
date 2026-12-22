@@ -82,6 +82,7 @@ AUS_KANAL="${TAG:-kanal}"
 if [[ $ROLLBACK == 0 && $REDEPLOY == 0 && $NO_FETCH == 0 && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]]; then
   CUR="${NEWSLETTER_IMAGE_TAG:-}"
   rc=0
+  hinweis "git pull ist nicht nötig, update.sh holt alles selbst."
   if [[ "$(kanal)" != stable ]]; then
     step "Betriebsdateien holen"
     sync_operating_files "" || rc=$?
@@ -97,6 +98,10 @@ if [[ $ROLLBACK == 0 && $REDEPLOY == 0 && $NO_FETCH == 0 && -z "${NEWSLETTER_SKR
     NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$0" ${AUFRUF[@]+"${AUFRUF[@]}"}
   fi
   [[ $rc == 0 ]] || exit "$rc"
+fi
+# The script of the previous release made the switch: let the new one finish it (no second fetch).
+if [[ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" && "$(kanal)" == stable ]]; then
+  sync_operating_files "" >/dev/null 2>&1 || true
 fi
 
 # Schlüsselwechsel abgeschlossen: die App ist bereit, also hat sie beim Start alles neu verschlüsselt.
