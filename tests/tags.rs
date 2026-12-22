@@ -2647,6 +2647,21 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
         "Lieber per Mail."
     );
     assert!(text.contains("Notiz: Lieber per Mail."), "{text}");
+    // The history reads in German time, like the page; the structured data stays UTC.
+    e.st.record_entry(&newsletter::entries::Entry {
+        way: newsletter::entries::EntryWay::Staff,
+        label: "Lesende",
+        form_id: None,
+        tag_name: None,
+        email: "note@example.test",
+        at: "2026-12-31T23:30:00Z".parse().unwrap(),
+    })
+    .await;
+    let (_, d, text) = e
+        .mcp(Some(w.id), "contact", json!({"email": "note@example.test"}))
+        .await;
+    assert_eq!(d["entries"][0]["at"], "2026-12-31T23:30:00", "{d}");
+    assert!(text.contains("01.01.2027 00:30 Uhr · "), "{text}");
     let (err, _, text) = e
         .mcp(
             Some(w.id),
@@ -2664,6 +2679,36 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
         )
         .await;
     assert!(err, "unknown address");
+}
+
+/// A small picture with the given color, as PNG with a transparent corner (so it stays PNG).
+fn picture(shade: u8) -> Vec<u8> {
+    let mut img = image::RgbaImage::from_pixel(40, 30, image::Rgba([shade, 80, 160, 255]));
+    img.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+    let mut out = Vec::new();
+    image::DynamicImage::from(img)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+#[tokio::test]
+async fn the_assistant_names_the_day_of_the_last_fetch_in_german_time() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let m =
+        e.st.add_medium("one.png", picture(10), "", e.t())
+            .await
+            .unwrap();
+    // 23:30 UTC on New Year's Eve is already the next year in Germany.
+    sqlx::query("INSERT INTO media_fetches (media_id, day, fetches, last_at) VALUES (?, '2027-01-01', 1, '2026-12-31 23:30:00')")
+        .bind(m.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let (err, _, text) = e.mcp(Some(w.id), "media_get", json!({"id": m.id})).await;
+    assert!(!err, "{text}");
+    assert!(text.contains("1 Abruf, zuletzt 01.01.2027."), "{text}");
 }
 
 // ---------------------------------------------------------------- Sending to a tag (card 03B32A13)

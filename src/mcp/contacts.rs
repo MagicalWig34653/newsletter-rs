@@ -1,5 +1,5 @@
 use super::tags::{fehler as tag_error, umfang};
-use super::{Ergebnis, Server};
+use super::{Ergebnis, Server, zeit_de};
 use crate::{
     entries::NOTE_MAX_CHARS,
     rechte::{Umfang, Zugriff},
@@ -39,7 +39,7 @@ impl Server {
         lines.extend(
             entries
                 .iter()
-                .map(|e| format!("{} · {}", e.at.format("%d.%m.%Y %H:%M"), e.text)),
+                .map(|e| format!("{} · {}", zeit_de(e.at), e.text)),
         );
         let history: Vec<Value> = entries
             .iter()
