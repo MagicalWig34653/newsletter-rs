@@ -307,7 +307,7 @@
             : gruppe.people.length
               ? 'Die Gruppe enthält keinen Newsletter.'
               : 'Die Gruppe ist leer, beim Löschen geht nichts verloren.'}
-          {#if gruppe.people.length}Ihre Rollen für diese Gruppe verlieren: {gruppe.people.join(', ')}.{/if}
+          {#if gruppe.people.length}Diese Personen verlieren ihre Rollen für die Gruppe: {gruppe.people.join(', ')}.{/if}
         </Meldung>
       {/if}
       <Dialog.Footer>

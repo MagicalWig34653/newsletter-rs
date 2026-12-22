@@ -120,12 +120,14 @@ await groupCard.getByText('Zurzeit: Beispielverein').waitFor();
 await groupCard.getByRole('checkbox', { name: /^Adresspflege/ }).click();
 await operator.getByText('Rollen für die Gruppe Vereine gespeichert.').waitFor();
 await images('person-group-role', operator);
+// Access only through the group is changed there, so the newsletter itself offers no removal that would fail.
+assert.equal(await operator.getByRole('button', { name: 'Bei Beispielverein entfernen' }).count(), 0);
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis', 'Beispielverein'], 'through the group');
 // Deleting the group names who loses the role.
 await operator.goto(`${BASE}/verwaltung/newsletter`);
 await button(operator, 'Gruppe Vereine verwalten').click();
 await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe löschen', exact: true }).click();
-await operator.getByRole('dialog').getByText('Ihre Rollen für diese Gruppe verlieren: Noah Neu.').waitFor();
+await operator.getByRole('dialog').getByText('Diese Personen verlieren ihre Rollen für die Gruppe: Noah Neu.').waitFor();
 await images('group-delete', operator);
 await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe endgültig löschen' }).click();
 await operator.getByRole('dialog').waitFor({ state: 'detached' });

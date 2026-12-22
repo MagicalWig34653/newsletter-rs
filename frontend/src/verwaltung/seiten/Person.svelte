@@ -460,17 +460,17 @@
                 <p class="sr-only">Rollen bei {k.name}{person.blocked ? '' : ' – Änderungen gelten sofort'}</p>
                 {@render boxes(k.roles, k.selected, k.locked, (g, on) => setRole(k, g, on))}
                 {#if k.via_group.length}
-                  <p class="m-0 text-xs text-muted-foreground">Zusätzlich über die Newsletter-Gruppe: {k.via_group.join(', ')}. Geändert wird das bei der Gruppe.</p>
+                  <p class="m-0 text-xs text-muted-foreground">Zusätzlich über die Newsletter-Gruppe: {k.via_group.join(', ')}. {superadmin ? 'Geändert wird das unten bei der Gruppe.' : 'Ändern kann das nur, wer alle Newsletter verwaltet.'}</p>
                 {/if}
                 {#if !k.selected.length && !k.via_group.length && !person.manages_all}
                   <p class="m-0 text-xs text-muted-foreground">Keine Rolle – darf hier nichts.</p>
                 {/if}
               </fieldset>
               <div class="mt-1 flex flex-wrap items-start justify-end gap-2 empty:hidden">
-                {#if superadmin && others.length && !person.manages_all && !person.blocked}
+                {#if superadmin && others.length && !person.manages_all && !person.blocked && !k.via_group.length}
                   <Assign type="person" ids={[person.id]} source={k.id} what={`${person.name} (bisher „${k.name}“)`} ariaLabel="Von {k.name} einem anderen Newsletter zuweisen" ondone={() => Promise.all([load(), page?.own ? sitzungLaden() : null])} />
                 {/if}
-                {#if superadmin ? (member.length > 1 || person.manages_all || (!page.own && !person.blocked)) : page.may.remove}
+                {#if !k.via_group.length && (superadmin ? (member.length > 1 || person.manages_all || (!page.own && !person.blocked)) : page.may.remove)}
                   <Button variant="ghost" size="sm" class="text-destructive" disabled={busy} onclick={() => askRemove(k)} aria-label="Bei {k.name} entfernen">Entfernen</Button>
                 {/if}
               </div>

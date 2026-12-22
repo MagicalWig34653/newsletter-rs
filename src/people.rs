@@ -154,7 +154,6 @@ async fn set_group_roles(
         .fetch_optional(st.pool())
         .await?
         .ok_or(StoreError::NotFound)?;
-    let log = crate::newsletter_groups::log_newsletter(st).await?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let newsletters: Vec<u64> =
@@ -162,6 +161,11 @@ async fn set_group_roles(
             .bind(group)
             .fetch_all(&mut *tx)
             .await?;
+    // The log is kept per newsletter: one of the group, not just any.
+    let log = match newsletters.iter().min() {
+        Some(n) => *n,
+        None => crate::newsletter_groups::log_newsletter(st).await?,
+    };
     let mut managers = Vec::new();
     for n in newsletters {
         managers.push((n, verwalter_zahl(&mut tx, n).await?));
