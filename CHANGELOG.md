@@ -12,6 +12,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Rolle, abweichende behalten den Namen mit Zusatz. Niemand bekommt dabei ein Recht dazu oder verliert eines. Wer bei
   einem Newsletter bisher gar kein Recht hatte, sieht ihn jetzt nicht mehr. Die Auswahl einzelner Adresslisten je Gruppe
   entfällt.
+- **Rollen für ganze Newsletter-Gruppen.** Wer alle Newsletter verwaltet, gibt einer Person auf ihrer Seite (im
+  Assistenten `person_newsletters` mit `group_roles`) Rollen für eine Gruppe; sie gelten auch bei später
+  hinzukommenden Newslettern. Beim Löschen einer Gruppe steht dabei, wer seine Rollen dafür verliert.
 - **Vor dem Update prüfen:** `newsletter access preflight` sagt, ob die Umstellung möglich ist. Schlägt die Prüfung beim
   Update fehl, ändert sich nichts und die bisherige Version läuft weiter.
 - Ohne freigegebenen Newsletter steht nach der Anmeldung „Ihnen ist noch kein Newsletter freigegeben.“
