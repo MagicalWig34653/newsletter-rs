@@ -307,7 +307,7 @@ const STANDARD = {
   einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
   knopf: 'Anmelden',
   // No sentence about a welcome mail: it can be switched off ("Mails an Leser").
-  angemeldet: 'Vielen Dank! Ab jetzt erhalten Sie unseren Newsletter.',
+  angemeldet: 'Schön, dass Sie dabei sind! Ab jetzt erhalten Sie unseren Newsletter.',
 };
 const VEREIN = {
   base: BASE_TEXTE,
@@ -338,7 +338,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
   // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
-  await p.getByText('Der Link ist 7 Tage gültig.').waitFor();
+  await p.getByText('Der Link gilt 7 Tage.').waitFor();
 
   const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
   await p.goto(l);
