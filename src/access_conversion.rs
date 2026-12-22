@@ -4,24 +4,25 @@
 
 use crate::rechte::NEWSLETTER_RECHTE;
 use crate::store::{Store, StoreError};
+use sqlx::MySqlPool;
 use std::collections::BTreeSet;
 
 /// Longest role name (column `roles.name`).
 const NAME_MAX: usize = 100;
 
 /// Has the conversion run? `false` also when its table does not exist yet.
-pub async fn done(st: &Store) -> Result<bool, StoreError> {
+pub async fn done(pool: &MySqlPool) -> Result<bool, sqlx::Error> {
     let table: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() \
          AND table_name = 'access_conversion'",
     )
-    .fetch_one(st.pool())
+    .fetch_one(pool)
     .await?;
     if table == 0 {
         return Ok(false);
     }
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM access_conversion")
-        .fetch_one(st.pool())
+        .fetch_one(pool)
         .await?;
     Ok(n > 0)
 }
@@ -40,7 +41,7 @@ struct OldGroup {
 /// Turns every rights group into a role (equal name and rights: one role; same name with other rights: the name
 /// with the newsletter added) and every membership into a grant of that role for the group's newsletter.
 pub async fn run(st: &Store) -> Result<(), StoreError> {
-    if done(st).await? {
+    if done(st.pool()).await? {
         return Ok(());
     }
     let mut tx = st.pool().begin().await?;

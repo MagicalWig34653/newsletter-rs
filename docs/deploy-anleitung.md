@@ -323,17 +323,22 @@ außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` s
 Erst sichern (Schritt 9), dann:
 
 ```sh
-scripts/pull-deploy.sh                           # Betriebsdateien aus deploy
-# NEWSLETTER_IMAGE_TAG in .env auf den neuen Tag setzen (sha-<kurz> aus GHCR)
-C up -d app
+deploy/compose/update.sh --dry-run                # was sich ändern würde, mit Vorabprüfung
+deploy/compose/update.sh                          # holt die Betriebsdateien, prüft, fragt einmal, sichert, rollt aus
 ```
 
-Kürzer geht es mit `deploy/compose/update.sh` (sichert vorher, fragt einmal).
+**Vorabprüfung:** Braucht eine Version vor der Umstellung einen bestimmten Bestand, prüft `update.sh` das selbst mit dem
+neuen Abbild, bevor es etwas umschaltet. Von Hand ist nichts auszuführen. Besteht die Prüfung nicht, bleibt das laufende
+System unverändert, die bisherige Version läuft weiter, und die Meldung nennt den Grund und den nächsten Schritt. `--dry-run` prüft ebenso
+(er lädt dafür das neue Abbild) und ändert nichts.
+
+Zu den Betriebsdateien und zum Git-Ordner: [Betriebsdateien und Git-Ordner](#betriebsdateien-und-git-ordner).
 
 **Welche Stände sich aktualisieren lassen:** Update nur ab v0.12.0; ältere Installationen zuerst auf v0.16.0 (dort läuft
 die Übernahme alter `.env`-Werte: `SMTP_*`, Absender, Grenzen, Adressen, Texte, Farbe, Website-Schlüssel). Ab v0.12.0
 stehen diese Werte in der Datenbank und werden in der Verwaltung gepflegt; Zeilen dazu in der `.env` liest das Programm
-nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh --unset NAME`. `deploy/compose/update.sh` legt
+nicht mehr. Sie schaden nicht; aufräumen mit `deploy/compose/settings.sh` (Menüpunkt „Alte Zeilen aufräumen“) oder `--cleanup`,
+`update.sh` bietet das einmal an. `deploy/compose/update.sh` legt
 einen fehlenden Schlüssel für die Mailserver-Passwörter selbst in `.env` an; von Hand (nur nötig, wenn er fehlt):
 
 ```sh
@@ -478,10 +483,10 @@ alter `.env`-Werte und die Umstellung von `newsletter_database_url` auf `newslet
 das nächste `update.sh` keine Handarbeit. Postausgang, Absender, Adressen und Website-Anbindung stehen in der
 Datenbank; alte Zeilen dazu in der `.env` (`SMTP_*`, `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_SEND_PER_*`,
 `NEWSLETTER_REPORT_TO` und Ähnliches) liest das Programm nicht mehr. Sie schaden nicht, `settings.sh --check` nennt sie
-als unbekannt, und so räumt man auf:
+als Hinweis, `update.sh` bietet das Aufräumen einmal an, und von Hand räumt man so auf (mit Sicherung):
 
 ```sh
-deploy/swarm/settings.sh --unset SMTP_HOST --unset SMTP_FROM        # alle alten Zeilen der .env, mehrfach möglich
+deploy/swarm/settings.sh --cleanup                                  # oder im Menü „Alte Zeilen aufräumen“
 docker secret rm newsletter_smtp_pass                               # falls vorhanden; der Stack bindet es nicht mehr ein
 docker secret rm newsletter_database_url newsletter_database_url_ohne_tls   # falls vorhanden
 ```
@@ -519,45 +524,38 @@ mit Modus 0600; vorher entsteht `.env.bak.JJJJMMTT-HHMMSS`. `--set` rollt nie au
 nach Bestätigung aus (`update.sh --redeploy`). Angeboten wird nur, was nach dem ersten Start wirkt; alles andere
 steht in der Verwaltung. Secrets ändern: [BETRIEB.md](BETRIEB.md#secrets-nie-in-env).
 
-### Bestehenden Ordner verkleinern
+### Betriebsdateien und Git-Ordner
 
-Ordner, die ohne `--depth 1 --single-branch` geklont wurden, holen mit jedem `git pull` alle Branches samt Bildern
-und PDFs (mehrere hundert MB). Gebraucht wird weniger als 1 MB. Einmalig auf dem Server; App, `.env`, `backups/` und
-Secrets bleiben unberührt, es wird nichts neu gestartet.
+`update.sh` (Swarm und Compose, beide Kanäle) holt zuerst selbst den neuen Stand der Betriebsdateien, zeigt, was
+sich daran ändert, und startet sich mit dem neuen Skript einmal neu. Kanal `rolling` folgt dem Branch `deploy`,
+`stable` dem Skriptstand des Release (`deploy-<Version>`; mit `--tag` bleiben die Skripte, wie sie sind).
+`--dry-run` ändert nichts. Ist GitHub nicht erreichbar, bricht es mit Meldung ab; `--no-fetch` arbeitet dann mit den
+vorhandenen Dateien. `--rollback` und `--redeploy` holen nie etwas.
 
-Den Block am Stück in die Shell einfügen. Er läuft in Klammern: Schlägt ein Schritt fehl (z. B. eigene Commits auf
-dem Server), hört er dort auf, ohne die SSH-Sitzung zu beenden.
+Darf Git den Ordner nicht lesen (meist: er gehört einem anderen Benutzer), bricht `update.sh` ab und ändert nichts:
+als Besitzer des Ordners ausführen oder `git config --global --add safe.directory /srv/newsletter`. Ein Ordner ohne
+`.git` holt nichts und sagt das.
 
-```sh
-(
-set -e
-cd /srv/newsletter                      # der Ordner, in dem .env liegt
-du -sh .git; du -sh backups 2>/dev/null || true      # vorher
-git config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
-# Kurz die ganze Geschichte nur von deploy holen (klein), damit die Prüfung auf eigene Commits stimmt
-git fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
-git merge-base --is-ancestor deploy refs/remotes/origin/deploy ||
-  { echo "Abbruch: deploy hat eigene Commits, erst als Pull Request zurückgeben"; exit 1; }
-git checkout -q deploy
-# Lokale Zweige, die GitHub schon hat (z. B. main), halten sonst die ganze Geschichte fest
-git for-each-ref --format='%(refname:short)' refs/heads | while read -r b; do
-  [ "$b" = deploy ] || [ -z "$(git for-each-ref --contains "refs/heads/$b" refs/remotes refs/tags)" ] || git branch -qD "$b"
-done
-git for-each-ref --format='delete %(refname)' refs/remotes refs/tags | git update-ref --no-deref --stdin
-git fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy
-git reset -q --keep refs/remotes/origin/deploy
-git reflog expire --expire=now HEAD refs/heads/deploy
-git gc -q --prune=now
-du -sh .git; du -sh backups 2>/dev/null || true      # nachher
-git for-each-ref --format='bleibt: %(refname)' refs/heads refs/stash
-)
-```
+**Lokale Änderungen** an Betriebsdateien:
 
-Der Block geht auch dann durch, wenn schon einzelne Aufräumbefehle gelaufen sind. Entfernt wird nur, was GitHub
-ohnehin hat: andere Branches und die Versions-Tags (sie halten den größten Teil fest; `update.sh` holt sie bei Bedarf
-neu). Eigene Commits in anderen Branches und `git stash` bleiben. Steht am Ende bei `bleibt:` mehr als
-`refs/heads/deploy` und ist `.git` noch groß: Was du nicht brauchst, mit `git branch -D <Name>` bzw. `git stash drop`
-entfernen und den Block noch einmal ausführen. Danach wie gewohnt: `deploy/swarm/update.sh`.
+| Fall | Ergebnis |
+| --- | --- |
+| Inhalt wie im neuen Stand | wird übernommen |
+| anderswo geändert als der neue Stand | bleibt, wird bei jedem Lauf genannt |
+| Widerspruch (dieselben Zeilen, hier gelöscht, nur vorgemerkt) | Abbruch vor jeder Änderung, Dateien werden genannt |
+| eigene Commits auf `deploy` | Abbruch: erst als Pull Request zurückgeben |
+
+Nach einem Widerspruch: Änderung wegsichern, `git checkout -- DATEI`, `update.sh` erneut. `.env`, Override-Dateien,
+`backups/` und die Daten fasst das Holen nie an.
+
+**Git-Ordner:** Er wird dabei von selbst klein gehalten (nur `deploy`, ohne Geschichte, unter 1 MB); die Größe vorher
+und nachher steht in der Ausgabe. Alte volle Klone werden beim ersten Lauf verkleinert. Nicht verkleinert wird, wenn
+dort eigene Commits, ein Stash, ein weiterer Worktree oder ein weiteres Remote liegen; die Ausgabe nennt, was
+gefunden wurde. In einem Ordner mit Quellcode oder ohne `.env` passiert das nie.
+
+**Einmalig bei einer Installation von vorher:** Deren `update.sh` holt im Kanal `rolling` noch nichts selbst. Einmal
+`scripts/pull-deploy.sh` ausführen (gibt es das Skript dort nicht: `git pull --ff-only`), danach wie gewohnt
+`update.sh`. Im Kanal `stable` kommt der neue Ablauf mit dem nächsten Release.
 
 `backups/` wächst getrennt davon: Es bleiben die letzten 14 eingebauten Sicherungen. Weniger:
 `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (wirkt bei der nächsten Sicherung).
@@ -565,10 +563,13 @@ entfernen und den Block noch einmal ausführen. Danach wie gewohnt: `deploy/swar
 ### Update
 
 ```sh
-cd /srv/newsletter && scripts/pull-deploy.sh        # Betriebsdateien aus deploy
-deploy/swarm/update.sh --dry-run                    # Änderungsliste, Schritte
-deploy/swarm/update.sh                              # Backup -> Migration -> rollierend (start-first) -> /ready
+cd /srv/newsletter
+deploy/swarm/update.sh --dry-run                    # Änderungsliste, Vorabprüfung, Schritte
+deploy/swarm/update.sh                              # Betriebsdateien holen -> Vorabprüfung -> Backup -> Migration -> rollierend (start-first) -> /ready
 ```
+
+Die Vorabprüfung läuft wie bei Compose ([Schritt 10](#10-späteres-update)) von selbst, hier als kurzer Einmal-Dienst
+`<STACK>_preflight` mit dem neuen Abbild.
 
 Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
 `update.sh` bricht mit Fehler ab.
