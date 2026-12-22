@@ -198,7 +198,7 @@
 </script>
 
 {#snippet zeile(k: Entry)}
-  <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+  <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
         <strong>{k.name}</strong>

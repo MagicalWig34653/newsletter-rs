@@ -3555,6 +3555,9 @@ struct Entwurf {
     blocks: Option<Value>,
     /// The text version is the person's own (with blocks); otherwise it follows the blocks.
     text_manual: bool,
+    /// Saved with the button or Ctrl/Cmd+S, not by itself: the earlier state is always kept as a version.
+    #[serde(default)]
+    pressed: bool,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
@@ -3830,9 +3833,13 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     if let Err(e) = st
         .keep_version(
             id,
-            crate::draft_versions::Reason::Save {
-                by: Some(s.benutzer.id),
-                has_blocks: blocks.is_some(),
+            if b.pressed {
+                crate::draft_versions::Reason::Pressed
+            } else {
+                crate::draft_versions::Reason::Save {
+                    by: Some(s.benutzer.id),
+                    has_blocks: blocks.is_some(),
+                }
             },
             (a.o.clock)(),
         )

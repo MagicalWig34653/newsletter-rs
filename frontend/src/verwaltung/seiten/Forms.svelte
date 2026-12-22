@@ -289,7 +289,7 @@
   {:else}
     <ul class="content-enter m-0 flex list-none flex-col gap-2 p-0">
       {#each ways as way (way.id)}
-        <li class="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
+        <li class="list-row flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span class="font-medium [overflow-wrap:anywhere]">{way.name}</span>

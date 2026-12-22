@@ -117,7 +117,7 @@
         {:else}
           <Meldung art="warnung">
             <strong>Es wird protokolliert:</strong> „Ohne Bestätigung wieder angemeldet von {app.sitzung?.benutzer.name || app.sitzung?.benutzer.email}“, mit Datum und Adresse.
-            {addresses(preview.eligible)} {preview.eligible === 1 ? 'bekommt' : 'bekommen'} sofort wieder den Newsletter. Bitte nur, wenn die Zustimmung vorliegt.
+            {addresses(preview.eligible)} {preview.eligible === 1 ? 'bekommt' : 'bekommen'} sofort wieder den Newsletter. Bitte nur, wenn die Zustimmung vorliegt. Eine frühere Bestätigung bleibt gespeichert, das Abmeldedatum steht danach nur im Protokoll.
           </Meldung>
         {/if}
         {#if preview?.skipped_text && preview.eligible > 0}
