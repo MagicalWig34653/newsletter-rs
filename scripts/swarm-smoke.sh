@@ -265,6 +265,7 @@ echo "# smoke: operator" >>"$P/docs/BETRIEB.md"
 grep -qx '# smoke: operator' "$P/docs/BETRIEB.md" || fehler "lokale Änderung verloren"
 grep -q 'Lokale Änderungen bleiben: docs/BETRIEB.md' "$TMP/update.out" || fehler "lokale Änderung nicht genannt"
 git -C "$P" checkout -q docs/BETRIEB.md
+grep -q 'Vorabprüfung bestanden' "$TMP/update.out" || fehler "update.sh ohne Vorabprüfung des neuen Abbilds"
 log "update.sh holte selbst: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, lokale Änderung blieb"
 grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
 VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)
@@ -410,8 +411,27 @@ bereit() { for _ in $(seq 1 60); do curl -fs "$APP/ready" >/dev/null && return 0
 ohne_passwort() { ! grep -qF -e 'p@ss' -e 'p%40ss' "$@"; }
 bereit || fehler "alter Stand $ALT_REF nicht bereit"
 [[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] || fehler "alter Stand läuft nicht auf sha-$ALT_SHA"
+# A stock the new version cannot take over (two inner lists): --dry-run and update stop, the old version keeps running.
+sql newsletter -e "INSERT INTO newsletters (mandant_id, kennung, name) SELECT id, 'extra', 'Zweite Liste' FROM mandanten LIMIT 1" ||
+  fehler "zweite Liste nicht angelegt"
+cp "$B2/.env" "$TMP/env-preflight"
+spec_vorher=$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app" "${STACK}_migrate")
+for modus in --dry-run --yes; do
+  if "$U2" --tag "$TAG_B" "$modus" >"$TMP/preflight.out" 2>&1; then cat "$TMP/preflight.out"; fehler "update.sh $modus übergeht die Vorabprüfung"; fi
+  cat "$TMP/preflight.out"
+  grep -q 'die inneren Listen zu einer zusammenlegen' "$TMP/preflight.out" || fehler "Vorabprüfung $modus nennt den Grund nicht"
+  grep -q 'läuft unverändert weiter. Nächster Schritt' "$TMP/preflight.out" || fehler "Vorabprüfung $modus ohne nächsten Schritt"
+  cmp -s "$B2/.env" "$TMP/env-preflight" || fehler "Vorabprüfung $modus hat die .env geändert"
+  [[ "$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app" "${STACK}_migrate")" == "$spec_vorher" ]] ||
+    fehler "Vorabprüfung $modus hat die Dienste geändert"
+  { [[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] && bereit; } || fehler "alter Stand läuft nach der Vorabprüfung nicht weiter"
+done
+! docker service inspect "${STACK}_preflight" >/dev/null 2>&1 || fehler "Prüfdienst blieb liegen"
+sql newsletter -e "DELETE FROM newsletters WHERE kennung = 'extra'" || fehler "zweite Liste nicht entfernt"
+log "Vorabprüfung: --dry-run und Update brechen ab, alter Stand läuft unverändert"
 "$U2" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/umstellung.out" || fehler "update.sh aktualisiert den Bestand nicht"
 bereit || fehler "nach dem Update nicht bereit"
+grep -q 'Vorabprüfung bestanden' "$TMP/umstellung.out" || fehler "Bestand: update.sh ohne Vorabprüfung"
 for kv in "DB_HOST=$KNOTEN" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter "DB_PASSWORD_SECRET=${STACK}_db_password"; do
   grep -qx "$kv" "$B2/.env" || fehler ".env ohne $kv"
 done

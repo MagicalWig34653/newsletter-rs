@@ -118,7 +118,11 @@ db_pruefen() {
 
 # Runner for preflight (lib.sh): a one-off service on this node, with the database password of the stack.
 swarm_preflight() { # pull|run
-  if [[ $1 == pull ]]; then docker pull -q "$PREFLIGHT_REF" >/dev/null; return; fi
+  if [[ $1 == pull ]]; then # a fixed tag never moves; latest does
+    [[ "$PREFLIGHT_REF" != *:latest ]] && docker image inspect "$PREFLIGHT_REF" >/dev/null 2>&1 && return 0
+    docker pull -q "$PREFLIGHT_REF" >/dev/null
+    return
+  fi
   [[ -n "${DB_HOST:-}" ]] || { PREFLIGHT_LOG="DB_HOST fehlt in $ENV_FILE (deploy/swarm/settings.sh)"; return 1; }
   EINMAL_LOG_PATTERN='kann laufen|nichts zu klären|nicht bestanden|^Error' einmal_dienst "${STACK}_preflight" \
     --with-registry-auth --network "${STACK}_intern" --secret "source=$DB_PASSWORD_SECRET,target=db_password" \
