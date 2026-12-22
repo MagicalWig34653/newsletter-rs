@@ -146,6 +146,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
         .route("/verwaltung/api/tag-assignments", post(assignments::assign))
         .route(
+            "/verwaltung/api/resubscribe",
+            post(assignments::resubscribe),
+        )
+        .route(
+            "/verwaltung/api/resubscribe/preview",
+            post(assignments::resubscribe_preview),
+        )
+        .route(
             "/verwaltung/api/tag-assignments/preview",
             post(assignments::preview),
         )
@@ -2414,6 +2422,10 @@ async fn empfaenger_daten(
                 "eine Bestätigungs-Mail für einen Tag angefordert"
             }
             "kontakt.tag_entfernen" => "ein Tag entfernt",
+            "kontakt.wieder_anmelden_bestaetigung" => {
+                "eine Bestätigungs-Mail zum Wiederanmelden angefordert"
+            }
+            "kontakt.wieder_anmelden_ohne_bestaetigung" => "ohne Bestätigung wieder angemeldet",
             _ => "geändert",
         };
         // Tag entries say which tag and how; the address at the end of the details is this page anyway.

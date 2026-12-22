@@ -136,7 +136,7 @@ impl Server {
     }
 
     /// Plain tags need the right for all newsletters, the newsletter tag the right for that newsletter.
-    async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
+    pub(super) async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
         let allowed = match target {
             Target::Tag(_) => *u == Umfang::Alle,
             Target::Newsletter => self
