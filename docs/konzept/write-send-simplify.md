@@ -53,4 +53,5 @@ Nicht in diesem Schritt: das Menü (offene Frage der Karte 9F055689) und die üb
 ## Ungeprüft
 
 Zustände leer, Laden, Fehler und ohne Rechte des Vorschlags (nicht entworfen); strenge HIG-Prüfung durch eine
-zweite Stelle; Tablet nur für den Vorschlag als Bild.
+zweite Stelle. Der heutige Stand ist auch am Tablet (820 px) aufgenommen: Der Versand steht dort ebenfalls über der
+Mail.
