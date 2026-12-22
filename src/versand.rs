@@ -2063,7 +2063,19 @@ pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
 }
 
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
-pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
+pub fn report_mail(
+    sender_name: &str,
+    accent: &str,
+    public_url: &str,
+    to: &str,
+    c: &Campaign,
+    r: &Report,
+) -> crate::mailer::Mail {
+    let link = format!(
+        "{}/verwaltung/campaigns/{}",
+        public_url.trim_end_matches('/'),
+        c.id
+    );
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
          Gesendet: {} von {}\n\
@@ -2081,6 +2093,7 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));
     }
+    body.push_str(&format!("\nBericht ansehen:\n{link}\n"));
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
     ));
@@ -2089,7 +2102,22 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         subject: format!("Versand abgeschlossen: {}", c.subject),
         body,
         headers: vec![],
-        html: None,
+        html: Some(crate::admin_mail::report(
+            sender_name,
+            accent,
+            &crate::admin_mail::Report {
+                subject: &c.subject,
+                sent: format!("{} von {}", r.sent, r.total),
+                skipped: r.skipped,
+                failed: r
+                    .failed
+                    .iter()
+                    .map(|f| (f.email.as_str(), grund_einfach(&f.error)))
+                    .collect(),
+                hint: hinweis_adressen(&r.failed),
+                link: &link,
+            },
+        )),
         inline: vec![],
     }
 }
@@ -2472,10 +2500,11 @@ async fn pass(
             .get(&mandant)
             .map_or_else(Vec::new, |k| k.rueckmeldung());
         for to in &an {
-            if let Err(e) = mailer
-                .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
-                .await
-            {
+            let accent = kunden
+                .get(&mandant)
+                .map_or(crate::mandanten::STANDARD_FARBE, |k| k.farbe());
+            let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
+            if let Err(e) = mailer.send(&ms, mail).await {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
             }
         }

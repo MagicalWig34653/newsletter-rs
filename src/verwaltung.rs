@@ -1185,7 +1185,13 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
     }
 }
 
-pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+pub(crate) fn link_mail(
+    sender: &str,
+    accent: &str,
+    to: &str,
+    link: &str,
+    art: LinkArt,
+) -> crate::mailer::Mail {
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
@@ -1215,7 +1221,9 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
-        html: None,
+        // Only the invitation is designed so far; the others follow once the draft is approved.
+        html: matches!(art, LinkArt::Einladung)
+            .then(|| crate::admin_mail::invitation(sender, accent, link, dauer)),
         inline: vec![],
     }
 }
@@ -1273,6 +1281,7 @@ async fn link_anfordern(
             if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
+                    crate::mandanten::STANDARD_FARBE,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
@@ -4498,7 +4507,8 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let mail = match token {
                 Some(t) => {
                     let link = links::einrichten_link(&a.o.public_url, &t);
-                    link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung)
+                    let accent = accent_of(&st).await;
+                    link_mail(&ms.absender_name, &accent, &to, &link, LinkArt::Einladung)
                 }
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
@@ -4510,6 +4520,14 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             ok(json!({"id": id, "vorhanden": vorhanden, "mail_sent": mail_sent}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+/// Accent colour of the customer for mails to people with access.
+pub(crate) async fn accent_of(st: &crate::store::Store) -> String {
+    match st.kunde().await {
+        Ok(c) => c.farbe().to_string(),
+        Err(_) => crate::mandanten::STANDARD_FARBE.to_string(),
     }
 }
 
@@ -4611,7 +4629,8 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            let mail = link_mail(&ms.absender_name, &u.email, &link, kind);
+            let accent = accent_of(&st).await;
+            let mail = link_mail(&ms.absender_name, &accent, &u.email, &link, kind);
             // A click that could not send stays repeatable.
             if !send_now(&a, "Einrichtungslink", &ms, mail).await {
                 return fehler(

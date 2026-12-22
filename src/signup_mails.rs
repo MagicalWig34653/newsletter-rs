@@ -792,7 +792,7 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
 
 /// The frame every system mail shares, light and dark: logo flush at the top edge and half its width from the
 /// left, the blocks, then the footer. One font family, no rule lines.
-fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
+pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let dark = crate::theme::palette(accent).dark;
     let logo = footer.logo.as_ref().map_or(String::new(), |l| {
         format!(

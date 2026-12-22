@@ -785,6 +785,11 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
+    let html = app.mail_html(&mid).await;
+    let report = format!("{}/verwaltung/campaigns/{id}", app.base);
+    assert!(text.contains(&report), "{text}");
+    assert!(html.contains(&format!("href=\"{report}\"")), "{html}");
+    assert!(html.contains("3 von 3"), "{html}");
     app.wait_for_delivery_pass().await;
     let subject = format!("Versand abgeschlossen: {betreff}");
     let reports = app.mails_an(&bericht_an).await;
@@ -6188,6 +6193,40 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
         "{pfad}: genau eine Mail"
     );
     j["mail"].clone()
+}
+
+#[tokio::test]
+async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let to = unique("designed");
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        "benutzer",
+        json!({"email": to, "name": "Neue Person", "roles": ["Adresspflege"]}),
+        &to,
+    )
+    .await;
+    let id = app.mail_id(&to, "Ihr Zugang").await;
+    let text = app.mail_text(&id).await;
+    let html = app.mail_html(&id).await;
+    let link = text
+        .lines()
+        .find(|l| l.contains("token="))
+        .expect("link in text")
+        .trim();
+    // Button and the address to copy.
+    assert_eq!(
+        html.matches(&format!("href=\"{link}\"")).count(),
+        2,
+        "{html}"
+    );
+    assert!(
+        html.contains("bgcolor=") && html.contains("48 Stunden"),
+        "{html}"
+    );
+    assert!(!html.contains("<img") && !html.contains("url("), "{html}");
 }
 
 #[tokio::test]

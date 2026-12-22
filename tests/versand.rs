@@ -828,7 +828,14 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
             .collect(),
         ..versand::Report::default()
     };
-    let mail = versand::report_mail("Beispielpraxis", "bericht@example.test", &c, &r);
+    let mail = versand::report_mail(
+        "Beispielpraxis",
+        "#0054a3",
+        "https://newsletter.example.test",
+        "bericht@example.test",
+        &c,
+        &r,
+    );
     for (e, _, grund) in roh {
         let zeile = mail
             .body
