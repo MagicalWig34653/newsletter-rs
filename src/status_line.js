@@ -10,7 +10,7 @@
 
   // Shows what the check says while all is well. Errors come up without this (see the embed code).
   function show(box, form) {
-    // Embed codes since 0.23 keep the box unseen and reserve a message line under the button: the text goes there, so
+    // Embed codes since 0.22 keep the box unseen and reserve a message line under the button: the text goes there, so
     // the form keeps its height. Older codes have the box in plain sight.
     const line = box.style.position === "absolute" ? form.querySelector(".nl-status") : null;
     const copy = document.createElement("span");

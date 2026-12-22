@@ -164,8 +164,10 @@ await editor.waitFor({ state: 'hidden' });
       const query = new URL(req.url, 'https://www.example.test').searchParams;
       const own = query.get('own');
       let html = own ? page.replace('class="nl-check"', `class="nl-check" data-status="${own}"`) : page;
-      // `?old`: a code from before 0.23, with the box of the check in plain sight.
-      if (query.has('old')) html = html.replace(/(<div class="nl-check"[^>]*?) style="[^"]*"/, '$1');
+      // `?old`: a code from before 0.22: the box of the check in plain sight and no announcement of its own.
+      if (query.has('old')) {
+        html = html.replace(/(<div class="nl-check"[^>]*?) style="[^"]*"/, '$1').replace('box.append(checkDone);', '');
+      }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
     });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -231,7 +233,7 @@ await editor.waitFor({ state: 'hidden' });
   assert.equal(await visibleTexts(DONE), 1, 'the line shows exactly once');
   assert.equal((await formBox()).height, embedHeight, 'the form keeps its height with the status line');
   await images(site, 'embed-status-line-visible', null, true, { caption: 'Website, dasselbe Formular ohne neuen Code, nach „Statuszeile sichtbar“ im Assistenten. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht jetzt da.' });
-  // A code from before 0.23 follows too.
+  // A code from before 0.22 follows too.
   await solved(`${address}?old=1`);
   await site.waitForFunction(() => document.querySelector('.torwache-status').getBoundingClientRect().width > 1);
   assert.equal(await visibleTexts(DONE), 1, 'an older code shows the line');
