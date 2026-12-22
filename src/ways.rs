@@ -523,14 +523,20 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
   };
   // The own check shows nothing while all is well (screen readers hear it). Its errors go into the one message line
   // under the button, so the page has a single place for messages and the form keeps its height.
+  // Screen readers hear one thing from the check: that it is done. Its own live region is silenced (it also says
+  // "not sent yet" and "please send again", though the form sends by itself), a region of ours announces the success.
   const checkLine = form.querySelector(".nl-status");
+  const checkDone = document.createElement("span");
+  checkDone.setAttribute("role", "status");
+  box.append(checkDone);
   let mirrored = "";
   new MutationObserver(() => {
     const note = box.querySelector(".torwache-status");
     if (!note || !checkLine) return;
     const failed = ["retry", "unavailable"].includes(note.dataset.state);
-    const live = failed ? "off" : "polite";
-    if (note.getAttribute("aria-live") !== live) note.setAttribute("aria-live", live);
+    if (note.getAttribute("aria-live") !== "off") note.setAttribute("aria-live", "off");
+    const done = note.dataset.state === "done" ? note.textContent : "";
+    if (checkDone.textContent !== done) checkDone.textContent = done;
     if (failed && checkLine.textContent !== note.textContent) {
       mirrored = note.textContent;
       checkLine.setAttribute("role", "alert");

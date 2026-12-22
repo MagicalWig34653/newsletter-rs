@@ -116,6 +116,7 @@
   let errorText = $state('');
   // What the security check says when it does not work (it shows nothing while all is well).
   let checkError = $state('');
+  let checkDone = $state('');
   const shownError = $derived(errorText || checkError);
   let errorField = $state('');
   let sendet = $state(false);
@@ -229,8 +230,10 @@
       const note = el.querySelector<HTMLElement>('.torwache-status');
       if (!note) return;
       const failed = failedStates.includes(note.dataset.state ?? '');
-      const live = failed ? 'off' : 'polite';
-      if (note.getAttribute('aria-live') !== live) note.setAttribute('aria-live', live);
+      // Screen readers hear only that the check is done: the widget's own region is silenced (it also says "not sent
+      // yet" and "please send again", though the form sends by itself), the region below announces the success.
+      if (note.getAttribute('aria-live') !== 'off') note.setAttribute('aria-live', 'off');
+      checkDone = note.dataset.state === 'done' ? (note.textContent ?? '') : '';
       checkError = failed ? (note.textContent ?? '') : '';
     });
     observer.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
@@ -510,7 +513,10 @@
         </div>
         {#if schutz}
           <!-- Nothing of the check shows: screen readers hear its success, its errors come up in the line under the button. -->
-          <div bind:this={schutzFeld} class="sr-only" data-testid="schutz"></div>
+          <div class="sr-only" data-testid="schutz">
+            <div bind:this={schutzFeld}></div>
+            <span role="status" data-testid="check-done">{checkDone}</span>
+          </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->
         <Button type="submit" class={`${knopf} sm:w-full`} disabled={sendet}>{@render ungetrennt(texte.knopf)}</Button>

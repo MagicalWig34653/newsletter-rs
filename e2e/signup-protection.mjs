@@ -34,7 +34,10 @@ async function newPage() {
 const recordMessages = (page) => page.addInitScript(() => {
   window.seen = [];
   addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
-    for (const e of document.querySelectorAll('.nl-status, #error')) if (e.textContent.trim()) window.seen.push(e.textContent.trim());
+    // Everything a screen reader may announce: message lines and every live region that is not switched off.
+    for (const e of document.querySelectorAll('.nl-status, #error, [role=status], [role=alert], [aria-live]')) {
+      if (e.getAttribute('aria-live') !== 'off' && e.textContent.trim()) window.seen.push(e.textContent.trim());
+    }
   }).observe(document.body, { subtree: true, childList: true, characterData: true }));
 });
 
@@ -164,10 +167,10 @@ await editor.waitFor({ state: 'hidden' });
   assert.ok((await line.boundingBox()).y >= (await site.locator('.nl-submit').boundingBox()).y, 'the line is under the button');
   await site.route('**/api/ways/*', (route, request) => request.method() === 'POST'
     ? route.fulfill({ status: 422, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
-      body: JSON.stringify({ message: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.' }) })
+      body: JSON.stringify({ message: 'Das hat gerade nicht geklappt. Bitte versuchen Sie es später noch einmal.' }) })
     : route.fallback(), { times: 1 });
   await site.getByRole('button', { name: 'Eintragen' }).click();
-  await site.getByRole('alert').filter({ hasText: 'gültige E-Mail-Adresse' }).waitFor();
+  await site.getByRole('alert').filter({ hasText: 'später noch einmal' }).waitFor();
   assert.equal(await site.locator('[role=alert]').count(), 1, 'one error element in the embed');
   assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height with an error');
   await images(site, 'embed-error', null, true);
@@ -177,7 +180,7 @@ await editor.waitFor({ state: 'hidden' });
   assert.equal((await formBox()).height, embedHeight, 'the embed keeps its height after the success');
   await images(site, 'embed-success', null, true);
   // Sending before the check is done is no error: no one saw "Noch nicht gesendet".
-  assert.deepEqual((await site.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet/.test(t)), []);
+  assert.deepEqual((await site.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet|Formular noch einmal/.test(t)), []);
   await siteBrowser.close();
   rmSync(dir, { recursive: true, force: true });
   server.close();
@@ -203,7 +206,9 @@ await reader.fill('#email', 'erika.muster@example.test');
 const checkLine = reader.getByTestId('schutz').locator('.torwache-status');
 await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attached', timeout: 30000 });
 assert.equal((await checkLine.textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
-assert.equal(await checkLine.getAttribute('aria-live'), 'polite');
+// Its own region is silent; a region of the page announces the success (and never "not sent yet" or "send again").
+assert.equal(await checkLine.getAttribute('aria-live'), 'off');
+assert.equal((await reader.getByTestId('check-done').textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
 assert.ok((await checkLine.boundingBox()).width <= 1, 'the success line is not visible');
 await images(reader, 'signup-page-solved', null, true);
 // A message of the page (consent missing) goes into the same element, the form keeps its height.
@@ -217,7 +222,7 @@ await checkLine.and(reader.locator('[data-state=done]')).waitFor({ state: 'attac
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
 await images(reader, 'signup-page-success', null, true);
-assert.deepEqual((await reader.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet/.test(t)), [], 'sending early shows no error');
+assert.deepEqual((await reader.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet|Formular noch einmal/.test(t)), [], 'sending early shows no error');
 
 // ---------------------------------------------------------------- The check does not work: its message is in the same line, the form keeps its height
 for (const width of [390, 320]) {
