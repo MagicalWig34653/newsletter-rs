@@ -44,6 +44,23 @@
     // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
     const box = frame.parentElement;
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
+    // A pasted mail with fixed columns is wider than a phone: show it whole, scaled down, not cut off on the right.
+    // The computer width stays as it is and scrolls sideways.
+    if (width === 'phone' && box) {
+      const room = Math.min(375, box.clientWidth - 16);
+      frame.style.zoom = '';
+      frame.style.width = `${room}px`;
+      const need = root.scrollWidth;
+      if (need > room) {
+        frame.style.width = `${need}px`;
+        frame.style.zoom = `${room / need}`;
+      }
+      frame.style.maxWidth = 'none';
+    } else {
+      frame.style.zoom = '';
+      frame.style.width = '640px';
+      frame.style.maxWidth = 'none';
+    }
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
