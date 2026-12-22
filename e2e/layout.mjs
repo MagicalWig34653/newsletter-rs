@@ -264,7 +264,7 @@ if (!LAYOUT_REPORT_ONLY) {
     .catch(async () => assert.fail(`sidebar is ${await widthOf(sidebar)} px wide, wanted ${wanted}`));
   await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
-  await sidebarIs(256);
+  await sidebarIs(236);
   await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
   await sidebarIs(64);
   // Only icons, but every entry keeps its name and says it in a tooltip, with the mouse and with the keyboard.
@@ -278,20 +278,20 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.keyboard.press('Shift+Tab');
   await p.getByRole('tooltip').filter({ hasText: 'Empfänger' }).waitFor();
   // Which customer is open stays visible; changing it opens the sidebar at the choice.
-  await onScreen(p.getByRole('banner').getByText('Standard'), 'active customer with the sidebar collapsed');
+  await onScreen(sidebar.getByText('Standard', { exact: true }), 'active customer with the sidebar collapsed');
   // Remembered across a reload.
   await p.reload();
   await settle();
   await sidebarIs(64);
   await sidebar.getByRole('button', { name: /^Newsletter wechseln/ }).click();
-  await sidebarIs(256);
+  await sidebarIs(236);
   await p.waitForFunction(() => document.activeElement === document.querySelector('#leiste select'), null, { timeout: 5000 });
   // Keyboard shortcut, both ways.
   await p.locator('main').focus();
   await p.keyboard.press('ControlOrMeta+b');
   await sidebarIs(64);
   await p.keyboard.press('ControlOrMeta+b');
-  await sidebarIs(256);
+  await sidebarIs(236);
   await p.keyboard.press('ControlOrMeta+b');
   await sidebarIs(64);
   // The single draft takes the whole width, also on a large screen; the page still does not scroll.
@@ -299,7 +299,7 @@ if (!LAYOUT_REPORT_ONLY) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
-    for (const sidebarWidth of [64, 256]) {
+    for (const sidebarWidth of [64, 236]) {
       await sidebarIs(sidebarWidth);
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
@@ -317,7 +317,7 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
   await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0, null, { timeout: 5000 }); // slid in
-  await sidebarIs(256);
+  await sidebarIs(236);
   await onScreen(sidebar.getByText('Empfänger', { exact: true }), 'entry name in the phone drawer');
   await onScreen(sidebar.getByRole('combobox', { name: 'Newsletter', exact: true }), 'customer choice in the phone drawer');
   await p.keyboard.press('Escape');
@@ -325,7 +325,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.goto(`${BASE}/admin/`);
   await settle();
   await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
-  await sidebarIs(256);
+  await sidebarIs(236);
 }
 
 // ---------------------------------------------------------------- HIG findings (card FF25E07D)
@@ -381,6 +381,44 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
   assert.deepEqual(findings, [], 'HIG findings');
   await touch.close();
+}
+
+// ---------------------------------------------------------------- Calm design: fonts, frame, accent (card E8A95BD2)
+{
+  await p.setViewportSize(SIZES[0]);
+  await setScreenshotColorScheme(p, 'light');
+  await p.goto(`${BASE}/admin/`);
+  await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+  const fonts = await p.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', ''));
+  });
+  for (const family of ['Libre Franklin Variable', 'Archivo Black']) assert.ok(fonts.includes(family), `font not loaded: ${family} (${fonts})`);
+  const style = (selector, property) => p.locator(selector).first().evaluate((e, k) => getComputedStyle(e)[k], property);
+  assert.match(await style('h1', 'fontFamily'), /Archivo Black/);
+  assert.equal(await style('body', 'backgroundColor'), 'rgb(245, 244, 241)', 'page background');
+  // Laptop: no bar above the page; the sidebar carries appearance and collapse.
+  assert.equal(await p.locator('.app-topbar').isVisible(), false, 'top bar on the laptop');
+  const side = p.getByRole('complementary', { name: 'Seitenleiste' });
+  assert.ok(await side.getByRole('button', { name: 'Darstellung ändern' }).isVisible(), 'appearance in the sidebar');
+  assert.equal(Math.round((await side.boundingBox()).width), 236);
+  assert.equal(await p.locator('.bottom-bar').isVisible(), false, 'bottom bar on the laptop');
+  // The accent colour of the settings (/theme.css) still paints the primary button.
+  const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
+  const rgb = `rgb(${[1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16)).join(', ')})`;
+  await p.goto(`${BASE}/admin/drafts`);
+  const primary = p.locator('main').getByRole('link', { name: 'Neuer Entwurf' });
+  assert.equal(await primary.evaluate((e) => getComputedStyle(e).backgroundColor), rgb, 'accent on the primary button');
+  // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
+  for (const [size, bar] of [[{ width: 390, height: 844 }, '.bottom-bar'], [{ width: 800, height: 900 }, '.app-topbar']]) {
+    await p.setViewportSize(size);
+    await p.goto(`${BASE}/admin/`);
+    await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+    const links = p.locator(`${bar} [aria-label="Hauptbereiche"] a`);
+    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände'], bar);
+    assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
+  }
 }
 
 assert.deepEqual(errors, [], 'console errors');

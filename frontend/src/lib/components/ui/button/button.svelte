@@ -14,9 +14,9 @@
         // gedämpfte Farben mit sichtbarem Umriss; so bleibt der Knopf lesbar und ist doch
         // eindeutig vom aktiven (vollfarbigen) Zustand zu unterscheiden.
         default:
-          'bg-primary text-primary-foreground hover:bg-primary/80 disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
+          'bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--color-primary)_82%,var(--color-foreground))] disabled:border-muted-foreground/50 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100',
         outline:
-          'border-border bg-background hover:bg-muted hover:text-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground',
+          'border-input bg-transparent hover:bg-accent hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground',
         ghost:

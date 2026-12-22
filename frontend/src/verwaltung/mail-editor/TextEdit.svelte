@@ -353,7 +353,7 @@
     </div>
     <!-- Below the mail and stuck to the bottom of the window: in view wherever one types, also far down a long mail. -->
     <p
-      class="sticky bottom-3 z-10 m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}"
+      class="sticky bottom-[calc(var(--bottom-space,0px)+0.75rem)] z-10 m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}"
       role="status"
       data-testid="text-edit-blocked"
     >{blocked ?? ''}</p>

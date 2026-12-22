@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
-  import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
+  import { ChevronsUpDown, LogOut, Menu, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
   import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
@@ -70,6 +70,8 @@
     for (const m of app.sitzung?.mandanten ?? []) if (m.group) nach.set(m.group, [...(nach.get(m.group) ?? []), m]);
     return [...nach].map(([name, newsletters]) => ({ name, newsletters }));
   });
+  // The four everyday areas: in the top bar on a tablet, in the bottom bar on a phone.
+  const mainAreas = $derived(['uebersicht', 'empfaenger', 'entwuerfe', 'versaende'].flatMap((id) => eintraege.filter((b) => b.id === id)));
   // Nur wer mehrere Newsletter hat, kann sie verwechseln.
   const kunde = $derived((app.sitzung?.mandanten.length ?? 0) > 1 ? app.sitzung?.mandant.name : null);
 
@@ -126,7 +128,7 @@
   }
 
   const link = $derived(
-    `flex min-h-10 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-muted focus-visible:outline-offset-[-2px] ${collapsed ? 'justify-center' : ''}`,
+    `menu-entry flex min-h-10 items-center gap-2.5 py-2 text-[15px] focus-visible:outline-offset-[-2px] lg:min-h-9 ${collapsed ? 'justify-center px-2' : 'px-2.5'}`,
   );
   const label = $derived(collapsed ? 'sr-only' : 'truncate');
 </script>
@@ -150,6 +152,14 @@
 
 <svelte:window onkeydown={taste} />
 
+{#snippet areas()}
+  {#each mainAreas as b (b.id)}
+    <a class="area" href={href(b.pfad)} aria-current={aktiv?.id === b.id ? 'page' : undefined}>
+      <b.icon size={19} aria-hidden="true" /><span>{b.titel}</span>
+    </a>
+  {/each}
+{/snippet}
+
 <a
   href="#inhalt"
   class="fixed top-[-100px] left-0 z-[100] bg-background p-3 focus:top-0"
@@ -163,7 +173,7 @@
 <Tooltip.Provider delayDuration={0}>
   <aside
     id="leiste"
-    class="app-sidebar fixed inset-y-0 left-0 z-40 flex flex-col border-r bg-sidebar py-4 lg:transition-[width] {collapsed ? 'w-16 px-2' : 'w-64 px-3'}"
+    class="app-sidebar fixed inset-y-0 left-0 z-40 flex flex-col pt-4 pb-3 lg:transition-[width] {collapsed ? 'w-16 px-1' : 'w-59 pl-3'}"
     data-open={schublade}
     data-state={collapsed ? 'collapsed' : 'expanded'}
     bind:this={leiste}
@@ -177,11 +187,11 @@
       </div>
     {/if}
     {#snippet home(props: Record<string, unknown>)}
-      <a {...props} class="mb-3 flex items-center gap-2.5 rounded-lg border border-transparent py-2 hover:border-border hover:bg-muted {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>
-        <img class="size-9 shrink-0 rounded-lg" src="/admin/icon/kachel.svg" alt="" width="36" height="36" />
+      <a {...props} class="mb-2 flex items-center gap-2.5 py-2 {collapsed ? 'justify-center' : 'px-1'}" href={href('/')}>
+        <img class="size-10 shrink-0" src="/admin/icon/kachel.svg" alt="" width="40" height="40" />
         <span class="min-w-0 leading-tight {collapsed ? 'sr-only' : ''}">
-          <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
-          {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
+          <strong class="block truncate font-heading text-[17px] font-normal tracking-tight">{name}</strong>
+          {#if name !== 'Newsletter'}<span class="block text-[13px] text-muted-foreground">Newsletter</span>{/if}
         </span>
       </a>
     {/snippet}
@@ -190,16 +200,18 @@
     {#if (app.sitzung?.mandanten.length ?? 0) > 1}
       {#if collapsed}
         {#snippet customer(props: Record<string, unknown>)}
-          <button {...props} type="button" class="{link} w-full" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
+          <button {...props} type="button" class="{link} w-full flex-col !gap-0.5" aria-label="Newsletter wechseln: {kunde}" onclick={chooseCustomer}>
             <ChevronsUpDown size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <!-- Which newsletter is open stays visible in the icon strip. -->
+            <span class="w-full truncate text-center text-[11px] leading-tight">{kunde}</span>
           </button>
         {/snippet}
         {@render tip(`Newsletter: ${kunde}`, customer)}
       {:else}
-        <label class="flex flex-col gap-1 px-2 pb-1 text-xs font-medium text-muted-foreground">
+        <label class="flex flex-col gap-1 pr-3 pb-1 text-[13px] text-muted-foreground">
           Newsletter
           <select
-            class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
+            class="feld-auswahl min-h-10 w-full border border-input bg-background px-2 pr-8 text-sm text-foreground"
             onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
           >
             {#each ohneGruppe as m (m.id)}
@@ -225,13 +237,13 @@
             {#if group && collapsed}
               <div class="mx-1 my-2 border-t"></div>
             {:else if group}
-              <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground" aria-hidden="true">{group}</div>
+              <div class="px-2.5 pt-3.5 pb-1.5 text-[13px] text-muted-foreground" aria-hidden="true">{group}</div>
             {/if}
             {#each list as b (b.id)}
               {@const hier = aktiv?.id === b.id}
               {#snippet entry(props: Record<string, unknown>)}
-                <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
-                  <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <a {...props} class={link} href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
+                  <b.icon size={19} class="shrink-0" aria-hidden="true" />
                   <span class={label}>{b.titel}</span>
                 </a>
               {/snippet}
@@ -242,16 +254,36 @@
       {/each}
     </nav>
 
-    <div class="mt-auto border-t pt-3">
+    <div class="mt-auto pt-3">
+      <div class="flex {collapsed ? 'flex-col' : 'items-center'}">
+        {#snippet appearance(props: Record<string, unknown>)}
+          <button {...props} type="button" class="{link} min-w-0 flex-1 text-left" aria-label="Darstellung ändern" onclick={() => (darstellung = true)}>
+            <Palette size={19} class="shrink-0" aria-hidden="true" /><span class={label}>Darstellung</span>
+          </button>
+        {/snippet}
+        {@render tip('Darstellung', appearance)}
+        <!-- On a laptop the sidebar collapses; on smaller screens it is a drawer with its own close button. -->
+        {#if !handy}
+          <button
+            type="button"
+            class="{link} shrink-0 justify-center"
+            aria-label={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
+            title={`Seitenleiste ${collapsed ? 'ausklappen' : 'einklappen'} (${shortcut})`}
+            aria-expanded={!collapsed}
+            aria-controls="leiste"
+            onclick={toggleSidebar}><PanelLeft size={19} aria-hidden="true" /></button
+          >
+        {/if}
+      </div>
       {#snippet account(props: Record<string, unknown>)}
-        <a {...props} class="{link} {teil === '/account' ? 'bg-secondary font-medium' : ''}" href={href('/account')} aria-current={teil === '/account' ? 'page' : undefined}>
-          <UserRound size={16} class="shrink-0" aria-hidden="true" /><span class={label}>{app.sitzung?.benutzer.name ?? 'Konto'}</span>
+        <a {...props} class={link} href={href('/account')} aria-current={teil === '/account' ? 'page' : undefined}>
+          <UserRound size={19} class="shrink-0" aria-hidden="true" /><span class={label}>{app.sitzung?.benutzer.name ?? 'Konto'}</span>
         </a>
       {/snippet}
       {@render tip(app.sitzung?.benutzer.name ?? 'Konto', account)}
       {#snippet signOut(props: Record<string, unknown>)}
         <button {...props} type="button" class="{link} w-full text-left" onclick={abmelden}>
-          <LogOut size={16} class="shrink-0" aria-hidden="true" /><span class={label}>Abmelden</span>
+          <LogOut size={19} class="shrink-0" aria-hidden="true" /><span class={label}>Abmelden</span>
         </button>
       {/snippet}
       {@render tip('Abmelden', signOut)}
@@ -263,53 +295,35 @@
   <button type="button" class="fixed inset-0 z-30 bg-black/40 lg:hidden" aria-label="Navigation schließen" tabindex="-1" onclick={() => (schublade = false)}></button>
 {/if}
 
-<div class="lg:transition-[margin] {collapsed ? 'lg:ml-16' : 'lg:ml-64'}" inert={handy && schublade}>
-  <header class="app-topbar sticky top-0 z-20 flex h-[60px] items-center justify-between gap-3 border-b px-4 sm:px-7">
-    <div class="flex min-w-0 items-center gap-2">
-      <!-- Phone: opens the drawer. Laptop and larger: collapses the sidebar. CSS shows exactly one of the two. -->
-      <Button
-        variant="ghost"
-        size="icon"
-        bind:ref={ausloeser}
-        class="lg:hidden"
-        aria-label={schublade ? 'Navigation schließen' : 'Navigation öffnen'}
-        aria-expanded={schublade}
-        aria-controls="leiste"
-        onclick={() => (schublade = !schublade)}><PanelLeft size={18} aria-hidden="true" /></Button
-      >
-      <Button
-        variant="ghost"
-        size="icon"
-        class="hidden lg:inline-flex"
-        aria-label={collapsed ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen'}
-        title={`Seitenleiste ${collapsed ? 'ausklappen' : 'einklappen'} (${shortcut})`}
-        aria-expanded={!collapsed}
-        aria-controls="leiste"
-        onclick={toggleSidebar}><PanelLeft size={18} aria-hidden="true" /></Button
-      >
-      <div class="min-w-0 leading-tight">
-      <!-- Phone and collapsed sidebar: the choice is out of sight, the active customer must still show. -->
-      {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
-      <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
-        <img class="mr-1 size-6 shrink-0 rounded-md" src="/admin/icon/kachel.svg" alt="" width="24" height="24" />
-        <span class="hidden sm:inline">Newsletter</span>
-        <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
-        {#if app.detail && aktiv}
-          <a class="hidden shrink-0 hover:text-foreground sm:inline" href={href(aktiv.pfad)}>{aktiv.titel}</a>
-          <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
-          <span class="truncate text-foreground" aria-current="page">{app.detail}</span>
-        {:else}
-          <span class="truncate">{teil === '/account' ? 'Mein Konto' : (aktiv?.titel ?? titel)}</span>
-        {/if}
-      </nav>
-      </div>
-    </div>
-    <Button variant="ghost" size="icon" aria-label="Darstellung ändern" onclick={() => (darstellung = true)}><Palette size={18} aria-hidden="true" /></Button>
+<div class="flex min-h-dvh flex-col lg:transition-[margin] {collapsed ? 'lg:ml-16' : 'lg:ml-59'}" inert={handy && schublade}>
+  <!-- Tablet and phone only; a laptop has the sidebar. -->
+  <header class="app-topbar sticky top-0 z-20 flex h-[60px] shrink-0 items-center gap-2 px-2.5 pt-[5px] lg:hidden">
+    <Button
+      variant="ghost"
+      bind:ref={ausloeser}
+      class="h-11 gap-2 px-2 text-[15px]"
+      aria-label={schublade ? 'Menü: Navigation schließen' : 'Menü: Navigation öffnen'}
+      aria-expanded={schublade}
+      aria-controls="leiste"
+      onclick={() => (schublade = !schublade)}><Menu size={19} aria-hidden="true" />Menü</Button
+    >
+    <img class="size-7 shrink-0" src="/admin/icon/kachel.svg" alt="" width="28" height="28" />
+    <!-- The choice is out of sight here; the active newsletter must still show. -->
+    {#if kunde}<strong class="min-w-0 truncate text-sm"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
+    <nav class="ml-auto hidden shrink-0 self-stretch sm:flex [&_.area]:flex [&_.area]:items-center [&_.area]:px-3 [&_.area_svg]:hidden" aria-label="Hauptbereiche">
+      {@render areas()}
+    </nav>
   </header>
 
-  <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl px-4 py-6 outline-none sm:px-7 sm:py-8">
+  <main id="inhalt" bind:this={inhalt} tabindex="-1" class="app-main mx-auto w-full max-w-6xl flex-1 px-4 py-6 outline-none sm:px-8 sm:py-7">
     {@render children()}
   </main>
+
+  {#if mainAreas.length}
+    <nav class="bottom-bar [&_.area]:flex [&_.area]:flex-col [&_.area]:items-center [&_.area]:justify-center [&_.area]:gap-0.5 [&_.area]:text-[13px]" aria-label="Hauptbereiche">
+      {@render areas()}
+    </nav>
+  {/if}
 </div>
 
 <Darstellung bind:open={darstellung} />

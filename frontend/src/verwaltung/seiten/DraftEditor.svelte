@@ -29,9 +29,6 @@
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
   const neu = $derived(id === 'new');
-  $effect(() => {
-    if (neu) app.detail = 'Neuer Entwurf';
-  });
 
   type MailServer = { id: number; bezeichnung: string; absender_name: string; absender_adresse: string; standard: boolean };
   type Saved = { at: string; by: string | null } | null;
@@ -174,7 +171,6 @@
     if (v.status !== (resume ? 'paused' : 'draft')) return geheZu(v.status === 'draft' ? `/drafts/${id}` : `/campaigns/${id}`, true);
     const first = !d;
     d = r.daten;
-    app.detail = base.betreff && !fresh ? betreff : v.betreff;
     if (first || fresh) {
       base = content(v);
       betreff = base.betreff;

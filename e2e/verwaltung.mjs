@@ -307,7 +307,7 @@ await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
-await iconPruefen(p, 'header img[src$="kachel.svg"]');
+await iconPruefen(p, 'aside img[src$="kachel.svg"]');
 // Oben links steht überall das Newsletter-Icon: in der Seitenleiste (Rechner) statt der Buchstaben-Kachel und in der
 // Kopfleiste auf dem Handy (Karte 385C011C, Nacharbeit).
 {
@@ -485,8 +485,8 @@ await p.getByText(/Von Chef hinzugefügt/).waitFor();
 // Herkunft nur einmal und als Klartext: im Verlauf („Von Chef hinzugefügt“), kein eigenes Feld daneben, kein Rohwert.
 assert.equal(await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).count(), 0, 'Herkunft doppelt');
 assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
-// Pfad in der Kopfleiste nennt die Adresse.
-await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
+// The page heading names the address.
+await p.locator('main h1').filter({ hasText: anna.split('@')[0] }).waitFor();
 await ohneKontaktLinks(p);
 
 // Zweite Adresse anlegen und abmelden.
@@ -733,7 +733,6 @@ await p.getByLabel('Betreff').fill(betreff);
 await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nhier sind die Neuigkeiten aus der Beispielpraxis.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
-await p.getByRole('navigation', { name: 'Pfad' }).getByText(betreff).waitFor();
 assert.ok(await p.getByRole('button', { name: 'Freigeben und versenden' }).isDisabled(), 'ohne Test keine Freigabe');
 // HTML-Vorschau: ohne HTML-Fassung ein Hinweis; mit ungespeichertem HTML die Mail im Rahmen ohne Skripte.
 const vorschau = p.getByRole('region', { name: 'Vorschau' });

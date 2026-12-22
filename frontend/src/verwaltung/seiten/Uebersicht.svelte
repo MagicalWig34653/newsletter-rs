@@ -138,11 +138,11 @@
 
 <Kopf titel="Übersicht" text="Wie es um den Newsletter steht.">
   {#snippet aktionen()}
-    <div class="inline-flex rounded-md border p-0.5" role="group" aria-label="Zeitraum der Diagramme">
+    <div class="segmented" role="group" aria-label="Zeitraum der Diagramme">
       {#each [['30d', '30 Tage'], ['12m', '12 Monate']] as [r, label] (r)}
         <button
           type="button"
-          class="min-h-8 rounded px-3 text-sm {range === r ? 'bg-muted font-medium' : 'text-muted-foreground hover:bg-muted/60'}"
+          class="text-sm"
           aria-pressed={range === r}
           data-testid="range-{r}"
           onclick={() => setRange(r as Range)}
@@ -187,26 +187,28 @@
   {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="sr-only">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=angemeldet')}>
+    <div class="stat-strip col-span-2 grid-cols-2 lg:col-span-4 lg:grid-cols-4">
+    <a class="p-4 sm:px-5" href={href('/recipients?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
+      <b class="mt-1 text-[34px] leading-none lg:text-[40px] {zahlfarbe}" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></b>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=unbestaetigt')}>
+    <a class="p-4 sm:px-5" href={href('/recipients?status=unbestaetigt')}>
       <div class="text-sm text-muted-foreground">Unbestätigt</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
+      <b class="mt-1 text-[34px] leading-none lg:text-[40px] {zahlfarbe}"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></b>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=abgemeldet')}>
+    <a class="p-4 sm:px-5" href={href('/recipients?status=abgemeldet')}>
       <div class="text-sm text-muted-foreground">Abgemeldet</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
+      <b class="mt-1 text-[34px] leading-none lg:text-[40px] {zahlfarbe}"><span class="laden-wert">{zahl(d.abgemeldet)}</span></b>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=unzustellbar')}>
+    <a class="p-4 sm:px-5" href={href('/recipients?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
-      <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
+      <b class="mt-1 text-[34px] leading-none lg:text-[40px] {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></b>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
     </a>
+    </div>
 
     <OverviewCharts
       series={loadingCharts ? null : series}

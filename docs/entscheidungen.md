@@ -3440,3 +3440,22 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-23 – Ruhiges Design, Teil 1: Farben, Schriften, Grundgerüst (Karte E8A95BD2)
+
+- **Entscheidung (Lino 22.12., „Lass mal bauen“):** Verbindliche Vorlage ist die ruhige Fassung des Mockups (Stand 85e23a16
+  im Orchestrator-Repo). Gebaut wird auf dem Sammelzweig `brain/calm-design`; nach `main` erst, wenn alle Seiten umgestellt
+  sind. Grund: kein Mischzustand in einem Release.
+- **Farben an einer Stelle:** `frontend/src/verwaltung/tokens.css`. Grund: Die Palette ist noch offen (Vaty hält Beige für
+  ungeeignet, Lino entscheidet) und soll ohne Umbau tauschbar sein.
+- **Akzent bleibt die Farbe aus den Einstellungen;** das Dunkelblau der Vorlage ist nur der Ersatzwert.
+- **Schriften selbst gehostet** (`frontend/src/verwaltung/fonts/`, OFL, Lizenzdatei wird mit ausgeliefert): Archivo Black für
+  Überschriften, Libre Franklin (variabel, Grundgewicht 500) für Text, Courier Prime für Adressen und Codes. Die CSP der
+  Verwaltung bekommt dafür `font-src 'self'`.
+- **Gerüst wie in der Vorlage:** Am Rechner keine obere Leiste mehr (Darstellung und Einklappen stehen unten in der
+  Seitenleiste, der Pfad entfällt, die Einzelansichten haben ihren „Alle …“-Link). Tablet: obere Leiste mit „Menü“ und den
+  vier Hauptbereichen. Handy: „Menü“ oben, die vier Hauptbereiche unten; im Mail-Editor ohne die untere Leiste, weil dort der
+  Speichern-Knopf sitzt.
+- **Luftpostborte** am oberen Bildschirmrand, obwohl die ruhige Vorlage sie nur auf den Umschlägen zeigt (Kommentar an der
+  Karte, 22.12.: „könnte man erstmal übernehmen“).
+- **Anmeldeformulare, Leserseiten und Mails** (auch Systemmails) sind unverändert.
