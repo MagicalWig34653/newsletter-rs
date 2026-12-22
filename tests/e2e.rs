@@ -14,6 +14,8 @@ mod old_access;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/aborted_requests.rs"]
+mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
 #[path = "e2e_teile/ai_assist.rs"]
