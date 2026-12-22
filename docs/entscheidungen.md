@@ -3378,6 +3378,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Hinweis abgelehnt. Grund: Fett, Kursiv, Link und Liste dürfen beim Tippen nicht unbemerkt kippen.
 - **Wo:** Entwürfe und Mails unter „Mails an Leser“, nicht die Leserseiten (die ändert man in ihren Bausteinen; 106CCA0B
   für eingefügtes HTML dort bleibt offen).
+- **Nachbesserung nach der Abnahme:** Das Adressfeld eines Links liegt unter dem Link auf der Mail, Meldungen stehen
+  darunter. **Grund:** Nichts darf die Mail unter der Maus verschieben (Doppelklick).
+- **Abgelehnt heißt nicht gespeichert:** Speichern, Test-Mail, Freigabe und Übernehmen sind gesperrt; Wechsel der Art
+  und Rückgängig fragen vorher. Die übrigen Eingaben einzeln zu übernehmen wäre ein eigener Ausbau und ist nicht gebaut.
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 
