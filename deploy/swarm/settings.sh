@@ -8,6 +8,7 @@
 #   --get KEY         Wert einer Variablen ausgeben (Geheimnisse nie)
 #   --set KEY=WERT    Wert prüfen und speichern (mit Sicherung); mehrfach möglich, alle in einem Schritt
 #   --unset KEY       Variable aus der Datei nehmen (Zeile auskommentiert, danach gilt der Default); mehrfach möglich
+#   --cleanup         alle abgeschafften Zeilen auskommentieren (Passwörter darin löschen), mit Sicherung
 #   --info KEY        ausführliche Erklärung einer Variablen
 #   --secret-file KEY=PFAD  Geheimnis ersetzen (DB_PASSWORD, NEWSLETTER_ENCRYPTION_KEY): neues Swarm-Secret
 #                     aus der Datei, sein Name kommt in die .env
@@ -71,15 +72,13 @@ load_tables() {
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 2 { print $1, $2 }' "$TSV_HELP")
 }
 is_known() { [ -n "${T_GROUP[$1]+x}" ]; }
-# Früher mitgeliefert, jetzt fest im Programm bzw. Stack: eine ältere .env darf die Zeilen noch haben (kein Tippfehler).
-ist_fest() {
-  case $1 in
-    NEWSLETTER_IMAGE|NEWSLETTER_CPU_LIMIT|NEWSLETTER_MEMORY_LIMIT) return 0 ;;
-    NEWSLETTER_SEND_MAX_ATTEMPTS|NEWSLETTER_SEND_POLL_MS|NEWSLETTER_TURNSTILE_VERIFY_URL|RUST_LOG) return 0 ;;
-    *) return 1 ;;
+retired_hint() { # KEY
+  case " ${RETIRED_FIXED[*]} " in
+    *" $1 "*) printf '%s: inzwischen fest vorgegeben, die Zeile wirkt nicht mehr' "$1" ;;
+    *) printf '%s: wird nicht mehr gebraucht, steht jetzt in der Verwaltung' "$1" ;;
   esac
+  printf ' (aufräumen: Menüpunkt „Alte Zeilen aufräumen“ oder --unset %s).' "$1"
 }
-fest_hint() { printf '%s: inzwischen fest vorgegeben, die Zeile wirkt nicht mehr (entfernen: --unset %s).' "$1" "$1"; }
 is_secret() { # Tabelle entscheidet; unbekannte Namen mit PASS/SECRET/TOKEN/KEY gelten vorsichtshalber als Geheimnis
   if is_known "$1"; then [ "${T_SECRET[$1]}" = 1 ]; return; fi
   [[ ${1^^} == *PASS* || ${1^^} == *SECRET* || ${1^^} == *TOKEN* || ${1^^} == *KEY* || ${1^^} == *DATABASE_URL* ]]
@@ -287,13 +286,13 @@ check_all() {
     [ -z "${PEND_UNSET[$k]+x}" ] || continue
     v="${ENV_VAL[$k]}"
     [ -z "${PEND_SET[$k]+x}" ] || v="${PEND_SET[$k]}"
+    if is_retired "$k"; then CHK_WARN+=("$(retired_hint "$k")"); continue; fi
     if is_secret "$k"; then
       # Compose kennt keine Docker-Secrets: dort stehen die Geheimnisse in der .env (Modus 0600, nie im Repo).
       [ -z "$v" ] || [ "${SETTINGS_MODE:-swarm}" = compose ] || CHK_ERR+=("$k: Geheimnis in der Datei. Entfernen mit --unset $k; im Swarm ist es ein Docker-Secret.")
       continue
     fi
     [ "$k" != NEWSLETTER_RELEASE_KANAL ] || continue # checked under its current name
-    if ist_fest "$k"; then CHK_WARN+=("$(fest_hint "$k")"); continue; fi
     if ! is_known "$k"; then CHK_ERR+=("$k: unbekannte Variable (nicht in config-registry.tsv); Tippfehler?"); continue; fi
     [ "${ENV_COUNT[$k]}" = 1 ] || CHK_WARN+=("$k steht ${ENV_COUNT[$k]}-mal in der Datei; der letzte Wert gilt.")
     if [ -n "${ENV_QUOTEBAD[$k]+x}" ] && [ -z "${PEND_SET[$k]+x}" ]; then
@@ -522,6 +521,23 @@ save_flow() {
   write_env || return 1
   ui_msg Gespeichert "Sicherung: ${BACKUP_PATH:-keine nötig}"$'\n'"Datei: $ENV_FILE"$'\n\n'"Die Dienste laufen noch mit den alten Werten; wirksam nach Anwenden (update.sh --redeploy)."
 }
+cleanup_retired() {
+  local k f added=()
+  f="$(mktemp)"; TMPFILES+=("$f")
+  {
+    echo "Diese Zeilen wirken nicht mehr:"; echo
+    for k in $(retired_present); do
+      if is_secret "$k"; then echo "  $k (wird gelöscht, weil es ein Passwort oder Schlüssel ist)"
+      else echo "  $k (wird auskommentiert)"; fi
+    done
+    echo; echo "Vorher wird eine Sicherung der Datei angelegt."
+  } > "$f"
+  ui_size
+  wt --title "Alte Zeilen aufräumen" --scrolltext --textbox "$f" "$UI_H" "$UI_W" || true
+  for k in $(retired_present); do [ -n "${PEND_UNSET[$k]+x}" ] || { queue_unset "$k"; added+=("$k"); }; done
+  # not saved (declined or refused): take back only what this entry queued
+  save_flow || for k in ${added[@]+"${added[@]}"}; do unset 'PEND_UNSET[$k]'; done
+}
 apply_now() {
   local args=()
   if [ "$(pending_count)" -gt 0 ]; then save_flow || return 0; fi
@@ -552,11 +568,14 @@ main_menu() {
       items+=("$g" "($n $([ "$n" = 1 ] && echo Eintrag || echo Einträge))")
     done
     [ "${SETTINGS_MODE:-swarm}" = compose ] || items+=(Passwörter "DB-Passwort und andere Geheimnisse ersetzen")
+    n="$(retired_present | wc -l | tr -d ' ')"
+    [ "$n" = 0 ] || items+=("Alte Zeilen aufräumen" "$n ohne Wirkung, mit Sicherung")
     items+=(Prüfen "gesamte Datei prüfen" Speichern "$(pending_count) Änderung(en) speichern" Anwenden "ausrollen (mit Bestätigung)")
     ui_size
     if wt --title Einstellungen --cancel-button Beenden --menu "Gruppe wählen (Enter), Esc beendet." "$UI_H" "$UI_W" "$UI_LH" "${items[@]}"; then
       case "$UI_OUT" in
         Passwörter) secret_menu ;;
+        "Alte Zeilen aufräumen") cleanup_retired ;;
         Prüfen) check_all; ui_msg Prüfung "$(print_check || true)" ;;
         Speichern) save_flow || true ;;
         Anwenden) apply_now ;;
@@ -570,7 +589,7 @@ main_menu() {
 }
 
 # ---------------------------------------------------------------- Kommandozeile
-usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 cli_list() {
   local k v src
@@ -587,7 +606,7 @@ cli_list() {
   for k in $(printf '%s\n' ${ENV_VAL[@]+"${!ENV_VAL[@]}"} | sort); do
     is_known "$k" && continue
     if is_secret "$k"; then v='***'; else v="${ENV_VAL[$k]:-(leer)}"; fi
-    if ist_fest "$k"; then printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (ohne Wirkung)"; continue; fi
+    if is_retired "$k"; then printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (ohne Wirkung)"; continue; fi
     printf '%-32s %-34s %-14s %s\n' "$k" "$v" - "Datei (unbekannt)"
   done
 }
@@ -599,16 +618,28 @@ cli_get() {
 cli_set() { # KEY=WERT
   local k="${1%%=*}" v="${1#*=}"
   [[ $1 == ?*=* ]] || { echo "Format: --set KEY=WERT" >&2; return 64; }
+  if is_retired "$k"; then retired_hint "$k" >&2; echo >&2; return 2; fi
   if is_secret "$k"; then secret_hint "$k" >&2; echo >&2; return 2; fi
-  if ist_fest "$k"; then echo "$k ist fest vorgegeben und lässt sich nicht einstellen." >&2; return 2; fi
   if ! is_known "$k"; then echo "Unbekannte Variable: $k (siehe --list)" >&2; return 2; fi
   if is_readonly "$k"; then echo "$k wird von update.sh gesetzt (Update: update.sh --tag, Rückweg: update.sh --rollback)." >&2; return 2; fi
   validate "$k" "$v" || { echo "Ungültiger Wert für $k: $V_ERR" >&2; return 3; }
   queue_set "$k" "$v"
   echo "$k = $(show_val "$k" "$v")"
 }
+retired_present() { # retired names that are still set, one per line
+  local k
+  for k in $(printf '%s\n' ${ENV_VAL[@]+"${!ENV_VAL[@]}"} | sort); do ! is_retired "$k" || echo "$k"; done
+}
+cli_cleanup() {
+  local k found=0
+  for k in $(retired_present); do
+    found=1; queue_unset "$k"
+    if is_secret "$k"; then echo "$k wird aus der Datei gelöscht."; else echo "$k wird auskommentiert."; fi
+  done
+  [ "$found" = 1 ] || echo "Keine alten Zeilen in $ENV_FILE."
+}
 cli_unset() {
-  if ! is_known "$1" && ! in_file "$1"; then echo "Unbekannte Variable: $1" >&2; return 2; fi
+  if ! is_known "$1" && ! in_file "$1" && ! is_retired "$1"; then echo "Unbekannte Variable: $1" >&2; return 2; fi
   if is_readonly "$1"; then echo "$1 wird von update.sh gesetzt." >&2; return 2; fi
   if ! in_file "$1"; then echo "$1 ist nicht gesetzt (Default)."; return 0; fi
   queue_unset "$1"
@@ -621,7 +652,7 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --env|--env-file) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
-      --list|--check) actions+=("${1#--}"); shift ;;
+      --list|--check|--cleanup) actions+=("${1#--}"); shift ;;
       --get|--set|--unset|--info|--secret-file|--secret|--generate|--rotate) actions+=("${1#--}:${2:?$1 braucht einen Wert}"); shift 2 ;;
       --no-tui) NO_TUI=1; shift ;;
       --no-color) NO_COLOR=1; lib_farben; shift ;;
@@ -639,7 +670,7 @@ main() {
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     ui_init; main_menu; return 0
   fi
-  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secret-file:*|secret:*|rotate:*) mutate=1 ;; esac; done
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|cleanup|secret-file:*|secret:*|rotate:*) mutate=1 ;; esac; done
   if [ "$mutate" = 1 ]; then
     [ "$ENV_EXISTS" = 1 ] || die "$ENV_FILE fehlt; zuerst deploy/swarm/setup.sh ausführen"
     check_all; before="$(print_check || true)"
@@ -648,6 +679,7 @@ main() {
     case "$act" in
       list) cli_list ;;
       check) check_all; print_check || rc=1 ;;
+      cleanup) cli_cleanup ;;
       get:*) cli_get "${act#get:}" || rc=$? ;;
       info:*) if is_known "${act#info:}"; then echo "${act#info:}"; info_text "${act#info:}"; echo; else echo "Unbekannte Variable: ${act#info:}" >&2; rc=2; fi ;;
       set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
@@ -672,7 +704,7 @@ main() {
   fi
   local k requires_redeploy=""
   for k in ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"}; do
-    ist_fest "$k" || requires_redeploy=1
+    is_retired "$k" || requires_redeploy=1
   done
   write_env || return 1
   if [ -n "$BACKUP_PATH" ]; then

@@ -207,7 +207,8 @@
   {@render back()}
   <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">
-      <h1 class="break-all">{k.email}</h1>
+      <!-- A long address breaks before the @, not in the middle of the domain. -->
+      <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
     <div class="flex flex-wrap gap-2">
