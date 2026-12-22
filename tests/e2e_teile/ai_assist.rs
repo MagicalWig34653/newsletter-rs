@@ -249,7 +249,7 @@ async fn generate_gives_a_proposal_and_changes_nothing_by_itself() {
     let draft = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Alt", "text": "Alter Text"}),
         )
         .await["id"]
@@ -287,7 +287,7 @@ async fn generate_gives_a_proposal_and_changes_nothing_by_itself() {
 }
 
 async fn draft_json(app: &App, w: &Verwalter, id: u64) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"].clone()
 }

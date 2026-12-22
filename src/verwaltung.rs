@@ -237,7 +237,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route("/admin/api/ai-assist/status", get(ai_assist::status))
         .route("/admin/api/ai-assist", post(ai_assist::suggest))
-        .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route(
             "/admin/api/templates",
             get(templates::list).post(templates::save),
@@ -5334,7 +5333,7 @@ async fn installation_antwort_voll(a: &App) -> Response {
     let mut v = installation_antwort(a);
     match crate::ai_assist::settings_json(&a.o.store).await {
         Ok(c) => v["claude"] = c,
-        Err(e) => return failure("Claude-Einstellungen lesen", e),
+        Err(e) => return failure("read Claude settings", e),
     }
     ok(v)
 }
