@@ -869,6 +869,12 @@ async fn settings(
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
     });
+    if !m.contact().is_empty() {
+        v["contact"] = json!(m.contact());
+    }
+    if let Some(logo) = a.o.store.fuer(m.id).newsletter_page_logo(&m).await {
+        v["logo"] = json!(logo);
+    }
     let way = if host.is_some() {
         Way::Domain
     } else {

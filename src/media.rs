@@ -497,11 +497,13 @@ pub struct Uses {
     pub hidden: usize,
     /// Any of them (also a hidden one) has left the drafts.
     pub in_sent: bool,
+    /// It is the logo of the system mails and reader pages.
+    pub logo: bool,
 }
 
 impl Uses {
     pub fn is_empty(&self) -> bool {
-        self.used_in.is_empty() && self.hidden == 0
+        self.used_in.is_empty() && self.hidden == 0 && !self.logo
     }
 
     /// „A“, „B“ und 2 weitere Newsletter
@@ -514,6 +516,9 @@ impl Uses {
             .collect();
         if self.hidden > 0 {
             names.push(format!("{} weitere ohne Zugriff", self.hidden));
+        }
+        if self.logo {
+            names.push("das Logo in den E-Mails zum Anmelden".into());
         }
         names.join(", ")
     }
@@ -747,7 +752,17 @@ impl Store {
                 .bind(token)
                 .fetch_all(self.pool())
                 .await?;
-        let mut uses = Uses::default();
+        let logo: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM mandanten n JOIN media m ON m.id = n.logo_media_id WHERE n.id = ? AND m.token = ?",
+        )
+        .bind(self.mandant())
+        .bind(token)
+        .fetch_one(self.pool())
+        .await?;
+        let mut uses = Uses {
+            logo: logo > 0,
+            ..Uses::default()
+        };
         for (id, subject, status, finished, visible) in rows {
             let sent = status != "draft";
             uses.in_sent |= sent;

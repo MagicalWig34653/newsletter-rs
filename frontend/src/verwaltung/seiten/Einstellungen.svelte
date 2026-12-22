@@ -15,7 +15,7 @@
   import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
   type Daten = {
@@ -34,12 +34,24 @@
       akzentfarbe: string;
       datenschutz_url: string | null;
       impressum_url: string | null;
+    contact?: Record<string, string>;
       website: boolean;
     };
     link_address: LinkAddress;
     /** Nur mit dem Recht, sie zu ändern. */
     eigene?: Eigene;
+    logo_choices?: { id: number; name: string; src: string }[];
   };
+  // Contact details in the footer of system mails and reader pages (API keys `contact_*`).
+  const CONTACT = [
+    ['contact_name', 'Name oder Einrichtung', 'text', 'organization'],
+    ['contact_street', 'Straße und Hausnummer', 'text', 'street-address'],
+    ['contact_city', 'PLZ und Ort', 'text', 'off'],
+    ['contact_phone', 'Telefon', 'tel', 'tel'],
+    ['contact_email', 'E-Mail', 'email', 'email'],
+    ['contact_website', 'Website', 'url', 'url'],
+  ] as const;
+  const contactLines = (x: Daten) => Object.values(x.kunde.contact ?? {}).filter(Boolean);
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text. Gewählt wie die
   // Werte einer frischen Einrichtung (nur Name als Absender, Bericht aus, Website nicht angebunden), damit die Zeilen
   // so umbrechen wie später im Inhalt.
@@ -51,7 +63,7 @@
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
-    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, website: false },
+    kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
     link_address: { mode: 'system', host: null, url: '', system_url: '', system_host: '', earlier_hosts: [], website_url: null, website_key: false },
   };
   let d = $state<Daten | null>(null);
@@ -66,6 +78,13 @@
     thema: '',
     datenschutz_url: '',
     impressum_url: '',
+    contact_name: '',
+    contact_street: '',
+    contact_city: '',
+    contact_phone: '',
+    contact_email: '',
+    contact_website: '',
+    logo_media_id: '',
     rueckmeldung_an: '',
     pruefadressen: '',
   });
@@ -92,7 +111,7 @@
     }
     d = r.daten;
     if (keepForm) return;
-    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = r.daten.eigene?.[k] ?? '';
+    for (const k of Object.keys(f) as (keyof Eigene)[]) f[k] = String(r.daten.eigene?.[k] ?? '');
     mailAn = r.daten.bestaetigungsmail;
     signupPage = r.daten.kunde.signup_page;
   }
@@ -171,6 +190,7 @@
           <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink(d)} <a class="underline underline-offset-2" href={mailLink(d)}>Text der Mail ansehen</a>{/if}</dd>
           <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
           <dt class="text-muted-foreground">Impressum</dt><dd class="m-0 [overflow-wrap:anywhere]">{oderStrich(d.kunde.impressum_url ?? '')}</dd>
+          <dt class="text-muted-foreground">Kontaktdaten</dt><dd class="m-0 [overflow-wrap:anywhere]">{#each contactLines(d) as line}<span class="block">{line}</span>{:else}{oderStrich('')}{/each}</dd>
         </dl>
       </section>
     {:else}
@@ -230,6 +250,37 @@
           </Feld>
         </section>
 
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="logo">
+          <div>
+            <h2 id="logo" class="text-base">Logo</h2>
+            <p class="m-0 text-sm text-muted-foreground">Steht oben in den E-Mails zum Anmelden und Abmelden und auf den Seiten dazu. Die Bilder kommen aus <a class="underline underline-offset-2" href={href('/media')}>Medien</a>.</p>
+          </div>
+          <Feld id="logo-image" titel="Bild" fehler={feldfehler('Logo')}>
+            <select id="logo-image" class="h-10 w-full rounded-md border bg-background px-3 text-base" bind:value={f.logo_media_id}>
+              <option value="">Ohne Logo</option>
+              {#each d.logo_choices ?? [] as m (m.id)}<option value={String(m.id)}>{m.name}</option>{/each}
+            </select>
+          </Feld>
+          {#each (d.logo_choices ?? []).filter((m) => String(m.id) === f.logo_media_id) as m (m.id)}
+            <img class="max-h-24 max-w-full justify-self-start rounded border bg-white p-2" src={m.src} alt="Gewähltes Logo" />
+          {/each}
+        </section>
+
+        <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="contact">
+          <div>
+            <h2 id="contact" class="text-base">Kontaktdaten</h2>
+            <p class="m-0 text-sm text-muted-foreground">Stehen unten in den E-Mails zum Anmelden und Abmelden und auf den Seiten dazu. Alles freiwillig: Ein leeres Feld erscheint nicht.</p>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            {#each CONTACT as [key, title, type, complete]}
+              {@const problem = feldfehler(key === 'contact_email' ? 'Kontakt-E-Mail' : key === 'contact_website' ? 'Kontakt-Website' : title)}
+              <Feld id={key} titel={title} fehler={problem}>
+                <Input id={key} {type} autocomplete={complete} placeholder={type === 'url' ? 'https://' : ''} bind:value={f[key]} aria-invalid={problem ? 'true' : undefined} />
+              </Feld>
+            {/each}
+          </div>
+        </section>
+
         <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="adressen">
           <h2 id="adressen" class="m-0 text-base">Adressen</h2>
           <Feld id="rueckmeldung" titel="Bericht nach dem Versand an" hinweis="Mehrere Adressen mit Komma trennen.">
@@ -255,7 +306,7 @@
         </section>
 
         {#if meldung}<Meldung art={meldung.art}>{meldung.text}</Meldung>{/if}
-        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
+        <div class="flex flex-wrap items-center gap-3"><Button type="submit" disabled={laeuft}>Speichern</Button><span class="text-sm text-muted-foreground">Speichert nur die Felder oberhalb (Anmeldeseite, Logo, Kontaktdaten, Bericht- und Test-Adressen, Website-Anbindung). Die Karte „Adresse in E-Mails“ darunter hat einen eigenen Knopf.</span></div>
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
