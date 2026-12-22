@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Der Assistent trägt Adressen ein und ändert sie
+- **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
+  mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
+
 ### „Text ändern“ auch in Mails aus Bausteinen
 - **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
   Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen

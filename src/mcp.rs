@@ -60,11 +60,12 @@ für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und änder
 eine Rolle hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Du selbst kannst keine einzelnen Adressen eintragen oder ändern: Leser \
-kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
-import_mailchimp). Die Person selbst kann eine neue Adresse in der Verwaltung unter „Empfänger“ mit \
-„Empfänger hinzufügen“ eintragen (mit Bestätigungs-Mail). Schlag \
-keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Will die Person eine Adresse eintragen, nimm contact_add; hat sich die Adresse eines Empfängers geändert, \
+contact_change_address. Beides nur auf ausdrücklichen Wunsch und nur mit Adressen, die die Person selbst nennt. Immer \
+geht eine Bestätigungs-Mail raus: angemeldet bzw. umgestellt ist erst nach dem Klick auf den Link; sag der Person das. \
+Ohne Bestätigung trägst du niemanden ein. Sonst kommen Leser über die Anmeldung auf der Website dazu (außer der \
+einmaligen Übernahme aus Mailchimp über import_mailchimp). Schlag keinen anderen Weg vor und nenn keine Quellen \
+oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
@@ -256,6 +257,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_create_from_template"
         | "contact_delete"
         | "contact_resubscribe"
+        | "contact_add"
+        | "contact_change_address"
         | "mail_server_test"
         | "mail_server_save"
         | "mail_server_delete"
@@ -316,7 +319,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "contact_note_save"
         | "group_save"
         | "group_members"
-        | "group_delete" => Some("kontakte.aendern"),
+        | "group_delete"
+        | "contact_change_address" => Some("kontakte.aendern"),
+        "contact_add" => Some("kontakte.anlegen"),
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -817,6 +822,8 @@ impl Server {
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "contact_resubscribe" => s.contact_resubscribe(args, &z, user).await,
+            "contact_add" => s.contact_add(args, &u, &z, user).await,
+            "contact_change_address" => s.contact_change_address(args, &u, &z, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1961,6 +1968,7 @@ fn werkzeuge() -> Value {
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(contacts::resubscribe_tool());
+        l.extend(contacts::address_tools());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
