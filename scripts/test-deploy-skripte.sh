@@ -547,7 +547,7 @@ case "$1 ${2:-}" in
   "info --format") echo true ;;
   "secret inspect") [ -n "${STUB_SECRETS:-}" ] || exit 0; for s in $STUB_SECRETS; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3" ;;
-  "service logs") case "$*" in *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "  Beispielpraxis: 2 innere Listen"; echo 'Error: "Die Vorprüfung ist nicht bestanden."'; else echo "Die Umstellung kann laufen."; fi ;; *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
+  "service logs") case "$*" in *_preflight*) if [ "${STUB_PREFLIGHT:-}" = fail ]; then echo "  Beispielpraxis: 2 innere Listen, 0 nur vorgemerkt"; echo "Die Umstellung läuft nicht, es wurde nichts geändert."; echo "  - Beispielpraxis: die inneren Listen zu einer zusammenlegen."; echo 'Error: "Die Vorprüfung ist nicht bestanden."'; else echo "Die Umstellung kann laufen."; fi ;; *_sicherung*) echo FERTIG ;; *t-neu*) [ -z "${STUB_KUNDEN:-}" ] || echo "INFO Vor der Migration: $STUB_KUNDEN Kunden, Kontakte je Status: keine" ;; *) ;; esac ;;
   "image inspect") exit 0 ;;
   "node inspect") case "$*" in *knoten-2) echo knoten-2 ;; *) exit 1 ;; esac ;;
   "node ls") if [ -n "${STUB_EIN_NODE:-}" ]; then printf 'nid2\n'; else printf 'nid2\nnid9\n'; fi ;;
@@ -652,7 +652,7 @@ STUB_PREFLIGHT=fail swarm_up "$WORK/pf.out" --tag sha-bbbbbbb; rc=$?
 pruefe "preflight fails: update stops" nicht gleich "$rc" 0
 pruefe "  nothing migrated or rolled out" nicht grep -q "stack deploy\|service update\|service scale" "$STUB_LOG"
 pruefe "  .env unchanged" cmp -s "$U/.env" "$WORK/env-preflight"
-pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "2 innere Listen" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/pf.out"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "Beispielpraxis: mehr als eine interne Adressliste" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/pf.out"
 ausgang sha-aaaaaaa; STUB_PREFLIGHT=fail swarm_up "$WORK/pf-dry.out" --tag sha-bbbbbbb --dry-run; rc=$?
 pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "service create.*newsletter_preflight.*access preflight" "$2"' _ "$rc" "$STUB_LOG"
 pruefe "  and changes nothing" bash -c '! grep -q "stack deploy\|service update\|service scale" "$1" && cmp -s "$2" "$3"' _ "$STUB_LOG" "$U/.env" "$WORK/env-preflight"
@@ -840,8 +840,12 @@ if [ "$1" = compose ]; then
     *" pull "*) echo " Image probe Pulling " >&2; [ "${STUB_COMPOSE_FEHLER:-}" != pull ] || { echo "Netz weg" >&2; exit 1; } ;;
     *" run --rm "*"app access preflight")
       case "${STUB_PREFLIGHT:-ok}" in
-        fail) echo " Container probe-app-run-1 Creating " >&2; echo "  Beispielpraxis: 2 innere Listen"
+        fail) echo " Container probe-app-run-1 Creating " >&2; echo "  Beispielpraxis: 2 innere Listen, 0 nur vorgemerkt"
+          echo "Die Umstellung läuft nicht, es wurde nichts geändert."; echo "  - Beispielpraxis: die inneren Listen zu einer zusammenlegen."
           printf '\033[2m2026-01-01T00:00:00Z\033[0m ERROR newsletter: Abbruch: Die Vorprüfung ist nicht bestanden.\n' >&2; exit 1 ;;
+        vorgemerkt) echo "  - Beispielpraxis: die 3 Vorgemerkten bestätigen lassen oder löschen."
+          echo "  - Beispielverein: die eine vorgemerkte Person bestätigen lassen oder löschen."
+          echo 'Abbruch: Die Vorprüfung ist nicht bestanden.' >&2; exit 1 ;;
         error) echo "connection refused" >&2; exit 1 ;;
         *) echo "Die Umstellung kann laufen." ;;
       esac ;;
@@ -965,8 +969,14 @@ STUB_PREFLIGHT=fail cpf "$WORK/cpf.out" --tag sha-eeeeeee --yes; rc=$?
 pruefe "preflight fails: update stops" nicht gleich "$rc" 0
 pruefe "  no backup, no migration, app not replaced, .env unchanged" unveraendert
 pruefe "  runs with the new image" grep -A1 -q "run --rm .*app access preflight" "$STUB_LOG"
-pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "2 innere Listen" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
+pruefe "  shows the reason, that the old version keeps running and the next step" bash -c 'grep -q "Beispielpraxis: mehr als eine interne Adressliste" "$1" && grep -q "läuft unverändert weiter" "$1" && grep -q "Nächster Schritt" "$1"' _ "$WORK/cpf.out"
 pruefe "  without docker progress or log lines" nicht grep -q "Container probe\|Image probe\|Abbruch: Die" "$WORK/cpf.out"
+pruefe "  says what the administration cannot do and whom to ask, no program jargon" bash -c 'grep -q "In der Verwaltung lässt sich das nicht ändern" "$1" && grep -q "Nächster Schritt: diese Ausgabe an die Entwicklung weitergeben" "$1" && ! grep -q "innere\|zusammenlegen\|in der Verwaltung klären" "$1"' _ "$WORK/cpf.out"
+pruefe "  does not claim that nothing at all changed" bash -c 'grep -q "Am laufenden System wurde nichts geändert" "$1" && ! grep -q "Nichts geändert\|es wurde nichts geändert" "$1"' _ "$WORK/cpf.out"
+STUB_PREFLIGHT=vorgemerkt cpf "$WORK/cpf-pre.out" --tag sha-eeeeeee --yes; rc=$?
+pruefe "preregistered people: update stops and says where to find them" bash -c '[ "$1" != 0 ] && grep -q "Beispielpraxis: 3 vorgemerkte Personen" "$2" && grep -q "Beispielverein: 1 vorgemerkte Person " "$2" && grep -q "Seite „Empfänger“, Filter „Status: Kein Newsletter“" "$2"' _ "$rc" "$WORK/cpf-pre.out"
+pruefe "  next step is to clear them, not to ask for help" bash -c 'grep -q "Nächster Schritt: die vorgemerkten Personen bestätigen lassen oder löschen" "$1" && ! grep -q "Entwicklung" "$1"' _ "$WORK/cpf-pre.out"
+pruefe "  nothing changed" unveraendert
 STUB_PREFLIGHT=fail cpf "$WORK/cpf-dry.out" --tag sha-eeeeeee --dry-run; rc=$?
 pruefe "  --dry-run runs the preflight and fails too" bash -c '[ "$1" != 0 ] && grep -q "app access preflight" "$2"' _ "$rc" "$STUB_LOG"
 pruefe "  and changes nothing" unveraendert
