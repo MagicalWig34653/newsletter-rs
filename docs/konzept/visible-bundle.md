@@ -66,8 +66,8 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 
 - Eigener Menüpunkt; die Karte „Schutz“ verschwindet aus den Einstellungen (Recht wie heute).
 - Je Weg eine Auswahl: Anmeldeseite „Keine / Torwache“, je Formular „Keine / Torwache / Turnstile“, nie beides; der
-  Server prüft das. Der heutige Stand wird genau übernommen. Turnstile-Schlüssel bleiben im Formular (0093463C);
-  die Auswahl ist auf dieser Seite und im Formular-Dialog nur ein Verweis hierher.
+  Server prüft das. Der heutige Stand wird genau übernommen. Turnstile-Schlüssel bleiben im Formular (0093463C).
+  Gewählt wird nur auf dieser Seite; der Formular-Dialog verweist hierher.
 - Schalter „Statuszeile unter dem Knopf“, Standard aus (nur bei Fehlern, wie seit 21.12.).
 - Verlauf 30 Tage wie heute, dazu Gründe der Abweisungen als Zahlen, ohne IP-Adressen.
 - Schwierigkeit und IP-Sperrliste (aus der Karte) sind **nicht** in diesem Paket; erst bei Bedarf.
