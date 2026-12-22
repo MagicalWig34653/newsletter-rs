@@ -40,7 +40,9 @@ async function images(name, check, page = p) {
     if (isOpen) assert.ok(await box.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await setScreenshotColorScheme(page, mode);
+      // The public signup page has no theme class to wait for.
+      if (page === p) await setScreenshotColorScheme(page, mode);
+      else await page.emulateMedia({ colorScheme: mode });
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !isOpen, handy: device === 'phone', caption: `Hier prüfen: ${check}` });
     }
   }
@@ -56,7 +58,7 @@ await p.goto(`${BASE}/admin/newsletter`);
 
 // ---------------------------------------------------------------- New: the address follows the name until typed
 await button('Neuer Newsletter').click();
-await dialog().getByLabel('Name').fill('Beispielverein Süd');
+await dialog().getByLabel('Name', { exact: true }).fill('Beispielverein Süd');
 assert.equal(await address().inputValue(), 'beispielverein-sued');
 await images('new', 'Der Kurzname wird aus dem Namen vorgeschlagen, darunter die ganze Adresse.');
 await address().fill('verein-sued');

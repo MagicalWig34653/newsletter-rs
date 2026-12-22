@@ -74,15 +74,15 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await seite('/admin/newsletter', 'Musterwerkstatt');
     await bild('newsletter');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
     await s.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Beispielverein');
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByRole('dialog').getByRole('alert').waitFor();
     await bild('fehler-name-vergeben');
@@ -161,7 +161,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.goto(`${BASE}/admin/newsletter`);
     const neu = NEUE.shift();
     await s.getByRole('button', { name: 'Neuer Newsletter' }).click();
-    await s.getByRole('dialog').getByLabel('Name').fill(neu);
+    await s.getByRole('dialog').getByLabel('Name', { exact: true }).fill(neu);
     await s.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
     await s.getByText(`${neu} ist angelegt und versendet über den Standard-Mailserver.`).waitFor();
     await bild('kunde-angelegt');
