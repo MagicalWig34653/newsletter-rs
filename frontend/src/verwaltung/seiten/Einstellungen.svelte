@@ -21,6 +21,8 @@
   type Daten = {
     absender: string;
     einwilligung_version: string;
+    /** The sentence next to the checkbox of the signup page. */
+    consent_text: string;
     bestaetigungsmail: boolean;
     /** Key of the standard newsletter's confirmation mail (page „Anmelde-Mails“). */
     confirm_mail: string | null;
@@ -58,6 +60,7 @@
   const BEISPIEL: Daten = {
     absender: 'Beispielpraxis',
     einwilligung_version: '2026-12',
+    consent_text: 'Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.',
     bestaetigungsmail: true,
     confirm_mail: null,
     texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
@@ -155,7 +158,7 @@
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.signup_page ? d.kunde.anmeldeseite : undefined}>{#if d.kunde.signup_page}<a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a>{:else}<span class="laden-wert">ausgeschaltet</span>{/if}</dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert">{fassung(d.einwilligung_version)}</span><span class="block text-xs text-muted-foreground">Der Text ist Teil des Programms; ändert er sich in einer neuen Fassung, zählt der Stand mit hoch. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert block break-words" data-testid="consent-text">{d.consent_text}</span><span class="block text-xs text-muted-foreground">Steht neben dem Häkchen der Anmeldeseite. <span class="laden-wert">{fassung(d.einwilligung_version)}</span>. Der Satz ist Teil des Programms und lässt sich nicht ändern. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
       </dl>
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="grenzen">
@@ -193,7 +196,7 @@
         <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
         <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
           <dt class="text-muted-foreground">Überschrift</dt><dd class="m-0">{oderStrich(d.texte.ueberschrift)}</dd>
-          <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 whitespace-pre-wrap">{oderStrich(d.texte.einleitung)}</dd>
+          <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 line-clamp-4 break-words whitespace-pre-line" title={d.texte.einleitung}>{oderStrich(d.texte.einleitung)}</dd>
           <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
           <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</dd>
@@ -247,8 +250,8 @@
           <Feld id="ueberschrift" titel="Überschrift">
             <Input id="ueberschrift" autocomplete="off" placeholder={d.texte.ueberschrift} bind:value={f.ueberschrift} />
           </Feld>
-          <Feld id="einleitung" titel="Einleitung">
-            <Textarea id="einleitung" rows={3} placeholder={d.texte.einleitung} bind:value={f.einleitung} />
+          <Feld id="einleitung" titel="Einleitung" hinweis="Bis 1.000 Zeichen. Zeilenumbrüche bleiben als Absätze erhalten.">
+            <Textarea id="einleitung" rows={6} maxlength={1000} placeholder={d.texte.einleitung} bind:value={f.einleitung} />
           </Feld>
           <div class="grid gap-4 sm:grid-cols-2">
             <Feld id="knopf" titel="Knopf">
