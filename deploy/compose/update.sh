@@ -112,7 +112,11 @@ if [ "$AUS_KANAL" = kanal ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && { 
   [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
   [ "$rc" = 0 ] || exit "$rc"
 fi
-[ "$TAG" != "$CUR" ] || { echo "läuft bereits auf $TAG, nichts zu tun"; exit 0; }
+if [ "$TAG" = "$CUR" ]; then
+  echo "läuft bereits auf $TAG, nichts zu tun"
+  offer_cleanup "$ENV_FILE" "$BASE/settings.sh"
+  exit 0
+fi
 if [ -z "$CUR" ]; then
   step "Installation: $IMAGE:$TAG"
   FRAGE="$IMAGE:$TAG installieren und starten?"
@@ -152,3 +156,4 @@ stand_merken "$TAG" "$VORGAENGER"
 compose_bereit
 wechsel_fertig
 step "fertig: $TAG ($RUECKWEG)"
+offer_cleanup "$ENV_FILE" "$BASE/settings.sh"

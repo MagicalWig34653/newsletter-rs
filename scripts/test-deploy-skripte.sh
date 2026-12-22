@@ -6,7 +6,7 @@
 # gelesen), --check, Sicherung, Modus 0600, Geheimnisse nie in Datei oder Ausgabe, Menü; setup.sh --dry-run ändert
 # nichts, nicht-interaktiver Lauf legt .env und die Secrets an (Schlüssel der Mailserver-Passwörter erzeugt), fragt
 # keinen Mailserver ab, nie still überschreiben; update.sh legt einen fehlenden Schlüssel einmal an.
-# shellcheck disable=SC2016,SC2012  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
+# shellcheck disable=SC2016,SC2012,SC1111  # $ und Backticks in Testdaten sind Absicht; Sicherungen per ls gezählt
 set -uo pipefail
 QUELLE="$(cd "$(dirname "$0")/.." && pwd)"
 B="${BASH:-bash}"
@@ -80,7 +80,8 @@ TAKEOVER='NEWSLETTER_(SIGNUP_|TOPIC|ACCENT_COLOR|CONSENT_VERSION|TRUSTED_PROXIES
 ohne_uebernahme() { # FILE...: no non-comment line mentions a takeover variable
   # no `grep -q` in a pipe: pipefail would count the early exit as failure
   # shellcheck disable=SC2143
-  [ -z "$(grep -vE '^[[:space:]]*#' "$@" | grep -E "$TAKEOVER")" ]
+  # the fixed list of retired names (lib.sh) only recognises old lines, it neither reads nor sets them
+  [ -z "$(sed '/^RETIRED_[A-Z_]*=(/,/)$/d' "$@" | grep -vE '^[[:space:]]*#' | grep -E "$TAKEOVER")" ]
 }
 for f in stack.smtp-pass.yaml stack.database-url.yaml; do
   pruefe "deploy/swarm/$f ist weg" nicht test -e "$QUELLE/deploy/swarm/$f"

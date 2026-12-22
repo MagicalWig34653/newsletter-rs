@@ -6,7 +6,7 @@
 # Skripte: --yes (alle Rückfragen mit „ja“, Pflichtangaben als Optionen), --no-tui (nur Zeilenabfrage), --no-color
 # oder NO_COLOR=1 (keine Farben). Umgebung: NEWSLETTER_UI=tui|zeile|auto, NEWSLETTER_FARBE=an|aus|auto.
 # Ohne Terminal und ohne --yes bricht jede Rückfrage mit einer klaren Meldung ab, statt zu hängen.
-# shellcheck disable=SC2034  # Variablen werden von den ladenden Skripten gelesen
+# shellcheck disable=SC2034,SC1111  # German quotes in user texts; Variablen werden von den ladenden Skripten gelesen
 
 # ---------------------------------------------------------------- Farben und Meldungen
 C_ROT="" C_GRUEN="" C_GELB="" C_FETT="" C_BLASS="" C_AUS=""
@@ -29,6 +29,45 @@ warn() { printf '    %sAchtung:%s %s\n' "$C_GELB$C_FETT" "$C_AUS" "$*" >&2; }
 hinweis() { printf '    %s%s%s\n' "$C_BLASS" "$*" "$C_AUS"; }
 trocken() { printf '    %s[trocken]%s %s\n' "$C_GELB" "$C_AUS" "$*"; }
 
+# ---------------------------------------------------------------- Retired .env names
+# Names earlier releases read from the .env. Fixed list: they are a note, never a typo, and can be cleaned up.
+RETIRED_TO_ADMIN=(SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASS SMTP_FROM NEWSLETTER_SENDER_NAME
+  NEWSLETTER_SEND_PER_MINUTE NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY NEWSLETTER_SIGNUP_HEADING
+  NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_TOPIC NEWSLETTER_ACCENT_COLOR NEWSLETTER_CONSENT_VERSION
+  NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_MCP_HTTP NEWSLETTER_FOTO_QUELLEN
+  NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET WEBSITE_KEY_SECRET
+  TURNSTILE_SECRET_SECRET)
+RETIRED_FIXED=(NEWSLETTER_IMAGE NEWSLETTER_CPU_LIMIT NEWSLETTER_MEMORY_LIMIT NEWSLETTER_SEND_MAX_ATTEMPTS
+  NEWSLETTER_SEND_POLL_MS NEWSLETTER_TURNSTILE_VERIFY_URL RUST_LOG DATABASE_URL_SECRET)
+is_retired() { case " ${RETIRED_TO_ADMIN[*]} ${RETIRED_FIXED[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+retired_in_file() { # FILE -> retired names set in it, one per line
+  local k
+  sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1" | sort -u | while IFS= read -r k; do
+    ! is_retired "$k" || printf '%s\n' "$k"
+  done
+}
+CLEANUP_OFFERED="# update.sh: cleanup of retired lines already offered (settings.sh: „Alte Zeilen aufräumen“)"
+# update.sh offers the cleanup once; without a person at the terminal it only says where to find it.
+offer_cleanup() { # ENV_FILE SETTINGS_SH
+  local n
+  [ "${DRY:-0}" != 1 ] || return 0
+  n="$(retired_in_file "$1" | wc -l | tr -d ' ')"
+  [ "$n" != 0 ] || return 0
+  ! grep -qxF -- "$CLEANUP_OFFERED" "$1" || return 0
+  if [ "${YES:-0}" = 1 ] || { [ ! -t 0 ] && [ "${NEWSLETTER_UI:-}" != tui ]; }; then
+    hinweis "In der .env stehen $n alte Zeile(n) ohne Wirkung. Aufräumen: $2, Menüpunkt „Alte Zeilen aufräumen“."
+    return 0
+  fi
+  if ui_yesno "Alte Zeilen aufräumen" "In der .env stehen $n Zeile(n), die nicht mehr gebraucht werden. Jetzt aufräumen? Vorher wird eine Sicherung angelegt." --defaultyes; then
+    ! declare -F sperre_geben >/dev/null || sperre_geben # settings.sh takes the deploy lock itself
+    "$BASH" "$2" --env "$1" --cleanup || warn "nicht aufgeräumt; später: $2, Menüpunkt „Alte Zeilen aufräumen“"
+  else
+    [ -z "$(tail -c 1 "$1")" ] || echo >> "$1"
+    printf '%s\n' "$CLEANUP_OFFERED" >> "$1"
+    hinweis "Nicht aufgeräumt. Später jederzeit: $2, Menüpunkt „Alte Zeilen aufräumen“."
+  fi
+}
+
 # ---------------------------------------------------------------- Terminal-Oberfläche
 UI_MODE="" UI_TOOL="" UI_OUT="" UI_HE=12 UI_H=22 UI_W=76 UI_LH=12
 ui_backtitle() { echo "Newsletter"; }
@@ -47,7 +86,7 @@ ui_init() { # Menü verlangt einen Dialog (settings.sh ohne Aktion)
   elif command -v dialog >/dev/null 2>&1; then UI_TOOL=dialog
   else
     echo "whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar (apt install whiptail)." >&2
-    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --info KEY, --check" >&2
+    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --cleanup, --info KEY, --check" >&2
     exit 1
   fi
   UI_MODE=tui

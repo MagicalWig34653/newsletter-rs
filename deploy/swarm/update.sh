@@ -146,7 +146,11 @@ if [[ $AUS_KANAL == kanal && -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" && ( "$TAG"
   fi
   [[ $rc == 0 ]] || exit "$rc"
 fi
-[[ "$TAG" != "$CUR" || $FORCE == 1 ]] || { echo "läuft bereits auf $TAG, nichts zu tun (--force rollt trotzdem aus)"; exit 0; }
+if [[ "$TAG" == "$CUR" && $FORCE == 0 ]]; then
+  echo "läuft bereits auf $TAG, nichts zu tun (--force rollt trotzdem aus)"
+  offer_cleanup "$ENV_FILE" "$SCRIPT_DIR/settings.sh"
+  exit 0
+fi
 if [[ -z "$CUR" ]]; then
   step "Installation: $IMAGE:$TAG"
   FRAGE="$IMAGE:$TAG installieren und starten?"
@@ -193,3 +197,4 @@ step "Stack rollierend aktualisieren (start-first, Swarm rollt bei Fehler zurüc
 deploy_stack stand_merken "$TAG" "$VORGAENGER"
 wechsel_fertig
 step "fertig: $TAG ($RUECKWEG)"
+offer_cleanup "$ENV_FILE" "$SCRIPT_DIR/settings.sh"

@@ -5,6 +5,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Alte Zeilen in der `.env`
+- **`settings.sh` sperrt das Speichern nicht mehr** wegen Zeilen, die eine frühere Version gebraucht hat. Sie gelten als
+  Hinweis („wird nicht mehr gebraucht, steht jetzt in der Verwaltung“), nicht mehr als Tippfehler. Echte Tippfehler
+  bleiben Fehler.
+- Neuer Menüpunkt **„Alte Zeilen aufräumen“** (ohne Menü: `settings.sh --cleanup`): kommentiert diese Zeilen aus, Zeilen
+  mit Passwörtern oder Schlüsseln werden gelöscht; vorher entsteht eine Sicherung. `update.sh` bietet das einmal an.
+- `--unset` mit einem abgeschafften Namen, der nicht in der Datei steht, ist kein Fehler mehr.
+
 ### Englische Adressen
 - **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
   `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,

@@ -3102,3 +3102,13 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Abgeschaffte `.env`-Namen sind Hinweise (Karte EA751D25)
+
+- **Entscheidung:** Die abgeschafften Namen stehen als feste Liste in `deploy/swarm/lib.sh` (`RETIRED_TO_ADMIN`,
+  `RETIRED_FIXED`). `settings.sh` meldet sie als Hinweis, auch in ihnen stehende Passwörter, und bietet „Alte Zeilen
+  aufräumen“ (`--cleanup`): auskommentieren mit Sicherung, Passwörter und Schlüssel löschen wie bei `--unset`.
+  `update.sh` (Swarm und Compose) bietet das nach dem Lauf einmal an; bei Nein bleibt ein Kommentar in der `.env`.
+  Ohne Terminal oder mit `--yes` ändert es nichts und nennt nur den Menüpunkt.
+- **Grund:** Die Prüfung nannte sie Tippfehler und sperrte damit jede Änderung (HITL 22.12., v0.24.0), obwohl der
+  CHANGELOG 0.17.0 sagt, sie schadeten nicht. Wer eine Variable abschafft, trägt sie in die Liste ein.
