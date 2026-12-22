@@ -139,8 +139,9 @@
     if (neu) return { label: 'Entwurf anlegen', status: refused ? 'Nicht angelegt, Hinweis siehe unten' : '', disabled: busy || mayChoose === null, done: false, problem: refused, onsave: () => void submit() };
     const open = resume ? dirty() : autosave.state !== 'saved' && autosave.state !== 'saving' && autosave.state !== 'conflict';
     return {
-      label: open || autosave.state === 'saving' ? 'Speichern' : autosave.state === 'conflict' ? 'Speichern' : 'Gespeichert',
-      status: resume && refused ? 'Nicht gespeichert' : saveText,
+      label: open || autosave.state === 'saving' || autosave.state === 'conflict' ? 'Speichern' : resume ? 'Gespeichert' : kept ? 'Fassung festgehalten' : 'Fassung festhalten',
+      keeps: !resume && !open && autosave.state === 'saved' && !kept,
+      status: resume && refused ? 'Nicht gespeichert' : kept && !open ? 'Fassung festgehalten' : saveText,
       // Also when saved already: pressing keeps this state as an earlier version (`pressed`).
       disabled: busy || autosave.state === 'saving' || (resume && !open),
       done: !open && autosave.state === 'saved',
@@ -213,6 +214,14 @@
 
   // Set by the save button and Ctrl/Cmd+S: that save keeps the earlier state as a version (`draft_versions`).
   let pressed = false;
+  // The button says for a moment that the version is kept, also on a phone without hover or a status line.
+  let kept = $state(false);
+  let keptTimer: ReturnType<typeof setTimeout> | undefined;
+  function confirmKept() {
+    kept = true;
+    clearTimeout(keptTimer);
+    keptTimer = setTimeout(() => (kept = false), 4000);
+  }
   async function save(): Promise<SaveResult> {
     const wasPressed = pressed || resume;
     pressed = false;
@@ -221,6 +230,7 @@
     const tags = audienceChanged ? audience() : {};
     const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
     if (r.status === 200) {
+      if (wasPressed && !resume) confirmKept();
       base = audienceChanged ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
       saved = r.daten.saved;

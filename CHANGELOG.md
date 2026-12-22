@@ -5,6 +5,15 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Editor: Frühere Fassungen
+- **Vergleich zeigt Bilder als kleines Vorschaubild** mit kurzer Angabe („Bild geändert“, „Bild eingebettet“) statt
+  interner Adressen. Unveränderte Bilder gelten nicht als Änderung.
+- **„Fassung festhalten“:** So heißt der Knopf eines gespeicherten Entwurfs jetzt; nach dem Drücken steht kurz
+  „Fassung festgehalten“ darauf.
+- **Liste der Fassungen:** Der jetzige Stand ist als solcher markiert (nichts wiederherzustellen), die anderen
+  Einträge nennen, was danach geändert wurde.
+- **Am Handy** ist der Speichern-Knopf eine Leiste am unteren Rand; unter dem Seitenende verdeckt sie nichts.
+
 ## [0.25.0] – 2026-12-22
 
 ### Absender und Domains

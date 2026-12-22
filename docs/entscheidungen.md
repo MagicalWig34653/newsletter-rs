@@ -3189,3 +3189,12 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
   beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
 - **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
+
+## 22.12.2026 – Editor: Feinschliff Vergleich und Speichern-Knopf (Karte 7A0B5C05)
+
+- **Vergleich:** Bilder sind eigene Zeilen mit Vorschaubild; Adressen und Schlüssel erscheinen nirgends. Verglichen wird
+  nach Bild (Schlüssel aus „Medien“ bzw. Adresse), Einbettung und Beschreibung. **Grund:** Abnahme f-14abd82c (N5).
+- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“, nach dem Drücken vier Sekunden „Fassung festgehalten“.
+  Ungespeichert bleibt „Speichern“. Kein zweiter Knopf. **Grund:** N6; der Knopf nennt, was er gerade tut.
+- **Liste:** Der oberste Eintrag heißt „Jetziger Stand“, wenn er gleich ist (kein „Wiederherstellen“); sonst „Danach
+  geändert: …“. Dafür lädt der Dialog die Fassungen (höchstens 30) nacheinander. **Grund:** N7; kein Datenmodell.
