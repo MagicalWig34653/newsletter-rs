@@ -5,14 +5,17 @@
   import Laden from './Laden.svelte';
   import { Button } from '$lib/components/ui/button';
   import type { Picked } from './audience';
+  import type { Block } from './mail-editor/blocks';
 
   // Vorschau der Mail wie sie rausgeht (Aufbau vom Server, derselbe wie beim Versand). Das HTML läuft in einem
   // `iframe` mit leerer `sandbox` und eigener Richtlinie: kein Skript, keine Formulare, Klicks bleiben im Rahmen.
   // `mailserverId` gehört dazu, weil der Absender (Von, Fußzeile) vom gewählten Mailserver kommt.
   // `pfad`: another source with the same answer (e.g. a signup mail); `fussnote` replaces the note below.
-  let { id = null, betreff, text, html, mailserverId = null, tags, pfad, fussnote, ohneHtml, bare = false }: {
+  let { id = null, betreff, text, html, mailserverId = null, tags, blocks = null, pfad, fussnote, ohneHtml, bare = false }: {
     id?: number | null; betreff: string; text: string; html: string; mailserverId?: number | null; tags?: Picked;
-    pfad?: string; fussnote?: string; ohneHtml?: string;
+    pfad?: string; fussnote?: string;
+    /** A signup or system mail built from blocks: the server builds it from them, as for test mail and sending. */
+    blocks?: Block[] | null; ohneHtml?: string;
     /** Without its heading, where the place around it already says what this is. */
     bare?: boolean;
   } = $props();
@@ -28,11 +31,15 @@
   let rahmenBreite = $state(0);
   let flaecheBreite = $state(0);
 
+  // A signup or system mail: where the place is narrower than a phone, the whole phone view is scaled down
+  // instead of cutting the mail off at the right. 16: the frame's padding.
+  const verkleinerung = $derived(pfad && breite === 'handy' && flaecheBreite ? Math.min(1, (flaecheBreite - 16) / 390) : 1);
+
   async function laden() {
     const mein = ++zaehler;
     fehler = null;
     const r = pfad
-      ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html })
+      ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html: blocks ? null : html, blocks })
       : await anfrage<Antwort>('POST', 'campaigns/preview', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
@@ -46,7 +53,7 @@
 
   // Neu holen nur, wenn sich die Mail ändert, nicht bei jedem Neuladen der Seite drumherum (bei laufendem Versand
   // alle paar Sekunden): `$derived` meldet nur dann weiter, wenn der Wert ein anderer ist.
-  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, pfad]));
+  const stand = $derived(JSON.stringify([id, betreff, text, html, mailserverId, tags, blocks, pfad]));
   // Beim Tippen nach kurzer Pause neu holen; sonst bei jeder Änderung eine Anfrage.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
@@ -105,7 +112,7 @@
 
     {#if zeigeHtml && v.url}
       <p class="m-0 text-xs text-muted-foreground" role="status">
-        {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
+        {breite === 'handy' ? 'So sieht die Mail auf einem Handy aus' : 'So sieht die Mail am Rechner aus'}, {Math.round(rahmenBreite)} Pixel breit{verkleinerung < 1 ? ', hier verkleinert' : rahmenBreite > flaecheBreite - 16 ? '. Seitlich wischen zeigt den Rest' : ''}.
       </p>
       <div class="preview-frame overflow-x-auto rounded-lg border bg-muted/40 p-2" bind:clientWidth={flaecheBreite}>
         <!-- Leere sandbox: keine Skripte, keine Formulare, kein Zugriff auf die Oberfläche. Weiß, weil Mails es meist erwarten. -->
@@ -116,7 +123,8 @@
           referrerpolicy="no-referrer"
           class="preview-mail mx-auto block h-[56rem] border-0 bg-white xl:h-[max(20rem,calc(100vh-25rem))]"
           style:width={breite === 'handy' ? '390px' : '720px'}
-          style:max-width={breite === 'handy' ? '100%' : 'none'}
+          style:max-width={breite === 'handy' && !pfad ? '100%' : 'none'}
+          style:zoom={verkleinerung}
           bind:clientWidth={rahmenBreite}
         ></iframe>
       </div>
