@@ -88,6 +88,22 @@ await member.goto(`${BASE}/verwaltung`);
 await h1(member, 'Übersicht');
 assert.equal(await member.getByText('Beispielverein').count(), 0, 'the other newsletter stays invisible');
 await images('access-granted', member);
+// On a phone the overview names no newsletter; the opened menu shows which one the person now has.
+await member.setViewportSize(PHONE);
+await member.getByRole('button', { name: 'Navigation öffnen' }).click();
+const menu = member.locator('#leiste');
+await menu.getByText('Beispielpraxis').first().waitFor();
+await member.waitForTimeout(300); // the drawer slides in
+assert.equal(await menu.getByText('Beispielverein').count(), 0);
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(member, mode);
+    await foto(member, `${IMAGES}/access-granted-menu-phone-${mode}.png`, { voll: false, handy: true });
+  }
+  await member.emulateMedia({ colorScheme: 'light' });
+}
+await menu.getByRole('button', { name: 'Schließen', exact: true }).click();
+await member.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- A second newsletter, and taken away again
 await button(operator, 'Newsletter hinzufügen').click();

@@ -381,10 +381,11 @@ impl Server {
             .iter()
             .map(|r| {
                 format!(
-                    "{}: {} ({} Personen; Rechte: {})",
+                    "{}: {} ({} {}; Rechte: {})",
                     r.name,
                     r.description,
                     r.members,
+                    if r.members == 1 { "Person" } else { "Personen" },
                     r.rights.join(", ")
                 )
             })

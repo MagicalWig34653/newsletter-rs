@@ -214,6 +214,8 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
         "{page}"
     );
     assert_eq!(page["groups"][0]["newsletters"], json!(["Verein Nord"]));
+    // The entry is about the group, so it names no single newsletter.
+    assert_eq!(page["activity"][0]["customer"], Value::Null, "{page}");
 
     // A newsletter added to the group later is covered.
     let south = ok(&chef, "mandanten", json!({"name": "Verein Süd"})).await["id"]
@@ -236,6 +238,32 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
     .await;
     assert_eq!(names().await, ["Standard"]);
     let mut mcp = app.mcp(&[]);
+    // A person listed without any role reads as such, not as empty brackets.
+    sqlx::query("INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
+        .bind(south)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE mandanten SET newsletter_group_id = NULL WHERE id = ?")
+        .bind(south)
+        .execute(pool)
+        .await
+        .unwrap();
+    let (_, text, _) = mcp.werkzeug("people", json!({}));
+    assert!(text.contains("Verein Süd [keine Rolle]"), "{text}");
+    sqlx::query("DELETE FROM mandant_mitglieder WHERE mandant_id = ? AND user_id = ?")
+        .bind(south)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")
+        .bind(group)
+        .bind(south)
+        .execute(pool)
+        .await
+        .unwrap();
     let (err, text, _) = mcp.werkzeug(
         "person_newsletters",
         json!({"email": person.email, "action": "group_roles", "group": "Vereine", "roles": ["Adresspflege"]}),
