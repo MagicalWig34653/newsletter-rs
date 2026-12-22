@@ -722,6 +722,7 @@ Lino 10.12., 06:44–06:46, alle fünf wie empfohlen (Konzept Abschnitt 11):
   abgewiesen („Das ist schon Ihre Adresse.“).
 - **Grund:** Die Frage darf nichts Falsches über den Empfänger sagen und keine Mail ankündigen, die nicht kommt. Die
   Rückfrage zu einer Adresse, die ein anderer Zugang besitzt, bleibt: dort soll die Antwort absichtlich nichts verraten.
+
 ## 2026-12-13 – HTML-Vorschau der Mail auf der Versandseite (Karte FF6A109B)
 
 - **Entscheidung:** Der Server baut die Vorschau mit demselben Aufbau wie den Versand (`campaign_mail`, über
@@ -1589,6 +1590,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
 - **Entscheidung:** `customer_link_check` prüft die gespeicherte Adresse über `Checker::saved` (`src/link_address.rs`),
   das nach `link_mode` dieselben Prüfungen aufruft wie das Speichern in der Verwaltung. Keine eigene Prüfung im MCP.
   **Grund:** Die zweite Prüfung behandelte die Website-Seite als Domain und meldete einen DNS-Fehler, den es nicht gab.
+
 ## 2026-12-16 – Mehrere Newsletter, Stufe C: öffentliche Wege je Newsletter (Karte CD5DB3F6)
 
 - **Quelle:** Anmeldung, Bestätigung und Abmeldung arbeiten auf `abos` (`src/abos.rs`); `contacts` spiegelt die Person
@@ -1627,6 +1629,7 @@ Ergänzt „Versand an einen Tag“; es bleibt ein Weg.
   nicht; „Bestätigungs-Mail aus“ gilt je Kunde (Einstellung des Standard-Newsletters).
 - **Namen:** Die vor der Regel „Code nur Englisch“ geschriebenen deutschen Namen aus Stufe C sind unverändert übernommen;
   Neues ist englisch. Umbenennen gehört zur laufenden Umstellung des Altcodes.
+
 ## 2026-12-18 – Personen über alle Kunden zuordnen (Karte 8466046A)
 
 **Entscheidung:** Eine Seite je Person (nur Superadmins, unabhängig vom gewählten Kunden) zeigt alle Kunden mit
@@ -2074,6 +2077,7 @@ Konzept `docs/konzept/mailchimp-import-tags.md`, von einem Abnahme-Agenten angen
 - **Entwurf und Versand** (`.page-columns`, ab 1280 px) haben keinen Breitendeckel mehr; Listen und Formulare
   behalten ihn, damit Zeilen lesbar bleiben.
 - **Grund:** Lino 20.12.: „Seitenleiste soll einklappbar sein“, „Breite wird zu wenig genutzt“.
+
 ## 2026-12-20 – Ein Tag ist ein Empfängerfilter, gleich welcher Herkunft (Karte 5D74036B)
 
 Lino 20.12.: „Natürlich sollen die Zählen. Tags = Filterung für die Empfänger“. Ersetzt die Empfänger-Regel aus
@@ -2368,6 +2372,7 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
   „geht gerade nicht raus“. Systemmail und Seiten bleiben unberührt.
 - **Bausteine in Entwürfen gehören zu PR #189.** Dieser Zweig übernimmt aus dem Mail-Editor nur Oberfläche,
   Bausteine und Vorschau; die Bausteine je Newsletter-Entwurf (Migration 0058, Speichern, Test) kommen mit #189 und #214.
+
 ## 2026-12-21 – Empfänger-Vorschau im Entwurf (Karte 870B3BA2)
 
 - **Eine Bedingung für alles:** `versand::audience_condition` entscheidet, wer einen Entwurf bekommt. Zählung,
@@ -3226,6 +3231,15 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
 - **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
 
+## 22.12.2026 – Vergleich nennt Bildnamen, „Speichern“ antwortet (Karte 8F14B715, Befunde N5 und N6)
+
+- **Entscheidung:** Der Vergleich nennt Bilder mit Dateinamen und Beschreibung, nie mit `cid:`- oder `/media/`-Adresse;
+  „in die Mail eingebettet“ steht dabei, damit auch nur diese Änderung sichtbar bleibt. **Ändert** die Entscheidung der
+  zweiten Nachbesserung („nennt Bildadressen“). Ziele fremder Links stehen weiter als Adresse da.
+- **Entscheidung:** Nach „Speichern“ bzw. „Gespeichert“ zeigt der Knopf vier Sekunden lang „Fassung gesichert“ (auch am
+  Handy sichtbar, ohne Mauszeiger). Die nächste Änderung nimmt die Antwort sofort zurück.
+- Der Satz im Dialog „Empfänger abmelden?“ (Karte 3E487ABA) war schon korrigiert (e8d90998, PR #282).
+
 ## 2026-12-22 – System-Mails: Rand wie die Seiten, Artikel beim Absendernamen (Karte 8179E54A)
 
 - **Rand:** Text, Knopf und Fuß der vier System-Mails sind wie auf den Leserseiten eingerückt (48 px, am Handy 24 px);
@@ -3239,12 +3253,11 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Warteseite:** „Wer schon angemeldet ist, muss nichts weiter tun.“ Manche Formulare schicken Angemeldeten eine
   Mail, die Seite verspricht darum nichts mehr über E-Mails (und verrät weiter nicht, wer angemeldet ist).
 
-## 22.12.2026 – Editor: Feinschliff Vergleich und Speichern-Knopf (Karte 7A0B5C05)
+## 22.12.2026 – Editor: Feinschliff Speichern-Knopf und Liste der Fassungen (Karte 7A0B5C05)
 
-- **Vergleich:** Bilder sind eigene Zeilen mit Vorschaubild; Adressen und Schlüssel erscheinen nirgends. Verglichen wird
-  nach Bild (Schlüssel aus „Medien“ bzw. Adresse), Einbettung und Beschreibung. **Grund:** Abnahme f-14abd82c (N5).
-- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“, nach dem Drücken vier Sekunden „Fassung festgehalten“.
-  Ungespeichert bleibt „Speichern“. Kein zweiter Knopf. **Grund:** N6; der Knopf nennt, was er gerade tut.
+- **Vergleich und Bestätigung** hat die Nachbesserung zur Karte 8F14B715 (PR #289) schon gebaut (Bildnamen statt Adressen,
+  „Fassung gesichert“). Sie bleibt; keine zweite Lösung (Vorschaubilder verworfen).
+- **Knopf:** Bei gespeichertem Entwurf „Fassung festhalten“ statt „Gespeichert“. **Grund:** Der Knopf nennt, was er tut.
 - **Liste:** Der oberste Eintrag heißt „Jetziger Stand“, wenn er gleich ist (kein „Wiederherstellen“); sonst „Danach
   geändert: …“. Dafür lädt der Dialog die Fassungen (höchstens 30) nacheinander. **Grund:** N7; kein Datenmodell.
 

@@ -12,6 +12,8 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import { anfrage } from '../api.svelte';
+  import type { ListedMedium } from '../media';
 
   let {
     open = $bindable(false),
@@ -113,105 +115,98 @@
     if (error === null) open = false;
   }
 
-  // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
-  // Images are their own lines, shown as a picture: nobody can read an address or an embedding key.
-  type Picture = { id: string; embedded: boolean; alt: string; thumb: string | null };
-  type Read = { lines: string[]; words: string[]; links: string[]; pictures: Picture[] };
-  type Line = { kind: 'same' | 'ins' | 'del'; text: string; picture?: Picture; label?: string };
-  const PICTURE = '\u0001';
-  const clean = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const readable = (line: string) =>
-    line.replace(/[^\s()]*(?:cid:media-|\/(?:media|photos)\/)[A-Za-z0-9_-]+[^\s()]*/g, 'Datei aus „Medien“').replace(/cid:[^\s()]+/g, 'eingebettete Datei');
-
-  function picture(img: Element): Picture {
+  // Pictures are called by their name in „Medien“, never by their address. An embedded one (`cid:`) carries only
+  // the token of its link, so the names come from the list of „Medien“.
+  let names = $state<Record<string, string>>({});
+  $effect(() => {
+    if (!open || !`${current.html}${shown?.html}`.includes('cid:media-')) return;
+    void anfrage<{ media: ListedMedium[] }>('GET', 'media').then((r) => {
+      if (r.status === 200) names = Object.fromEntries(r.daten.media.map((m) => [m.link.split('/media/')[1]?.split('/')[0], m.filename]));
+    });
+  });
+  // What is shown ends before this mark; what follows only tells two files of the same name apart.
+  const MARK = '\u0001';
+  const MEDIA_LINK = /(?:https?:\/\/[^\s/]+)?\/media\/([\w-]+)\/([^\s)\]?#]+)/g;
+  const named = (text: string) => text.replace(MEDIA_LINK, (_, token: string, name: string) => `Bild ${decodeURIComponent(name)}${MARK}${token}${MARK}`);
+  function picture(img: Element): string {
     const src = img.getAttribute('src') ?? '';
-    const token = src.match(/(?:cid:media-|\/media\/|\/photos\/)([A-Za-z0-9_-]+)/)?.[1];
-    // "v" keeps looking at it out of the image's fetch count.
-    const thumb = token ? `/media/${token}/preview?v=1` : /^(https:|data:image\/)/.test(src) ? src : null;
-    return { id: token ?? src, embedded: src.startsWith('cid:'), alt: img.getAttribute('alt') ?? '', thumb };
+    const cid = src.match(/^cid:media-([\w-]+)@/)?.[1];
+    const link = [...src.matchAll(MEDIA_LINK)][0];
+    const file = src.startsWith('data:') ? '' : src.split(/[?#]/)[0].split('/').pop();
+    const name = cid ? names[cid] : link ? decodeURIComponent(link[2]) : file;
+    const alt = img.getAttribute('alt');
+    return `[Bild: ${name || (cid ? 'aus „Medien“' : 'eingefügt')}${alt ? `, „${alt}“` : ''}${cid ? ', in die Mail eingebettet' : ''}]${MARK}${cid ?? link?.[1] ?? src}${MARK}`;
   }
-  /** An HTML mail as the person reads it: the words, where links lead, and the pictures. */
-  function read(c: VersionContent): Read {
-    const html = c.html?.trim() ?? '';
+  const visible = (line: string) => line.split(MARK).filter((_, i) => i % 2 === 0).join('');
+
+  // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
+  /** The words a reader sees in an HTML mail, with where its links and pictures lead. */
+  function visibleText(html: string): string {
     const doc = new DOMParser().parseFromString(
       html.replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' '),
       'text/html',
     );
-    const words = clean(doc.body.textContent ?? '');
-    const links: string[] = [];
-    for (const a of doc.querySelectorAll('a[href]')) {
-      links.push(a.getAttribute('href') ?? '');
-      a.append(` (Link: ${a.getAttribute('href')})`);
-    }
-    const pictures: Picture[] = [];
-    for (const img of doc.querySelectorAll('img')) img.replaceWith(`\n${PICTURE}${pictures.push(picture(img)) - 1}\n`);
-    return { lines: clean(doc.body.textContent ?? ''), words, links, pictures };
+    for (const a of doc.querySelectorAll('a[href]')) a.append(` (Link: ${named(a.getAttribute('href') ?? '')})`);
+    for (const img of doc.querySelectorAll('img')) img.replaceWith(picture(img));
+    return doc.body.textContent ?? '';
   }
-  const key = (p: Picture) => JSON.stringify([p.id, p.embedded, p.alt]);
-
-  /** What a changed picture line says about itself, seen against the pictures of the other side. */
-  function pictureLabel(p: Picture, mine: Picture[], other: Picture[]): string {
-    const same = other.find((o) => o.id === p.id);
-    if (!same) return other.some((o) => !mine.some((m) => m.id === o.id)) ? 'Bild geändert' : 'Bild';
-    if (same.embedded !== p.embedded) return p.embedded ? 'Bild eingebettet' : 'Bild als Link';
-    return same.alt !== p.alt ? 'Bildbeschreibung geändert' : 'Bild verschoben';
-  }
-
+  type Line = { kind: 'same' | 'ins' | 'del'; text: string };
   function compare(then: VersionContent, now: VersionContent): Line[] {
     // A mail with HTML is read as the person sees it: the words of the HTML, then the separate plain-text version.
-    const sides = [read(now), read(then)];
-    const said = sides.map((s) => s.lines.filter((l) => !l.startsWith(PICTURE)));
+    const clean = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const words = (c: VersionContent) => (c.html?.trim() ? clean(visibleText(c.html)) : []);
+    const mine = [words(then), words(now)];
     // The plain-text version is listed unless both HTML versions already say it (then it adds nothing).
-    const entries = (c: VersionContent, side: Read): { key: string; text: string; picture?: Picture }[] => [
-      ...[`Betreff: ${c.subject}`].map((l) => ({ key: l, text: l })),
-      ...side.lines.map((l) => {
-        if (!l.startsWith(PICTURE)) return { key: l, text: readable(l) };
-        const p = side.pictures[Number(l.slice(1))];
-        return { key: PICTURE + key(p), text: p.alt ? `„${p.alt}“` : 'ohne Beschreibung', picture: p };
-      }),
-      ...clean(c.text)
-        .filter((l) => !c.html?.trim() || !said.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
-        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l))
-        .map((l) => ({ key: l, text: readable(l) })),
+    const lines = (c: VersionContent) => [
+      `Betreff: ${c.subject}`,
+      ...words(c),
+      ...clean(named(c.text))
+        .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
+        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
     ];
-    const a = entries(now, sides[0]).slice(0, 600);
-    const b = entries(then, sides[1]).slice(0, 600);
+    const a = lines(now).slice(0, 600);
+    const b = lines(then).slice(0, 600);
     // Longest common subsequence.
     const rest = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
     for (let i = a.length - 1; i >= 0; i--)
-      for (let j = b.length - 1; j >= 0; j--) rest[i][j] = a[i].key === b[j].key ? rest[i + 1][j + 1] + 1 : Math.max(rest[i + 1][j], rest[i][j + 1]);
+      for (let j = b.length - 1; j >= 0; j--) rest[i][j] = a[i] === b[j] ? rest[i + 1][j + 1] + 1 : Math.max(rest[i + 1][j], rest[i][j + 1]);
     const out: Line[] = [];
-    const push = (kind: Line['kind'], e: (typeof a)[number]) => {
-      const [mine, other] = kind === 'ins' ? [sides[1], sides[0]] : [sides[0], sides[1]];
-      out.push({ kind, text: e.text, picture: e.picture, label: e.picture && (kind === 'same' ? 'Bild' : pictureLabel(e.picture, mine.pictures, other.pictures)) });
-    };
     let i = 0;
     let j = 0;
     while (i < a.length || j < b.length) {
-      if (i < a.length && j < b.length && a[i].key === b[j].key) {
-        push('same', a[i]);
+      if (i < a.length && j < b.length && a[i] === b[j]) {
+        out.push({ kind: 'same', text: a[i] });
         i++;
         j++;
-      } else if (j >= b.length || (i < a.length && rest[i + 1][j] >= rest[i][j + 1])) push('del', a[i++]);
-      else push('ins', b[j++]);
+      } else if (j >= b.length || (i < a.length && rest[i + 1][j] >= rest[i][j + 1])) out.push({ kind: 'del', text: a[i++] });
+      else out.push({ kind: 'ins', text: b[j++] });
     }
     return out;
   }
   const identical = (c: VersionContent) => compare(c, current).every((l) => l.kind === 'same') && (c.html ?? '') === (current.html ?? '');
-
+  const textLines = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  /** Words, pictures and link targets of a mail, to say which of them a step changed. */
+  function read(c: VersionContent) {
+    const doc = new DOMParser().parseFromString((c.html ?? '').replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, ''), 'text/html');
+    return {
+      words: (doc.body.textContent ?? '').split(/\s+/).filter(Boolean),
+      pictures: [...doc.querySelectorAll('img')].map((i) => [i.getAttribute('src'), i.getAttribute('alt')]),
+      links: [...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')),
+    };
+  }
   /** What the step from `older` to `newer` changed, in a few words, so that entries can be told apart. */
   function changes(older: VersionContent, newer: VersionContent): string {
     const [a, b] = [read(older), read(newer)];
     const differs = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y);
     const what = [
       older.subject !== newer.subject && 'Betreff',
-      (older.html?.trim() || newer.html?.trim() ? differs(a.words, b.words) : differs(clean(older.text), clean(newer.text))) && 'Text',
-      differs(a.pictures.map(key), b.pictures.map(key)) && 'Bild',
+      (older.html?.trim() || newer.html?.trim() ? differs(a.words, b.words) : differs(textLines(older.text), textLines(newer.text))) && 'Text',
+      differs(a.pictures, b.pictures) && 'Bild',
       differs(a.links, b.links) && 'Link',
     ].filter(Boolean);
     if (what.length) return what.join(', ');
     if ((older.html ?? '') !== (newer.html ?? '')) return 'Farben oder Aufbau';
-    return differs(clean(older.text), clean(newer.text)) ? 'Textfassung' : '';
+    return differs(textLines(older.text), textLines(newer.text)) ? 'Textfassung' : '';
   }
   /** Per entry: it is what is there now, or what was changed after it. */
   const notes = $derived(
@@ -233,15 +228,6 @@
   const isNow = $derived(!!shown && !changed && !onlyLayout);
   const tab = 'inline-flex h-9 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
 </script>
-
-{#snippet row(l: Line)}
-  {#if l.picture}
-    <span class="flex items-center gap-2 py-1">
-      {#if l.picture.thumb}<img src={l.picture.thumb} alt="" class="h-12 w-16 shrink-0 rounded border bg-background object-contain" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />{/if}
-      <span><span class="font-semibold">{l.label}</span> · {l.text}</span>
-    </span>
-  {:else}{l.text}{/if}
-{/snippet}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(80rem,calc(100%-2rem))]" data-testid="version-history">
@@ -298,14 +284,14 @@
               <section class="min-w-0" aria-label="Diese Fassung">{@render frame(shown)}</section>
             {:else}
               <div class="flex flex-col gap-2 rounded-lg border p-3" data-testid="version-diff">
-                <h3 class="m-0 text-sm font-semibold">Unterschiede</h3>
+                <h3 class="m-0 text-sm font-semibold">Unterschiede im Text</h3>
                 {#if changed}
                   <p class="m-0 text-xs text-muted-foreground"><ins class="version-ins">Grün</ins> kommt beim Wiederherstellen zurück, <del class="version-del">rot</del> fällt weg.</p>
                   <div class="max-h-60 overflow-auto text-sm break-words">
                     {#each diff as l, i (i)}
-                      {#if l.kind === 'ins'}<ins class="version-ins block">{@render row(l)}</ins>
-                      {:else if l.kind === 'del'}<del class="version-del block">{@render row(l)}</del>
-                      {:else}<span class="block text-muted-foreground">{@render row(l)}</span>{/if}
+                      {#if l.kind === 'ins'}<ins class="version-ins block">{visible(l.text)}</ins>
+                      {:else if l.kind === 'del'}<del class="version-del block">{visible(l.text)}</del>
+                      {:else}<span class="block text-muted-foreground">{visible(l.text)}</span>{/if}
                     {/each}
                   </div>
                 {:else}

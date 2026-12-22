@@ -5,15 +5,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Editor
+- „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
+- „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
+
 ### KI-Hilfe im Mail-Editor
 - **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
   Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
 
 ### Editor: Frühere Fassungen
-- **Vergleich zeigt Bilder als kleines Vorschaubild** mit kurzer Angabe („Bild geändert“, „Bild eingebettet“) statt
-  interner Adressen. Unveränderte Bilder gelten nicht als Änderung.
-- **„Fassung festhalten“:** So heißt der Knopf eines gespeicherten Entwurfs jetzt; nach dem Drücken steht kurz
-  „Fassung festgehalten“ darauf.
+- **„Fassung festhalten“:** So heißt der Knopf eines gespeicherten Entwurfs jetzt (vorher „Gespeichert“).
 - **Liste der Fassungen:** Der jetzige Stand ist als solcher markiert (nichts wiederherzustellen), die anderen
   Einträge nennen, was danach geändert wurde.
 - **Am Handy** ist der Speichern-Knopf eine Leiste am unteren Rand; unter dem Seitenende verdeckt sie nichts.

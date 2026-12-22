@@ -1,6 +1,8 @@
 <script lang="ts" module>
   export type EditorSave = {
     label: string;
+    /** The press was just carried out: the button stands out and says so. */
+    answered?: boolean;
     status: string;
     /** Nothing to save (or not possible now). */
     disabled: boolean;
@@ -430,7 +432,7 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-48 {save.disabled || save.done ? 'mail-save-quiet' : ''} {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
+        <Button type="button" variant={(save.disabled || save.done) && !save.answered ? 'outline' : 'default'} class="mail-save min-w-32 {(save.disabled || save.done) && !save.answered ? 'mail-save-quiet' : ''} {save.done && !save.answered ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.keeps ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
           {#if save.keeps}<BookmarkPlus size={16} aria-hidden="true" />{:else if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}
@@ -626,6 +628,10 @@
       bottom: 0.75rem;
       z-index: 30;
       box-shadow: 0 0 0 0.75rem var(--background), 0 -1px 0 0.75rem var(--border);
+    }
+    /* A tap leaves "hover" behind on a phone; the filled button stays solid there too. */
+    .mail-toolbar :global(.mail-save:not(.mail-save-quiet):hover) {
+      background: var(--primary);
     }
     /* The quiet (outline) look is see-through in dark mode; on the bar it has to cover what scrolls behind. */
     .mail-toolbar :global(.mail-save.mail-save-quiet) {
