@@ -76,21 +76,11 @@ impl Server {
         let l = self.store.tags(&u).await.map_err(fehler)?;
         let zeilen: Vec<String> = l
             .iter()
-            .map(|t| {
-                let ohne = if t.bestaetigungsmail {
-                    ""
-                } else {
-                    ", ohne Bestätigungs-Mail"
-                };
-                format!("{} ({}): {}{ohne}", t.name, t.kennung, personen(t.anzahl))
-            })
+            .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
             .collect();
         let daten: Vec<Value> = l
             .iter()
-            .map(|t| {
-                json!({"id":t.id,"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl,
-                       "bestaetigungsmail": t.bestaetigungsmail})
-            })
+            .map(|t| json!({"id":t.id,"name": t.name, "kennung": t.kennung, "anzahl": t.anzahl}))
             .collect();
         let meldung = if zeilen.is_empty() {
             "Noch keine Tags.".into()
@@ -270,8 +260,7 @@ impl Server {
                     .into(),
             );
         }
-        let mut e = crate::tags::eingabe(text(a, "name")?).map_err(|(_, t)| t.to_string())?;
-        e.bestaetigungsmail = super::wahrheit(a, "bestaetigungsmail")?;
+        let e = crate::tags::eingabe(text(a, "name")?).map_err(|(_, t)| t.to_string())?;
         let (id, aktion) = match &alt {
             Some(t) => {
                 self.store.tag_aendern(t.id, &e).await.map_err(fehler)?;
@@ -282,23 +271,14 @@ impl Server {
                 "tag.anlegen",
             ),
         };
-        let details = match e.bestaetigungsmail {
-            Some(an) => format!("{}; {}", e.name, crate::newsletter::mail_wort(an)),
-            None => e.name.clone(),
-        };
-        self.protokoll(user, aktion, ("tag", id), &details).await;
+        self.protokoll(user, aktion, ("tag", id), &e.name).await;
         let t = self.store.tag(id).await.map_err(fehler)?;
-        let ohne = if t.bestaetigungsmail {
-            ""
-        } else {
-            " Einträge gelten sofort, ohne Bestätigungs-Mail."
-        };
         Ok((
             format!(
-                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.{ohne}",
+                "Tag „{}“ gespeichert. Kennung: {}. Mit ihr trägt die Website Personen ein.",
                 t.name, t.kennung
             ),
-            json!({"name": t.name, "kennung": t.kennung, "bestaetigungsmail": t.bestaetigungsmail}),
+            json!({"name": t.name, "kennung": t.kennung}),
         ))
     }
 
@@ -724,12 +704,10 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             }, "required": ["aktiv"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_speichern", "title": "Tag anlegen oder ändern",
-            "description": "Legt einen Tag an (ohne tag) oder ändert Name und ob eine Bestätigungs-Mail nötig ist; \
-                            der Text ist fest (eigene Texte gibt es nur je Newsletter). \
+            "description": "Legt einen Tag an (ohne tag) oder ändert den Namen. Ob eine Bestätigungs-Mail nötig ist, legen Newsletter und Formular fest, nie der Tag. \
                             Die Antwort nennt die Kennung, mit der die Website Personen einträgt; sie bleibt beim Umbenennen gleich.",
             "inputSchema": {"type": "object", "properties": {
-                "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"},
-                "bestaetigungsmail": {"type": "boolean", "description": "true (Vorgabe): Die Person bestätigt per Klick in einer Mail. false: Einträge über die Website gelten sofort, ohne Mail und ohne Austragen-Link. Nur auf ausdrücklichen Wunsch abschalten"}
+                "tag": tag, "name": {"type": "string", "description": "Name (höchstens 100 Zeichen)"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "tag_loeschen", "title": "Tag löschen",

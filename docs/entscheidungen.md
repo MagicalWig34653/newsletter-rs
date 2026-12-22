@@ -3112,3 +3112,19 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Aus Kunden werden Newsletter: die Restteile (Karte 0192E472)
+
+Stand gegen origin/main: Konzeptschritte 1 (Wortwahl, Gruppen), 2 (Rollen), 3 (Verschieben, Stilllegen, Löschen) und der
+Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. Gefehlt haben drei Punkte:
+
+- **„Adressgruppe“:** Gruppen von Adressen heißen in Oberfläche, Assistent und Protokoll so. **Grund:** Konzept, „Gruppe“
+  meint nur noch die Newsletter-Gruppe.
+- **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
+  Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0072 übernimmt den Wert des Tags in Formulare ohne eigene
+  Einstellung; die Spalte bleibt für den Rückweg.
+- **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
+  **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
+  Mail. Ihr Entfernen gehört zum Aufräum-Schritt.
+- **Nicht gebaut:** Schritt 5 (innere Liste, alte Tabellen und Datenbanknamen) laut Konzept „erst nach längerem Betrieb“.

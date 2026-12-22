@@ -130,7 +130,7 @@ async function hint(p, name) {
   }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
-      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
+      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Eintragungen zu Tags');
       const card = h?.closest('section,div[class*="rounded"]');
       if (card) { card.style.outline = '3px solid #e11d48'; card.style.outlineOffset = '4px'; }
     });
@@ -346,7 +346,7 @@ await filter.waitFor({state:'hidden'});
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
 const tags = p.getByRole('region', { name: 'Tags' });
-const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
+const vormerkungen = p.getByRole('region', { name: 'Eintragungen zu Tags' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
@@ -490,38 +490,12 @@ async function ausschnitt(seite, ziel, name) {
   await seite.setViewportSize(RECHNER);
 }
 
-// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+// A tag has no confirmation switch of its own (card 0192E472): the dialog only names the tag.
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await ausschnitt(p, dialog(p), 'mail-tag-an');
-await schalter(dialog(p)).focus();
-await p.keyboard.press('Space');
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
-await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
-assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
-assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
-await ausschnitt(p, dialog(p), 'mail-tag-aus');
-await dialog(p).getByRole('button', { name: 'Speichern' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
-await p.reload();
-await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
-assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
-await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
-await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+assert.equal(await schalter(dialog(p)).count(), 0, 'the tag still offers a confirmation switch');
+await ausschnitt(p, dialog(p), 'tag-without-mail-switch');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-
-// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
-const sofort = `tags-sofort-${lauf}@example.test`;
-await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
-await p.reload();
-await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
-await p.getByRole('link', { name: sofort }).first().click();
-await h1(p, sofort);
-await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
-await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
 
 // Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
 await nav(p, 'Einstellungen');

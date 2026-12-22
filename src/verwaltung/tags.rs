@@ -20,7 +20,6 @@ struct Angaben {
     /// No longer taken: refused with a pointer to the page "Anmelde-Mails".
     mail_betreff: Option<String>,
     mail_text: Option<String>,
-    bestaetigungsmail: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -49,17 +48,7 @@ fn eingabe(a: &Angaben) -> Result<TagEingabe, Response> {
             return Err(feldfehler((field, crate::signup_mails::MOVED)));
         }
     }
-    let mut e = crate::tags::eingabe(&a.name).map_err(feldfehler)?;
-    e.bestaetigungsmail = a.bestaetigungsmail;
-    Ok(e)
-}
-
-/// Protokoll: Name, dazu der Schalter, wenn er mitgeschickt wurde.
-fn details(e: &TagEingabe) -> String {
-    match e.bestaetigungsmail {
-        Some(an) => format!("{}; {}", e.name, crate::newsletter::mail_wort(an)),
-        None => e.name.clone(),
-    }
+    crate::tags::eingabe(&a.name).map_err(feldfehler)
 }
 
 /// Wie [`store_fehler`]; ein vergebener Name bzw. eine vergebene Kennung nennt dazu das Feld.
@@ -105,7 +94,7 @@ pub(super) async fn anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response
     }
     match a.o.store.fuer(s.mandant).tag_anlegen(&e, kennung).await {
         Ok(id) => {
-            log(&a, &s, "tag.anlegen", ("tag", Some(id)), &details(&e)).await;
+            log(&a, &s, "tag.anlegen", ("tag", Some(id)), &e.name).await;
             ok(json!({"id": id}))
         }
         Err(e) => tag_fehler("Tag anlegen", e),
@@ -126,7 +115,7 @@ pub(super) async fn aendern(
     };
     match a.o.store.fuer(s.mandant).tag_aendern(id, &e).await {
         Ok(()) => {
-            log(&a, &s, "tag.aendern", ("tag", Some(id)), &details(&e)).await;
+            log(&a, &s, "tag.aendern", ("tag", Some(id)), &e.name).await;
             ok(json!({"id": id}))
         }
         Err(e) => tag_fehler("Tag ändern", e),

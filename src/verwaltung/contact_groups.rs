@@ -32,7 +32,7 @@ fn all_newsletters(s: &Sitzung) -> Result<(), Response> {
     } else {
         Err(fehler(
             StatusCode::FORBIDDEN,
-            "Gruppen gelten für alle Newsletter. Dafür fehlt Ihnen das Recht.",
+            "Adressgruppen gelten für alle Newsletter. Dafür fehlt Ihnen das Recht.",
         ))
     }
 }
@@ -42,7 +42,7 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let scope = s.zugriff.umfang("kontakte.lesen").kontakte("c");
     match a.o.store.fuer(s.mandant).contact_groups(&scope).await {
         Ok(l) => ok(json!(l)),
-        Err(e) => store_fehler("Gruppen lesen", e),
+        Err(e) => store_fehler("Adressgruppen lesen", e),
     }
 }
 
@@ -70,7 +70,7 @@ pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response 
             .await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Gruppe anlegen", e),
+        Err(e) => store_fehler("Adressgruppe anlegen", e),
     }
 }
 
@@ -103,7 +103,7 @@ pub(super) async fn rename(
             .await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Gruppe umbenennen", e),
+        Err(e) => store_fehler("Adressgruppe umbenennen", e),
     }
 }
 
@@ -130,7 +130,7 @@ pub(super) async fn delete(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
             .await;
             ok(json!({"id": id}))
         }
-        Err(e) => store_fehler("Gruppe löschen", e),
+        Err(e) => store_fehler("Adressgruppe löschen", e),
     }
 }
 
@@ -166,6 +166,6 @@ pub(super) async fn members(
             .await;
             ok(json!({"changed": changed}))
         }
-        Err(e) => store_fehler("Gruppe ändern", e),
+        Err(e) => store_fehler("Adressgruppe ändern", e),
     }
 }
