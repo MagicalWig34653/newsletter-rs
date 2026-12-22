@@ -241,6 +241,17 @@ const WAYS = [
   ['menu', (s) => follow(s, '/admin/campaigns'), (s) => h1(s, 'Versände')],
 ];
 
+/** Every API answer arrives late: the placeholder is on the screen for a while. */
+const slow = async (route) => {
+  await new Promise((done) => setTimeout(done, 1500));
+  await route.continue();
+};
+/** Pages that are wide: where their list is, its first entry, and what shows that the content arrived. */
+const WIDE_PAGES = [
+  ['draft', 'drafts', (s) => entryOf(s)],
+  ['reader-mail', 'reader-mails', (s) => s.locator('main li.list-row a').first()],
+];
+
 // The slide itself, frozen at a few moments (for the card), in Chromium and WebKit.
 if (IMAGES) {
   const other = await webkit.launch();
@@ -261,6 +272,23 @@ if (IMAGES) {
         await s.screenshot({ path: `${IMAGES}/slide-${engine}-${device}-${way}-${time}ms.png` });
       }
       await release(s);
+    }
+    // A slow network, unfrozen: during the page change, the placeholder, the arrived content.
+    await s.reload();
+    for (const [name, list, entry] of WIDE_PAGES) {
+      await s.goto(`${BASE}/admin/${list}`);
+      await entry(s).waitFor();
+      await s.route('**/api/**', slow);
+      await entry(s).click();
+      await s.waitForTimeout(80);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-1-change.png` });
+      await s.getByTestId('platzhalter').first().waitFor();
+      await s.waitForTimeout(400);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-2-loading.png` });
+      await s.locator('.mail-editor').waitFor({ timeout: 20000 });
+      await s.waitForTimeout(600);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-3-loaded.png` });
+      await s.unroute('**/api/**', slow);
     }
     await ctx.close();
   }
@@ -290,16 +318,10 @@ for (const [way, go, arrived] of WAYS) {
 
 // A page with the mail editor or with columns is wide already while it loads: nothing jumps when the content arrives.
 const width = () => p.evaluate(() => document.getElementById('inhalt').getBoundingClientRect().width);
-const slow = async (route) => {
-  await new Promise((done) => setTimeout(done, 1500));
-  await route.continue();
-};
 for (const viewport of [{ width: 1920, height: 600 }, WIDE]) {
   await p.setViewportSize(viewport);
-  for (const [name, list, entryLink] of [
-    ['draft', 'drafts', () => row(second)],
-    ['mail to readers', 'reader-mails', () => p.locator('main li.list-row a').first()],
-  ]) {
+  for (const [name, list, entry] of WIDE_PAGES) {
+    const entryLink = () => entry(p);
     await p.goto(`${BASE}/admin/${list}`);
     await entryLink().waitFor();
     await p.route('**/api/**', slow);
