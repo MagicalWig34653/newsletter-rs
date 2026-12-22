@@ -120,6 +120,12 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/anmelden` mit `422`
 (`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
 angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+
+Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
+Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
+(`value`: `visible`, `hidden`, `default`) oder `POST /verwaltung/api/signup-protection/status-line`; eingebaute Formulare
+folgen ohne neuen Code. Ein eigenes `data-status` am Feld `nl-check` hat Vorrang (`screen-reader` versteckt, `always`
+zeigt).
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration

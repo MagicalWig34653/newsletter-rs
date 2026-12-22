@@ -3087,3 +3087,18 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
+## 2026-12-22 – Statuszeile der Sicherheitsprüfung als Einstellung (Karte 4E74AE45, unsichtbarer Teil)
+
+- **Entscheidung:** Ein Wert sichtbar/versteckt je Newsletter (Vorgabe versteckt) und je Einbindung eine eigene Wahl
+  (Anmeldeseite, jedes Formular) oder „wie beim Newsletter“. Gespeichert in `signup_guard_settings` und `optin_ways`
+  (Migration 0072, nur zusätzliche Spalten). **Grund:** Lino 22.12. 10:44 Punkt 3; „global“ heißt hier je Newsletter, wie
+  alle Schalter des Anmeldeschutzes. Eine installationsweite Stufe gibt es nicht.
+- **Entscheidung:** Das ausgelieferte Skript `/protection/api.js` (Zusatz `src/status_line.js`) fragt den Wert je Formular
+  unter `/protection/v1/status-line` ab; er steht nicht im Einbau-Code. **Grund:** wirkt ohne neuen Code und ohne die
+  Formulare aller Newsletter in ein gemeinsames Skript zu schreiben. Ohne Antwort bleibt die Zeile versteckt.
+- **Entscheidung:** Der Einbau-Code setzt kein `data-status` mehr (ändert 762A1AFE); ein eigenes `data-status` der Website
+  hat Vorrang. **Folge:** Mit 0.23.0 kopierter Code trägt `data-status="screen-reader"` und bleibt versteckt, bis er neu
+  eingefügt wird.
+- **Offen:** Der Schalter in der Verwaltung (Karte 93BCF6BA) folgt nach Linos Ja zum gebündelten Konzept
+  (`brain/nl-visible-bundle-concept`); die Route dafür steht. Die eigenständige Torwache bekommt später denselben Wert.

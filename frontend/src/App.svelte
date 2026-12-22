@@ -253,7 +253,7 @@
       widget()?.render(el, {
         sitekey: s.sitekey,
         action: s.action,
-        status: 'screen-reader',
+        status: s.status_line ? 'always' : 'screen-reader',
         callback: (t: string) => {
           schutzToken = t;
           schutzWartet?.();
@@ -529,10 +529,11 @@
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         {#if schutz}
-          <!-- Nothing of the check shows: screen readers hear its success, its errors come up in the line under the button. -->
-          <div class="sr-only" data-testid="schutz">
+          <!-- Its errors come up in the line under the button; screen readers hear its success. The line of the check itself
+               shows only if the newsletter wants it (status_line, card 4E74AE45). -->
+          <div class={schutz.status_line ? 'min-h-6 text-sm text-muted-foreground [&_.torwache-status[data-state=retry]]:sr-only [&_.torwache-status[data-state=unavailable]]:sr-only' : 'sr-only'} data-testid="schutz">
             <div bind:this={schutzFeld}></div>
-            <span role="status" data-testid="check-done">{checkDone}</span>
+            <span class="sr-only" role="status" data-testid="check-done">{checkDone}</span>
           </div>
         {/if}
         <!-- So breit wie das E-Mail-Feld, auch am Rechner. -->

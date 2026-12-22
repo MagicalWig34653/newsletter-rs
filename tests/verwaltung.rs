@@ -670,6 +670,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
+        ("POST", "/verwaltung/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
         ("GET", "/verwaltung/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
@@ -3779,6 +3780,127 @@ impl Env {
             .await;
         assert_eq!(solved.status, StatusCode::OK, "{}", solved.body);
         solved.json()["token"].as_str().unwrap().to_string()
+    }
+}
+
+/// Card 4E74AE45: whether the status line of the check shows ("Sicherheitsprüfung abgeschlossen.") is kept for the
+/// newsletter and per place it is embedded; the widget asks for it, so no embed code changes.
+#[tokio::test]
+async fn status_line_for_the_newsletter_and_per_embed() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/verwaltung/api/signup-protection";
+    let save = "/verwaltung/api/signup-protection/status-line";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    for name in ["Fußzeile", "Messe"] {
+        let way = newsletter::ways::WayInput {
+            name: name.into(),
+            tag_id: Some(tag),
+            ..Default::default()
+        };
+        e.st.way_create(&way).await.unwrap();
+    }
+    let footer = e.st.way_find("Fußzeile").await.unwrap();
+    let fair = e.st.way_find("Messe").await.unwrap();
+    // What the widget on a customer's website is told, from any origin and never from a cache.
+    let asked = async |public_id: &str| {
+        let r = e
+            .get(
+                None,
+                &format!("/protection/v1/status-line?form={public_id}"),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.headers["access-control-allow-origin"], "*");
+        assert_eq!(r.headers["cache-control"], "no-store");
+        r.json()["visible"].as_bool().unwrap()
+    };
+
+    // Hidden unless somebody says otherwise.
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["value"], "hidden", "{line}");
+    assert_eq!(
+        line["signup_page"],
+        json!({"value": "default", "effective": "hidden"})
+    );
+    assert_eq!(
+        line["forms"][0],
+        json!({"id": footer.id, "name": "Fußzeile", "value": "default", "effective": "hidden"})
+    );
+    assert!(!asked(&footer.public_id).await);
+    assert!(!asked("unknownunknownunknown0").await);
+
+    // For the whole newsletter; one form keeps its own value.
+    let r = e
+        .post(Some(&w), save, json!({"value": "visible"}))
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["value"], "visible");
+    assert!(asked(&footer.public_id).await && asked(&fair.public_id).await);
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": fair.id.to_string(), "value": "hidden"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    assert!(!asked(&fair.public_id).await);
+    // ... and the other way round, back to the newsletter's value with "default".
+    e.post(Some(&w), save, json!({"value": "hidden"}))
+        .await
+        .ok();
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "Fußzeile", "value": "visible"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    let r = e
+        .post(
+            Some(&w),
+            save,
+            json!({"embed": "Fußzeile", "value": "default"}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["forms"][0]["value"], "default");
+    assert!(!asked(&footer.public_id).await);
+
+    // The signup page is told with its own settings.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/einstellungen").await.json();
+    assert_eq!(page["protection"]["status_line"], false, "{page}");
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "signup_page", "value": "visible"}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/einstellungen").await.json();
+    assert_eq!(page["protection"]["status_line"], true, "{page}");
+    // Saving the switches of the protection leaves the status line as it is.
+    e.post(Some(&w), path, json!({"enabled": false})).await.ok();
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["signup_page"]["value"], "visible", "{line}");
+
+    for wrong in [
+        json!({"value": "sometimes"}),
+        json!({"value": "default"}),
+        json!({"embed": "Gibt es nicht", "value": "visible"}),
+    ] {
+        let r = e.post(Some(&w), save, wrong).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     }
 }
 
