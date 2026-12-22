@@ -364,6 +364,19 @@ assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image
 assert.equal(await p.getByText(/inzwischen geändert/).count(), 0, 'the test mail is no change by somebody else');
 await p.setViewportSize(DESKTOP);
 
+// ---------------------------------------------------------------- Earlier versions: German time, wherever the computer is
+{
+  sql(`UPDATE campaign_versions SET edited_at = '2026-01-15 23:30:00' WHERE campaign_id = ${id}`);
+  const abroad = await browser.newContext({ locale: 'de-DE', timezoneId: 'America/New_York', viewport: DESKTOP, storageState: await context.storageState() });
+  const q = await abroad.newPage();
+  await q.goto(p.url());
+  await q.getByRole('button', { name: 'Frühere Fassungen' }).click();
+  const list = q.getByTestId('version-history');
+  await list.getByRole('button', { name: /^Fassung / }).first().waitFor();
+  assert.match(await list.innerText(), /16\.01\.2026, 00:30/, 'German time in a browser set to New York');
+  await abroad.close();
+}
+
 // ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const versions = p.getByTestId('version-history');

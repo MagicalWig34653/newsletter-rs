@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { API, anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -81,9 +81,7 @@
 
   /** A day as the server expects it, `back` days before today. */
   function day(back = 0) {
-    const d = new Date();
-    d.setDate(d.getDate() - back);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return germanDay(new Date(), back);
   }
   const presets = [
     { label: 'Heute', back: 0 },
@@ -143,12 +141,9 @@
 
   function dayName(at: string) {
     const d = new Date(at);
-    const key = (x: Date) => x.toDateString();
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    if (key(d) === key(new Date())) return 'Heute';
-    if (key(d) === key(yesterday)) return 'Gestern';
-    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (germanDay(d) === germanDay()) return 'Heute';
+    if (germanDay(d) === germanDay(new Date(), 1)) return 'Gestern';
+    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' });
   }
   const days = $derived.by(() => {
     const out: { name: string; entries: Entry[] }[] = [];

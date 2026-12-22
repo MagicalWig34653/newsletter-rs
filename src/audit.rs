@@ -2,8 +2,9 @@
 //! paged read used by the administration and the assistant. Rows are written by `benutzer::protokollieren`;
 //! details never contain addresses of recipients when read here.
 
+use crate::german_time::midnight_utc;
 use crate::store::{Store, StoreError};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::Serialize;
 use sqlx::{MySql, QueryBuilder, Row};
 
@@ -701,14 +702,6 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
     }
 }
 
-/// Midnight of a calendar day in Germany, as stored (UTC).
-fn midnight(day: NaiveDate) -> Option<NaiveDateTime> {
-    chrono_tz::Europe::Berlin
-        .from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
-        .earliest()
-        .map(|t| t.naive_utc())
-}
-
 fn conditions(q: &mut QueryBuilder<MySql>, mandant: u64, f: &Filter) {
     q.push(" WHERE a.mandant_id = ").push_bind(mandant);
     match f.person {
@@ -737,10 +730,10 @@ fn conditions(q: &mut QueryBuilder<MySql>, mandant: u64, f: &Filter) {
             .push(" AND a.object_id = ")
             .push_bind(*id);
     }
-    if let Some(at) = f.from.and_then(midnight) {
+    if let Some(at) = f.from.and_then(midnight_utc) {
         q.push(" AND a.at >= ").push_bind(at);
     }
-    if let Some(at) = f.to.and_then(|d| d.succ_opt()).and_then(midnight) {
+    if let Some(at) = f.to.and_then(|d| d.succ_opt()).and_then(midnight_utc) {
         q.push(" AND a.at < ").push_bind(at);
     }
 }
@@ -1121,6 +1114,9 @@ mod tests {
         };
         assert!(q.filter().is_err());
         let day = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
-        assert_eq!(midnight(day).unwrap().to_string(), "2026-06-30 22:00:00");
+        assert_eq!(
+            midnight_utc(day).unwrap().to_string(),
+            "2026-06-30 22:00:00"
+        );
     }
 }

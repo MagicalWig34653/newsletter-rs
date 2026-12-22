@@ -4633,7 +4633,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
         1
     );
 
-    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 09:00:00' WHERE id = ?")
+    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 23:30:00' WHERE id = ?")
         .bind(left)
         .execute(e.st.pool())
         .await
@@ -4653,7 +4653,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     assert_eq!(ip.as_deref(), Some("192.0.2.7"));
     assert_eq!(left_at, None);
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 19.12.2026%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 20.12.2026%'").await,
         1
     );
     assert_eq!(done["skipped"]["undeliverable"], 1, "{done}");

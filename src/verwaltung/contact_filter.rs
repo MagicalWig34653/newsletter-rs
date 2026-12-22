@@ -2,7 +2,7 @@
 use super::{UNZUSTELLBAR, fehler, store_fehler};
 use crate::{rechte::Umfang, store::Store};
 use axum::{http::StatusCode, response::Response};
-use chrono::{NaiveDate, TimeZone};
+use chrono::NaiveDate;
 use serde::{Deserialize, Deserializer, de::Error};
 use std::str::FromStr;
 
@@ -335,11 +335,7 @@ pub(crate) fn filter_sql(
             if op == "<" {
                 day = day.succ_opt().ok_or_else(invalid)?;
             }
-            let midnight = chrono_tz::Europe::Berlin
-                .from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
-                .single()
-                .ok_or_else(invalid)?
-                .naive_utc();
+            let midnight = crate::german_time::midnight_utc(day).ok_or_else(invalid)?;
             clauses.push(format!(
                 "c.signup_at {op} '{}'",
                 midnight.format("%Y-%m-%d %H:%M:%S")
