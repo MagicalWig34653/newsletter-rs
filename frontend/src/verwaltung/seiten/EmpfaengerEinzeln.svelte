@@ -63,7 +63,7 @@
   let resubscribing = $state(false);
   let mistake = $state(false);
   // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
-  const undoable = $derived(!!newsletterTag && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
+  const undoable = $derived(!!newsletterTag && k?.status !== 'unsubscribed' && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
   let fehler = $state<string | null>(null);
