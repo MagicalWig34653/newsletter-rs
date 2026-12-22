@@ -4776,25 +4776,122 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
     assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");
 }
 
-#[tokio::test]
-async fn resubscribing_with_several_newsletters_says_why_it_does_not_work() {
-    let e = env().await;
-    let w = e.verwalter().await;
-    let ids = mixed(&e).await;
-    sqlx::query(
+/// A second list row next to the first: `left@` left only the second one and stays subscribed at the first.
+async fn left_second_list(e: &Env) -> (u64, u64) {
+    let second = sqlx::query(
         "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter')",
     )
     .execute(e.st.pool())
     .await
+    .unwrap()
+    .last_insert_id();
+    let left = e.subscriber("left@example.test").await;
+    sqlx::query(
+        "INSERT INTO abos (contact_id, newsletter_id, status, source, signup_at, confirmed_at, unsubscribed_at, \
+         unsubscribe_token) VALUES (?, ?, 'unsubscribed', 'website', ?, ?, ?, 'second-token')",
+    )
+    .bind(left)
+    .bind(second)
+    .bind(e.t().naive_utc())
+    .bind(e.t().naive_utc())
+    .bind(e.t().naive_utc())
+    .execute(e.st.pool())
+    .await
     .unwrap();
-    let r = e
+    e.weiter(Duration::minutes(16));
+    (left, second)
+}
+
+async fn list_status(e: &Env, contact: u64, newsletter: u64) -> String {
+    sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ?")
+        .bind(contact)
+        .bind(newsletter)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_address_left() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (left, second) = left_second_list(&e).await;
+    let done = e
         .post(
             Some(&w),
             RESUBSCRIBE,
-            json!({"confirmation": "email", "contacts": ids}),
+            json!({"confirmation": "email", "contacts": [left]}),
+        )
+        .await
+        .ok();
+    assert_eq!(done["queued"], 1, "{done}");
+    assert_eq!(list_status(&e, left, second).await, "unsubscribed");
+    let mails = e.delivered().await;
+    let mail = mails.last().expect("confirmation mail");
+    e.st.confirm_abo(&confirm_token(&mail.body), e.t(), "192.0.2.9")
+        .await
+        .unwrap();
+    assert_eq!(list_status(&e, left, second).await, "subscribed");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweiter%'").await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn resubscribing_without_confirmation_with_several_newsletters() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (left, second) = left_second_list(&e).await;
+    let done = e
+        .post(
+            Some(&w),
+            RESUBSCRIBE,
+            json!({"confirmation": "none", "contacts": [left]}),
+        )
+        .await
+        .ok();
+    assert_eq!(done["assigned"], 1, "{done}");
+    assert_eq!(list_status(&e, left, second).await, "subscribed");
+}
+
+#[tokio::test]
+async fn resubscribing_works_in_every_newsletter_of_the_installation() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, confirmed_at, unsubscribed_at, unsubscribe_token) \
+         VALUES (?, 'two@example.test', 'unsubscribed', 'website', NOW(), NOW(), 'two-token')",
+    )
+    .bind(zwei)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    newsletter::newsletter::abgleichen(&e.st).await.unwrap();
+    let id: u64 = sqlx::query_scalar("SELECT id FROM contacts WHERE email = 'two@example.test'")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let (error, d, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"newsletter": "Zweitpraxis", "email": "two@example.test"}),
         )
         .await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    assert!(r.body.contains("mehrere Newsletter"), "{}", r.body);
-    assert!(!r.body.contains("Recht"), "{}", r.body);
+    assert!(!error, "{text}");
+    assert_eq!(d["queued"], 1, "{d} {text}");
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE mandant_id = ? AND object_id = ? \
+         AND action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweitpraxis%'",
+    )
+    .bind(zwei)
+    .bind(id)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
 }

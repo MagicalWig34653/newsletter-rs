@@ -311,6 +311,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(signup_protection).post(signup_protection_save),
         )
         .route(
+            "/admin/api/signup-protection/status-line",
+            post(status_line_save),
+        )
+        .route(
             "/admin/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
@@ -385,18 +389,25 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(mailserver_loeschen),
         )
         .route(
-            "/admin/api/mail-servers/{id}/default",
-            post(mailserver_zum_standard),
-        )
-        .route(
             "/admin/api/mail-servers/{id}/check",
             post(mail_server_check),
         )
         .route("/admin/api/mail-servers/{id}/test", post(mailserver_test))
         .route(
-            "/admin/api/mail-servers/assignment",
-            post(mail_server_assignment),
+            "/admin/api/senders",
+            get(senders::list).post(senders::create),
         )
+        .route("/admin/api/senders/assignment", post(senders::assign))
+        .route(
+            "/admin/api/senders/{id}",
+            get(senders::detail).post(senders::update),
+        )
+        .route("/admin/api/senders/{id}/delete", post(senders::delete))
+        .route(
+            "/admin/api/senders/{id}/default",
+            post(senders::make_default),
+        )
+        .route("/admin/api/senders/{id}/check", post(senders::check))
         .route(
             "/admin/api/media",
             get(media::list)
@@ -702,6 +713,7 @@ mod link_address;
 mod mail_editor;
 mod media;
 mod people;
+mod senders;
 mod signup_mails;
 mod tags;
 mod templates;
@@ -1948,11 +1960,11 @@ async fn uebersicht_daten(
     if server.is_empty() {
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     } else if default_mail_server.is_none() {
-        warnungen.push(json!({"art": "mailserver", "text": "Noch kein Standard-Mailserver gewählt. Bitte unter „Mailserver“ einen auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
+        warnungen.push(json!({"art": "mailserver", "text": "Noch kein Absender gewählt. Bitte unter „Absender“ einen anlegen oder auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
     }
     for m in &server {
         if m.absender_mit_adresse() && m.used_here {
-            warnungen.push(json!({"art": "absendername", "text": format!("Beim Mailserver „{}“ enthält der Absendername eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Mailserver“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.bezeichnung)}));
+            warnungen.push(json!({"art": "absendername", "text": format!("Beim Absender „{}“ enthält der Name eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Absender“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.absender_adresse)}));
         }
         let c = zaehler.get(&m.id).copied().unwrap_or_default();
         let lim = m.grenzen;
@@ -4069,7 +4081,8 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                 k.fertig();
             }
             log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
-            ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger}))
+            let warning = st.campaign_sender_warning(id).await.ok().flatten();
+            ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger, "sender_warning": warning}))
         }
         Err(t) if t == StoreError::NotFound.to_string() => {
             fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")
@@ -4098,10 +4111,8 @@ async fn versand_freigeben(
     if let Err(r) = tag_draft_gate(&a.o.store.fuer(s.mandant), &s, id, "versand.freigeben").await {
         return r;
     }
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
+    let st = a.o.store.fuer(s.mandant);
+    match st
         .approve_tested_campaign(id, b.code.trim(), (a.o.clock)())
         .await
     {
@@ -4114,7 +4125,8 @@ async fn versand_freigeben(
                 &format!("{n} Sendungen"),
             )
             .await;
-            ok(json!({"sendungen": n}))
+            let warning = st.campaign_sender_warning(id).await.ok().flatten();
+            ok(json!({"sendungen": n, "sender_warning": warning}))
         }
         Err(e) => store_fehler("Freigeben", e),
     }
@@ -4993,6 +5005,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
         "einwilligung_version": einwilligung,
+        "consent_text": crate::newsletter::consent_sentence(&a.absender_name(k.id).await),
         "texte": {
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
@@ -5112,6 +5125,26 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
             fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
         }
         Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
+    }
+}
+
+async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: crate::status_line::Change = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let now = (a.o.clock)();
+    match crate::status_line::save(&st, &b, (Some(s.benutzer.id), "web"), now).await {
+        Ok(()) => {}
+        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+        }
+        Err(crate::signup_guard::SaveError::Store(e)) => {
+            return store_fehler("Statuszeile speichern", e);
+        }
+    }
+    match crate::status_line::overview(&st).await {
+        Ok(v) => ok(json!({"status_line": v})),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
     }
 }
 
@@ -5377,28 +5410,6 @@ pub fn herkunft_text(source: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{csv_feld, herkunft_text};
-
-    #[test]
-    fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {
-        assert_eq!(csv_feld("a\r=1+1"), "\"a\r=1+1\"");
-        assert_eq!(csv_feld("=1+1"), "'=1+1");
-        assert_eq!(csv_feld("a;b"), "\"a;b\"");
-    }
-
-    #[test]
-    fn herkunft_als_klartext() {
-        assert_eq!(herkunft_text("website"), "Anmeldeseite");
-        assert_eq!(herkunft_text("mitarbeiter"), "Von Mitarbeitern eingetragen");
-        assert_eq!(herkunft_text(crate::import::SOURCE), "Import aus Mailchimp");
-        assert_eq!(herkunft_text(""), "unbekannt");
-        // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
-        assert_eq!(herkunft_text("flyer"), "flyer");
-    }
-}
-
 // ---------------------------------------------------------------- Mailserver
 
 async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
@@ -5407,18 +5418,23 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
     let operator = s.benutzer.superadmin;
     let read = async {
         let mut list = Vec::new();
+        let senders = st.senders().await?;
         for m in st.mailserver_liste(s.mandant).await? {
             let n = st.mailserver_in_benutzung(&m).await?;
             let mut v = m.json(&a.o.schluessel, n, operator);
+            v["senders"] = json!(
+                senders
+                    .iter()
+                    .filter(|x| x.mail_server_id == m.id)
+                    .map(|x| format!("{} <{}>", x.name, x.address))
+                    .collect::<Vec<_>>()
+            );
             if operator {
                 v["assigned_to"] = json!(st.assigned_to(m.id).await?);
             }
             list.push(v);
         }
-        let assignment = st.assignment(s.mandant).await?;
-        Ok::<_, StoreError>(
-            json!({"mailserver": list, "assignment": assignment, "operator": operator}),
-        )
+        Ok::<_, StoreError>(json!({"mailserver": list, "operator": operator}))
     };
     match read.await {
         Ok(v) => ok(v),
@@ -5536,86 +5552,18 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     }
 }
 
-async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    if let Some(r) = operator_only(&s) {
-        return r;
-    }
-    bestaetigt!(a, s, "Sie wechseln den Standard-Mailserver.");
-    match a.o.store.mailserver_zum_standard(id).await {
-        Ok(m) => {
-            log(
-                &a,
-                &s,
-                "mailserver.standard",
-                ("mailserver", Some(id)),
-                &m.bezeichnung,
-            )
-            .await;
-            ok(json!({"ergebnis": "standard"}))
-        }
-        Err(e) => store_fehler("Standard-Mailserver festlegen", e),
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct AssignmentInput {
-    /// `None` = follow the default of all.
-    mailserver: Option<u64>,
-}
-
-/// The server the chosen newsletter (today: customer) sends over.
-async fn mail_server_assignment(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    bestaetigt!(a, s, "Sie wählen den Mailserver für diesen Newsletter.");
-    let b: AssignmentInput = koerper!(body);
-    match a.o.store.assign_mail_server(s.mandant, b.mailserver).await {
-        Ok(m) => {
-            log(
-                &a,
-                &s,
-                "mailserver.assign",
-                ("mailserver", b.mailserver),
-                m.as_ref().map_or("", |m| m.bezeichnung.as_str()),
-            )
-            .await;
-            ok(json!({"ergebnis": "gespeichert"}))
-        }
-        Err(e) => store_fehler("Mailserver zuweisen", e),
-    }
-}
-
-/// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
-#[derive(Default, Deserialize)]
-struct CheckInput {
-    #[serde(default)]
-    dkim_selector: String,
-}
-
-/// Connection and DNS check of one server; nothing is sent. Same access as the test mail.
-async fn mail_server_check(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
+/// Connection check of one server; nothing is sent. Same access as the test mail.
+async fn mail_server_check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
-    };
-    let b: CheckInput = koerper!(body);
-    let selector = match crate::mail_check::selector(&b.dkim_selector) {
-        Ok(s) => s,
-        Err(e) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
     let report = crate::mail_check::check(
         &m,
         &a.o.schluessel,
         &a.o.installation,
         s.benutzer.superadmin,
-        selector.as_deref(),
     )
     .await;
     log(&a, &s, "mailserver.check", ("mailserver", Some(id)), "").await;
@@ -5628,6 +5576,12 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
+    if m.absender_adresse.is_empty() {
+        return fehler(
+            StatusCode::CONFLICT,
+            &crate::mailserver::no_sender(&m.bezeichnung),
+        );
+    }
     let an = s.benutzer.email.clone();
     let klick = mail_frage!(
         a,
@@ -5677,5 +5631,27 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
                 json!({"fehler": crate::mailserver::fehler_einfach(&e.to_string())}),
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{csv_feld, herkunft_text};
+
+    #[test]
+    fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {
+        assert_eq!(csv_feld("a\r=1+1"), "\"a\r=1+1\"");
+        assert_eq!(csv_feld("=1+1"), "'=1+1");
+        assert_eq!(csv_feld("a;b"), "\"a;b\"");
+    }
+
+    #[test]
+    fn herkunft_als_klartext() {
+        assert_eq!(herkunft_text("website"), "Anmeldeseite");
+        assert_eq!(herkunft_text("mitarbeiter"), "Von Mitarbeitern eingetragen");
+        assert_eq!(herkunft_text(crate::import::SOURCE), "Import aus Mailchimp");
+        assert_eq!(herkunft_text(""), "unbekannt");
+        // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
+        assert_eq!(herkunft_text("flyer"), "flyer");
     }
 }

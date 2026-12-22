@@ -12,8 +12,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, ADMIN_LINK, PROTECTION_IMAGES: IMAGES } = process.env;
-assert.ok(BASE && ADMIN_LINK, 'environment incomplete');
+const { BASE, ADMIN_LINK, NEWSLETTER_BIN, MCP_DATABASE_URL, MCP_KEY, PROTECTION_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && NEWSLETTER_BIN && MCP_DATABASE_URL && MCP_KEY, 'environment incomplete');
+
+/** One tool call of the assistant (`newsletter mcp` on the same database as the running program). */
+function assistant(name, args) {
+  const call = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', ...(id && { id }), method, params });
+  const out = execFileSync(NEWSLETTER_BIN, ['mcp'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, DATABASE_URL: MCP_DATABASE_URL, NEWSLETTER_ENCRYPTION_KEY: MCP_KEY,
+      NEWSLETTER_MAILSERVER_INTERN: 'an', NEWSLETTER_PUBLIC_URL: BASE },
+    input: [call(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } }),
+      call(0, 'notifications/initialized', {}), call(2, 'tools/call', { name, arguments: args })].join('\n') + '\n',
+  });
+  const answer = out.trim().split('\n').map((l) => JSON.parse(l)).find((a) => a.id === 2).result;
+  assert.ok(!answer.isError, answer.content[0].text);
+}
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
@@ -102,7 +116,9 @@ await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
-assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" data-status="screen-reader" style="[^"]+"><\/div>/, 'the widget of the protection');
+assert.match(protectedCode, /<div class="nl-check" data-sitekey="[^"]+" data-action="signup" style="[^"]+"><\/div>/, 'the widget of the protection');
+// No data-status of our own: the newsletter's setting decides, an own attribute of the website wins (card 4E74AE45).
+assert.doesNotMatch(protectedCode, /data-status/);
 assert.ok(protectedCode.includes(`${BASE}/protection/api.js`), 'the script of the protection');
 // Lino: "mit Torwache nur Torwache-Teile" – nothing named after Turnstile or Cloudflare.
 assert.doesNotMatch(protectedCode, /turnstile|cloudflare/i, 'nothing of Cloudflare Turnstile');
@@ -142,8 +158,18 @@ await editor.waitFor({ state: 'hidden' });
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
     '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=www.example.test'], { stdio: 'ignore' });
   const page = `<!doctype html><html lang="de"><title>Beispielpraxis</title><body>${protectedCode}</body></html>`;
+  // `?own=<value>`: the website sets data-status itself.
   const server = createHttpsServer({ key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) },
-    (_, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page));
+    (req, res) => {
+      const query = new URL(req.url, 'https://www.example.test').searchParams;
+      const own = query.get('own');
+      let html = own ? page.replace('class="nl-check"', `class="nl-check" data-status="${own}"`) : page;
+      // `?old`: a code from before 0.22: the box of the check in plain sight and no announcement of its own.
+      if (query.has('old')) {
+        html = html.replace(/(<div class="nl-check"[^>]*?) style="[^"]*"/, '$1').replace('box.append(checkDone);', '');
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+    });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const siteBrowser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
   const site = await (await siteBrowser.newContext({ locale: 'de-DE', viewport: DESKTOP, ignoreHTTPSErrors: true })).newPage();
@@ -181,6 +207,73 @@ await editor.waitFor({ state: 'hidden' });
   await images(site, 'embed-success', null, true);
   // Sending before the check is done is no error: no one saw "Noch nicht gesendet".
   assert.deepEqual((await site.evaluate(() => window.seen)).filter((t) => /Noch nicht gesendet|Formular noch einmal/.test(t)), []);
+
+  // ---- Status line (card 4E74AE45): the assistant switches it, the same embed code follows.
+  const address = `https://www.example.test:${server.address().port}/newsletter`;
+  const DONE = 'Sicherheitsprüfung abgeschlossen.';
+  /** The lines a person sees with this text (the copies for screen readers are 1 px). */
+  const visibleTexts = (text) => site.evaluate((text) => [...document.querySelectorAll('form span, form div')]
+    .filter((e) => e.children.length === 0 && e.textContent.trim() === text)
+    .filter((e) => { for (let n = e; n; n = n.parentElement) if (n.getBoundingClientRect().width <= 1) return false; return true; })
+    .length, text);
+  /** Opens the page, starts the check and waits until it is solved and the setting has arrived. */
+  const solved = async (url = address) => {
+    const told = url.includes('own=') ? null : site.waitForResponse((r) => r.url().includes('/protection/v1/status-line'));
+    await site.goto(url);
+    await site.getByLabel('E-Mail-Adresse').fill('fusszeile@example.test');
+    await told;
+    await site.locator('.torwache-status[data-state=done]').waitFor({ state: 'attached', timeout: 30000 });
+  };
+  await solved();
+  assert.equal(await visibleTexts(DONE), 0, 'hidden unless set');
+  await images(site, 'embed-status-line-hidden', null, true, { caption: 'Website, Formular „Fußzeile“, Statuszeile versteckt (Vorgabe). Hier prüfen: unter dem Formular steht keine Meldung zur Sicherheitsprüfung.' });
+  assistant('status_line_save', { value: 'visible' });
+  await solved();
+  await line.getByText(DONE).waitFor();
+  assert.equal(await visibleTexts(DONE), 1, 'the line shows exactly once');
+  assert.equal((await formBox()).height, embedHeight, 'the form keeps its height with the status line');
+  await images(site, 'embed-status-line-visible', null, true, { caption: 'Website, dasselbe Formular ohne neuen Code, nach „Statuszeile sichtbar“ im Assistenten. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht jetzt da.' });
+  // A code from before 0.22 follows too.
+  await solved(`${address}?old=1`);
+  await site.waitForFunction(() => document.querySelector('.torwache-status').getBoundingClientRect().width > 1);
+  assert.equal(await visibleTexts(DONE), 1, 'an older code shows the line');
+  // data-status of the website wins, both ways.
+  await solved(`${address}?own=screen-reader`);
+  assert.equal(await visibleTexts(DONE), 0, 'the website hides it although the setting shows it');
+  assistant('status_line_save', { embed: 'Fußzeile', value: 'hidden' });
+  await solved();
+  assert.equal(await visibleTexts(DONE), 0, 'this form is set to hidden');
+  await solved(`${address}?old=1`);
+  assert.equal(await visibleTexts(DONE), 0, 'an older code hides the line');
+  await solved(`${address}?own=always`);
+  await line.getByText(DONE).waitFor();
+  assert.equal(await visibleTexts(DONE), 1, 'the website shows it although the setting hides it');
+  // "hide-complete" of the website keeps the success line away, with either setting and either kind of code.
+  for (const value of ['hidden', 'visible']) {
+    assistant('status_line_save', { embed: 'Fußzeile', value });
+    for (const query of ['own=hide-complete', 'old=1&own=hide-complete']) {
+      await solved(`${address}?${query}`);
+      assert.equal(await visibleTexts(DONE), 0, `hide-complete wins (${value}, ${query})`);
+    }
+  }
+  // Errors show in any case, hidden or visible, and only once.
+  await site.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
+  for (const value of ['hidden', 'visible']) {
+    assistant('status_line_save', { embed: 'Fußzeile', value });
+    const told = site.waitForResponse((r) => r.url().includes('/protection/v1/status-line'));
+    await site.goto(address);
+    await site.getByLabel('E-Mail-Adresse').fill('ausfall@example.test');
+    await told;
+    const alert = site.locator('.nl-status[role=alert]');
+    await alert.filter({ hasText: 'klappt gerade nicht' }).waitFor({ timeout: 30000 });
+    const text = (await alert.textContent()).trim();
+    assert.equal(await visibleTexts(text), 1, `${value}: the error shows exactly once`);
+    await images(site, `embed-status-line-${value}-error`, null, true, { caption: `Website, Statuszeile ${value === 'hidden' ? 'versteckt' : 'sichtbar'}, Prüfung gestört. Hier prüfen: Die Fehlermeldung steht trotzdem da, genau einmal.` });
+  }
+  await site.unroute('**/protection/v1/challenge');
+  assistant('status_line_save', { embed: 'Fußzeile', value: 'default' });
+  assistant('status_line_save', { value: 'hidden' });
+
   await siteBrowser.close();
   rmSync(dir, { recursive: true, force: true });
   server.close();
@@ -245,6 +338,23 @@ for (const width of [390, 320]) {
   }
   await down.context().close();
 }
+
+// ---------------------------------------------------------------- The signup page follows its own value
+assistant('status_line_save', { embed: 'signup_page', value: 'visible' });
+{
+  const [, page] = await newPage();
+  await page.goto(`${BASE}/subscribe`);
+  const line = page.getByTestId('status-line').filter({ hasText: 'Sicherheitsprüfung abgeschlossen.' });
+  await line.waitFor({ timeout: 30000 });
+  assert.ok((await line.boundingBox()).y >= (await page.locator('button[type=submit]').boundingBox()).y, 'the status line is under the button');
+  await images(page, 'signup-page-status-line-visible', null, true, { caption: 'Anmeldeseite, Statuszeile sichtbar. Hier prüfen: „Sicherheitsprüfung abgeschlossen.“ steht unter dem Knopf.' });
+  await page.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await page.reload();
+  await page.locator('#error').getByText('klappt gerade nicht', { exact: false }).waitFor({ timeout: 30000 });
+  assert.equal(await page.getByTestId('status-line').count(), 0, 'the error takes the place of the status line');
+  await page.context().close();
+}
+assistant('status_line_save', { embed: 'signup_page', value: 'default' });
 
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {

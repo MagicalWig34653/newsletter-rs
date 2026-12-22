@@ -75,9 +75,9 @@ von main (`sha-<kurz>`). Ohne die Zeile gilt bei der Erstinstallation `stable` (
 trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
 `NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
 zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.
-`update.sh --tag` geht in beiden Kanälen. Neue Betriebsdateien von Hand holen: `scripts/pull-deploy.sh` (statt `git pull`; nur
-der Branch `deploy`, ohne Geschichte, wechselt unter `stable` vom Release-Tag dorthin). Ordner, die ohne
-`--depth 1` geklont wurden, einmalig verkleinern: Deploy-Anleitung, „Bestehenden Ordner verkleinern“.
+`update.sh --tag` geht in beiden Kanälen. `update.sh` holt die neuen Betriebsdateien selbst, hält den Git-Ordner
+klein und behält lokale Änderungen, die dem neuen Stand nicht widersprechen
+(Deploy-Anleitung, [Betriebsdateien und Git-Ordner](deploy-anleitung.md#betriebsdateien-und-git-ordner)).
 
 - Abbild `ghcr.io/magicalwig34653/newsletter-rs`, Tags `sha-<kurz>` und `latest` (jeder Push auf `main`), Releases
   `1.2.3` und `1.2`. In `.env` steht immer ein fester Tag (`sha-<kurz>` oder `1.2.3`), gesetzt von `update.sh`.
@@ -90,8 +90,8 @@ der Branch `deploy`, ohne Geschichte, wechselt unter `stable` vom Release-Tag do
   zurück) beginnen diese Zähler neu**; die Grenze für die ganze Installation setzt das Ratelimit am Proxy
   (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
 
-Vor der Umstellung auf Rollen lässt sich prüfen, ob der Bestand passt: `newsletter access preflight` (mit dem neuen
-Abbild, nur `DATABASE_URL` nötig) liest die Datenbank, ändert nichts und nennt je Newsletter, was vorher zu klären ist.
+Ob der Bestand zur Umstellung auf Rollen passt, prüft `update.sh` selbst mit dem neuen Abbild, bevor es umschaltet
+(auch mit `--dry-run`). Passt er nicht, ändert sich nichts, und die Meldung nennt je Newsletter, was vorher zu klären ist.
 
 ## Deploy-Sperre (Swarm)
 

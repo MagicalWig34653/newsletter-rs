@@ -194,6 +194,10 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
   (bezeichnung, host, port, tls, absender_name, absender_adresse, standard) \
   VALUES ('Mailpit', '$KNOTEN', 1025, 'none', 'Beispielpraxis', 'newsletter@example.test', 1)" 2>/dev/null ||
   fehler "Mailserver nicht eingetragen"
+# The sender over that server, as the page „Absender“ stores it.
+docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT INTO senders \
+  (name, address, mail_server_id, is_default) SELECT absender_name, absender_adresse, id, 1 FROM mailserver" 2>/dev/null ||
+  fehler "Absender nicht eingetragen"
 # Mailpit liegt im eigenen Netz: wie im Betrieb gibt der Betreiber den Mailserver im eigenen Netz frei (Seite „Server“;
 # hier direkt in der Datenbank; das Programm liest die Einstellung nach höchstens 2 Sekunden). Der Browser-Test
 # schaltet den Schalter später selbst um und prüft die Sperre.
@@ -252,14 +256,21 @@ docker config rm "${STACK}_deployment-lock" >/dev/null || fehler "fremde Sperre 
 log "Sperre: zweiter Lauf und unerreichbarer Docker brechen ab, .env unverändert"
 
 log "5. Update auf $TAG_B und Rückweg"
-echo "# smoke: newer operating files" >>"$ORIGIN/README.md"
+# update.sh fetches the newer operating files itself, restarts with them and keeps the operator's change (C8FE5D64).
+"$S" --set NEWSLETTER_RELEASE_CHANNEL=rolling >/dev/null || fehler "Kanal rolling nicht setzbar"
+sed 's/^set -euo pipefail$/set -euo pipefail\necho "smoke: new update.sh"/' "$ORIGIN/deploy/swarm/update.sh" >"$TMP/update.new"
+cat "$TMP/update.new" >"$ORIGIN/deploy/swarm/update.sh"
 go commit -qam "deploy 2"
-ENV_VORHER=$(cat "$P/.env")
-"$P/scripts/pull-deploy.sh" || fehler "pull-deploy.sh scheitert"
-[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "Ordner nicht auf dem neuen deploy-Stand"
-[[ "$(git -C "$P" rev-list --count HEAD)" == 1 && "$(cat "$P/.env")" == "$ENV_VORHER" ]] || fehler "pull-deploy.sh: Geschichte geholt oder .env geändert"
-log "Betriebsdateien nachgezogen: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, .env unverändert"
+echo "# smoke: operator" >>"$P/docs/BETRIEB.md"
 "$U" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/update.out" || fehler "Update scheitert"
+[[ "$(git -C "$P" rev-parse HEAD)" == "$(go rev-parse HEAD)" ]] || fehler "update.sh hat den neuen deploy-Stand nicht geholt"
+[[ "$(git -C "$P" rev-list --count HEAD)" == 1 ]] || fehler "update.sh: Geschichte geholt"
+[[ "$(grep -c '^smoke: new update.sh' "$TMP/update.out")" == 1 ]] || fehler "kein einmaliger Neustart mit dem neuen update.sh"
+grep -qx '# smoke: operator' "$P/docs/BETRIEB.md" || fehler "lokale Änderung verloren"
+grep -q 'Lokale Änderungen bleiben: docs/BETRIEB.md' "$TMP/update.out" || fehler "lokale Änderung nicht genannt"
+git -C "$P" checkout -q docs/BETRIEB.md
+grep -q 'Vorabprüfung bestanden' "$TMP/update.out" || fehler "update.sh ohne Vorabprüfung des neuen Abbilds"
+log "update.sh holte selbst: $(du -sh "$P/.git" | cut -f1 | tr -d ' ') in .git, lokale Änderung blieb"
 grep -q 'Sicherung vorher: scripts/backup-db.sh' "$TMP/update.out" || fehler "update.sh nennt die eingebaute Sicherung nicht"
 VOR_UPDATE=$(compgen -G "$P/backups/newsletter-*" | head -1 || true)
 grep -qF "$ADRESSE" "$VOR_UPDATE/database.sql" 2>/dev/null || fehler "Update ohne Sicherung der Datenbank"
@@ -404,8 +415,27 @@ bereit() { for _ in $(seq 1 60); do curl -fs "$APP/ready" >/dev/null && return 0
 ohne_passwort() { ! grep -qF -e 'p@ss' -e 'p%40ss' "$@"; }
 bereit || fehler "alter Stand $ALT_REF nicht bereit"
 [[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] || fehler "alter Stand läuft nicht auf sha-$ALT_SHA"
+# A stock the new version cannot take over (two inner lists): --dry-run and update stop, the old version keeps running.
+sql newsletter -e "INSERT INTO newsletters (mandant_id, kennung, name) SELECT id, 'extra', 'Zweite Liste' FROM mandanten LIMIT 1" ||
+  fehler "zweite Liste nicht angelegt"
+cp "$B2/.env" "$TMP/env-preflight"
+spec_vorher=$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app" "${STACK}_migrate")
+for modus in --dry-run --yes; do
+  if "$U2" --tag "$TAG_B" "$modus" >"$TMP/preflight.out" 2>&1; then cat "$TMP/preflight.out"; fehler "update.sh $modus übergeht die Vorabprüfung"; fi
+  cat "$TMP/preflight.out"
+  grep -q 'mehr als eine interne Adressliste' "$TMP/preflight.out" || fehler "Vorabprüfung $modus nennt den Grund nicht"
+  grep -q 'läuft unverändert weiter. Nächster Schritt: diese Ausgabe an die Entwicklung' "$TMP/preflight.out" || fehler "Vorabprüfung $modus ohne nächsten Schritt"
+  cmp -s "$B2/.env" "$TMP/env-preflight" || fehler "Vorabprüfung $modus hat die .env geändert"
+  [[ "$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app" "${STACK}_migrate")" == "$spec_vorher" ]] ||
+    fehler "Vorabprüfung $modus hat die Dienste geändert"
+  { [[ "$(app_bild)" == "$REPO:sha-$ALT_SHA"* ]] && bereit; } || fehler "alter Stand läuft nach der Vorabprüfung nicht weiter"
+done
+! docker service inspect "${STACK}_preflight" >/dev/null 2>&1 || fehler "Prüfdienst blieb liegen"
+sql newsletter -e "DELETE FROM newsletters WHERE kennung = 'extra'" || fehler "zweite Liste nicht entfernt"
+log "Vorabprüfung: --dry-run und Update brechen ab, alter Stand läuft unverändert"
 "$U2" --tag "$TAG_B" --yes 2>&1 | tee "$TMP/umstellung.out" || fehler "update.sh aktualisiert den Bestand nicht"
 bereit || fehler "nach dem Update nicht bereit"
+grep -q 'Vorabprüfung bestanden' "$TMP/umstellung.out" || fehler "Bestand: update.sh ohne Vorabprüfung"
 for kv in "DB_HOST=$KNOTEN" DB_PORT=3306 DB_NAME=newsletter DB_USER=newsletter "DB_PASSWORD_SECRET=${STACK}_db_password"; do
   grep -qx "$kv" "$B2/.env" || fehler ".env ohne $kv"
 done

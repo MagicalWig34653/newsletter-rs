@@ -150,17 +150,7 @@ impl App {
     /// Absendername eines Kunden für die Seiten: der seines Standard-Mailservers, ohne ihn der Name des
     /// Kunden (beim ersten Kunden leer, er hat noch keinen eigenen Namen).
     pub(crate) async fn absender_name(&self, mandant: u64) -> String {
-        match self.o.store.mailserver_standard(mandant).await {
-            Ok(Some(m)) => m.absender_name,
-            Ok(None) => match self.o.store.fuer(mandant).kunde().await {
-                Ok(m) if m.kennung.is_some() => m.name,
-                _ => String::new(),
-            },
-            Err(e) => {
-                tracing::error!("Absender lesen: {e}");
-                String::new()
-            }
-        }
+        sender_name(&self.o.store, mandant).await
     }
 
     /// The customer of a request: on a customer address always that customer, otherwise as asked (see [`App::kunde`]).
@@ -312,6 +302,7 @@ pub fn router(o: Options) -> Router {
         .route("/api/ways/{public_id}", post(way_signup))
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
+        .route("/protection/v1/status-line", get(protection_status_line))
         .route(
             "/protection/v1/challenge",
             post(protection_challenge).options(protection_preflight),
@@ -886,7 +877,13 @@ async fn settings(
     match a.protection().await {
         Ok(module) => {
             if let Some(sitekey) = module.sitekey(m.id, way) {
+                let status_line =
+                    match crate::status_line::on_signup_page(&a.o.store.fuer(m.id)).await {
+                        Ok(visible) => visible,
+                        Err(e) => return failure("Read status line setting", e),
+                    };
                 v["protection"] = json!({
+                    "status_line": status_line,
                     "sitekey": sitekey,
                     "action": crate::signup_guard::ACTION,
                     "script": crate::signup_guard::SCRIPT_PATH,
@@ -1194,9 +1191,10 @@ async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         format!(
-            "{}\n{} = window.turnstile;\n",
+            "{}\n{} = window.turnstile;\n{}",
             verification::WIDGET,
-            crate::signup_guard::SCRIPT_GLOBAL
+            crate::signup_guard::SCRIPT_GLOBAL,
+            include_str!("status_line.js")
         )
     });
     let mut r = (
@@ -1235,6 +1233,25 @@ fn protection_answer(
         );
     }
     r
+}
+
+/// Whether the widget of the form shows its status line; any website may ask (card 4E74AE45).
+async fn protection_status_line(
+    State(a): St,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let form = q.get("form").map_or("", String::as_str);
+    match crate::status_line::on_form(&a.o.store, form).await {
+        Ok(visible) => (
+            [
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            Json(json!({"visible": visible})),
+        )
+            .into_response(),
+        Err(e) => failure("Read status line setting", e),
+    }
 }
 
 async fn protection_preflight() -> Response {
@@ -2868,6 +2885,21 @@ async fn one_click(
                 "Das hat leider nicht geklappt",
                 "Bitte versuchen Sie es später noch einmal.",
             )
+        }
+    }
+}
+
+/// The sender name readers see for a newsletter: the one of its default mail server, otherwise its own name.
+pub(crate) async fn sender_name(store: &Store, mandant: u64) -> String {
+    match store.mailserver_standard(mandant).await {
+        Ok(Some(m)) => m.absender_name,
+        Ok(None) => match store.fuer(mandant).kunde().await {
+            Ok(m) if m.kennung.is_some() => m.name,
+            _ => String::new(),
+        },
+        Err(e) => {
+            tracing::error!("Absender lesen: {e}");
+            String::new()
         }
     }
 }

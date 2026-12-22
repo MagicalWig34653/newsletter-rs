@@ -14,6 +14,7 @@
     blocked,
     busy,
     message,
+    senderWarning = null,
     after,
     label,
     nobody,
@@ -30,6 +31,8 @@
     blocked: boolean;
     busy: boolean;
     message: { art: 'ok' | 'fehler'; text: string } | null;
+    /** What is still missing at the sender's domain, from the last test mail; sending still works. */
+    senderWarning?: string | null;
     /** What happens after the release, in one sentence. */
     after: string;
     /** Text of the release button. */
@@ -72,6 +75,9 @@
     <Button variant="outline" disabled={busy || blocked} onclick={ontest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
     <p class="m-0 text-xs text-muted-foreground">Geht nur an {app.sitzung?.benutzer.email}. Darin steht der Code für {resume ? 'das Fortsetzen' : 'die Freigabe'}.</p>
   {/if}
+
+  <!-- An error (e.g. a wrong code) comes first; the warning returns with the next test mail. -->
+  {#if tested && senderWarning && message?.art !== 'fehler'}<Meldung art="warnung">{senderWarning} Senden geht trotzdem.</Meldung>{/if}
 
   {#if app.darf('versand.freigeben')}
     <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
