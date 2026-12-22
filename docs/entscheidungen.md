@@ -3112,3 +3112,18 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-22 – Adresse der Anmeldeseite änderbar, frühere gelten weiter (Karte 088F4FEA)
+
+- **Angenommen:** `docs/konzept/address-and-paths.md` (Branch `brain/address-concept-088f4fea`), laut Auftrag am 20.12. von
+  Lino angenommen, gebaut nach den Empfehlungen: erster Newsletter ohne Zusatz, frühere Adressen für immer, ein Fenster
+  „Bearbeiten“ (Variante A). Ersetzt „wartet auf Lino“ (19.12.) und „Der Pfad ist fest“ (21.12., Karte AB3A585F).
+  Die eigene Domain je Newsletter (9BE7E000) war schon gebaut und bleibt, wie sie ist.
+- **Entscheidung:** Ändern dürfen nur Personen, die alle Newsletter verwalten (wie im Konzept); wer nur
+  `newsletter.bearbeiten` hat, benennt weiter nur um. **Grund:** Die Adresse ist über alle Newsletter eindeutig.
+- **Entscheidung:** Der Assistent heißt `newsletter_address_set` (Konzept: `customer_slug_set`). **Grund:** „Kunden gibt es
+  nicht mehr“ (22.12.).
+- **Entscheidung:** Die Tabelle `former_customer_slugs` enthält nur frühere Kurznamen; der gültige steht weiter am
+  Newsletter. Beim Löschen wandern sie nach `deleted_customers` und bleiben gesperrt.
+- **Entscheidung:** Ein Update statt zwei. **Grund:** Die englischen Pfade (E6D09A52) sind schon in main; nach einem
+  Rückweg fehlen nur Links mit einem inzwischen geänderten Kurznamen (steht im CHANGELOG).

@@ -402,6 +402,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("kunde.anlegen", Area::Customers, "Newsletter angelegt"),
     ("kunde.umbenennen", Area::Customers, "Newsletter umbenannt"),
     (
+        "newsletter.address",
+        Area::Customers,
+        "Adresse der Anmeldeseite geändert",
+    ),
+    (
         "newsletter_group.create",
         Area::Customers,
         "Newsletter-Gruppe angelegt",

@@ -25,7 +25,13 @@ impl App {
             .clone()
     }
 
-    async fn save_newsletter(&self, w: &Verwalter, id: u64, name: &str, address: &str) -> (u16, Value) {
+    async fn save_newsletter(
+        &self,
+        w: &Verwalter,
+        id: u64,
+        name: &str,
+        address: &str,
+    ) -> (u16, Value) {
         self.v_post(
             w,
             &format!("customers/{id}"),
@@ -201,7 +207,10 @@ async fn signup_address_is_checked_and_never_handed_to_another_newsletter() {
 
     for (address, part) in [
         ("", "Bitte einen Kurznamen eingeben."),
-        ("Verein Süd", "Nur kleine Buchstaben, Ziffern und Bindestriche."),
+        (
+            "Verein Süd",
+            "Nur kleine Buchstaben, Ziffern und Bindestriche.",
+        ),
         (&*"a".repeat(41), "Höchstens 40 Zeichen."),
         ("verein-neu", "schon vergeben"),
         ("verein-sued", "schon vergeben"),
@@ -223,7 +232,7 @@ async fn signup_address_is_checked_and_never_handed_to_another_newsletter() {
             app.ok_post(
                 &chef,
                 &format!("customers/{third}/delete"),
-                json!({"confirm_name": "Dritte"}),
+                json!({"name": "Dritte"}),
             )
             .await;
         }
@@ -232,6 +241,25 @@ async fn signup_address_is_checked_and_never_handed_to_another_newsletter() {
     let m = app.listed(&chef, second).await;
     assert_eq!(m["name"], "Zweite Praxis", "{m}");
     assert_eq!(m["kennung"], "zweite-praxis", "{m}");
+
+    // Connected by the website library, the page on the website only serves the links of mails.
+    sqlx::query("UPDATE mandanten SET link_mode = 'website', link_url = ? WHERE id = ?")
+        .bind("https://www.example.test/newsletter.php")
+        .bind(second)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        app.listed(&chef, second).await["anmeldeseite"],
+        format!("{}/c/zweite-praxis/subscribe", app.base)
+    );
+
+    // Who does not manage all newsletters keeps renaming, the address is not theirs to change.
+    let member = app.verwalter(&["Verwaltung"]).await;
+    let (s, a) = app
+        .save_newsletter(&member, 1, "Beispielpraxis", "praxis")
+        .await;
+    assert_eq!(s, 403, "{a}");
 
     // The first newsletter has no addition in its address and gets none.
     let (s, a) = app
@@ -252,7 +280,7 @@ async fn signup_address_is_checked_and_never_handed_to_another_newsletter() {
     app.ok_post(
         &chef,
         &format!("customers/{first}/delete"),
-        json!({"confirm_name": "Beispielverein"}),
+        json!({"name": "Beispielverein"}),
     )
     .await;
     for address in ["verein-sued", "verein-neu"] {

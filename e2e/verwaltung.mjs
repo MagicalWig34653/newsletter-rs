@@ -1721,7 +1721,7 @@ await nav(p, 'Newsletter');
 await h1(p, 'Newsletter');
 // Ein umbenannter erster Kunde steht sofort im Kopf der Seitenleiste.
 for (const [alt, neu] of [['Standard', 'Beispielpraxis am Park'], ['Beispielpraxis am Park', 'Standard']]) {
-  await p.getByRole('button', { name: `${alt} umbenennen` }).click();
+  await p.getByRole('button', { name: `${alt} bearbeiten` }).click();
   await p.getByRole('dialog').getByLabel('Name').fill(neu);
   bestaetigungAltern();
   await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
@@ -1735,7 +1735,7 @@ bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
 await p.getByText('Beispielverein ist angelegt und versendet über den Standard-Mailserver.').waitFor();
-await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
+await p.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Umbenannt in Beispielverein Nord.').waitFor();

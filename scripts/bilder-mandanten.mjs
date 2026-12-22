@@ -77,7 +77,7 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielbäckerei');
     await bild('dialog-neuer-kunde');
     await s.keyboard.press('Escape');
-    await s.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
+    await s.getByRole('button', { name: 'Beispielverein bearbeiten' }).click();
     await s.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
     await bild('dialog-umbenennen');
     await s.keyboard.press('Escape');

@@ -147,6 +147,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     match tool {
         "person_newsletters"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "person_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -228,6 +229,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "newsletter_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -691,6 +693,7 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_address_set" => return self.newsletter_address_set(args, user).await,
             "newsletter_create" => return self.newsletter_create(args, user).await,
             "newsletter_archive" => return self.newsletter_archive(args, user).await,
             "newsletter_restore" => return self.newsletter_restore(args, user).await,

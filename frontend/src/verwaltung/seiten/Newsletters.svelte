@@ -15,6 +15,9 @@
   type Entry = {
     id: number;
     name: string;
+    kennung: string | null;
+    former_addresses: string[];
+    link_mode: string;
     anmeldeseite: string;
     signup_page: boolean;
     first: boolean;
@@ -23,6 +26,7 @@
   };
   type Group = { id: number; name: string; newsletters: number; people: string[] };
   // Without superadmin (right `newsletter.bearbeiten`) the page lists the person's newsletters, to rename only.
+  // The address of the signup page is changed by superadmins, in the same window as the name.
   const admin = $derived(app.sitzung?.superadmin ?? false);
   let newsletters = $state<Entry[] | null>(null);
   let groups = $state<Group[]>([]);
@@ -31,22 +35,46 @@
   let laeuft = $state(false);
   let aktionFehler = $state<string | null>(null);
 
-  // One dialog for „Neuer Newsletter“ (current = null) and „Umbenennen“.
+  // One dialog for „Neuer Newsletter“ (current = null) and „Bearbeiten“.
   let offen = $state(false);
   let current = $state<Entry | null>(null);
   let name = $state('');
   let namenFehler = $state<string | null>(null);
+  let address = $state('');
+  let addressTouched = $state(false);
+  let addressError = $state<string | null>(null);
+  let systemUrl = $state('');
+
+  /** The address the program would take from the name (`mandanten::kennung_aus`). */
+  function suggestion(from: string) {
+    const umlauts: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
+    return from
+      .trim()
+      .toLowerCase()
+      .replace(/[äöüß]/g, (c) => umlauts[c])
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-/, '')
+      .slice(0, 36)
+      .replace(/-$/, '');
+  }
+  // The first newsletter's pages are at the root; it has no address of its own.
+  const hasAddress = $derived(admin && (!current || current.kennung !== null));
+  const shownAddress = $derived(current || addressTouched ? address.trim() : suggestion(name));
+  const validAddress = $derived(/^[a-z0-9-]{1,40}$/.test(shownAddress));
+  const pageUrl = (key: string) => `${systemUrl}/c/${key}/subscribe`;
+  const changesAddress = $derived(!!current && hasAddress && address.trim() !== current.kennung);
 
   async function laden() {
     fehler = null;
     const [r, g] = await Promise.all([
-      anfrage<{ mandanten: Entry[] }>('GET', 'customers'),
+      anfrage<{ mandanten: Entry[]; system_url: string }>('GET', 'customers'),
       admin ? anfrage<{ groups: Group[] }>('GET', 'newsletter-groups') : { status: 200, daten: { groups: [] as Group[] }, fehler: '' },
     ]);
     if (r.status !== 200) fehler = r.fehler;
     else if (g.status !== 200) fehler = g.fehler;
     else {
       newsletters = r.daten.mandanten;
+      systemUrl = r.daten.system_url;
       groups = g.daten.groups;
     }
   }
@@ -59,6 +87,9 @@
     current = k;
     name = k?.name ?? '';
     namenFehler = null;
+    address = k?.kennung ?? '';
+    addressTouched = false;
+    addressError = null;
     offen = true;
   }
 
@@ -66,19 +97,38 @@
     e.preventDefault();
     laeuft = true;
     namenFehler = null;
+    addressError = null;
     const neu = name.trim();
-    const r = await anfrage('POST', current ? `customers/${current.id}` : 'customers', { name: neu });
+    const before = current;
+    // Creating without touching the field leaves the choice to the program (it skips taken addresses).
+    const send = hasAddress && (before ? changesAddress : addressTouched) ? { name: neu, address: address.trim() } : { name: neu };
+    const r = await anfrage<{ id?: number; field?: string }>('POST', before ? `customers/${before.id}` : 'customers', send);
     laeuft = false;
     if (r.status !== 200) {
-      namenFehler = r.fehler;
+      if (r.daten.field === 'address') addressError = r.fehler;
+      else namenFehler = r.fehler;
       return;
     }
     offen = false;
-    meldung = current
-      ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
-    // Der Umschalter in der Leiste zeigt den neuen Stand.
+    meldung = null;
+    // The switcher in the side bar shows the new state too.
     await Promise.all([laden(), sitzungLaden()]);
+    const saved = (newsletters ?? []).find((k) => k.id === (before?.id ?? r.daten.id));
+    if (!before) {
+      meldung = `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
+    } else if (saved && saved.kennung !== before.kennung) {
+      meldung = changedText(saved);
+    } else {
+      meldung = neu === before.name ? 'Gespeichert.' : `Umbenannt in ${neu}.`;
+    }
+  }
+
+  function changedText(k: Entry) {
+    const system = `…/c/${k.kennung}/subscribe`;
+    if (k.link_mode === 'subdomain')
+      return `Gespeichert. Die Anmeldeseite von ${k.name} bleibt ${k.anmeldeseite}. Auf dem Newsletter-System gilt jetzt ${system}; die bisherige Adresse führt weiter dorthin.`;
+    const website = k.link_mode === 'website' ? ' Links in E-Mails führen weiter auf die Website.' : '';
+    return `Gespeichert. Die Anmeldeseite von ${k.name} hat jetzt die Adresse ${system}. Die bisherige Adresse führt weiter dorthin.${website}`;
   }
 
   // Pause, switch on again and delete for good (docs/konzept/newsletter-list.md, „Newsletter löschen“).
@@ -211,7 +261,7 @@
       <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} umbenennen">Umbenennen</Button>
+      <Button variant="outline" size="sm" onclick={() => oeffnen(k)} aria-label="{k.name} {admin ? 'bearbeiten' : 'umbenennen'}">{admin ? 'Bearbeiten' : 'Umbenennen'}</Button>
       {#if groups.length}
         <Button variant="outline" size="sm" onclick={() => zuweisenOeffnen(k)} aria-label="Gruppe von {k.name} ändern">Gruppe ändern</Button>
       {/if}
@@ -276,19 +326,68 @@
 <NewsletterRemove target={removing} onclose={() => (removing = null)} ondone={removed} />
 
 <Dialog.Root bind:open={offen}>
-  <Dialog.Content class="sm:max-w-md">
-    <form class="grid gap-4" onsubmit={speichern} novalidate>
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+    <form class="grid min-w-0 gap-4" onsubmit={speichern} novalidate>
       <Dialog.Header>
-        <Dialog.Title>{current ? 'Newsletter umbenennen' : 'Neuer Newsletter'}</Dialog.Title>
+        <Dialog.Title>{current ? (admin ? 'Newsletter bearbeiten' : 'Newsletter umbenennen') : 'Neuer Newsletter'}</Dialog.Title>
         <Dialog.Description>
-          {current
-            ? 'Die Adresse der Anmeldeseite bleibt gleich, damit Links in verschickten Mails weiter gelten.'
-            : 'Der Name steht auch in der Adresse der Anmeldeseite.'}
+          {admin ? 'Name und Adresse der Anmeldeseite.' : 'Die Adresse der Anmeldeseite bleibt gleich.'}
         </Dialog.Description>
       </Dialog.Header>
       <Feld id="newsletter-name" titel="Name" fehler={namenFehler}>
         <Input id="newsletter-name" autocomplete="off" bind:value={name} />
       </Feld>
+      {#if hasAddress}
+        <Feld id="newsletter-address" titel="Kurzname in der Adresse" hinweis="Kleine Buchstaben, Ziffern und Bindestriche." fehler={addressError}>
+          <Input
+            id="newsletter-address"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck={false}
+            maxlength={40}
+            aria-invalid={addressError ? true : undefined}
+            aria-describedby={addressError ? 'newsletter-address-fehler' : 'newsletter-address-hinweis'}
+            value={shownAddress}
+            oninput={(e) => {
+              address = e.currentTarget.value;
+              addressTouched = true;
+              addressError = null;
+            }}
+          />
+        </Feld>
+        {#if validAddress && !addressError}
+          <div class="grid gap-1 rounded-lg bg-muted p-3 text-sm">
+            <strong>So lautet die Anmeldeseite</strong>
+            {#if current?.link_mode === 'subdomain'}
+              <span class="break-all">{current.anmeldeseite}</span>
+              <span class="text-muted-foreground">Dieser Newsletter hat eine eigene Domain, der Kurzname steht dort nicht drin. Er wirkt nur auf der Adresse des Newsletter-Systems:</span>
+              <span class="break-all text-muted-foreground">{pageUrl(shownAddress)}</span>
+            {:else}
+              <span class="break-all">{systemUrl}/c/<strong>{shownAddress}</strong>/subscribe</span>
+              {#if current?.link_mode === 'website'}
+                <span class="text-muted-foreground">Links in E-Mails führen auf die Seite auf der Website. Daran ändert der Kurzname nichts.</span>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+        {#if changesAddress}
+          <p class="m-0 text-sm">Die bisherige Adresse führt weiter hierher. Links in verschickten E-Mails gelten weiter.</p>
+        {:else if current?.former_addresses.length}
+          <div class="grid gap-1 text-sm text-muted-foreground">
+            <strong>Frühere Adressen, führen weiter hierher</strong>
+            {#each current.former_addresses as former (former)}<span class="break-all">…/c/{former}/subscribe</span>{/each}
+          </div>
+        {/if}
+        {#if current && current.link_mode !== 'subdomain'}
+          <p class="m-0 text-sm text-muted-foreground">
+            Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+          </p>
+        {/if}
+      {:else if admin && current}
+        <p class="m-0 text-sm break-all text-muted-foreground">
+          Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: {current.anmeldeseite}
+        </p>
+      {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>
         <Button type="submit" disabled={laeuft || !name.trim()}>{current ? 'Speichern' : 'Anlegen'}</Button>
