@@ -2802,6 +2802,22 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   | Same page, other filter or tab with only a query change | none |
   | Redirects, saving into the new address | none |
   | Reduced motion | none |
+- **Übersicht für Lino (deutsch):**
+
+  | Wo | Wie die neue Seite kommt |
+  | --- | --- |
+  | Eintrag in einer Liste öffnen (Entwurf, Versand, Empfänger, Bild, Mail an Leser) | gleitet von rechts herein |
+  | Zurück zur Liste (Knopf oder Browser) | gleitet von links herein |
+  | Menüpunkt weiter unten als der aktuelle | von rechts |
+  | Menüpunkt weiter oben | von links |
+  | Gleiche Seite, nur anderer Filter | keine Bewegung |
+  | Automatische Weiterleitungen | keine Bewegung |
+  | „Bewegung reduzieren“ im System | keine Bewegung |
+- **Abgebrochene Übergänge:** Gibt der Browser einen Übergang auf („aborted because of timeout in DOM update“), wechselt
+  die Seite trotzdem genau einmal und der Fehler wird nicht gemeldet (`withSlide`). Vorher kam er als ungefangener
+  Seitenfehler an und machte die CI von `main` zeitweise rot (Abnahme f-4df4eaef).
+- **Alle Listen:** `list-row` gilt auch für Vorlagen, Formulare, Personen, Mailserver, Newsletter, Tag-Karten und das
+  Protokoll, damit die Listen überall gleich aussehen.
 - **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
 
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
