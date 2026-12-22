@@ -3363,3 +3363,25 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 
 - **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
   dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.
+
+## 2026-12-22 – DKIM-Unterschriften prüft in den Tests ein fremder Prüfer (Karte 5F2552BF)
+
+- **Entscheidung:** `mail-auth` (nur Test-Abhängigkeit) prüft die Unterschrift, auch nach dem SMTP-Weg gegen Mailpit
+  (`tests/gemeinsam/dkim_check.rs`).
+- **Grund:** Der eigene Nachbau im Test hatte denselben Fehler wie die Unterschrift (Leerzeichen am Zeilenanfang
+  entfernt, RFC 6376 §3.4.4 verlangt eines) und war deshalb grün.
+
+## 2026-12-22 – `git pull` im Release-Stand holt den eigenen Tag (Karte CA9FF6D9)
+
+- **Entscheidung:** Steht der Ordner auf `deploy-<Version>`, zeigt `remote.origin.fetch` auf genau diesen Tag, sonst auf
+  den Branch `deploy` (`scripts/pull-deploy.sh`). `git pull` meldet dort „Already up to date“.
+- **Grund:** Der Release-Commit liegt neben dem Branch. Ihn in die Linie von `deploy` zu nehmen hilft nicht: Die
+  Server-Klone sind ohne Geschichte (`--depth 1`), Git kennt die Abstammung dort nicht (im Test nachgestellt).
+- **Grenze:** Ein Server, der noch mit den Skripten bis 0.26.0 auf einem Release steht, meldet es bis zum nächsten
+  `update.sh` weiter; das ändert kein neues Release nachträglich.
+
+## 2026-12-23 – v0.26.1 baut auf v0.26.0 auf, nicht auf main (Karte 5F2552BF)
+
+- **Entscheidung:** Das Patch-Release entsteht auf dem Branch `release/0.26.1` ab `v0.26.0` und enthält nur den
+  DKIM-Fix und den `git pull`-Fix. **Grund:** `main` hat seit v0.26.0 die Migration `0076` (PR #277); ein Patch gegen
+  eine Störung soll die Datenbank nicht umstellen.

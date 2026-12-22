@@ -5,6 +5,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.26.1] – 2026-12-23
+
+### Neu
+- Nichts Neues in der Bedienung: ein Reparatur-Release.
+
+### Verbessert
+- `update.sh` sagt dazu: „git pull ist nicht nötig, update.sh holt alles selbst.“
+
+### Behoben
+- **Eigener DKIM-Schlüssel:** Mails hatten beim Empfänger eine ungültige Unterschrift („body hash did not verify“),
+  sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+- **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
