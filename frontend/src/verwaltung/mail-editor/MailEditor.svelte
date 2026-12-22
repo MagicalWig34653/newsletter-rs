@@ -21,11 +21,12 @@
   import Meldung from '../Meldung.svelte';
   import BlockSettings from './BlockSettings.svelte';
   import ConvertBlocks from './ConvertBlocks.svelte';
+  import TextEdit from './TextEdit.svelte';
   import { blockKinds, blockLabel, newBlock, starter, type Block, type BlockType } from './blocks';
 
   // One mail editor for every mail and page of the program (drafts, signup mails, system mails, pages): three ways to
-  // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail, given by the page as
-  // `textEdit`) and "HTML". The server builds the HTML of blocks (`/mail-blocks/render`, same function as saving),
+  // work on the same content, "Gestalten" (blocks), "Text ändern" (typing in the mail: for blocks here, for pasted
+  // HTML given by the page as `textEdit`) and "HTML". The server builds the HTML of blocks (`/mail-blocks/render`, same function as saving),
   // so the canvas shows the blocks as they go out. `blocks` is null for pasted HTML.
   let {
     blocks = $bindable(),
@@ -61,7 +62,7 @@
     target?: 'mail' | 'page';
     /** The mail as it goes out, with sender and footer (the page's preview). */
     preview: Snippet<[boolean]>;
-    /** "Text ändern": edit texts right in the mail, for any HTML; gets the chosen width. */
+    /** "Text ändern" for pasted HTML: edit texts right in the mail; gets the chosen width. */
     textEdit?: Snippet<['phone' | 'desktop']>;
     /** Shown on the canvas above the blocks, e.g. a page's title where readers see it. */
     head?: Snippet;
@@ -345,9 +346,11 @@
 
   // "+ Baustein" between two blocks opens the list of kinds at that place.
   let adding = $state<number | null>(null);
+  // Pages readers see in the browser are changed in their blocks only.
+  const typeable = $derived(!!textEdit || (target === 'mail' && !!blocks?.length));
   const modes = $derived<{ id: Mode; label: string }[]>([
     ...(editable ? [{ id: 'design' as Mode, label: 'Gestalten' }] : []),
-    ...(editable && textEdit ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
+    ...(editable && typeable ? [{ id: 'text' as Mode, label: 'Text ändern' }] : []),
     ...(editable && allowHtml ? [{ id: 'html' as Mode, label: 'HTML' }] : []),
     { id: 'preview', label: 'Vorschau' },
   ]);
@@ -490,9 +493,13 @@
         </div>
       </div>
     </div>
-  {:else if mode === 'text' && textEdit}
+  {:else if mode === 'text' && typeable}
     {#if convertible}{@render convertHint()}{/if}
-    {@render textEdit(width)}
+    {#if blocks}
+      <TextEdit {blocks} {text} syncText={textManual} {width} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (textManual) text = t; }} />
+    {:else if textEdit}
+      {@render textEdit(width)}
+    {/if}
   {:else if mode === 'html' && editable}
     {#if convertible && !textEdit}{@render convertHint()}{/if}
     <!-- The code takes the whole width; in fullscreen the preview has room beside it. -->

@@ -447,7 +447,7 @@
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
     <div class="draft-grid page-scroll page-columns grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
-      <!-- "Text ändern" is for pasted HTML; a mail from blocks is changed in its blocks (built again before sending). -->
+      <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
         <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
       {/snippet}

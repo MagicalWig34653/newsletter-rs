@@ -297,15 +297,38 @@ await fix('Impfpass mitbringen', 'mitbringen', 'nicht vergessen');
 await fix('Termin buchem', 'buchem', 'buchen');
 await changes.getByText('Geändert: 5 Texte').waitFor();
 await saved();
+// The toolbar takes it back and brings it again, like any other change of the mail.
+const toolbar = p.getByTestId('mail-editor').getByRole('group', { name: 'Rückgängig' });
+await toolbar.getByRole('button', { name: 'Rückgängig', disabled: false }).waitFor();
+await saved();
 await image('bausteine-geaendert', undefined, editRegion, 'start');
 if (IMAGES) await image('bausteine-liste', [['rechner', DESKTOP]], changes);
+
+// The button's address is changed right in the mail too.
+await frame.getByRole('link', { name: 'Termin buchen' }).click();
+await p.getByLabel('Link-Adresse von „Termin buchen“').fill('https://example.test/termine');
+await changes.getByText('Geändert: 5 Texte, 1 Link').waitFor();
+await p.getByRole('button', { name: 'Fertig' }).click();
+await saved();
 
 // Characters that would change the formatting are refused and said so; the block stays as it was.
 await fix('Liebe Patientinnen', 'Liebe', '**Liebe**');
 await editRegion.getByText('würde die Formatierung verändern').waitFor();
-await image('bausteine-abgelehnt', [['rechner', DESKTOP]], editRegion, 'start');
+assert.equal(await editRegion.getByRole('button', { name: 'Erneut versuchen' }).count(), 0, 'trying the same input again is not offered');
+await image('bausteine-abgelehnt', undefined, editRegion.getByText('würde die Formatierung verändern'));
 await changes.getByRole('listitem').filter({ hasText: 'Liebe Patientinnen' }).getByRole('button', { name: 'Zurücknehmen' }).click();
 await editRegion.getByText('würde die Formatierung verändern').waitFor({ state: 'detached' });
+
+// Typing and switching the way of working at once: what was typed is not lost.
+await fix('Grippeimpfung', 'Herbst', 'Oktober');
+await mode('Gestalten').click();
+await canvas.getByRole('heading', { name: 'Grippeimpfung im Oktober' }).waitFor({ timeout: 5000 });
+await mode('Text ändern').click();
+await fix('Grippeimpfung', 'Oktober', 'Herbst');
+await mode('Gestalten').click();
+await canvas.getByRole('heading', { name: 'Grippeimpfung im Herbst' }).waitFor({ timeout: 5000 });
+await saved();
+await mode('Text ändern').click();
 
 // The blocks are still blocks, with the formatting of before.
 const FIXED = MARKUP.replace('nachmitags', 'nachmittags').replace('ohne Termin', 'ohne Anmeldung').replace('mitbringen', 'nicht vergessen');
@@ -319,6 +342,7 @@ await blocks.nth(1).click();
 assert.equal(await settings.getByRole('textbox', { name: 'Text' }).inputValue(), FIXED, 'bold, italics, link and list stay');
 await blocks.nth(2).click();
 assert.equal(await settings.getByLabel('Beschriftung').inputValue(), 'Termin buchen');
+assert.equal(await settings.getByLabel('Link', { exact: true }).inputValue(), 'https://example.test/termine');
 
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 let sent = null;
@@ -331,13 +355,13 @@ for (let i = 0; i < 200 && !sent; i++) {
 assert.ok(sent, 'test mail of the block mail in Mailpit');
 for (const [part, expected] of [
   ['HTML', ['Grippeimpfung im Herbst', '<strong>ohne Anmeldung</strong>', '<em>vormittags</em> und nachmittags.', 'Impfpass nicht vergessen</li>', 'Termin buchen</a>']],
-  ['Text', ['Grippeimpfung im Herbst', 'ohne Anmeldung', 'nachmittags', 'Impfpass nicht vergessen', 'Termin buchen: https://example.test/termin']],
+  ['Text', ['Grippeimpfung im Herbst', 'ohne Anmeldung', 'nachmittags', 'Impfpass nicht vergessen', 'Termin buchen: https://example.test/termine']],
 ])
   for (const words of expected) assert.ok(sent[part].includes(words), `${part} of the test mail has "${words}":\n${sent[part]}`);
 
 // A mail to readers ("Mails an Leser") is made of blocks too: the same way of typing in it.
-await p.goto(`${BASE}/admin/mails-an-leser`);
-await p.getByRole('link', { name: /Bestätigung/ }).first().click();
+await p.goto(`${BASE}/admin/reader-mails`);
+await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 await mode('Text ändern').click();
 await frame.locator('[data-edit-text]').first().waitFor();
 
