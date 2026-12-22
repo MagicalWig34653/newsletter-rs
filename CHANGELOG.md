@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Gestaltete Verwaltungsmails (Anfang)
+- **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
+  führt mit „Bericht ansehen“ direkt zum Versand im richtigen Newsletter.
+
 ### Englische Adressen
 - **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
   `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,

@@ -794,7 +794,8 @@ async fn g_versand_an_alle_bestaetigten() {
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
     let html = app.mail_html(&mid).await;
-    let report = format!("{}/verwaltung/campaigns/{id}", app.base);
+    // The newsletter is part of the address: the person may belong to several.
+    let report = format!("{}/admin/campaigns/{id}?newsletter=1", app.base);
     assert!(text.contains(&report), "{text}");
     assert!(html.contains(&format!("href=\"{report}\"")), "{html}");
     assert!(html.contains("3 von 3"), "{html}");
@@ -6250,7 +6251,7 @@ async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
     rueckfrage_dann_ja(
         &app,
         &w,
-        "benutzer",
+        "users",
         json!({"email": to, "name": "Neue Person", "roles": ["Adresspflege"]}),
         &to,
     )
@@ -6274,6 +6275,14 @@ async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
         "{html}"
     );
     assert!(!html.contains("<img") && !html.contains("url("), "{html}");
+    // Nobody asks for their own invitation.
+    for part in [&text, &html] {
+        assert!(!part.contains("nichts angefordert"), "{part}");
+        assert!(
+            part.contains("nicht mit dieser Einladung gerechnet"),
+            "{part}"
+        );
+    }
 }
 
 #[tokio::test]

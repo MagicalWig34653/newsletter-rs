@@ -2042,9 +2042,9 @@ const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Maila
 
 /// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
 /// und in der Antwort von `bericht` an den Assistenten.
-pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
-Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
-möchte, meldet sich dort damit an.";
+pub const HINWEIS_ADRESSEN: &str = "Was tun? Wenn Sie die richtige Adresse kennen, tragen Sie sie in der \
+Verwaltung unter „Empfänger“ mit „Empfänger hinzufügen“ ein. Die Person bekommt dann eine Mail zum Bestätigen. \
+Oder sie meldet sich selbst neu an, über die Anmeldung auf der Website.";
 
 /// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
 /// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
@@ -2072,9 +2072,10 @@ pub fn report_mail(
     r: &Report,
 ) -> crate::mailer::Mail {
     let link = format!(
-        "{}/verwaltung/campaigns/{}",
+        "{}/admin/campaigns/{}?newsletter={}",
         public_url.trim_end_matches('/'),
-        c.id
+        c.id,
+        c.mandant_id
     );
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\

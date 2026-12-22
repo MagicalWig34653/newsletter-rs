@@ -242,8 +242,8 @@ samt Grund in einfacher Sprache (z. B. „Postfach gibt es nicht“, „Postfach
 Mailservers. War der eigene Postausgang nicht erreichbar oder ließ sich die Mail nicht bauen, sagt die
 Rückmeldung das, statt es der Adresse zuzuschreiben. Der Rohtext bleibt nur im Bericht von `campaign report`;
 auch der Assistent bekommt ihn nicht. Ist eine Adresse falsch, veraltet oder unbekannt, enden Rückmeldung
-und `bericht` mit demselben Hinweis: Adressen lassen sich nicht von Hand eintragen, Leser kommen über die
-Anmeldung auf der Website dazu. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
+und `bericht` mit demselben Hinweis: eine richtige Adresse in der Verwaltung mit „Empfänger hinzufügen“
+eintragen, oder die Person meldet sich selbst über die Website an. Bei vollem Postfach, Ablehnung oder Systemfehlern fehlt der Hinweis, weil er
 dort nicht passt. Die Anleitung des Servers sagt dem Assistenten dasselbe, damit er keinen anderen Weg vorschlägt.
 
 Jeder Empfänger bekommt eine eigene Mail: Text (`text/plain`), mit HTML-Fassung als `multipart/alternative`.

@@ -3145,3 +3145,11 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   **Grund:** Karte: zuerst Entwurf; der Rahmen ist schon hell, dunkel und Outlook-tauglich aufgebaut.
 - **Entscheidung:** Der Versandbericht bekommt den Knopf „Bericht ansehen“ (`/verwaltung/campaigns/<id>`), der Link
   steht auch in der Textfassung. **Grund:** Die Mail soll einen klaren Knopf haben; Text und HTML sagen dasselbe.
+
+## 2026-12-22 – Links aus Mails nennen den Newsletter (Karte 4CCE1B92, Abnahme)
+
+- **Entscheidung:** Der Berichtslink ist `/admin/campaigns/<id>?newsletter=<id>`. Die Oberfläche merkt sich den
+  Newsletter für diesen Reiter und entfernt den Zusatz aus der Adresse. **Grund:** Ein aus der Mail geöffneter Reiter
+  nahm sonst den ersten Newsletter der Person und fand den Versand nicht.
+- **Entscheidung:** Der Hinweis „Was tun?“ nennt „Empfänger hinzufügen“ (Mail und Assistent). **Grund:** Er behauptete,
+  Adressen ließen sich nicht eintragen; die Verwaltung kann das.

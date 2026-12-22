@@ -1176,13 +1176,19 @@ pub(crate) fn link_mail(
             "60 Minuten",
         ),
     };
+    let ignore = match art {
+        LinkArt::Einladung => crate::admin_mail::INVITATION_UNEXPECTED,
+        _ => {
+            "Wenn Sie nichts angefordert haben, können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, \
+              wie sie ist."
+        }
+    };
     crate::mailer::Mail {
         to: to.to_string(),
         subject: betreff,
         body: format!(
             "Guten Tag,\n\n{einleitung}\n{link}\n\n\
-             Der Link ist {dauer} gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
-             können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, wie sie ist.\n\n\
+             Der Link ist {dauer} gültig und nur einmal verwendbar. {ignore}\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],

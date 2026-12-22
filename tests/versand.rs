@@ -877,7 +877,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
     ] {
         assert!(!mail.body.contains(roh), "„{roh}“ in:\n{}", mail.body);
     }
-    // Dieselbe Auskunft wie der Assistent: Adressen nicht selbst änderbar, Anmeldung auf der Website.
+    // Dieselbe Auskunft wie der Assistent: eintragen in der Verwaltung oder Anmeldung auf der Website.
     assert_eq!(
         mail.body.matches("Anmeldung auf der Website").count(),
         1,
@@ -958,7 +958,10 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     ] {
         assert!(
             versand::hinweis_adressen(&[f(roh)])
-                .is_some_and(|h| h.contains("Anmeldung auf der Website")),
+                // The administration can add a recipient, the hint must not say otherwise.
+                .is_some_and(
+                    |h| h.contains("„Empfänger hinzufügen“") && !h.contains("nicht von Hand")
+                ),
             "{roh}"
         );
     }

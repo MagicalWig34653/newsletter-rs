@@ -8,6 +8,10 @@ use crate::signup_mails::{Footer, system_frame};
 
 const INK: &str = "#1f2328";
 
+/// Closing note of the invitation, the same in the text and the HTML version.
+pub const INVITATION_UNEXPECTED: &str = "Sie haben nicht mit dieser Einladung gerechnet? Dann können Sie die \
+E-Mail ignorieren; ohne Ihr Zutun wird keine Anmeldung eingerichtet.";
+
 fn paragraph(html: &str) -> String {
     format!("<p style=\"margin:0 0 16px\">{html}</p>\n")
 }
@@ -73,8 +77,7 @@ pub fn invitation(sender: &str, accent: &str, link: &str, valid: &str) -> String
         )),
         link_to_copy(link),
         paragraph(
-            "Wenn Sie nichts angefordert haben, können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt \
-             dann, wie sie ist.",
+            INVITATION_UNEXPECTED,
         ),
         paragraph(&format!("Freundliche Grüße<br>{}", html_escape(sender))),
     ]
@@ -158,7 +161,7 @@ mod tests {
                 skipped: 0,
                 failed: vec![("<x>@example.test", "Postfach ist voll.")],
                 hint: None,
-                link: "https://example.test/verwaltung/campaigns/1",
+                link: "https://example.test/admin/campaigns/1?newsletter=1",
             },
         );
         for html in [&invite, &report] {

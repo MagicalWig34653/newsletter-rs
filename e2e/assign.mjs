@@ -340,6 +340,24 @@ await assignNow(assignButton(), 'campaign');
 await h1('Versände');
 assert.equal((await ctx.request.get(`${BASE}/admin/api/campaigns/${sent}`)).status(), 404, 'send still at the old customer');
 
+// The button of the report mail opens a new tab, which remembers no newsletter: the link names it.
+const north = (await get('session')).mandanten.find((m) => m.name === NORTH).id;
+const fromMail = await ctx.newPage();
+fromMail.on('pageerror', (e) => errors.push(String(e)));
+await fromMail.goto(`${BASE}/admin/campaigns/${sent}?newsletter=${north}`);
+await fromMail.locator('h1').filter({ hasText: 'Frühlingsfest' }).waitFor();
+assert.equal(new URL(fromMail.url()).search, '', 'the newsletter stays in the address bar');
+if (IMAGES) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await fromMail.setViewportSize(viewport);
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(fromMail, mode);
+      await foto(fromMail, `${IMAGES}/report-link-${device}-${mode}.png`, { handy: device === 'phone' });
+    }
+  }
+}
+await fromMail.close();
+
 // ---------------------------------------------------------------- Loading error of the dialog, and without the right
 await p.goto(`${BASE}/admin/tags`);
 await h1('Tags');
