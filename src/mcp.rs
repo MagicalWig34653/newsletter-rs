@@ -342,15 +342,6 @@ fn may_use(z: &Zugriff, tool: &str) -> bool {
         && tool_scope(z, tool) != Umfang::Auswahl(Default::default())
 }
 
-/// Liest eine Liste von Adressen (durch Komma getrennt), klein geschrieben.
-pub fn adressliste(liste: &str) -> Vec<String> {
-    liste
-        .split(',')
-        .map(|a| a.trim().to_lowercase())
-        .filter(|a| !a.is_empty())
-        .collect()
-}
-
 mod ai_assist;
 mod assign;
 mod audit;

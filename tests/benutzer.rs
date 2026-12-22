@@ -811,3 +811,32 @@ async fn sperren_widerruft_assistenten_zugang() {
             .unwrap();
     assert_eq!(offen, 0, "Assistent getrennt");
 }
+
+/// Role and person names share one check: blank and too long names get the same message.
+#[tokio::test]
+async fn role_and_person_names_are_checked_alike() {
+    let st = testdb::fresh().await;
+    let long = "a".repeat(101);
+    for name in ["   ", long.as_str()] {
+        let role = benutzer::create_role(&st, name, "", &[], "web", None, t0())
+            .await
+            .unwrap_err();
+        let person = benutzer::anlegen(
+            &st,
+            "n@example.test",
+            name,
+            &["Verwaltung"],
+            None,
+            benutzer::link_ttl(),
+            t0(),
+        )
+        .await
+        .unwrap_err();
+        for e in [role, person] {
+            assert!(
+                matches!(&e, StoreError::State(m) if m == "Bitte einen Namen (bis 100 Zeichen) eingeben."),
+                "{e:?}"
+            );
+        }
+    }
+}
