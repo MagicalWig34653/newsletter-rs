@@ -328,6 +328,20 @@ pub async fn aendern(
 /// Einwilligungsversion, wenn der Newsletter keine eigene hat.
 pub const STANDARD_EINWILLIGUNG: &str = "2026-12";
 
+/// The sentence next to the checkbox of the signup page, shown read-only in the administration and to the assistant.
+/// The page itself writes it in `App.svelte`; the browser test holds both together.
+pub fn consent_sentence(sender: &str) -> String {
+    let newsletter = if sender.is_empty() {
+        "unseren Newsletter".to_string()
+    } else {
+        format!("den Newsletter von {sender}")
+    };
+    format!(
+        "Ich möchte {newsletter} per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail \
+         möglich."
+    )
+}
+
 /// Einwilligungsversion des Standard-Newsletters dieses Kunden; sie steht bei den Anmeldungen als Nachweis.
 pub async fn einwilligung_version(st: &Store) -> Result<String, StoreError> {
     let v: Option<Option<String>> = sqlx::query_scalar(

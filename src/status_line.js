@@ -52,7 +52,8 @@
         .then((answer) => answer.visible === true && show(element, form))
         // Without an answer the line stays hidden; errors show all the same.
         .catch(() => {});
-    } else if (own !== "screen-reader") {
+    } else if (own !== "screen-reader" && own !== "hide-complete") {
+      // These two keep the success unseen: the widget does that itself, so nothing may be copied or unhidden.
       show(element, form);
     }
     return id;

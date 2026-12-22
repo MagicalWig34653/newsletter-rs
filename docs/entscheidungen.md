@@ -2338,20 +2338,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
-## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
-
-- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
-  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
-  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
-- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
-  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
-- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
-  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
-- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
-  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
-- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
-  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
-
 ## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
 
 - **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
@@ -3133,6 +3119,8 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
   ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
   ersten Aufruf auf den Cookie-Pfad `/admin` um.
+  Weil der Browser das alte Cookie an `/admin` nicht mitschickt, fragt die Seite ohne Anmeldung einmal
+  `/verwaltung/move-session` und bekommt die Sitzung so auch beim direkten Öffnen von `/admin` oder `/`.
 - **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
   PHP-Kopien dürfen nie brechen.
 - **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
@@ -3197,3 +3185,14 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
 - **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
   Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
   `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.
+
+## 2026-12-22 – Anmelde-Mails, Restteile: Stufe F der Anmeldeseite (Karte DD603CB1)
+
+- **Keine Vormerk-Mail:** Von den drei Mails im Konzept gibt es Bestätigung und Willkommen. „Vormerken“ ist entfallen
+  (Lino 20.12., Review 0FA3476B), Tags lösen keine eigene Bestätigung aus (Karte 2C527233). Es wird keine nachgebaut.
+- **Einleitung:** bis 1.000 Zeichen mit Zeilenumbrüchen (Migration 0074, nur breitere Spalten). Überschrift und Thema
+  bleiben einzeilig bis 200 Zeichen. **Grund:** angenommenes Konzept (Review 6193FF62), Stufe F.
+- **Satz neben dem Häkchen:** unter „Einstellungen“ und für den Assistenten nur zum Lesen, mit Stand. Die Seite selbst
+  schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
+  beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
+- **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).

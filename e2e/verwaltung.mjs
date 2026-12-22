@@ -343,6 +343,16 @@ assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
 const bis = keks.expires - Date.now() / 1000;
 assert.ok(bis > 24 * 3600 - 300 && bis <= 24 * 3600, `Cookie läuft in ${Math.round(bis)} s ab: ${JSON.stringify(keks)}`);
 
+// A session from before is bound to /verwaltung: opening /admin directly, or the start page, keeps the person signed in.
+for (const start of ['/admin', '/']) {
+  const old = await neueSeite();
+  await old.context().addCookies([{ ...keks, path: '/verwaltung' }]);
+  await old.goto(`${BASE}${start}`);
+  await old.locator('aside[aria-label="Seitenleiste"]').waitFor();
+  assert.deepEqual((await old.context().cookies()).filter((c) => c.name === 'nl_verwaltung').map((c) => c.path), ['/admin']);
+  await old.context().close();
+}
+
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
 // Das Konto steht unten in der Navigation unter dem eigenen Namen.
 await p.getByRole('link', { name: 'Chef' }).first().click();

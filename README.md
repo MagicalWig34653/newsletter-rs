@@ -124,8 +124,9 @@ angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_pro
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
 (`value`: `visible`, `hidden`, `default`) oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
-folgen ohne neuen Code. Ein eigenes `data-status` am Feld `nl-check` hat Vorrang (`screen-reader` versteckt, `always`
-zeigt).
+folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
+eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
+Abschlussmeldung aus, `always` oder `visible` zeigt sie.
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration

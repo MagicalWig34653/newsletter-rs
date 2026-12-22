@@ -2,7 +2,7 @@
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 
 use crate::benutzer::protokollieren;
-use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
+use crate::config::{MAX_BUTTON, MAX_INTRO, MAX_TEXT, Texts};
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
@@ -262,7 +262,6 @@ impl Angaben {
         check_contact(&mut self)?;
         for (feld, name, max) in [
             (&mut self.ueberschrift, "Überschrift", MAX_TEXT),
-            (&mut self.einleitung, "Einleitung", MAX_TEXT),
             (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
             (&mut self.thema, "Thema", MAX_TEXT),
         ] {
@@ -271,6 +270,15 @@ impl Angaben {
             if v.chars().count() > max || v.chars().any(char::is_control) {
                 return Err(format!(
                     "{name}: bitte eine Zeile mit höchstens {max} Zeichen."
+                ));
+            }
+        }
+        if let Some(v) = &mut self.einleitung {
+            // Browsers send line breaks as CRLF.
+            *v = v.replace("\r\n", "\n").trim().to_string();
+            if v.chars().count() > MAX_INTRO || v.chars().any(|c| c.is_control() && c != '\n') {
+                return Err(format!(
+                    "Einleitung: bitte höchstens {MAX_INTRO} Zeichen ohne Steuerzeichen."
                 ));
             }
         }

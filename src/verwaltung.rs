@@ -5005,6 +5005,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
         "einwilligung_version": einwilligung,
+        "consent_text": crate::newsletter::consent_sentence(&a.absender_name(k.id).await),
         "texte": {
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
