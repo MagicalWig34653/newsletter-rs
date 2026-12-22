@@ -2802,6 +2802,22 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
   | Same page, other filter or tab with only a query change | none |
   | Redirects, saving into the new address | none |
   | Reduced motion | none |
+- **Übersicht für Lino (deutsch):**
+
+  | Wo | Wie die neue Seite kommt |
+  | --- | --- |
+  | Eintrag in einer Liste öffnen (Entwurf, Versand, Empfänger, Bild, Mail an Leser) | gleitet von rechts herein |
+  | Zurück zur Liste (Knopf oder Browser) | gleitet von links herein |
+  | Menüpunkt weiter unten als der aktuelle | von rechts |
+  | Menüpunkt weiter oben | von links |
+  | Gleiche Seite, nur anderer Filter | keine Bewegung |
+  | Automatische Weiterleitungen | keine Bewegung |
+  | „Bewegung reduzieren“ im System | keine Bewegung |
+- **Abgebrochene Übergänge:** Gibt der Browser einen Übergang auf („aborted because of timeout in DOM update“), wechselt
+  die Seite trotzdem genau einmal und der Fehler wird nicht gemeldet (`withSlide`). Vorher kam er als ungefangener
+  Seitenfehler an und machte die CI von `main` zeitweise rot (Abnahme f-4df4eaef).
+- **Alle Listen:** `list-row` gilt auch für Vorlagen, Formulare, Personen, Mailserver, Newsletter, Tag-Karten und das
+  Protokoll, damit die Listen überall gleich aussehen.
 - **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
 
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
@@ -3005,6 +3021,19 @@ Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „
   Hinweis-Mail raus, anders als beim Hinzufügen zu einem einzelnen Newsletter.
 - `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
   bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
+
+## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und
+  die Leiste nennt den Grund; das gilt für neue Entwürfe, angehaltenen Versand und „Mails an Leser“.
+- **Entscheidung:** Der Vergleich liest HTML-Mails wie der Empfänger (Wörter des HTML, Textfassung nur, wenn sie etwas
+  Eigenes sagt). Sind die Wörter gleich und nur das HTML anders, sagt er das.
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den Stand davor immer als Fassung fest (`pressed`); nur das
+  automatische Speichern bleibt bei höchstens einer Fassung je zwei Minuten. Fassungen sind nummeriert.
+- **Entscheidung:** „Frühere Fassungen“ und „Vollbild“ tragen immer Text. Dafür steht der Satz „Zuletzt gespeichert …“ unter
+  1536 px nur für Screenreader da (Knopf zeigt Speichern/Gespeichert); Probleme bleiben sichtbar.
+- **Entscheidung:** Die Werkzeugleiste klebt am Handy und in kleinen Fenstern unter der Kopfleiste (60 px), auf dem Laptop
+  an ihrer eigenen Spalte. **Offen für Lino:** Soll die Vorschau im Vollbild neben dem HTML stehen (Feld dort schmaler)?
 
 ## 2026-12-22 – Eingefügte Mails am Handy (Karte C67540B4)
 

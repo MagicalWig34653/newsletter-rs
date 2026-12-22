@@ -116,7 +116,7 @@
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#snippet karte(b: Benutzer)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4">
+      <li class="list-row flex flex-col gap-3 rounded-xl border p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">

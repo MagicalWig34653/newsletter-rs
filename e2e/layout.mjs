@@ -184,7 +184,7 @@ if (!LAYOUT_REPORT_ONLY) {
       assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
     }
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
-    await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+    await onScreen(p.locator('.mail-save'), `save button ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);
     await onScreen(p.getByLabel('Code aus der Test-Mail'), `code field ${at}`);
     await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
@@ -260,7 +260,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
       assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
-      await onScreen(p.getByTestId('save-state'), `save state ${at}`);
+      await onScreen(p.locator('.mail-save'), `save button ${at}`);
       await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
       await p.keyboard.press('ControlOrMeta+b');
     }

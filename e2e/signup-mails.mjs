@@ -441,6 +441,7 @@ await subjectField.fill(`Meine Fassung ${run}`);
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await dialog(p).getByText(/inzwischen geändert/).waitFor();
 await shoot(p, 'conflict');
+await p.getByTestId('save-state').filter({ hasText: /^Nicht gespeichert/ }).waitFor({ state: 'attached' });
 await dialog(p).getByRole('button', { name: 'Neu laden' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 assert.equal(await subjectField.inputValue(), `Von nebenan ${run}`, 'reload shows the other change');
