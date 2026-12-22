@@ -31,7 +31,7 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
   Abmeldeseiten, Systemmails, Formulare und als Startwert im Mail-Editor.
 - Der Name wird nur angezeigt; geändert wird er wie heute unter „Newsletter“ (Entscheidung 21.12., AB3A585F).
 - Kontaktdaten stehen nur unter „Kontakt und Rechtliches“.
-- Vorschau für Anmeldeseite, Mail und Verwaltung; Warnung bei schwachem Kontrast; „Auf Standard zurücksetzen“.
+- Live-Vorschau für Anmeldeseite, Mail und Browser-Tab (die der Verwaltung steht bei deren Aussehen); Warnung bei schwachem Kontrast; „Auf Standard zurücksetzen“.
 - Ohne neue Angaben sieht alles aus wie heute (Kubus bleibt unverändert).
 - Verwaltung: Name, Logo, Symbol, Farbe für Verwaltung, deren Anmeldeseite und das App-Symbol.
 
@@ -74,7 +74,8 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 ## Reihenfolge des Baus
 
 1. Offene Arbeiten zuerst landen: PR 240 (Absender und Domains) und PR 267 (055890AC), sonst bauen wir zweimal.
-2. Seite „Schutz vor Bots“ mit Statuszeilen-Schalter.
+2. Seite „Schutz vor Bots“ mit Statuszeilen-Schalter (Speichern und MCP dafür entstehen schon in
+   `brain/nl-torwache-status-setting`, unsichtbar; die Seite setzt darauf auf).
 3. Einstellungen gliedern, ohne neue Funktion, mit den Seitenköpfen der anderen Seiten.
 4. Branding je Newsletter, danach Aussehen der Verwaltung.
 5. Tab-Symbol und Link-Vorschau.

@@ -4,7 +4,8 @@
 // Writes one board per screen and colour scheme (computer left, phone right) to docs/bilder/visible-bundle-concept/.
 import { mkdirSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { chromium, css, icon } from './mockup-lib.mjs';
+import { chromium } from '../../scripts/node_modules/playwright/index.mjs';
+import { css, icon } from './mockup-lib.mjs';
 
 const OUT = new URL('../bilder/visible-bundle-concept/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -62,7 +63,7 @@ const settingsList = () => page('Einstellungen', `${head('Einstellungen', 'Beisp
 
 const signupPaper = (small) => `<div class="paper"><span class="mark"><span class="dot">B</span> Beispielpraxis</span><h2 style="margin:12px 0 4px">Neues aus der Praxis</h2><p class="${small ? 'small' : ''}">Einmal im Monat: Sprechzeiten, Termine, Tipps.</p><b class="small">Ihre E-Mail-Adresse</b><div class="inp">anna@example.test</div><span class="blue">Anmelden</span></div>`;
 
-const anmeldung = (phone) => settings('Anmeldung', `<div class="card">${line('Anmeldeseite', 'news.example.test/anmelden', sw(true))}${line('Aufbau und Texte der Seite', 'Überschrift, Einleitung, Knopf und Bilder', '<span class="btn">Seite bearbeiten</span>')}${line('Thema', 'Steht nach der Bestätigung: „… mit Praxis-Tipps“', '<span class="inp">Praxis-Tipps</span>')}</div><div class="card"><h2>Anmeldung über die eigene Website</h2>${line('Schlüssel für die Website', 'Ein Schlüssel ist eingerichtet.', '<span class="btn">Neue Datei</span>')}</div>${save()}`, phone);
+const anmeldung = (phone) => settings('Anmeldung', `<div class="card">${line('Anmeldeseite', 'news.example.test/anmelden', sw(true))}${line('Aufbau und Texte der Seite', 'Überschrift, Einleitung, Knopf und Bilder', '<span class="btn">Seite bearbeiten</span>')}${line('Thema', 'Steht nach der Bestätigung: „… mit Praxis-Tipps“', '<span class="inp">Praxis-Tipps</span>')}${line('Adresse in E-Mails', 'news.example.test', '<span class="btn">Ändern</span>')}</div><div class="card"><h2>Anmeldung über die eigene Website</h2>${line('Schlüssel für die Website', 'Ein Schlüssel ist eingerichtet.', '<span class="btn">Neue Datei</span>')}</div>${save()}`, phone);
 
 const branding = (phone) => settings('Branding', `<div class="${phone ? '' : 'two'}"><div><div class="card">${field('Name', 'Beispielpraxis <span class="m small">· ändern unter „Newsletter“</span>')}
 <div class="field"><label>Logo (hell)</label><div class="drop"><span class="mark"><span class="dot">B</span> Beispielpraxis</span><span class="btn" style="margin-left:auto">Ändern</span></div></div>
@@ -70,7 +71,7 @@ const branding = (phone) => settings('Branding', `<div class="${phone ? '' : 'tw
 <div class="field"><label>Kleines Symbol <span class="m small">(Browser-Tab, Lesezeichen)</span></label><div class="drop"><span class="dot lg">B</span><span class="m small">quadratisch, ab 180 Pixel</span></div></div>
 ${field('Akzentfarbe', '<span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:#0054a3"></span> #0054a3')}
 ${field('Schrift', 'Ohne Serifen (Standard)', true)}</div></div>
-<div><div class="card"><div class="row small" style="margin-bottom:10px"><span class="chip tag">Anmeldeseite</span><span class="chip">Mail</span><span class="chip">Verwaltung</span></div>${signupPaper(true)}</div>
+<div><div class="card"><div class="row small" style="margin-bottom:10px"><span class="chip tag">Anmeldeseite</span><span class="chip">Mail</span><span class="chip">Browser-Tab</span></div>${signupPaper(true)}</div>
 <div class="warn">Heller Ton gewählt? Dann steht hier: „Weiße Schrift auf dieser Farbe ist schwer lesbar.“</div></div></div>
 <div class="card"><h2>Link-Vorschau</h2><p class="m small">Erscheint, wenn jemand die Anmeldeseite in WhatsApp, Signal oder sozialen Netzen teilt.</p>${field('Titel', 'Neues aus der Praxis')}${field('Beschreibung', 'Einmal im Monat: Sprechzeiten, Termine, Tipps.')}${line('Bild', 'Ohne eigenes: Logo auf Akzentfarbe', '<span class="btn">Bild wählen</span>')}</div>
 <div class="row">${save()}<span class="btn" style="margin-left:auto">Auf Standard zurücksetzen</span></div>`, phone);
@@ -129,7 +130,9 @@ const shot = async (body, dark, phone) => {
   await p.close();
   return `data:image/png;base64,${png.toString('base64')}`;
 };
-for (const [id, title, hint, view, phoneView] of SCREENS) {
+// ONLY=1-settings,2-branding renders just those boards.
+const only = process.env.ONLY?.split(',');
+for (const [id, title, hint, view, phoneView] of SCREENS.filter(([id]) => !only || only.includes(id))) {
   for (const dark of [false, true]) {
     const desk = await shot(view(false), dark, false);
     const phone = await shot((phoneView ?? view)(true), dark, true);
