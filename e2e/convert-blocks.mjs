@@ -79,7 +79,7 @@ p.on('console', (m) => {
   if (failing && /status of 503/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
-  if (/Blocked script execution in .*\/admin\/vorschau\/.*sandboxed/.test(m.text())) return;
+  if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
   errors.push(m.text());
 });
 p.on('pageerror', (e) => errors.push(String(e)));

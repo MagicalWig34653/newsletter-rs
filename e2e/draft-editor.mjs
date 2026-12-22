@@ -30,7 +30,7 @@ async function newPage() {
   p.on('console', (m) => {
     // 4xx answers and the offline and conflict steps below are expected.
     if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
-    if (/Blocked script execution in .*\/admin\/vorschau\/.*sandboxed/.test(m.text())) return;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     errors.push(m.text());
   });
   p.on('pageerror', (e) => errors.push(String(e)));
@@ -161,7 +161,7 @@ assert.equal(await closingAsks(), true, 'closing a typed new draft does not ask'
 await menuLink.click();
 assert.equal(asked.length, 1, 'leaving a typed new draft does not ask');
 assert.match(asked[0], /noch nicht angelegt/);
-assert.match(p.url(), /\/drafts\/neu$/);
+assert.match(p.url(), /\/drafts\/new$/);
 assert.equal(await subject.inputValue(), 'Halb geschrieben');
 await subject.fill('');
 assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');

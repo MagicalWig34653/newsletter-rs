@@ -251,7 +251,7 @@ await bild(s, '17-vergessen');
 await knopf(s, 'Link anfordern').click();
 await s.getByText(/Wenn die Adresse einen Zugang hat/).waitFor();
 await bild(s, '18-vergessen-gesendet');
-const link = await mail(/(http\S+\/einrichten\?token=\S+)/, seit);
+const link = await mail(/(http\S+\/setup\?token=\S+)/, seit);
 await s.goto(link);
 await h1(s, 'Willkommen, Mia Muster.');
 await s.getByRole('button', { name: /^Passwort/ }).click();
@@ -280,7 +280,7 @@ await h1(r, 'Willkommen zurück.');
 const { EINLADUNG2, MAIL_CONTAINER } = process.env;
 if (EINLADUNG2) {
   const u = await neueSeite();
-  await u.goto(EINLADUNG2.match(/http\S+\/einrichten\?token=\S+/)[0]);
+  await u.goto(EINLADUNG2.match(/http\S+\/setup\?token=\S+/)[0]);
   await u.getByRole('button', { name: /^Passwort/ }).click();
   await knopf(u, 'Passwort vorschlagen').click();
   await u.waitForFunction(() => document.querySelector('#neues-passwort').value.length >= 12);
@@ -327,7 +327,7 @@ if (EINLADUNG2) {
     await h1(context, 'Willkommen zurück.');
   };
 
-  await context.goto(EINLADUNG3.match(/http\S+\/einrichten\?token=\S+/)[0]);
+  await context.goto(EINLADUNG3.match(/http\S+\/setup\?token=\S+/)[0]);
   await context.getByRole('button', { name: /^Passkey\s*Ihr/ }).click();
   await context.getByRole('button', { name: 'Passkey einrichten' }).click();
   await context.getByRole('heading', { name: 'Passkey eingerichtet' }).waitFor();

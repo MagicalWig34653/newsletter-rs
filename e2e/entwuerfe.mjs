@@ -26,7 +26,7 @@ async function neueSeite() {
   const p = await ctx.newPage();
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
-    if (/Blocked script execution in .*\/admin\/vorschau\/.*sandboxed/.test(m.text())) return;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     // The preview blocks the embedded image the draft check is tried with.
     if (/Loading the image 'data:image\/png;base64,AAAA' violates/.test(m.text())) return;
     fehler.push(m.text());

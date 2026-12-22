@@ -95,7 +95,7 @@ async function neueSeite(opt = {}) {
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
     // Die Sandbox der Vorschau blockiert Skripte im Mail-HTML und der Browser meldet das: Beleg, kein Fehler.
-    if (/Blocked script execution in .*\/admin\/vorschau\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
     if (m.text() === 'Failed to load resource: net::ERR_FAILED' && abbruchErwartet) return void absichtlichAbgebrochen++;
     fehler.push(m.text());
   });
@@ -1269,7 +1269,7 @@ assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung
   await form.getByRole('button', { name: 'Anlegen ohne E-Mail' }).click();
   const shown = p.getByRole('dialog', { name: 'Otto Ohnepost ist angelegt' });
   const first = await shown.getByLabel('Link').inputValue();
-  assert.match(first, /\/admin\/einrichten\?token=/);
+  assert.match(first, /\/admin\/setup\?token=/);
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
   await shown.getByRole('button', { name: 'Link kopieren' }).click();
   await shown.getByRole('button', { name: 'Kopiert' }).waitFor();

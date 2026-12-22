@@ -76,7 +76,7 @@ const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP })
 const p = await context.newPage();
 p.on('console', (m) => {
   if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
-  if (/Blocked script execution in .*\/admin\/vorschau\/.*sandboxed/.test(m.text())) return;
+  if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
   errors.push(m.text());

@@ -160,7 +160,7 @@ await post('mail-servers', eingabe({
 }));
 // Paula (Adresspflege) hat das Recht nicht.
 await post('users', { name: 'Paula Pflege', email: PAULA, roles: ['Adresspflege'] });
-const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/admin\/einrichten\?token=[A-Za-z0-9_%-]+/)[0];
+const einladung = (await mail(PAULA, 'Zugang')).match(/https?:\/\/\S+\/admin\/setup\?token=[A-Za-z0-9_%-]+/)[0];
 const zustandPaula = await (await einrichten(einladung)).storageState();
 // Drei bestätigte Empfänger, damit der Newsletter nicht „an 0“ geht.
 const link = (text) => text.match(/https?:\/\/\S+\/confirm\?token=[A-Za-z0-9_%-]+/)[0];
