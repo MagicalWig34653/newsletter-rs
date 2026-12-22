@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### „Text ändern“ auch in Mails aus Bausteinen
+- **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
+  Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
+  bleiben.
+- Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
@@ -43,6 +49,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Seite mehr, bis das Programm neu gestartet wurde.
 - Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
 - Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
+- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.

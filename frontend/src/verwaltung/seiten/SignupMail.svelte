@@ -308,7 +308,7 @@
     {#if isPage}
       <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} {width} />
     {:else}
-      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} {textManual} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">

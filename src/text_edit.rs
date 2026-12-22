@@ -211,7 +211,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
 }
 
 /// Characters that show nothing: a run of only these is spacing, not text.
-fn blank(text: &str) -> bool {
+pub(crate) fn blank(text: &str) -> bool {
     text.chars().all(|c| {
         c.is_whitespace()
             || matches!(
@@ -325,7 +325,7 @@ fn splice(html: &str, mut edits: Vec<(Range<usize>, String)>) -> Result<String, 
 }
 
 /// Typed text has no line structure in a mail run; control characters other than line breaks and tabs go.
-fn clean(s: &str) -> String {
+pub(crate) fn clean(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
         .collect()

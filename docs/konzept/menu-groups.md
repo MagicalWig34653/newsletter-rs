@@ -1,7 +1,7 @@
 # Konzept: Menüeinträge gruppieren (Karte 9F055689)
 
-Stand 21.12.2026. **Vorschlag, noch nichts gebaut.** Offen ist eine Frage an Lino: feste (A) oder einklappbare
-Gruppen (B)?
+Stand 22.12.2026. **Gebaut ist A (feste Gruppen)**, von Lino am 22.12. angenommen. B wurde nicht gebaut; die
+Varianten und Bilder unten sind der Stand des Vorschlags.
 
 ## Ausgangslage
 
@@ -91,8 +91,8 @@ Echte Oberfläche mit erfundenen Daten; das neue Menü ist darin ein Prototyp im
 Neu erzeugen: `npm run build` in `frontend/`, dann `docs/konzept/menu-groups-mockups.sh`. Das Skript klickt B vorher
 durch (zuklappen, neu laden, Tastatur, Gruppe der offenen Seite, Symbolstreifen, Seite in zugeklappter Gruppe öffnen) und bricht bei Abweichungen ab.
 
-## Bau nach der Antwort
+## Umsetzung
 
-`navigation.ts` (vier Gruppen, Reihenfolge) und `Shell.svelte` (Überschriften, bei B Knopf und Merken im Browser),
-dazu ein Browser-Test. Keine Server- oder Datenbankänderung. Die Skripte, die Konzeptbilder mit eigenem Menü
-zeichnen (`mockup-lib.mjs`), werden nicht nachgezogen: Sie zeigen den Stand ihres Konzepts.
+`navigation.ts` (Gruppen und Reihenfolge) und `Shell.svelte` (Überschriften), Browser-Test in `e2e/layout.mjs` und
+`e2e/access.mjs`. Keine Server- oder Datenbankänderung. Die Skripte, die Konzeptbilder mit eigenem Menü zeichnen
+(`mockup-lib.mjs`), werden nicht nachgezogen: Sie zeigen den Stand ihres Konzepts.
