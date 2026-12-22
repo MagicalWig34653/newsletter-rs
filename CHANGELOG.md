@@ -9,13 +9,6 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
   führt mit „Bericht ansehen“ direkt zum Versand im richtigen Newsletter.
 
-### Behoben
-- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
-  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
-  Seite mehr, bis das Programm neu gestartet wurde.
-- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
-- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
-
 ### Editor
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
@@ -25,7 +18,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
 
 ### Behoben
-
+- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
+  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
+  Seite mehr, bis das Programm neu gestartet wurde.
+- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
+- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.
