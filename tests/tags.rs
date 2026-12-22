@@ -2060,7 +2060,7 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
         }
         // The e-mail field shows a placeholder, is named for screen readers and has no visible label text.
         assert!(
-            snippet.contains(r#"placeholder="E-Mail-Adresse" aria-label="E-Mail-Adresse""#),
+            snippet.contains(r#"placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse""#),
             "{name}: {snippet}"
         );
         assert!(!snippet.contains("<label>E-Mail-Adresse"), "{name}");
