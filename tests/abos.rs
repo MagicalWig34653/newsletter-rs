@@ -1,5 +1,5 @@
 //! Mehrfach-Newsletter Stufe C (Konzept `docs/konzept/mehrfach-newsletter.md`, 2.1, 2.2, 4.3): Auswahlseite,
-//! `/anmelden/<kennung>`, Bestätigung und Abmeldung je Abo, Website-Weg mit `newsletter`, Versand je Newsletter.
+//! `/subscribe/<kennung>`, Bestätigung und Abmeldung je Abo, Website-Weg mit `newsletter`, Versand je Newsletter.
 //! HTTP gegen eine echte MariaDB (`TEST_DATABASE_URL`), Mails im Speicher.
 
 #[path = "gemeinsam/aufbau.rs"]
@@ -138,7 +138,7 @@ impl Env {
 
     async fn anmelden(&self, email: &str, newsletter: &[&str]) -> (StatusCode, Value) {
         self.post(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "newsletters": newsletter}),
         )
         .await
@@ -186,16 +186,13 @@ impl Env {
         let mut tokens = vec![];
         for m in self.mails().await {
             let (s, b) = self
-                .post(
-                    "/api/bestaetigen",
-                    json!({"token": token(&m.body, "bestaetigen")}),
-                )
+                .post("/api/confirm", json!({"token": token(&m.body, "confirm")}))
                 .await;
             assert_eq!(s, 200, "{b}");
             let w = self.mails().await.pop().expect("Willkommens-Mail");
             tokens.push((
                 b["newsletter"].as_str().unwrap_or_default().to_string(),
-                token(&w.body, "abmelden"),
+                token(&w.body, "unsubscribe"),
             ));
         }
         assert_eq!(tokens.len(), newsletter.len(), "eine Mail je Newsletter");
@@ -224,7 +221,7 @@ fn von<'a>(tokens: &'a [(String, String)], name: &str) -> &'a str {
 #[tokio::test]
 async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     let e = env().await;
-    let v = e.get_json("/api/einstellungen").await;
+    let v = e.get_json("/api/settings").await;
     let liste: Vec<(&str, &str)> = v["liste"]
         .as_array()
         .expect("liste")
@@ -236,7 +233,7 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert_eq!(v["newsletter"], Value::Null);
 
     // Die Seite eines Newsletters hat dessen Texte, leere Felder die des Kunden.
-    let v = e.get_json("/api/einstellungen?newsletter=rezepte").await;
+    let v = e.get_json("/api/settings?newsletter=rezepte").await;
     assert_eq!(v["newsletter"], "rezepte");
     assert_eq!(v["ueberschrift"], "Rezepte aus der Küche");
     assert_eq!(v["einleitung"], "Jeden Monat ein Rezept.");
@@ -244,17 +241,17 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
 
     for unbekannt in ["intern", "gibtsnicht"] {
         let (s, _) = e
-            .get(&format!("/api/einstellungen?newsletter={unbekannt}"))
+            .get(&format!("/api/settings?newsletter={unbekannt}"))
             .await;
         assert_eq!(s, 404, "{unbekannt}");
-        let (s, _) = e.get(&format!("/anmelden/{unbekannt}")).await;
+        let (s, _) = e.get(&format!("/subscribe/{unbekannt}")).await;
         assert_eq!(s, 404, "{unbekannt}");
     }
-    let (s, b) = e.get("/anmelden/rezepte").await;
+    let (s, b) = e.get("/subscribe/rezepte").await;
     assert_eq!(s, 200, "{b}");
     assert!(b.contains("<div id=\"app\">"), "{b}");
 
-    // Weitere Kunden unter /k/<kennung>/.
+    // Weitere Kunden unter /c/<kennung>/.
     let k = newsletter::mandanten::anlegen(&e.st, "Zweiter Kunde", None, e.now())
         .await
         .unwrap();
@@ -264,13 +261,13 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
         .await
         .unwrap();
     assert_eq!(
-        e.get(&format!("/k/{kennung}/anmelden/newsletter-1"))
+        e.get(&format!("/c/{kennung}/subscribe/newsletter-1"))
             .await
             .0,
         200
     );
     assert_eq!(
-        e.get(&format!("/k/{kennung}/anmelden/rezepte")).await.0,
+        e.get(&format!("/c/{kennung}/subscribe/rezepte")).await.0,
         404
     );
 }
@@ -303,15 +300,15 @@ async fn jeder_gewaehlte_newsletter_hat_eine_eigene_bestaetigung() {
         rezepte.body
     );
     assert_ne!(
-        token(&praxis.body, "bestaetigen"),
-        token(&rezepte.body, "bestaetigen")
+        token(&praxis.body, "confirm"),
+        token(&rezepte.body, "confirm")
     );
 
     // Ein Klick bestätigt nur diesen Newsletter.
-    let t = token(&rezepte.body, "bestaetigen");
-    let v = e.get_json(&format!("/api/bestaetigen?token={t}")).await;
+    let t = token(&rezepte.body, "confirm");
+    let v = e.get_json(&format!("/api/confirm?token={t}")).await;
     assert_eq!(v["newsletter"], REZEPTE);
-    let (s, v) = e.post("/api/bestaetigen", json!({"token": t})).await;
+    let (s, v) = e.post("/api/confirm", json!({"token": t})).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["newsletter"], REZEPTE);
     assert_eq!(v["thema"], "Ernährungstipps");
@@ -376,7 +373,7 @@ async fn ohne_oeffentliche_auswahl_keine_anmeldung() {
     // Ohne das Feld (ältere Aufrufer): der Standard-Newsletter.
     let (s, v) = e
         .post(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": "carla@example.test", "einwilligung": true}),
         )
         .await;
@@ -397,9 +394,11 @@ async fn abmelden_je_abo_dann_auf_wunsch_von_allen() {
     let rezepte = von(&t, REZEPTE).to_string();
     assert_ne!(rezepte, von(&t, PRAXIS));
 
-    let v = e.get_json(&format!("/api/abmelden?token={rezepte}")).await;
+    let v = e
+        .get_json(&format!("/api/unsubscribe?token={rezepte}"))
+        .await;
     assert_eq!(v["newsletter"], REZEPTE);
-    let (s, v) = e.post("/api/abmelden", json!({"token": rezepte})).await;
+    let (s, v) = e.post("/api/unsubscribe", json!({"token": rezepte})).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["newsletter"], REZEPTE);
     assert_eq!(v["weitere"], json!([PRAXIS]));
@@ -431,7 +430,7 @@ async fn abmelden_je_abo_dann_auf_wunsch_von_allen() {
     );
 
     let (s, v) = e
-        .post("/api/abmelden", json!({"token": rezepte, "alle": true}))
+        .post("/api/unsubscribe", json!({"token": rezepte, "alle": true}))
         .await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["weitere"], json!([]));
@@ -457,7 +456,7 @@ async fn ein_klick_abmeldung_gilt_je_abo() {
     let (s, b) = e
         .req(
             "POST",
-            &format!("/abmelden?token={}", von(&t, REZEPTE)),
+            &format!("/unsubscribe?token={}", von(&t, REZEPTE)),
             &[("content-type", "application/x-www-form-urlencoded".into())],
             "List-Unsubscribe=One-Click".into(),
         )
@@ -492,7 +491,7 @@ async fn versand_geht_an_die_abos_seines_newsletters_mit_deren_abmeldelink() {
             .unwrap();
     assert_eq!(e.st.approve_campaign(id, e.now()).await.unwrap(), 2);
     // Nach der Freigabe abgemeldet: keine Mail mehr.
-    e.post("/api/abmelden", json!({"token": von(&spaeter, REZEPTE)}))
+    e.post("/api/unsubscribe", json!({"token": von(&spaeter, REZEPTE)}))
         .await;
     versand::run_once(&e.st, e.mail.as_ref(), &settings(PUBLIC), e.now())
         .await
@@ -500,7 +499,7 @@ async fn versand_geht_an_die_abos_seines_newsletters_mit_deren_abmeldelink() {
     let mails = e.mails().await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!(mails[0].to, "fritz@example.test");
-    assert_eq!(token(&mails[0].body, "abmelden"), von(&beide, REZEPTE));
+    assert_eq!(token(&mails[0].body, "unsubscribe"), von(&beide, REZEPTE));
     assert!(
         mails[0].body.contains("Von „Rezepte & Tipps“ abmelden"),
         "{}",
@@ -521,7 +520,10 @@ async fn abmeldelink_nennt_jeden_angemeldeten_newsletter() {
         .angemeldet("ida@example.test", &["praxis", "rezepte"])
         .await;
     let (s, v) = e
-        .post("/api/abmeldelink", json!({"email": "ida@example.test"}))
+        .post(
+            "/api/unsubscribe-link",
+            json!({"email": "ida@example.test"}),
+        )
         .await;
     assert_eq!(s, 200, "{v}");
     let mails = e.mails().await;
@@ -595,13 +597,13 @@ async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
          UPDATE mandanten SET ueberschrift = 'Neues aus der Beispielpraxis' WHERE id = 1",
     )
     .await;
-    for uri in ["/api/einstellungen", "/api/einstellungen?newsletter=praxis"] {
+    for uri in ["/api/settings", "/api/settings?newsletter=praxis"] {
         let v = e.get_json(uri).await;
         assert_eq!(v["ueberschrift"], "Neues aus der Beispielpraxis", "{uri}");
     }
     let (s, b) = e
         .post(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": "mara@example.test", "einwilligung": true}),
         )
         .await;
@@ -634,7 +636,7 @@ async fn vorgemerkte_person_bekommt_mit_der_anmeldung_einen_abmelde_link() {
     vorgemerkt(&e, "vorgemerkt@example.test").await;
     let tokens = e.angemeldet("vorgemerkt@example.test", &["praxis"]).await;
     let (s, b) = e
-        .post("/api/abmelden", json!({"token": von(&tokens, PRAXIS)}))
+        .post("/api/unsubscribe", json!({"token": von(&tokens, PRAXIS)}))
         .await;
     assert_eq!(s, 200, "{b}");
     assert_eq!(
@@ -655,7 +657,7 @@ async fn ein_abo_ohne_zaehlt_weder_beim_spiegeln_noch_beim_abmelden() {
     assert_eq!(person.status, "subscribed");
     let (s, b) = e
         .post(
-            "/api/abmelden",
+            "/api/unsubscribe",
             json!({"token": von(&tokens, REZEPTE), "alle": true}),
         )
         .await;
@@ -733,7 +735,7 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
         assert_eq!(status, StatusCode::OK, "{solved}");
         let solved: Value = serde_json::from_str(&solved).unwrap();
         e.post(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "newsletters": newsletters, "protection": solved["token"]}),
         )
         .await
@@ -800,9 +802,9 @@ async fn customer_address_serves_the_page_of_one_newsletter() {
     .await;
     let host = [("host", "mail.example.test".to_string())];
     for (path, expected) in [
-        ("/anmelden/rezepte", 200),
-        ("/anmelden/intern", 404),
-        ("/anmelden/gibtsnicht", 404),
+        ("/subscribe/rezepte", 200),
+        ("/subscribe/intern", 404),
+        ("/subscribe/gibtsnicht", 404),
     ] {
         let (s, _) = e.req("GET", path, &host, String::new()).await;
         assert_eq!(s, expected, "{path}");
@@ -826,7 +828,7 @@ async fn unsubscribing_without_subscription_clears_every_request_field() {
         .await;
     }
     let (s, b) = e
-        .post("/api/abmelden", json!({"token": "unsubscribe-link"}))
+        .post("/api/unsubscribe", json!({"token": "unsubscribe-link"}))
         .await;
     assert_eq!(s, 200, "{b}");
     let admin =

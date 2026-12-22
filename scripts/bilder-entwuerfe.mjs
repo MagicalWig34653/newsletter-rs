@@ -32,7 +32,7 @@ if (TEIL === '1') {
   await ersteSeite.close();
 } else daten = await browser.newContext({ storageState: STATE });
 const { rq, post, get } = await verwaltungsApi(daten, BASE, bestaetigungFrisch);
-if (TEIL === '1') await post('mandanten/1', { name: 'Beispielpraxis' });
+if (TEIL === '1') await post('customers/1', { name: 'Beispielpraxis' });
 const zustand = await daten.storageState({ path: STATE });
 
 // ---------------------------------------------------------------- Bilder
@@ -42,7 +42,7 @@ const geraete = { rechner: RECHNER, handy: HANDY };
 const modi = ['hell', 'dunkel'];
 const h1 = (p, t) => p.locator('h1').filter({ hasText: t }).first().waitFor();
 const geh = async (p, pfad, titel) => {
-  await p.goto(`${BASE}/verwaltung${pfad}`);
+  await p.goto(`${BASE}/admin${pfad}`);
   await h1(p, titel);
 };
 
@@ -79,12 +79,12 @@ const mailBereit = async (p) => {
 const gruss = '\n\nFreundliche Grüße\nIhre Beispielpraxis';
 async function testCode(id, betreff) {
   const alt = await bekannte(CHEF, betreff);
-  await post(`versaende/${id}/test`);
+  await post(`campaigns/${id}/test`);
   return (await mail(CHEF, betreff, alt)).match(/\b(\d{6})\b/)[1];
 }
 async function bisStatus(id, ok, sek = 90) {
   for (let i = 0; i < sek * 5; i++) {
-    const d = await get(`versaende/${id}`);
+    const d = await get(`campaigns/${id}`);
     if (ok(d)) return d;
     await warte(200);
   }
@@ -105,9 +105,9 @@ await alle(async (p, m, g) => {
 const leser = ['anna.beispiel', 'bernd.muster', 'carla.test', 'dirk.probe', 'erika.demo'];
 for (const [i, n] of leser.entries()) {
   const email = `${n}@example.test`;
-  await rq.post(`${BASE}/api/anmelden`, { data: { email, einwilligung: true, quelle: 'website' }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
-  const l = new URL(link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen'));
-  await rq.post(`${BASE}/api/bestaetigen`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
+  await rq.post(`${BASE}/api/subscribe`, { data: { email, einwilligung: true, quelle: 'website' }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
+  const l = new URL(link(await mail(email, 'Bitte bestätigen Sie'), '/confirm'));
+  await rq.post(`${BASE}/api/confirm`, { data: { token: l.searchParams.get('token') }, headers: { 'X-Forwarded-For': `198.51.100.${i + 10}`, Origin: BASE } });
 }
 const zeilen = readFileSync(join(FIXTURES, 'angemeldet.csv'), 'utf8').split(/\r?\n/);
 await post('import', {
@@ -115,21 +115,21 @@ await post('import', {
   zeitzone: 'Europe/Berlin',
   ausfuehren: true,
 });
-const v1 = await post('versaende', { betreff: 'Neuigkeiten im Dezember', text: `Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.${gruss}` });
-await post(`versaende/${v1.id}/freigeben`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
+const v1 = await post('campaigns', { betreff: 'Neuigkeiten im Dezember', text: `Guten Tag,\n\ndie Praxis ist vom 24. bis 26. Dezember geschlossen.${gruss}` });
+await post(`campaigns/${v1.id}/release`, { code: await testCode(v1.id, 'Neuigkeiten im Dezember') });
 const b1 = await bisStatus(v1.id, (d) => d.versand.status === 'done', 120);
 if (b1.bericht.failed.length === 0) throw new Error('Versand 1 ohne Fehlschlag: Mailpit lehnt alt.example.test nicht ab?');
-const v3 = await post('versaende', { betreff: 'Grippeimpfung ab sofort', text: `Guten Tag,\n\nab sofort impfen wir gegen Grippe, ohne Termin.${gruss}` });
-await post(`versaende/${v3.id}/freigeben`, { code: await testCode(v3.id, 'Grippeimpfung ab sofort') });
+const v3 = await post('campaigns', { betreff: 'Grippeimpfung ab sofort', text: `Guten Tag,\n\nab sofort impfen wir gegen Grippe, ohne Termin.${gruss}` });
+await post(`campaigns/${v3.id}/release`, { code: await testCode(v3.id, 'Grippeimpfung ab sofort') });
 await bisStatus(v3.id, (d) => d.bericht.sent > 0);
 await warte(3000);
-if ((await get(`versaende/${v3.id}`)).bericht.pending === 0) throw new Error('Versand 2 ist schon fertig; Stundengrenze greift nicht');
-const v4 = await post('versaende', { betreff: 'Urlaub im Februar', text: `Guten Tag,\n\nvom 9. bis 13. Februar ist die Praxis geschlossen.${gruss}` });
-await post(`versaende/${v4.id}/freigeben`, { code: await testCode(v4.id, 'Urlaub im Februar') });
-await post(`versaende/${v4.id}/anhalten`);
-const v2 = await post('versaende', { betreff: 'Sprechzeiten ab Januar', text: `Guten Tag,\n\nab dem 5. Januar gelten neue Sprechzeiten:\nMontag bis Freitag 8 bis 12 Uhr,\nDienstag und Donnerstag zusätzlich 15 bis 18 Uhr.${gruss}` });
+if ((await get(`campaigns/${v3.id}`)).bericht.pending === 0) throw new Error('Versand 2 ist schon fertig; Stundengrenze greift nicht');
+const v4 = await post('campaigns', { betreff: 'Urlaub im Februar', text: `Guten Tag,\n\nvom 9. bis 13. Februar ist die Praxis geschlossen.${gruss}` });
+await post(`campaigns/${v4.id}/release`, { code: await testCode(v4.id, 'Urlaub im Februar') });
+await post(`campaigns/${v4.id}/pause`);
+const v2 = await post('campaigns', { betreff: 'Sprechzeiten ab Januar', text: `Guten Tag,\n\nab dem 5. Januar gelten neue Sprechzeiten:\nMontag bis Freitag 8 bis 12 Uhr,\nDienstag und Donnerstag zusätzlich 15 bis 18 Uhr.${gruss}` });
 const html = '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1f2933}.k{max-width:600px;margin:0 auto;padding:24px}h1{color:#0054a3;font-size:24px}a.b{display:inline-block;background:#0054a3;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none}</style></head><body><div class="k"><h1>Einladung zum Sommerfest</h1><p>Am 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Es gibt Kaffee, Kuchen und Musik.</p><p><a class="b" href="https://example.test/sommerfest">Zum Programm</a></p><p>Wir freuen uns auf Sie!</p></div></body></html>';
-const vSommer = await post('versaende', { betreff: 'Einladung zum Sommerfest', text: `Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!${gruss}`, html });
+const vSommer = await post('campaigns', { betreff: 'Einladung zum Sommerfest', text: `Guten Tag,\n\nam 12. Juli feiern wir unser Sommerfest im Garten der Beispielpraxis. Wir freuen uns auf Sie!${gruss}`, html });
 
 // 3) Listen mit Inhalt.
 await alle(async (p, m, g) => {
@@ -143,7 +143,7 @@ await alle(async (p, m, g) => {
 
 // 4) Entwurf: Vorschau neben dem Text (Rechner) bzw. hinter dem Umschalter (Handy).
 await alle(async (p, m, g) => {
-  await geh(p, '/drafts/neu', 'Neuer Entwurf');
+  await geh(p, '/drafts/new', 'Neuer Entwurf');
   await bild(p, 'entwurf-neu', m, g, { markiere: g === 'handy' ? [UMSCHALTER] : [VOR] });
   if (g === 'handy') { await vorschauTab(p); await bild(p, 'entwurf-neu-vorschau', m, g, { markiere: [VOR] }); }
   await geh(p, `/drafts/${vSommer.id}`, 'Einladung zum Sommerfest');
@@ -177,7 +177,7 @@ let nr = 0;
 for (const m of modi) {
   for (const g of Object.keys(geraete)) {
     const betreff = betreffe[nr++];
-    const v = await post('versaende', { betreff, text: `Guten Tag,\n\n${betreff}. Alles Weitere erfahren Sie bei uns in der Praxis.${gruss}` });
+    const v = await post('campaigns', { betreff, text: `Guten Tag,\n\n${betreff}. Alles Weitere erfahren Sie bei uns in der Praxis.${gruss}` });
     const p = await kontext(m, g);
     await geh(p, `/drafts/${v.id}`, betreff);
     const alt = await bekannte(CHEF, betreff);
@@ -188,7 +188,7 @@ for (const m of modi) {
     await p.getByLabel('Code aus der Test-Mail').fill(code);
     await p.getByRole('button', { name: /freigeben und versenden/i }).click();
     await p.getByText(/Freigegeben\. .*nach und nach verschickt\./).waitFor();
-    await p.waitForURL(new RegExp(`/verwaltung/campaigns/${v.id}$`));
+    await p.waitForURL(new RegExp(`/admin/campaigns/${v.id}$`));
     await bild(p, 'versand-freigegeben', m, g, { markiere: ['[aria-labelledby=fortschritt]'] });
     // Der Entwurf ist aus „Entwürfe“ verschwunden und steht unter „Versände“.
     await geh(p, '/campaigns', 'Versände');

@@ -8,7 +8,7 @@
 
 {#snippet marke()}
   <div class="marke">
-    <img class="zeichen" src="/verwaltung/icon/kachel.svg" alt="" width="40" height="40" />
+    <img class="zeichen" src="/admin/icon/kachel.svg" alt="" width="40" height="40" />
     <span><strong>newsletter</strong><small>VERWALTUNG</small></span>
   </div>
 {/snippet}

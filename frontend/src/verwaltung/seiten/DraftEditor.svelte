@@ -28,7 +28,7 @@
   import type { Block } from '../mail-editor/blocks';
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
-  const neu = $derived(id === 'neu');
+  const neu = $derived(id === 'new');
   $effect(() => {
     if (neu) app.detail = 'Neuer Entwurf';
   });
@@ -158,7 +158,7 @@
    *  moment ago); that new HTML is taken over when nothing else differs, so it is no change by somebody else. */
   async function laden(fresh = false, afterTest = false) {
     fehler = null;
-    const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (destroyed) return;
     if (r.status !== 200) {
       nichtDa = r.status === 404;
@@ -197,7 +197,7 @@
   // Without rights for all newsletters the list stays empty.
   async function loadTags() {
     tagsFailed = false;
-    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', `versaende/tags${neu ? '' : `?versand=${id}`}`);
+    const r = await anfrage<{ allowed: boolean; tags: TagChoice[] }>('GET', `campaigns/tags${neu ? '' : `?versand=${id}`}`);
     if (r.status !== 200) {
       tagsFailed = true;
       return;
@@ -218,7 +218,7 @@
     const sent: Content = { betreff, text, html: blocks ? base.html : htmlContent(), blocks: blocksJson(), textManual, tags: structuredClone($state.snapshot(picked)) };
     // The audience goes along only when it was changed: a deleted tag in it must not block saving the text.
     const tags = audienceChanged ? audience() : {};
-    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `versaende/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
+    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
     if (r.status === 200) {
       base = audienceChanged ? sent : { ...sent, tags: base.tags };
       revision = r.daten.revision;
@@ -247,7 +247,7 @@
 
   /** Writes this page's content over the newer version, after the person chose to. */
   async function keepMine() {
-    const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (r.status !== 200) return;
     revision = r.daten.versand.revision;
     conflict = null;
@@ -267,7 +267,7 @@
     message = null;
     if (neu) {
       feldFehler = {};
-      const r = await anfrage('POST', 'versaende', { ...payload(), ...(mayChoose ? audience() : {}) });
+      const r = await anfrage('POST', 'campaigns', { ...payload(), ...(mayChoose ? audience() : {}) });
       busy = false;
       if (r.status === 200) return geheZu(`/drafts/${r.daten.id}`, true);
       if (r.status === 422 && typeof r.daten.feld === 'string') {
@@ -289,7 +289,7 @@
       if (dirty() && (await save()) !== 'saved') return void (busy = false);
     } else if (!(await autosave.flush())) return void (busy = false);
     message = null;
-    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `versaende/${id}/test`);
+    const r = await anfrage<{ an?: string; doppelt?: boolean }>('POST', `campaigns/${id}/test`);
     busy = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
@@ -306,7 +306,7 @@
     e.preventDefault();
     busy = true;
     message = null;
-    const r = await anfrage<{ sendungen: number }>('POST', `versaende/${id}/${resume ? 'fortsetzen' : 'freigeben'}`, { code: code.trim() });
+    const r = await anfrage<{ sendungen: number }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim() });
     busy = false;
     if (r.status === 200) {
       code = '';

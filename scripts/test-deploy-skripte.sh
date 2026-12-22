@@ -34,7 +34,7 @@ case "$1 ${2:-}" in
       *SecretName*) printf 'newsletter_db_password db_password\nnewsletter_encryption_key encryption_key\n' ;;
     esac ;;
   "service ps") echo "${STUB_JOB:-Complete 1 second ago}" ;;
-  "service logs") printf '%s\n' "${STUB_JOB_LOG:-Einrichtungslink: https://newsletter.example.test/verwaltung/einrichten?t=abc}" ;;
+  "service logs") printf '%s\n' "${STUB_JOB_LOG:-Einrichtungslink: https://newsletter.example.test/admin/setup?t=abc}" ;;
   *) exit 0 ;;
 esac
 EOF
@@ -958,7 +958,7 @@ case "$1 ${2:-}" in
       *SecretName*) printf 'newsletter_db_password db_password\nnewsletter_encryption_key encryption_key\n' ;;
     esac ;;
   "service ps") echo "${STUB_JOB:-Complete 1 second ago}" ;;
-  "service logs") printf '%s\n' "${STUB_JOB_LOG:-Einrichtungslink: https://newsletter.example.test/verwaltung/einrichten?t=abc}" ;;
+  "service logs") printf '%s\n' "${STUB_JOB_LOG:-Einrichtungslink: https://newsletter.example.test/admin/setup?t=abc}" ;;
   "compose version") echo v2 ;;
 esac
 exit 0
@@ -1912,7 +1912,7 @@ pruefe "  öffentliche Adresse antwortet nicht" grep -q 'offen: .*https://newsle
 pruefe "  Port noch nicht gesperrt" grep -q 'offen: .*38090' "$WORK/m6.out"
 pruefe "  Schlüsseldatei noch nicht weggesichert" grep -q 'offen: .*schluessel-sichern.txt' "$WORK/m6.out"
 pruefe "  keine tägliche Sicherung" grep -q 'offen: .*Sicherung' "$WORK/m6.out"
-pruefe "  verweist auf die Liste in der Verwaltung" grep -q '/verwaltung' "$WORK/m6.out"
+pruefe "  verweist auf die Liste in der Verwaltung" grep -q '/admin' "$WORK/m6.out"
 
 fw block --port 39000 --port 39001 >/dev/null 2>&1
 FW_OPEN_PORT=39001 PATH="$BIN5:$BIN4:$PATH" NEWSLETTER_FIREWALL_ROOT=1 "$B" "$M2/deploy/swarm/healthcheck.sh" --setup > "$WORK/m6-preferred.out" 2>&1; rc=$?

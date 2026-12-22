@@ -33,7 +33,7 @@
     fehler = null;
     const r = pfad
       ? await anfrage<Antwort>('POST', pfad, { subject: betreff, text, html })
-      : await anfrage<Antwort>('POST', 'versaende/vorschau', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
+      : await anfrage<Antwort>('POST', 'campaigns/preview', { id, betreff, text, html, ...(tags ? { tags_all: tags.all, tags_any: tags.any, tags_none: tags.none } : {}) });
     if (mein !== zaehler) return; // eine neuere Anfrage ist unterwegs
     if (r.status === 200) {
       v = r.daten;

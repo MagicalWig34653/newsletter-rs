@@ -21,7 +21,7 @@ pub const CHECK_PATH: &str = "/.well-known/newsletter-link-check";
 #[derive(Debug, Clone)]
 pub struct CustomerHost {
     pub mandant: u64,
-    /// Path segment of the customer on the system address (`/k/<kennung>`); `None` for the first customer.
+    /// Path segment of the customer on the system address (`/c/<kennung>`); `None` for the first customer.
     pub kennung: Option<String>,
     pub host: String,
 }

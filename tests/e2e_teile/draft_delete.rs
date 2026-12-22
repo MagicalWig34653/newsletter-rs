@@ -6,7 +6,7 @@ async fn draft(app: &App, w: &Verwalter, subject: &str) -> u64 {
     let v = app
         .ok_post(
             w,
-            "versaende",
+            "campaigns",
             json!({"betreff": subject, "text": "Hallo."}),
         )
         .await;
@@ -23,7 +23,7 @@ async fn sent(app: &App, subject: &str) -> u64 {
 }
 
 async fn status(app: &App, w: &Verwalter, id: u64) -> u16 {
-    app.v_get(w, &format!("versaende/{id}")).await.0
+    app.v_get(w, &format!("campaigns/{id}")).await.0
 }
 
 /// Subjects of the deleted drafts in the audit log, oldest first.
@@ -112,9 +112,9 @@ async fn draft_delete_needs_the_right_to_edit_the_draft() {
     assert_eq!(s, 403, "{v}");
     assert_eq!(status(&app, &w, id).await, 200);
     // The list says per draft whether this person may delete it.
-    let (_, list) = app.v_get(&reader, "versaende").await;
+    let (_, list) = app.v_get(&reader, "campaigns").await;
     assert_eq!(list["versaende"][0]["editable"], false, "{list}");
-    let (_, list) = app.v_get(&w, "versaende").await;
+    let (_, list) = app.v_get(&w, "campaigns").await;
     assert_eq!(list["versaende"][0]["editable"], true, "{list}");
 }
 

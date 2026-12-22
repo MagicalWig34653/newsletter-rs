@@ -78,11 +78,11 @@ async function image(name, sizes = [['rechner', DESKTOP], ['handy', PHONE]], sho
 }
 
 // ---------------------------------------------------------------- A draft with HTML from another program
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neue Sprechzeiten im Winter');
 await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Liebe Patientinnen und Patienten,\n\nab Montag gelten neue Zeiten: vormittags 8 bis 12 Uhr.\n\nIhr Team der Beispielpraxis');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const mode = (name) => p.getByTestId('mail-editor').getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 assert.equal(await mode('Text ändern').count(), 0, 'no "Text ändern" before the mail has HTML');
 await mode('HTML').click();
@@ -204,11 +204,11 @@ assert.ok(overflow <= 0, `the page is wider than the phone by ${overflow} px`);
 
 // ---------------------------------------------------------------- A mail longer than the screen: the reason stays in view
 // Typing far down in the mail: the reason for a blocked key shows where one looks, not above the mail out of sight.
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Jahresrückblick der Beispielpraxis');
 await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unser Jahr in vielen Absätzen.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await mode('HTML').click();
 const paragraphs = Array.from({ length: 24 }, (_, i) => `<p style="margin:0 0 16px">Absatz ${i + 1}: Neues aus der Praxis, Sprechzeiten, Team und Termine im Überblick.</p>`).join('\n');
 await p.getByLabel('HTML der Mail').fill(`<html><body><table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Georgia,serif">\n<h1>Unser Jahr</h1>\n${paragraphs}\n</td></tr></table></body></html>`);

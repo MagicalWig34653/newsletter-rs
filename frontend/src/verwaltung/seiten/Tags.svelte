@@ -97,7 +97,7 @@
   {#if tag.anzahl === 0}
     <span class="{classes} text-muted-foreground">Noch niemand</span>
   {:else}
-    <a class="{classes} underline underline-offset-2" href={href(`/empfaenger?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
+    <a class="{classes} underline underline-offset-2" href={href(`/recipients?tag=${tag.id}`)}>{personen(tag.anzahl)}</a>
   {/if}
 {/snippet}
 
@@ -174,7 +174,7 @@
       {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (schritt = 'bearbeiten')}>Abbrechen</Button>
-        <Button variant="destructive" disabled={laeuft} onclick={() => senden(`tags/${gewaehlt!.id}/loeschen`)}>{laeuft ? 'Wird gelöscht …' : 'Löschen'}</Button>
+        <Button variant="destructive" disabled={laeuft} onclick={() => senden(`tags/${gewaehlt!.id}/delete`)}>{laeuft ? 'Wird gelöscht …' : 'Löschen'}</Button>
       </Dialog.Footer>
     {:else}
       <form onsubmit={speichern} novalidate class="grid gap-4">

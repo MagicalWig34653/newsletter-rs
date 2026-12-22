@@ -122,19 +122,19 @@ const admin = await verwaltungsApi(context, BASE);
 // ---------------------------------------------------------------- loading, error, empty
 let release;
 const held = new Promise((done) => (release = done));
-await p.route('**/verwaltung/api/media', async (r) => { await held; await r.continue(); });
+await p.route('**/admin/api/media', async (r) => { await held; await r.continue(); });
 await p.getByRole('navigation').getByRole('link', { name: 'Medien' }).first().click();
 await p.getByTestId('platzhalter').waitFor();
 await shoot('media-loading');
 release();
 await p.getByText('Noch keine Medien.').waitFor();
-await p.unroute('**/verwaltung/api/media');
+await p.unroute('**/admin/api/media');
 await shoot('media-empty');
-await p.route('**/verwaltung/api/media', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+await p.route('**/admin/api/media', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
 await p.reload();
 await p.getByText('Die Medien konnten nicht geladen werden.').waitFor();
 await shoot('media-load-error');
-await p.unroute('**/verwaltung/api/media');
+await p.unroute('**/admin/api/media');
 await p.getByRole('button', { name: 'Erneut versuchen' }).click();
 await p.getByText('Noch keine Medien.').waitFor();
 await p.getByText('Die Links laufen über die Adresse dieses Systems.').waitFor();
@@ -151,7 +151,7 @@ await shoot('media-upload-drag');
 // The server answers only when released, so the progress of every file can be seen.
 let releaseUpload;
 const heldUpload = new Promise((done) => (releaseUpload = done));
-await p.route('**/verwaltung/api/media', async (r) => {
+await p.route('**/admin/api/media', async (r) => {
   if (r.request().method() === 'POST') await heldUpload;
   await r.continue();
 });
@@ -169,7 +169,7 @@ await shoot('media-upload-running');
 releaseUpload();
 await dialog.getByText('Maximale Kompatibilität', { exact: false }).waitFor();
 await dialog.getByLabel('Beschreibung für logo-beispielpraxis.png').waitFor();
-await p.unroute('**/verwaltung/api/media');
+await p.unroute('**/admin/api/media');
 await dialog.getByLabel('Beschreibung für Wartezimmer neu.png').fill('Unser neues Wartezimmer mit blauem Sofa');
 await dialog.getByLabel('Beschreibung für logo-beispielpraxis.png').waitFor();
 // Before and after, what changed, and the name in the link.
@@ -208,8 +208,8 @@ const detail = p.url();
 
 // ---------------------------------------------------------------- used in a sent newsletter and a draft
 const html = `<p><img src="${address}" alt="Wartezimmer" width="600"></p>`;
-const sent = (await admin.post('versaende', { betreff: 'Unser neues Wartezimmer', text: 'Mit Bild.', html })).id;
-await admin.post('versaende', { betreff: 'Herbstzeit in der Praxis', text: 'Mit Bild.', html });
+const sent = (await admin.post('campaigns', { betreff: 'Unser neues Wartezimmer', text: 'Mit Bild.', html })).id;
+await admin.post('campaigns', { betreff: 'Herbstzeit in der Praxis', text: 'Mit Bild.', html });
 sql(`UPDATE campaigns SET status = 'done', finished_at = UTC_TIMESTAMP(3) WHERE id = ${Number(sent)}`);
 await p.reload();
 await p.getByRole('link', { name: 'Unser neues Wartezimmer' }).waitFor();
@@ -273,7 +273,7 @@ assert.ok(text.includes('Unser neues Wartezimmer') && text.includes('Herbstzeit 
 await shoot('media-delete-confirm');
 await dialog.getByRole('button', { name: 'Behalten' }).click();
 
-await p.goto(`${BASE}/verwaltung/media`);
+await p.goto(`${BASE}/admin/media`);
 await tiles.filter({ hasText: 'In 2 Newslettern' }).waitFor();
 await shoot('media-tiles');
 
@@ -281,14 +281,14 @@ await shoot('media-tiles');
 await admin.post('roles', {
   name: 'Nur ansehen', description: 'Versände und Medien ansehen', rights: ['kontakte.lesen', 'versand.lesen'],
 });
-await admin.post('benutzer', { email: 'paula@example.test', name: 'Paula Pflege', roles: ['Nur ansehen'] });
+await admin.post('users', { email: 'paula@example.test', name: 'Paula Pflege', roles: ['Nur ansehen'] });
 const viewerContext = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
 const viewer = await viewerContext.newPage();
 viewer.on('pageerror', (e) => errors.push(e.message));
-await passkeyEinrichten(viewer, link(await postfach(MAILPIT_API).mail('paula@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await passkeyEinrichten(viewer, link(await postfach(MAILPIT_API).mail('paula@example.test', 'Zugang'), '/admin/setup'));
 await viewer.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await viewer.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-await viewer.goto(`${BASE}/verwaltung/media`);
+await viewer.goto(`${BASE}/admin/media`);
 await viewer.getByText('Sie dürfen Bilder ansehen und ihren Link kopieren', { exact: false }).waitFor();
 assert.equal(await viewer.getByRole('button', { name: 'Hochladen' }).count(), 0);
 await shoot('media-view-only', { page: viewer });
@@ -311,7 +311,7 @@ await shoot('media-missing');
 
 // ---------------------------------------------------------------- a large animation keeps only its first picture
 assert.ok(files.gif.buffer.length > 1024 * 1024, `the GIF is ${files.gif.buffer.length} bytes`);
-await p.goto(`${BASE}/verwaltung/media`);
+await p.goto(`${BASE}/admin/media`);
 await p.getByRole('button', { name: 'Hochladen', exact: true }).click();
 await dialog.locator('input[type=file]').setInputFiles(files.gif);
 await dialog.getByText('übernommen ist nur das erste Bild', { exact: false }).waitFor();

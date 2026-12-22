@@ -219,7 +219,7 @@ async fn deleting_a_customer_removes_exactly_this_customer() {
     .await;
     run(
         &st,
-        "UPDATE campaigns SET body_html = '<img src=\"/fotos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
+        "UPDATE campaigns SET body_html = '<img src=\"/photos/shared-photo.jpg\"><img src=\"/media/shared-media/a.jpg\">' \
          WHERE id = ?",
         &[first_campaign],
     )

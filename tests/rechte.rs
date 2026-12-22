@@ -306,7 +306,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
                 .collect()
         };
         if !p.darf("kontakte.lesen", w.e.n1) {
-            for url in ["/verwaltung/api/empfaenger", "/verwaltung/api/uebersicht"] {
+            for url in ["/admin/api/recipients", "/admin/api/overview"] {
                 let r = w.e.get(&p.wer, url).await;
                 assert_eq!(r.status, StatusCode::FORBIDDEN, "{url}: {}", p.name);
             }
@@ -314,7 +314,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
         }
         // Liste und Übersicht folgen `kontakte.lesen`, der Export folgt `kontakte.export`.
         let erwartet = mit_recht("kontakte.lesen");
-        let liste = w.e.get(&p.wer, "/verwaltung/api/empfaenger").await.json();
+        let liste = w.e.get(&p.wer, "/admin/api/recipients").await.json();
         let da: BTreeSet<&str> = liste["empfaenger"]
             .as_array()
             .unwrap()
@@ -323,7 +323,7 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
             .collect();
         assert_eq!(da, erwartet, "Liste: {}", p.name);
         assert_eq!(liste["gesamt"], erwartet.len(), "{}", p.name);
-        let csv = w.e.get(&p.wer, "/verwaltung/api/empfaenger.csv").await;
+        let csv = w.e.get(&p.wer, "/admin/api/recipients.csv").await;
         let may_export = p.darf("kontakte.export", w.e.n1);
         assert_eq!(
             csv.status,
@@ -340,12 +340,12 @@ async fn matrix_empfaenger_je_newsletter_und_person() {
                 p.name
             );
         }
-        let ueb = w.e.get(&p.wer, "/verwaltung/api/uebersicht").await.json();
+        let ueb = w.e.get(&p.wer, "/admin/api/overview").await.json();
         assert_eq!(ueb["angemeldet"], erwartet.len(), "Übersicht: {}", p.name);
         // Einzelansicht: fremde Personen gibt es nicht (404, nicht 403).
         for (m, id, _) in &w.kontakte {
             let r =
-                w.e.get(&p.wer, &format!("/verwaltung/api/empfaenger/{id}"))
+                w.e.get(&p.wer, &format!("/admin/api/recipients/{id}"))
                     .await;
             assert_eq!(
                 r.status,
@@ -367,7 +367,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
             let r =
                 w.e.post(
                     &p.wer,
-                    &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
+                    &format!("/admin/api/recipients/{id}/unsubscribe"),
                     json!({}),
                 )
                 .await;
@@ -409,7 +409,7 @@ async fn matrix_aktionen_an_empfaengern_nur_in_erlaubten_newslettern() {
             let r =
                 w.e.post(
                     &p.wer,
-                    &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+                    &format!("/admin/api/recipients/{id}/address"),
                     json!({"email": format!("neu-{}-{id}@example.test", p.wer.id)}),
                 )
                 .await;
@@ -442,7 +442,7 @@ async fn matrix_anlegen_und_import_je_newsletter_und_person() {
             let r =
                 w.e.post(
                     &p.wer,
-                    "/verwaltung/api/empfaenger",
+                    "/admin/api/recipients",
                     json!({"email": format!("anlegen-{}-{n}@example.test", p.wer.id), "newsletter": n}),
                 )
                 .await;
@@ -461,7 +461,7 @@ async fn matrix_anlegen_und_import_je_newsletter_und_person() {
                 .e
                 .post(
                     &p.wer,
-                    "/verwaltung/api/import",
+                    "/admin/api/import",
                     json!({"newsletter": n, "ausfuehren": false, "dateien": [
                         {"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}),
                 )
@@ -487,11 +487,11 @@ async fn matrix_versaende_je_newsletter_und_person() {
     let (n1, n2) = (w.e.n1, w.e.n2);
     for p in &w.personen {
         if !p.darf("versand.lesen", n1) {
-            let r = w.e.get(&p.wer, "/verwaltung/api/versaende").await;
+            let r = w.e.get(&p.wer, "/admin/api/campaigns").await;
             assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", p.name);
             continue;
         }
-        let liste = w.e.get(&p.wer, "/verwaltung/api/versaende").await.json();
+        let liste = w.e.get(&p.wer, "/admin/api/campaigns").await.json();
         let da: BTreeSet<u64> = liste["versaende"]
             .as_array()
             .unwrap()
@@ -514,7 +514,7 @@ async fn matrix_versaende_je_newsletter_und_person() {
                     .create_campaign_fuer("Matrix", "Text", None, n, Utc::now())
                     .await
                     .unwrap();
-            let url = format!("/verwaltung/api/versaende/{v}");
+            let url = format!("/admin/api/campaigns/{v}");
             let pruefe = |recht: &'static str, weg: &'static str, r: &Resp| {
                 assert_eq!(
                     r.status,
@@ -529,12 +529,8 @@ async fn matrix_versaende_je_newsletter_und_person() {
             let r = w.e.get(&p.wer, &url).await;
             pruefe("versand.lesen", "lesen", &r);
             let r =
-                w.e.post(
-                    &p.wer,
-                    "/verwaltung/api/versaende/vorschau",
-                    json!({"id": v}),
-                )
-                .await;
+                w.e.post(&p.wer, "/admin/api/campaigns/preview", json!({"id": v}))
+                    .await;
             pruefe("versand.lesen", "vorschau", &r);
             let r =
                 w.e.post(&p.wer, &url, json!({"betreff": "Neu", "text": "Neu"}))
@@ -551,7 +547,7 @@ async fn matrix_versaende_je_newsletter_und_person() {
 
             let code = w.e.st.mark_tested(&stand().await).await.unwrap();
             let r =
-                w.e.post(&p.wer, &format!("{url}/freigeben"), json!({"code": code}))
+                w.e.post(&p.wer, &format!("{url}/release"), json!({"code": code}))
                     .await;
             pruefe("versand.freigeben", "freigeben", &r);
             if !p.darf("versand.freigeben", n) {
@@ -561,18 +557,14 @@ async fn matrix_versaende_je_newsletter_und_person() {
                     .await
                     .unwrap();
             }
-            let r =
-                w.e.post(&p.wer, &format!("{url}/anhalten"), json!({}))
-                    .await;
+            let r = w.e.post(&p.wer, &format!("{url}/pause"), json!({})).await;
             pruefe("versand.freigeben", "anhalten", &r);
             if !p.darf("versand.freigeben", n) {
                 assert_eq!(stand().await.status, "approved", "{}", p.name);
                 w.e.st.pause_campaign(v).await.unwrap();
             }
             assert_eq!(stand().await.status, "paused", "{}", p.name);
-            let r =
-                w.e.post(&p.wer, &format!("{url}/fortsetzen"), json!({}))
-                    .await;
+            let r = w.e.post(&p.wer, &format!("{url}/resume"), json!({})).await;
             pruefe("versand.freigeben", "fortsetzen", &r);
             let danach = if p.darf("versand.freigeben", n) {
                 "sending"
@@ -592,19 +584,19 @@ async fn roles_of_a_person_add_up() {
     let one = e.person("one@example.test", &["Reading"]).await;
     let both = e.person("both@example.test", &["Reading", "Sending"]).await;
     assert_eq!(
-        e.get(&one, "/verwaltung/api/empfaenger").await.status,
+        e.get(&one, "/admin/api/recipients").await.status,
         StatusCode::OK
     );
     assert_eq!(
-        e.get(&one, "/verwaltung/api/versaende").await.status,
+        e.get(&one, "/admin/api/campaigns").await.status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        e.get(&both, "/verwaltung/api/empfaenger").await.status,
+        e.get(&both, "/admin/api/recipients").await.status,
         StatusCode::OK
     );
     assert_eq!(
-        e.get(&both, "/verwaltung/api/versaende").await.status,
+        e.get(&both, "/admin/api/campaigns").await.status,
         StatusCode::OK
     );
 }
@@ -654,7 +646,7 @@ async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
         .e
         .post(
             alle,
-            "/verwaltung/api/import",
+            "/admin/api/import",
             json!({"ausfuehren": true, "newsletter": n1, "dateien": [{
                 "art": "abgemeldet", "name": "weg.csv",
                 "inhalt": "Email Address,UNSUB_TIME\nb@example.test,2026-12-01 10:00:00\na@example.test,2026-12-01 10:00:00\n"}]}),
@@ -678,7 +670,7 @@ async fn import_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let r =
         w.e.post(
             alle,
-            "/verwaltung/api/import",
+            "/admin/api/import",
             json!({"ausfuehren": true, "newsletter": n2, "dateien": [{
                 "art": "angemeldet", "name": "neu.csv",
                 "inhalt": "Email Address,CONFIRM_TIME\nneu@example.test,2026-12-01 10:00:00\n"}]}),
@@ -697,7 +689,7 @@ async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let r =
         w.e.post(
             alle,
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "b@example.test", "newsletter": n1}),
         )
         .await;
@@ -715,7 +707,7 @@ async fn empfaenger_hinzufuegen_wirkt_nur_auf_den_gewaehlten_newsletter() {
     let r =
         w.e.post(
             alle,
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "neu@example.test", "newsletter": n2}),
         )
         .await;
@@ -735,14 +727,14 @@ async fn role_api_creates_shows_changes_and_deletes() {
     let created = e
         .post(
             &chef,
-            "/verwaltung/api/roles",
+            "/admin/api/roles",
             json!({"name": "Desk", "description": "Looks things up", "rights": ["kontakte.lesen"]}),
         )
         .await;
     assert_eq!(created.status, StatusCode::OK, "{}", created.body);
     let id = created.json()["id"].as_u64().unwrap();
     let find = async || {
-        let v = e.get(&chef, "/verwaltung/api/roles").await.json();
+        let v = e.get(&chef, "/admin/api/roles").await.json();
         v["roles"]
             .as_array()
             .unwrap()
@@ -756,7 +748,7 @@ async fn role_api_creates_shows_changes_and_deletes() {
         (&desk["members"], &desk["changeable"]),
         (&json!(0), &json!(true))
     );
-    let url = format!("/verwaltung/api/roles/{id}");
+    let url = format!("/admin/api/roles/{id}");
     let r = e
         .post(
             &chef,
@@ -1007,7 +999,7 @@ async fn matrix_newsletter_aendern_je_newsletter_und_person() {
             let r = e
                 .post(
                     &p.wer,
-                    &format!("/verwaltung/api/newsletter/{n}/kennung"),
+                    &format!("/admin/api/newsletter/{n}/slug"),
                     json!({"kennung": neu}),
                 )
                 .await;
@@ -1086,7 +1078,7 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     )
     .await;
     let wer = e.person("beides@example.test", &["Beides"]).await;
-    let kennung_url = format!("/verwaltung/api/newsletter/{n1}/kennung");
+    let kennung_url = format!("/admin/api/newsletter/{n1}/slug");
     let vorher = name_und_kennung(e, n1).await;
     let zweiter = name_und_kennung(e, n2).await;
     // Leer, zu lang, Zeilenumbruch, und doppelt: Der Assistent findet Newsletter über Name oder Kennung.
@@ -1150,13 +1142,9 @@ async fn newsletter_aendern_prueft_eingaben_und_kunde() {
     .await
     .unwrap()
     .last_insert_id();
-    for (pfad, body) in [("kennung", json!({"kennung": "gekapert"}))] {
+    for (pfad, body) in [("slug", json!({"kennung": "gekapert"}))] {
         let r = e
-            .post(
-                &wer,
-                &format!("/verwaltung/api/newsletter/{fremd}/{pfad}"),
-                body,
-            )
+            .post(&wer, &format!("/admin/api/newsletter/{fremd}/{pfad}"), body)
             .await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{pfad}: {}", r.body);
     }
@@ -1652,7 +1640,7 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             let r = e
                 .post(
                     who,
-                    "/verwaltung/api/benutzer",
+                    "/admin/api/users",
                     json!({"email": format!("new{n}@example.test"), "name": "New", "roles": [name]}),
                 )
                 .await;
@@ -1661,19 +1649,19 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             let target = e
                 .person(&format!("target{n}@example.test"), &["ReadContacts"])
                 .await;
-            let url = format!("/verwaltung/api/benutzer/{}/roles", target.id);
+            let url = format!("/admin/api/users/{}/roles", target.id);
             let r = e.post(who, &url, json!({"roles": [name]})).await;
             assert_eq!(r.status, expected(allowed), "give {label}: {}", r.body);
             if !allowed {
                 assert_eq!(e.groups_of(target.id).await, ["ReadContacts"], "{label}");
-                let url = format!("/verwaltung/api/benutzer/{}/roles", who.id);
+                let url = format!("/admin/api/users/{}/roles", who.id);
                 let r = e.post(who, &url, json!({"roles": [actor, name]})).await;
                 assert_eq!(r.status, StatusCode::FORBIDDEN, "self {label}: {}", r.body);
                 assert_eq!(e.groups_of(who.id).await, [*actor], "{label}");
             }
             // Touch a person who holds this group: change, lock, unlock, new link, remove.
             let holder = e.person(&format!("holder{n}@example.test"), &[name]).await;
-            let base = format!("/verwaltung/api/benutzer/{}", holder.id);
+            let base = format!("/admin/api/users/{}", holder.id);
             let r = e
                 .post(
                     who,
@@ -1683,10 +1671,10 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
                 .await;
             assert_eq!(r.status, expected(allowed), "take {label}: {}", r.body);
             let holder = e.person(&format!("other{n}@example.test"), &[name]).await;
-            let base = format!("/verwaltung/api/benutzer/{}", holder.id);
+            let base = format!("/admin/api/users/{}", holder.id);
             let r = e.post(who, &format!("{base}/link"), json!({})).await;
             assert_eq!(r.status, expected(allowed), "link {label}: {}", r.body);
-            let r = e.post(who, &format!("{base}/sperren"), json!({})).await;
+            let r = e.post(who, &format!("{base}/block"), json!({})).await;
             assert_eq!(r.status, expected(allowed), "lock {label}: {}", r.body);
             assert_eq!(e.is_disabled(holder.id).await, allowed, "{label}");
             // A locked person keeps their rights: unlocking them needs the same.
@@ -1695,7 +1683,7 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
                     .await
                     .unwrap();
             }
-            let r = e.post(who, &format!("{base}/entsperren"), json!({})).await;
+            let r = e.post(who, &format!("{base}/unblock"), json!({})).await;
             assert_eq!(r.status, expected(allowed), "unlock {label}: {}", r.body);
             if !allowed {
                 benutzer::entsperren(&e.st, holder.id, None, Utc::now())
@@ -1711,7 +1699,7 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             let r = e
                 .post(
                     who,
-                    "/verwaltung/api/roles",
+                    "/admin/api/roles",
                     json!({"name": format!("Copy{n}"), "rights": rights}),
                 )
                 .await;
@@ -1719,7 +1707,7 @@ async fn matrix_nobody_grants_or_changes_more_than_they_may() {
             let r = e
                 .post(
                     who,
-                    &format!("/verwaltung/api/roles/{gid}/rights"),
+                    &format!("/admin/api/roles/{gid}/rights"),
                     json!({"rights": rights}),
                 )
                 .await;
@@ -1733,10 +1721,7 @@ async fn editing_a_role_cannot_widen_it_beyond_the_actor() {
     let l = limits().await;
     let e = &l.e;
     let (_, lead_less, _) = &l.actors[2];
-    let url = format!(
-        "/verwaltung/api/roles/{}/rights",
-        l.groups["ReadContacts"].0
-    );
+    let url = format!("/admin/api/roles/{}/rights", l.groups["ReadContacts"].0);
     for body in [
         json!({"rights": ["kontakte.lesen", "kontakte.export"]}),
         json!({"rights": ["kontakte.lesen", "versand.lesen"]}),
@@ -1759,7 +1744,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let e = &l.e;
     let (_, lead, _) = &l.actors[1];
     let target = e.person("away@example.test", &["ReadContacts"]).await;
-    let base = format!("/verwaltung/api/benutzer/{}", target.id);
+    let base = format!("/admin/api/users/{}", target.id);
     // Saving no group is no hidden way of removing.
     let r = e
         .post(lead, &format!("{base}/roles"), json!({"roles": []}))
@@ -1768,7 +1753,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let r = e
         .post(
             lead,
-            "/verwaltung/api/benutzer",
+            "/admin/api/users",
             json!({"email": "none@example.test", "name": "N", "roles": []}),
         )
         .await;
@@ -1777,7 +1762,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let r = e
         .post(
             lead,
-            &format!("/verwaltung/api/benutzer/{}/remove", lead.id),
+            &format!("/admin/api/users/{}/remove", lead.id),
             json!({}),
         )
         .await;
@@ -1818,7 +1803,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     let r = e
         .post(
             lead,
-            &format!("/verwaltung/api/benutzer/{}/remove", alone.id),
+            &format!("/admin/api/users/{}/remove", alone.id),
             json!({}),
         )
         .await;
@@ -1826,7 +1811,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
     assert!(e.is_disabled(alone.id).await);
     // The list tells "removed" from "locked"; only a removed person has nothing left to remove.
     let state = async |id: u64| {
-        let v = e.get(lead, "/verwaltung/api/benutzer").await.json();
+        let v = e.get(lead, "/admin/api/users").await.json();
         let all = v["benutzer"].as_array().unwrap();
         let b = all.iter().find(|b| b["id"] == id).unwrap();
         (b["removed"].clone(), b["removable"].clone())
@@ -1837,7 +1822,7 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         let r = e
             .post(
                 lead,
-                "/verwaltung/api/benutzer",
+                "/admin/api/users",
                 json!({"email": email, "name": "Again", "roles": ["ReadContacts"]}),
             )
             .await;
@@ -1850,15 +1835,15 @@ async fn removing_is_its_own_action_and_keeps_other_customers() {
         "{again}"
     );
     let paused = e.person("paused@example.test", &["ReadContacts"]).await;
-    let base = format!("/verwaltung/api/benutzer/{}", paused.id);
-    let r = e.post(lead, &format!("{base}/sperren"), json!({})).await;
+    let base = format!("/admin/api/users/{}", paused.id);
+    let r = e.post(lead, &format!("{base}/block"), json!({})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(state(paused.id).await, (json!(false), json!(true)));
     let r = e.post(lead, &format!("{base}/remove"), json!({})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(state(paused.id).await, (json!(true), json!(false)));
     // Unlocking and locking again is a lock, not a removal.
-    for action in ["entsperren", "sperren"] {
+    for action in ["unblock", "block"] {
         let r = e.post(lead, &format!("{base}/{action}"), json!({})).await;
         assert_eq!(r.status, StatusCode::OK, "{action}: {}", r.body);
     }
@@ -1875,7 +1860,7 @@ async fn lists_say_what_the_person_may_change() {
     let l = limits().await;
     let e = &l.e;
     let (_, lead_less, _) = &l.actors[2];
-    let v = e.get(lead_less, "/verwaltung/api/benutzer").await.json();
+    let v = e.get(lead_less, "/admin/api/users").await.json();
     // Every group that cannot be handed out says why; the others are not listed.
     let locked = v["locked_roles"].as_object().unwrap();
     assert!(
@@ -1892,7 +1877,7 @@ async fn lists_say_what_the_person_may_change() {
         assert_eq!(b["changeable"], own, "{b}");
         assert_eq!(b["removable"], false, "{b}");
     }
-    let v = e.get(lead_less, "/verwaltung/api/roles").await.json();
+    let v = e.get(lead_less, "/admin/api/roles").await.json();
     for g in v["roles"].as_array().unwrap() {
         let may = g["name"] == "LeadLess" || g["name"] == "ReadContacts";
         assert_eq!(g["changeable"], may, "{g}");

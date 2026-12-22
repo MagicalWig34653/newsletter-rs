@@ -24,7 +24,7 @@ const CAPTIONS = {
   'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
   'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht „Noch nicht gespeichert“ mit „Übernehmen“.',
   'signup-page-off': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist aus, der Text darunter sagt, was weiter geht.',
-  'signup-public-off': 'Öffentliche Seite /anmelden bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
+  'signup-public-off': 'Öffentliche Seite /subscribe bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
   'rename-only': 'Seite „Newsletter“ mit dem Recht „Name ändern“ · Hier prüfen: Es gibt nur „Umbenennen“, kein Anlegen, Stilllegen oder Löschen.',
   'rename-only-dialog': 'Seite „Newsletter“, umbenennen · Hier prüfen: Das Fenster zum neuen Namen.',
   'rename-only-done': 'Seite „Newsletter“, umbenannt · Hier prüfen: Die Meldung „Umbenannt in …“ und der neue Name.',
@@ -97,7 +97,7 @@ await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x
 
 // ---------------------------------------------------------------- Role: name and description
 await post('roles', { name: 'Aushilfen', description: 'Im Sommer', rights: ['versand.lesen', 'einstellungen.lesen', 'gruppen.verwalten'] });
-await p.goto(`${BASE}/verwaltung/personen/rollen`);
+await p.goto(`${BASE}/admin/people/roles`);
 await h1('Personen & Rechte');
 const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Rolle ${name} ändern` });
 await rename('Aushilfen').waitFor();
@@ -122,7 +122,7 @@ await rename('Aushilfen Herbst').waitFor();
 await message('Für das Herbstprogramm');
 
 // ---------------------------------------------------------------- Signup page on and off, name only on „Newsletter“
-await p.goto(`${BASE}/verwaltung/einstellungen`);
+await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 const signup = p.getByRole('switch', { name: 'Anmeldeseite' });
 await signup.waitFor();
@@ -134,7 +134,7 @@ await signup.click();
 // Switched but not saved: the page says so right below the switch, with a button of its own.
 await p.getByText('Noch nicht gespeichert').waitFor();
 await images('signup-page-unsaved', signup, p, 'start');
-assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200, 'nothing changes before saving');
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 200, 'nothing changes before saving');
 await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
 await message('Gespeichert.');
 await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
@@ -142,19 +142,19 @@ await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
 await images('signup-page-off', signup, p, 'start');
-assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 404);
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 404);
 await visitor.getByRole('heading', { name: 'Diese Seite gibt es nicht' }).waitFor();
 assert.equal(await visitor.locator('form, a').count(), 0);
 await images('signup-public-off', null, visitor, 'center', true);
 await signup.click();
 await button('Speichern').click();
 await message('Gespeichert.');
-assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200);
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 200);
 // „/“ leads to the administration: signed in the overview, otherwise the sign-in.
 await p.goto(`${BASE}/`);
 await h1('Übersicht');
 await visitor.goto(`${BASE}/`);
-assert.equal(new URL(visitor.url()).pathname, '/verwaltung');
+assert.equal(new URL(visitor.url()).pathname, '/admin');
 await visitor.getByRole('button', { name: /Anmelden|Passkey/ }).first().waitFor();
 await visitor.close();
 
@@ -163,25 +163,25 @@ sql('UPDATE mailserver SET pro_minute = 1');
 let lastTestMail = 0;
 const testMail = async (id, subject) => {
   const known = await bekannte('chef@example.test', subject);
-  await post(`versaende/${id}/test`);
+  await post(`campaigns/${id}/test`);
   const text = await mail('chef@example.test', subject, known);
   lastTestMail = Date.now();
   return text.match(/\b\d{6}\b/)[0];
 };
-const paused = (await post('versaende', { betreff: 'Herbstangebot', text: 'Ab Montag ist geöfnet.' })).id;
-await post(`versaende/${paused}/freigeben`, { code: await testMail(paused, 'Herbstangebot') });
+const paused = (await post('campaigns', { betreff: 'Herbstangebot', text: 'Ab Montag ist geöfnet.' })).id;
+await post(`campaigns/${paused}/release`, { code: await testMail(paused, 'Herbstangebot') });
 /** Waits until the report of a campaign fulfils `done`. */
 async function until(id, done) {
   for (let i = 0; i < 300; i++) {
-    if (done(await get(`versaende/${id}`))) return;
+    if (done(await get(`campaigns/${id}`))) return;
     await p.waitForTimeout(100);
   }
   throw new Error(`campaign ${id} did not get there`);
 }
 // One person has the mail, two are still open (one mail per minute).
 await until(paused, (d) => d.bericht.sent === 1);
-await post(`versaende/${paused}/anhalten`);
-await p.goto(`${BASE}/verwaltung/campaigns/${paused}`);
+await post(`campaigns/${paused}/pause`);
+await p.goto(`${BASE}/admin/campaigns/${paused}`);
 await h1('Herbstangebot');
 await linkTo('Text ändern').waitFor();
 await images('paused-unchanged');
@@ -200,7 +200,7 @@ const nothingHidden = async (what) => {
 };
 await images('edit-paused-saved', section);
 await nothingHidden('saved');
-await p.goto(`${BASE}/verwaltung/campaigns/${paused}`);
+await p.goto(`${BASE}/admin/campaigns/${paused}`);
 await linkTo('Testen und fortsetzen').waitFor();
 assert.equal(await button('Fortsetzen').count(), 0, 'resume without test mail offered');
 await images('paused-changed');
@@ -238,10 +238,10 @@ await images('resumed');
 
 // ---------------------------------------------------------------- Sent campaign: copy as a new draft
 sql('UPDATE mailserver SET pro_minute = 0');
-const sent = (await post('versaende', { betreff: 'Sommerpause', text: 'Wir sind im September wieder da.' })).id;
-await post(`versaende/${sent}/freigeben`, { code: await testMail(sent, 'Sommerpause') });
+const sent = (await post('campaigns', { betreff: 'Sommerpause', text: 'Wir sind im September wieder da.' })).id;
+await post(`campaigns/${sent}/release`, { code: await testMail(sent, 'Sommerpause') });
 await until(sent, (d) => d.versand.status === 'done');
-await p.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await p.goto(`${BASE}/admin/campaigns/${sent}`);
 await h1('Sommerpause');
 await button('Als neuen Entwurf übernehmen').waitFor();
 await images('sent');
@@ -268,42 +268,42 @@ assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
 await p.getByLabel('Betreff').fill('Winterpause');
 await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await images('copied-draft');
-assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
+assert.equal((await get(`campaigns/${sent}`)).versand.betreff, 'Sommerpause');
 
 // ---------------------------------------------------------------- Without the rights: nothing to change is offered
-const user = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${user.id}/roles`, { roles: ['Aushilfen Herbst'] });
+const user = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${user.id}/roles`, { roles: ['Aushilfen Herbst'] });
 sql('UPDATE mailserver SET pro_minute = 1');
-const another = (await post('versaende', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
-await post(`versaende/${another}/freigeben`, { code: await testMail(another, 'Winterangebot') });
-await post(`versaende/${another}/anhalten`);
+const another = (await post('campaigns', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
+await post(`campaigns/${another}/release`, { code: await testMail(another, 'Winterangebot') });
+await post(`campaigns/${another}/pause`);
 const [, m] = await newPage();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-await m.goto(`${BASE}/verwaltung/campaigns/${another}`);
+await m.goto(`${BASE}/admin/campaigns/${another}`);
 await m.locator('h1').filter({ hasText: 'Winterangebot' }).waitFor();
 assert.equal(await m.getByRole('link', { name: 'Text ändern' }).count(), 0);
 assert.equal(await m.getByRole('button', { name: 'Fortsetzen' }).count(), 0);
 await images('paused-no-rights', null, m);
-await m.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await m.goto(`${BASE}/admin/campaigns/${sent}`);
 await m.locator('h1').filter({ hasText: 'Sommerpause' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Als neuen Entwurf übernehmen' }).count(), 0);
-await m.goto(`${BASE}/verwaltung/einstellungen`);
+await m.goto(`${BASE}/admin/settings`);
 await m.locator('h1').filter({ hasText: 'Einstellungen' }).waitFor();
 await m.getByRole('heading', { name: 'Absender und Anmeldeseite' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Umbenennen' }).count(), 0);
-await m.goto(`${BASE}/verwaltung/personen/rollen`);
+await m.goto(`${BASE}/admin/people/roles`);
 await message('Ändern kann die Rolle nur, wer mindestens so viel darf.', m);
 assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Rolle Verwaltung ändern' }).count(), 0);
 await images('role-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
 
 // ---------------------------------------------------------------- Right to edit only: rename on „Newsletter“
 await post('roles', { name: 'Namen', description: '', rights: ['newsletter.bearbeiten', 'kontakte.lesen'] });
-await post(`benutzer/${user.id}/roles`, { roles: ['Namen'] });
+await post(`users/${user.id}/roles`, { roles: ['Namen'] });
 // A newsletter inside a group stays listed for them, although they do not see the groups.
 const region = (await post('newsletter-groups', { name: 'Region Nord' })).id;
-await post('mandanten/1/group', { group: region });
-await m.goto(`${BASE}/verwaltung/newsletter`);
+await post('customers/1/group', { group: region });
+await m.goto(`${BASE}/admin/newsletter`);
 await m.locator('h1').filter({ hasText: 'Newsletter' }).waitFor();
 const renameButton = m.getByRole('button', { name: /umbenennen$/ });
 await renameButton.waitFor();

@@ -13,7 +13,7 @@ async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
     let (s, created) = app
         .v_post(
             &chef,
-            "mailserver",
+            "mail-servers",
             json!({"bezeichnung": "Vereins-Postfach", "host": host,
                 "port": port.parse::<u16>().unwrap(), "tls": "none", "absender_name": "Beispielpraxis Nord",
                 "absender_adresse": "nord@example.test"}),
@@ -21,13 +21,13 @@ async fn ms_assigned_server_sends_the_automatic_mails_of_its_newsletter() {
         .await;
     assert_eq!(s, 200, "{created}");
     // A second server is not the default by itself.
-    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let (_, l) = app.v_get(&chef, "mail-servers").await;
     assert_eq!(l["assignment"], json!(null), "{l}");
 
     let mut mcp = app.mcp(&[]);
     let (err, text, _) = mcp.werkzeug("mail_server_assign", json!({"name": "Vereins-Postfach"}));
     assert!(!err, "{text}");
-    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let (_, l) = app.v_get(&chef, "mail-servers").await;
     assert_eq!(l["assignment"], created["id"], "{l}");
 
     // The confirmation and the welcome mail go over the assigned server, with its sender.
