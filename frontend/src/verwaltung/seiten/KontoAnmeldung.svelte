@@ -164,6 +164,8 @@
   {/if}
 </section>
 
+<!-- After a load error the password card above says so and retries; these two would stay empty. -->
+{#if !ladeFehler}
 <section class="rounded-xl border p-5" aria-labelledby="zweistufig">
   <h2 id="zweistufig" class="text-base">Zweite Stufe (freiwillig)</h2>
   {#if stufeMeldung}<div class="mb-3"><Meldung art={stufeMeldung.art}>{stufeMeldung.text}</Meldung></div>{/if}
@@ -179,7 +181,7 @@
       </p>
       <Button variant="outline" disabled={laeuft} onclick={beginnen}>Zweite Stufe einschalten</Button>
     {/if}
-  {:else if !ladeFehler}
+  {:else}
     <Laden zeilen={2} />
   {/if}
 </section>
@@ -208,10 +210,11 @@
         {/each}
       </ul>
     {/if}
-  {:else if !ladeFehler}
+  {:else}
     <Laden zeilen={2} />
   {/if}
 </section>
+{/if}
 
 <Dialog.Root bind:open={passwortOffen}>
   <Dialog.Content class="sm:max-w-md">
