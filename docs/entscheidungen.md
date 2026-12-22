@@ -2923,3 +2923,11 @@ habe.“
 - **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
+
+## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
+
+Entscheidung: Der Dialog unterscheidet: Bilder aus „Medien“ werden „Bild“-Bausteine, andere Bilder bleiben im
+HTML-Stück.
+Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
+Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
+erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
