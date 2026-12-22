@@ -24,6 +24,8 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
   Menüs ist Karte 9F055689 und hier nicht enthalten.
 - „Adresse in E-Mails“ (eigene Domain) steht bis zum Umzug aus 5F17216F unter „Anmeldung“.
 
+![Einstellungen gegliedert](../bilder/visible-bundle-concept/1-settings-light.webp)
+
 ## 2. Branding (792E646C)
 
 - Je Newsletter: Logo hell und dunkel, quadratisches Symbol, Akzentfarbe, Schrift (drei Schriften, die jedes
@@ -35,6 +37,10 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 - Ohne neue Angaben sieht alles aus wie heute (Kubus bleibt unverändert).
 - Verwaltung: Name, Logo, Symbol, Farbe für Verwaltung, deren Anmeldeseite und das App-Symbol.
 
+![Branding je Newsletter](../bilder/visible-bundle-concept/2-branding-light.webp)
+
+![Aussehen der Verwaltung](../bilder/visible-bundle-concept/6-admin-look-light.webp)
+
 ## 3. Anmeldeseite als Systemseite (E2A85267)
 
 - Neue Seite „Anmeldeseite“ unter „Mails an Leser“ → Seiten, gleicher Baustein-Editor, Vorschau und Veröffentlichen.
@@ -44,6 +50,8 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 - Überschrift und Einleitung werden beim Umbau zu Bausteinen; die Felder dafür verschwinden aus den Einstellungen.
   Bis zur ersten Änderung sieht die Seite aus wie heute.
 
+![Anmeldeseite im Editor](../bilder/visible-bundle-concept/3-signup-page-light.webp)
+
 ## 4. Tab-Symbol und Link-Vorschau (F687B460, 6E3E358F)
 
 - Alle Leserseiten zeigen das Symbol des Newsletters, auch auf der eigenen Domain des Kunden. Ohne eigenes Symbol:
@@ -51,6 +59,8 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 - Die Anmeldeseite bekommt Titel, Beschreibung und Bild für geteilte Links. Ohne Angaben: Überschrift, Einleitung,
   Logo auf Akzentfarbe.
 - Bestätigungs-, Abmelde- und Austragen-Seiten bekommen keine Vorschau und `noindex`: Ihr Link ist persönlich.
+
+![Tab-Symbol und Link-Vorschau](../bilder/visible-bundle-concept/4-tab-and-link-light.webp)
 
 ## 5. Seite „Schutz vor Bots“ (93BCF6BA, 4E74AE45)
 
@@ -61,6 +71,10 @@ Speichern je Kategorie mit Hinweis auf Ungespeichertes. Jede Einstellung genau e
 - Schalter „Statuszeile unter dem Knopf“, Standard aus (nur bei Fehlern, wie seit 21.12.).
 - Verlauf 30 Tage wie heute, dazu Gründe der Abweisungen als Zahlen, ohne IP-Adressen.
 - Schwierigkeit und IP-Sperrliste (aus der Karte) sind **nicht** in diesem Paket; erst bei Bedarf.
+
+![Schutz vor Bots](../bilder/visible-bundle-concept/5-bot-protection-light.webp)
+
+![Sonderfälle](../bilder/visible-bundle-concept/7-states-light.webp)
 
 ## Gleiches über MCP
 
