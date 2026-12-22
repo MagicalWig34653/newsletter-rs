@@ -155,12 +155,14 @@
     return v ? { subject: v.subject, text: v.text, html: v.html, blocks: v.blocks } : 'Diese frühere Fassung gibt es nicht (mehr).';
   }
 
+  // A refused save is explained beside the editor, so it must leave fullscreen.
+  const refused = $derived(notice?.kind === 'fehler' || !!conflict || Object.keys(fieldErrors).length > 0);
   const editorSave = $derived<EditorSave>({
     label: dirty ? 'Speichern' : 'Gespeichert',
-    status: dirty ? 'Noch nicht gespeichert' : '',
+    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty ? 'Noch nicht gespeichert' : '',
     disabled: busy || !dirty,
     done: !dirty,
-    problem: false,
+    problem: refused,
     onsave: () => void save(),
   });
 

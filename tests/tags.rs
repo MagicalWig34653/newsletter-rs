@@ -4650,9 +4650,29 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
         1
     );
 
+    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 09:00:00' WHERE id = ?")
+        .bind(left)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let before = e.delivered().await.len();
     let done = e.post(Some(&w), RESUBSCRIBE, body).await.ok();
     assert_eq!(done["assigned"], 1, "{done}");
+    // The earlier proof of consent stays; only the unsubscribe date goes, and the log keeps it.
+    let (confirmed, ip, left_at): (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT CAST(confirmed_at AS CHAR), confirm_ip, CAST(unsubscribed_at AS CHAR) FROM contacts WHERE id = ?",
+    )
+    .bind(left)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(confirmed.as_deref(), Some("2026-12-01 10:00:00.000"));
+    assert_eq!(ip.as_deref(), Some("192.0.2.7"));
+    assert_eq!(left_at, None);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 19.12.2026%'").await,
+        1
+    );
     assert_eq!(done["skipped"]["undeliverable"], 1, "{done}");
     assert_eq!(e.delivered().await.len(), before, "no mail");
     let (status, without): (String, bool) =
@@ -4700,4 +4720,47 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .await,
         1
     );
+}
+
+#[tokio::test]
+async fn pending_resubscribe_shows_as_waiting_mark() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let ids = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    e.weiter(Duration::minutes(16));
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": ids}),
+    )
+    .await;
+    let marks =
+        e.st.tag_marks(&[left], chrono::Utc::now() + Duration::minutes(17))
+            .await
+            .unwrap();
+    assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");
+}
+
+#[tokio::test]
+async fn resubscribing_with_several_newsletters_says_why_it_does_not_work() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let ids = mixed(&e).await;
+    sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter')",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let r = e
+        .post(
+            Some(&w),
+            RESUBSCRIBE,
+            json!({"confirmation": "email", "contacts": ids}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(r.body.contains("mehrere Newsletter"), "{}", r.body);
+    assert!(!r.body.contains("Recht"), "{}", r.body);
 }

@@ -447,7 +447,7 @@
         {/if}
         <ul class="m-0 grid list-none gap-2 p-0">
           {#each member as k (k.id)}
-            <li class="min-w-0 rounded-xl border p-3" aria-label={k.name}>
+            <li class="list-row min-w-0 rounded-xl border p-3" aria-label={k.name}>
               <fieldset class="m-0 border-0 p-0">
                 <legend class="mb-0.5 text-sm font-semibold break-words">{k.name}</legend>
                 <p class="sr-only">Rollen bei {k.name}{person.blocked ? '' : ' – Änderungen gelten sofort'}</p>

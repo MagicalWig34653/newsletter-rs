@@ -638,3 +638,22 @@ input[type='radio']:disabled:checked {
 .chart-hatch {
   background: repeating-linear-gradient(45deg, var(--chart-2) 0 1.5px, transparent 1.5px 3px);
 }
+
+/* The editor's toolbar sticks under the bar at the top: what is scrolled into view must not end up behind them. */
+html:has(.mail-editor:not(.editor-fullscreen)) {
+  scroll-padding-top: 9rem;
+}
+@media (max-width: 639px) {
+  html:has(.mail-editor:not(.editor-fullscreen)) {
+    scroll-padding-top: 15rem;
+  }
+}
+/* Where the editor's column scrolls by itself (laptop), the toolbar sticks to that column, not to the window. */
+@media (min-width: 1024px) and (min-height: 640px) {
+  .page-scroll .mail-editor .mail-toolbar {
+    top: 0;
+  }
+  .page-scroll:has(.mail-editor:not(.editor-fullscreen)) {
+    scroll-padding-top: 4.5rem;
+  }
+}
