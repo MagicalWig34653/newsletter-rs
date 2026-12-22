@@ -16,8 +16,6 @@
     /** Without its heading, where the place around it already says what this is. */
     bare?: boolean;
   } = $props();
-  // Two previews side by side (version history) must not share the id of their heading.
-  const uid = $props.id();
 
   type Antwort = { betreff: string; absender: string | null; text: string; hat_html: boolean; url: string | null };
   let v = $state<Antwort | null>(null);
@@ -64,9 +62,9 @@
   const reiter = 'inline-flex h-9 items-center rounded-md border px-3 text-sm font-medium aria-pressed:bg-muted aria-pressed:border-foreground/40';
 </script>
 
-<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby={bare ? undefined : `vorschau-titel-${uid}`} aria-label={bare ? 'Vorschau' : undefined}>
+<section class="preview flex flex-col gap-4 rounded-xl border p-5" aria-labelledby={bare ? undefined : 'vorschau-titel'} aria-label={bare ? 'Vorschau' : undefined}>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    {#if !bare}<h2 id="vorschau-titel-{uid}" class="m-0 text-base">Vorschau</h2>{/if}
+    {#if !bare}<h2 id="vorschau-titel" class="m-0 text-base">Vorschau</h2>{/if}
     <div class="flex flex-wrap gap-2">
       <div class="flex gap-1" role="group" aria-label="Fassung">
         <button type="button" class={reiter} aria-pressed={ansicht === 'html'} onclick={() => (wahl = 'html')}>HTML</button>
