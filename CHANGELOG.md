@@ -10,6 +10,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
   bleiben.
 - Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
+- Behoben: Ein Doppelklick auf Knopf oder Link traf eine andere Stelle der Mail; das Feld für die Adresse liegt jetzt
+  unter dem Link über der Mail.
+- Eine abgelehnte Eingabe gilt als nicht gespeichert: Test-Mail, Freigabe und Übernehmen warten, und vor einem Wechsel,
+  der die Eingaben verwerfen würde, fragt die Seite nach.
+- Platzhalter stehen auch in „Text ändern“ mit Namen da, und die Mail passt in die Breite.
 
 ## [0.26.0] – 2026-12-22
 
