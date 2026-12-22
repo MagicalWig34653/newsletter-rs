@@ -29,6 +29,17 @@ struct Open {
     blocks: Option<Value>,
 }
 
+/// The one right of a request: blocks need what the canvas of "Gestalten" needs (also shown on "Mails an Leser"),
+/// pasted HTML the right to edit a mail.
+fn right(body: &[u8]) -> &'static str {
+    let blocks = serde_json::from_slice::<Value>(body).is_ok_and(|v| !v["blocks"].is_null());
+    if blocks {
+        "versand.lesen"
+    } else {
+        "versand.bearbeiten"
+    }
+}
+
 /// The blocks sent, with what is needed to build them.
 async fn read_blocks(
     a: &crate::web::App,
@@ -47,8 +58,7 @@ async fn read_blocks(
 }
 
 pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    // Blocks: the same right as the canvas of "Gestalten", which the page "Mails an Leser" shows too.
-    let s = tor!(a, h, true, Some("versand.lesen"));
+    let s = tor!(a, h, true, Some(right(&body)));
     let b: Open = koerper!(body);
     let html = match &b.blocks {
         Some(value) => match read_blocks(&a, s.mandant, value).await {
@@ -56,10 +66,7 @@ pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             Ok((blocks, ctx)) => mail_blocks::render_html(&mail_blocks::linked(&blocks), &ctx),
             Err(r) => return r,
         },
-        None => {
-            tor!(a, h, true, Some("versand.bearbeiten"));
-            b.html
-        }
+        None => b.html,
     };
     if html.trim().is_empty() {
         return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
@@ -118,7 +125,7 @@ struct Sync {
 }
 
 pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("versand.lesen"));
+    let s = tor!(a, h, true, Some(right(&body)));
     let b: Apply = koerper!(body);
     let (key, changed) = match &b.blocks {
         Some(value) => {
@@ -132,7 +139,6 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             }
         }
         None => {
-            tor!(a, h, true, Some("versand.bearbeiten"));
             if b.html.trim().is_empty() {
                 return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
             }
