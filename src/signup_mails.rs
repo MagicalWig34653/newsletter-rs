@@ -9,9 +9,9 @@
 
 use crate::abos::Newsletter;
 use crate::hilfe::html_escape;
-use crate::mail_blocks::Block;
+use crate::mail_blocks::{Block, FONT, INK};
 use crate::mailer::Mail;
-use crate::mandanten::Mandant;
+use crate::mandanten::{Contact, Mandant};
 use crate::store::{Store, StoreError, confirm_ttl};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
@@ -326,195 +326,152 @@ fn codes(s: &str) -> Vec<String> {
     out
 }
 
-/// The program's default: the wording readers got before the mails were editable.
+/// The program's default: one bold line with the point, one or two short sentences, one button, then the note.
 pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template {
+    let topic = if has_topic { " mit {{topic}}" } else { "" };
+    let what = if several {
+        "„{{newsletter}}“"
+    } else {
+        "unseren Newsletter"
+    };
     match kind {
-        Kind::Confirm => {
-            let (subject, interest) = if several {
-                (
-                    "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}",
-                    "an „{{newsletter}}“ von {{customer}}",
-                )
+        Kind::Confirm => mail(
+            if several {
+                "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}"
             } else {
-                (
-                    "Bitte bestätigen Sie Ihre Newsletter-Anmeldung",
-                    "am Newsletter von {{customer}}",
-                )
-            };
-            Template {
-                subject: subject.into(),
-                text: format!(
-                    "Guten Tag,\n\n\
-                     vielen Dank für Ihr Interesse {interest}.\n\n\
-                     Bitte bestätigen Sie Ihre Anmeldung über diesen Link:\n\
-                     {{{{confirm_link}}}}\n\n\
-                     Der Link ist {{{{valid_days}}}} gültig. Wenn Sie sich nicht angemeldet haben, können Sie diese \
-                     E-Mail einfach ignorieren. Sie erhalten dann keine weiteren Nachrichten von uns.\n\n\
-                     Freundliche Grüße\n\
-                     Ihr Team von {{{{customer}}}}"
-                ),
-                html: None,
-                blocks: None,
-            }
-        }
-        Kind::Welcome => {
-            let (subject, what) = if several {
-                (
-                    "Willkommen: {{newsletter}}",
-                    "den Newsletter „{{newsletter}}“",
-                )
-            } else {
-                (
-                    "Willkommen beim Newsletter von {{customer}}",
-                    "unseren Newsletter",
-                )
-            };
-            let topic = if has_topic { " mit {{topic}}" } else { "" };
-            Template {
-                subject: subject.into(),
-                text: format!(
-                    "Guten Tag,\n\n\
-                     Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie {what}{topic}.\n\n\
-                     Freundliche Grüße\n\
-                     Ihr Team von {{{{customer}}}}"
-                ),
-                html: None,
-                blocks: None,
-            }
-        }
-        Kind::UnsubscribeLink => {
-            // With several newsletters `{{unsubscribe_link}}` becomes one link per subscribed newsletter.
-            let text = if several {
-                "Guten Tag,\n\n\
-                 Sie haben neue Abmelde-Links angefordert.\n\n\
-                 {{unsubscribe_link}}\n\n\
-                 Wenn Sie die Newsletter weiter erhalten möchten, müssen Sie nichts tun.\n\n\
-                 Freundliche Grüße\n\
-                 Ihr Team von {{customer}}"
-            } else {
-                "Guten Tag,\n\n\
-                 Sie haben einen neuen Abmelde-Link für unseren Newsletter angefordert.\n\n\
-                 Hier können Sie sich abmelden:\n\
-                 {{unsubscribe_link}}\n\n\
-                 Wenn Sie den Newsletter weiter erhalten möchten, müssen Sie nichts tun.\n\n\
-                 Freundliche Grüße\n\
-                 Ihr Team von {{customer}}"
-            };
-            Template {
-                subject: "Vom Newsletter abmelden".into(),
-                text: text.into(),
-                html: None,
-                blocks: None,
-            }
-        }
-        Kind::AlreadySubscribed => {
-            // `{{topic}}` is the display name of the tag the person has just been added to.
-            let extra = if has_topic {
-                " und erhalten jetzt zusätzlich Informationen zu {{topic}}"
-            } else {
-                ""
-            };
-            let what = if several {
-                "für „{{newsletter}}“"
-            } else {
-                "für unseren Newsletter"
-            };
-            Template {
-                subject: "Sie sind bereits angemeldet".into(),
-                text: format!(
-                    "Guten Tag,\n\n\
-                     Sie sind bereits angemeldet{extra}. Sie müssen nichts weiter tun.\n\n\
-                     Ihre Adresse ist {what} eingetragen. Wenn Sie sich nicht selbst eingetragen haben, können Sie \
-                     diese E-Mail ignorieren.\n\n\
-                     Freundliche Grüße\n\
-                     Ihr Team von {{{{customer}}}}"
-                ),
-                html: None,
-                blocks: None,
-            }
-        }
-        Kind::PagePending => {
-            let what = if several {
-                "den Newsletter „{{newsletter}}“"
-            } else {
-                "unseren Newsletter"
-            };
-            page(
-                "Bitte prüfen Sie Ihr Postfach",
-                vec![
-                    text_block(&format!(
-                        "Vielen Dank für Ihr Interesse! Wir haben Ihnen eine E-Mail geschickt. Bitte klicken Sie auf \
-                         den Link darin, um Ihre Anmeldung zu bestätigen. Erst dann erhalten Sie {what}."
-                    )),
-                    Block::Note {
-                        text: "Keine E-Mail bekommen? Bitte schauen Sie auch im Spam-Ordner nach. Der Link ist \
-                               {{valid_days}} gültig. Wenn Sie schon angemeldet sind, schicken wir Ihnen keine \
-                               weitere E-Mail."
-                            .into(),
-                    },
-                ],
-            )
-        }
-        Kind::PageConfirmed => {
-            let what = if several {
-                "den Newsletter „{{newsletter}}“"
-            } else {
-                "unseren Newsletter"
-            };
-            let topic = if has_topic { " mit {{topic}}" } else { "" };
-            page(
-                "Sie sind angemeldet",
-                vec![
-                    text_block(&format!(
-                        "Vielen Dank! Ab jetzt erhalten Sie {what}{topic}."
-                    )),
-                    Block::Note {
-                        text: "Abmelden können Sie sich jederzeit über den Link in jeder E-Mail."
-                            .into(),
-                    },
-                ],
-            )
-        }
-        Kind::PageUnsubscribed => {
-            let (gone, again) = if several {
-                (
-                    "Von „{{newsletter}}“ bekommen Sie keine E-Mails mehr.",
-                    "Möchten Sie später wieder E-Mails von uns erhalten?",
-                )
-            } else {
-                (
-                    "Sie erhalten ab jetzt keinen Newsletter mehr von uns.",
-                    "Möchten Sie den Newsletter später wieder erhalten?",
-                )
-            };
-            page(
-                "Sie sind abgemeldet",
-                vec![
-                    text_block(gone),
-                    text_block(&format!(
-                        "{again} Dann können Sie sich jederzeit [neu anmelden]({{{{signup_link}}}})."
-                    )),
-                ],
-            )
-        }
-        Kind::PageLinkExpired => page(
-            "Dieser Link ist nicht mehr gültig",
+                "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
+            },
             vec![
+                heading_block("Fast geschafft!"),
+                text_block(&format!(
+                    "Ein Klick, und Sie erhalten {} von {{{{customer}}}}.",
+                    if several {
+                        "„{{newsletter}}“"
+                    } else {
+                        "den Newsletter"
+                    }
+                )),
+                button_block("Anmeldung bestätigen", CONFIRM_LINK.code),
                 text_block(
-                    "Haben Sie Ihre Anmeldung bereits bestätigt? Dann ist alles erledigt und Sie müssen nichts \
-                     weiter tun.",
+                    "Der Link gilt {{valid_days}}. Nicht angemeldet? Dann tun Sie einfach nichts.",
                 ),
-                text_block(
-                    "Ansonsten ist der Link abgelaufen (er gilt {{valid_days}}) oder wurde durch eine neuere E-Mail \
-                     ersetzt. Sie können sich einfach noch einmal anmelden.",
-                ),
-                Block::Button {
-                    label: "Zur Anmeldung".into(),
-                    url: SIGNUP_LINK.code.into(),
-                    align: crate::mail_blocks::Align::Left,
+            ],
+        ),
+        Kind::Welcome => mail(
+            if several {
+                "Willkommen: {{newsletter}}"
+            } else {
+                "Willkommen beim Newsletter von {{customer}}"
+            },
+            vec![
+                heading_block("Schön, dass Sie dabei sind!"),
+                text_block(&format!(
+                    "Ihre Anmeldung ist bestätigt. Ab jetzt erhalten Sie {what}{topic}."
+                )),
+            ],
+        ),
+        // With several newsletters `{{unsubscribe_link}}` becomes one button per subscribed newsletter.
+        Kind::UnsubscribeLink => mail(
+            "Vom Newsletter abmelden",
+            vec![
+                heading_block("Ihr Abmeldelink"),
+                text_block("Mit einem Klick melden Sie sich ab."),
+                if several {
+                    text_block(UNSUBSCRIBE_LINK.code)
+                } else {
+                    button_block("Abmelden", UNSUBSCRIBE_LINK.code)
+                },
+                text_block("Sie möchten weiterlesen? Dann tun Sie einfach nichts."),
+            ],
+        ),
+        // `{{topic}}` is the display name of the tag the person has just been added to.
+        Kind::AlreadySubscribed => mail(
+            "Sie sind bereits angemeldet",
+            vec![
+                heading_block("Alles gut, Sie sind dabei!"),
+                text_block(&if has_topic {
+                    "Sie sind bereits angemeldet und erhalten jetzt zusätzlich Informationen zu {{topic}}."
+                        .to_string()
+                } else {
+                    format!("Ihre Adresse ist für {what} eingetragen. Sie müssen nichts tun.")
+                }),
+                text_block("Nicht selbst eingetragen? Dann ignorieren Sie diese E-Mail einfach."),
+            ],
+        ),
+        Kind::PagePending => page(
+            "Bitte prüfen Sie Ihr Postfach",
+            vec![
+                text_block(&format!(
+                    "Bestätigen Sie Ihre Anmeldung mit dem Link in unserer E-Mail. Dann erhalten Sie {what}."
+                )),
+                Block::Note {
+                    text: "Nichts angekommen? Schauen Sie im Spam-Ordner nach. Der Link gilt {{valid_days}}. \
+                           Wer schon angemeldet ist, bekommt keine weitere E-Mail."
+                        .into(),
                 },
             ],
         ),
+        Kind::PageConfirmed => page(
+            "Sie sind angemeldet",
+            vec![
+                text_block(&format!(
+                    "Schön, dass Sie dabei sind! Ab jetzt erhalten Sie {what}{topic}."
+                )),
+                Block::Note {
+                    text: "Abmelden geht jederzeit über den Link in jeder E-Mail.".into(),
+                },
+            ],
+        ),
+        Kind::PageUnsubscribed => page(
+            "Sie sind abgemeldet",
+            vec![
+                text_block(if several {
+                    "Von „{{newsletter}}“ bekommen Sie keine E-Mails mehr."
+                } else {
+                    "Sie erhalten keinen Newsletter mehr von uns."
+                }),
+                text_block("Doch wieder dabei sein? [Neu anmelden]({{signup_link}})"),
+            ],
+        ),
+        Kind::PageLinkExpired => page(
+            "Dieser Link ist nicht mehr gültig",
+            vec![
+                text_block("Schon bestätigt? Dann ist alles erledigt."),
+                text_block(
+                    "Sonst ist der Link abgelaufen (er gilt {{valid_days}}) oder durch eine neuere E-Mail \
+                     ersetzt. Melden Sie sich einfach noch einmal an.",
+                ),
+                button_block("Zur Anmeldung", SIGNUP_LINK.code),
+            ],
+        ),
+    }
+}
+
+/// A mail template: blocks, their HTML and their text.
+fn mail(subject: &str, blocks: Vec<Block>) -> Template {
+    Template {
+        subject: subject.into(),
+        text: crate::mail_blocks::render_text(&blocks),
+        html: Some(crate::mail_blocks::render_html(
+            &blocks,
+            &crate::mail_blocks::Context::new(crate::mandanten::STANDARD_FARBE),
+        )),
+        blocks: Some(blocks),
+    }
+}
+
+fn heading_block(text: &str) -> Block {
+    Block::Heading {
+        text: text.into(),
+        align: crate::mail_blocks::Align::Left,
+    }
+}
+
+fn button_block(label: &str, url: &str) -> Block {
+    Block::Button {
+        label: label.into(),
+        url: url.into(),
+        align: crate::mail_blocks::Align::Left,
     }
 }
 
@@ -581,62 +538,155 @@ fn tag_template() -> Template {
     }
 }
 
-/// The fixed footer: why the mail comes, the unsubscribe or "Austragen" link where there is one, imprint and
-/// privacy policy of the customer.
+/// The logo of a newsletter as it stands at the top of its mails: the image itself and its shown size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Logo {
+    pub token: String,
+    pub mime: String,
+    pub alt: String,
+    pub data: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The logo as the reader pages show it: same size rules, loaded from its public path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PageLogo {
+    pub src: String,
+    pub alt: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Room for the logo; wide ones are limited by the width, tall ones by the height.
+const LOGO_MAX: (u32, u32) = (180, 72);
+
+/// Shown size of a logo in pixels: fitted into [`LOGO_MAX`], never enlarged.
+pub fn logo_size(width: u32, height: u32) -> (u32, u32) {
+    let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    let factor = (f64::from(LOGO_MAX.0) / w)
+        .min(f64::from(LOGO_MAX.1) / h)
+        .min(1.0);
+    (
+        ((w * factor).round() as u32).max(1),
+        ((h * factor).round() as u32).max(1),
+    )
+}
+
+/// A sender that only says "Newsletter" (the preset) or nothing: the contact name stands in, so a mail never
+/// reads "Newsletter von Newsletter".
+fn generic_sender(sender: &str) -> bool {
+    let s = sender.trim();
+    s.is_empty() || s.eq_ignore_ascii_case("newsletter")
+}
+
+fn sender_name(sender: &str, contact: &Contact) -> String {
+    match &contact.name {
+        Some(name) if generic_sender(sender) => name.clone(),
+        _ => sender.to_string(),
+    }
+}
+
+/// "den Newsletter von X", or "unseren Newsletter" without a telling sender name.
+fn newsletter_of(sender: &str) -> String {
+    if generic_sender(sender) {
+        "unseren Newsletter".into()
+    } else {
+        format!("den Newsletter von {sender}")
+    }
+}
+
+/// The fixed footer: why the mail comes, the unsubscribe or "Austragen" link where there is one, the contact
+/// details, imprint and privacy policy of the newsletter. The logo belongs to the same frame.
 #[derive(Debug, Clone, Default)]
 pub struct Footer {
     pub reason: String,
     pub link: Option<(String, String)>,
     pub imprint: Option<String>,
     pub privacy: Option<String>,
+    pub contact: Contact,
+    pub logo: Option<Logo>,
     pub headers: Vec<(String, String)>,
 }
 
 impl Footer {
-    /// Imprint and privacy policy of the customer.
+    /// Contact details, imprint and privacy policy of the newsletter.
     pub fn for_customer(customer: &Mandant) -> Footer {
         let legal = crate::mailer::Legal::of(customer);
         Footer {
             imprint: legal.imprint,
             privacy: legal.privacy,
+            contact: customer.contact(),
             ..Footer::default()
         }
     }
 
+    fn legal(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [("Impressum", &self.imprint), ("Datenschutz", &self.privacy)]
+            .into_iter()
+            .filter_map(|(l, u)| u.as_deref().map(|u| (l, u)))
+    }
+
     fn text(&self) -> String {
+        let c = &self.contact;
         let mut lines = vec![self.reason.clone()];
         if let Some((label, url)) = &self.link {
             lines.push(format!("{label}: {url}"));
         }
-        if let Some(u) = &self.imprint {
-            lines.push(format!("Impressum: {u}"));
-        }
-        if let Some(u) = &self.privacy {
-            lines.push(format!("Datenschutz: {u}"));
-        }
+        lines.extend([&c.name, &c.street, &c.city].into_iter().flatten().cloned());
+        lines.extend(c.phone.iter().map(|p| format!("Telefon: {p}")));
+        lines.extend(c.email.iter().map(|e| format!("E-Mail: {e}")));
+        lines.extend(c.website.iter().cloned());
+        lines.extend(self.legal().map(|(l, u)| format!("{l}: {u}")));
         format!("\n\n-- \n{}\n", lines.join("\n"))
     }
 
-    fn html(&self) -> String {
-        let mut links = vec![];
+    /// The footer's lines as HTML paragraphs, without a frame.
+    fn html_lines(&self) -> String {
+        let a = |href: &str, label: &str| {
+            format!(
+                "<a href=\"{}\" style=\"color:inherit;text-decoration:underline\">{}</a>",
+                html_escape(href),
+                html_escape(label)
+            )
+        };
+        let c = &self.contact;
+        let mut reason = html_escape(&self.reason);
         if let Some((label, url)) = &self.link {
-            links.push((label.as_str(), url.as_str()));
+            reason = format!("{reason} {}", a(url, label));
         }
-        if let Some(u) = &self.imprint {
-            links.push(("Impressum", u));
+        let mut address: Vec<String> = [&c.name, &c.street, &c.city]
+            .into_iter()
+            .flatten()
+            .map(|l| html_escape(l))
+            .collect();
+        if let Some(p) = &c.phone {
+            let dial: String = p
+                .chars()
+                .filter(|c| c.is_ascii_digit() || *c == '+')
+                .collect();
+            address.push(format!("Telefon: {}", a(&format!("tel:{dial}"), p)));
         }
-        if let Some(u) = &self.privacy {
-            links.push(("Datenschutz", u));
+        if let Some(e) = &c.email {
+            address.push(format!("E-Mail: {}", a(&format!("mailto:{e}"), e)));
         }
-        let links = links
-            .iter()
-            .map(|(l, u)| format!("<a href=\"{}\">{}</a>", html_escape(u), html_escape(l)))
-            .collect::<Vec<_>>()
-            .join(" · ");
+        if let Some(w) = &c.website {
+            address.push(a(w, w.trim_start_matches("https://").trim_end_matches('/')));
+        }
+        let legal: Vec<String> = self.legal().map(|(l, u)| a(u, l)).collect();
+        [reason, address.join("<br>"), legal.join(" · ")]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .map(|p| format!("<p style=\"margin:0 0 12px\">{p}</p>"))
+            .collect()
+    }
+
+    /// The footer under a mail that brings its own HTML.
+    fn html(&self) -> String {
         format!(
-            "<hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 16px\">\
-             <p style=\"max-width:600px;margin:0 auto;padding:0 12px 24px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#666666\">{} {links}</p>",
-            html_escape(&self.reason)
+            "<div style=\"max-width:600px;margin:0 auto;padding:24px 32px;font-family:{FONT};font-size:13px;\
+             line-height:1.6;color:#5f6670\">{}</div>",
+            self.html_lines()
         )
     }
 }
@@ -650,6 +700,8 @@ pub struct Values {
     pub topic: String,
     pub confirm_link: String,
     pub unsubscribe_link: String,
+    /// (label, address) per subscribed newsletter; only with several, each then gets its own button.
+    pub unsubscribe_links: Vec<(String, String)>,
     pub signup_link: String,
 }
 
@@ -668,6 +720,11 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
             x.to_string()
         }
     };
+    let s = if generic_sender(&v.customer) {
+        s.replace("Newsletter von {{customer}}", "Newsletter")
+    } else {
+        s.to_string()
+    };
     s.replace(CUSTOMER.code, &e(&v.customer))
         .replace(NEWSLETTER.code, &e(&v.newsletter))
         .replace(TAG.code, &e(&v.tag))
@@ -678,24 +735,120 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
         .replace(SIGNUP_LINK.code, &e(&v.signup_link))
 }
 
-/// The mail as it goes out: placeholders filled, the fixed footer under text and HTML.
-pub fn render(t: &Template, v: &Values, footer: &Footer, to: &str) -> Mail {
-    let body = format!("{}{}", fill(&t.text, v, false).trim_end(), footer.text());
-    let html = t.html.as_deref().map(|h| {
-        let h = fill(h, v, true);
-        let foot = footer.html();
-        match h.to_ascii_lowercase().rfind("</body>") {
-            Some(i) => format!("{}{foot}{}", &h[..i], &h[i..]),
-            None => format!("{h}{foot}"),
-        }
+/// The blocks of a system mail; every button is followed by its address for programs that show no button.
+fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
+    use crate::mail_blocks::render_part;
+    let ctx = crate::mail_blocks::Context::new(accent);
+    let button = |b: &Block, url: &str| {
+        let url = if url.starts_with("{{") {
+            url.to_string()
+        } else {
+            html_escape(url)
+        };
+        format!(
+            "{}<p class=\"nl-small\" style=\"margin:0 0 16px;font-size:13px;color:#5f6670;word-break:break-all\">\
+             Falls der Knopf nicht geht: <a class=\"nl-link\" href=\"{url}\" style=\"color:inherit\">{url}</a></p>\n",
+            render_part(b, &ctx)
+        )
+    };
+    blocks
+        .iter()
+        .map(|b| {
+            let several = !v.unsubscribe_links.is_empty()
+                && matches!(b, Block::Button { url: c, .. } | Block::Text { text: c, .. }
+                    if c.trim() == UNSUBSCRIBE_LINK.code);
+            if several {
+                v.unsubscribe_links
+                    .iter()
+                    .map(|(label, url)| button(&button_block(label, url), url))
+                    .collect()
+            } else {
+                match b {
+                    Block::Button { url, .. } => button(b, url.trim()),
+                    _ => render_part(b, &ctx),
+                }
+            }
+        })
+        .collect()
+}
+
+/// The frame every system mail shares, light and dark: logo flush at the top edge and half its width from the
+/// left, the blocks, then the footer. One font family, no rule lines.
+fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
+    let dark = crate::theme::palette(accent).dark;
+    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+        format!(
+            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">\
+             <img class=\"nl-logo\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
+             style=\"display:block;width:{w}px;height:{h}px;border:0\"></td></tr>",
+            l.token,
+            html_escape(&l.alt),
+            left = l.width / 2,
+            w = l.width,
+            h = l.height,
+        )
     });
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light dark\">\n\
+         <meta name=\"supported-color-schemes\" content=\"light dark\">\n\
+         <style>@media (prefers-color-scheme: dark){{.nl-page{{background:#12171c!important}}\
+         .nl-card{{background:#1d242b!important}}.nl-text,.nl-text h1{{color:#e9ecf0!important}}\
+         .nl-small{{color:#b6bec8!important}}.nl-text a{{color:{link}!important}}\
+         .nl-text .nl-small a,.nl-footer a{{color:inherit!important}}\
+         .nl-text td[bgcolor]{{background:{link}!important}}.nl-text td[bgcolor] a{{color:{on}!important}}\
+         .nl-logo{{background:#ffffff}}}}</style>\n</head>\n\
+         <body class=\"nl-page\" style=\"margin:0;padding:0;background:#f4f4f5\">\n\
+         <table class=\"nl-page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
+         <table class=\"nl-card\" role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">{logo}\
+         <tr><td class=\"nl-text\" style=\"padding:32px 32px 8px;font-family:{FONT};font-size:16px;line-height:1.6;\
+         color:{INK};text-align:left\">\n{body}</td></tr>\
+         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 32px 20px;font-family:{FONT};font-size:13px;\
+         line-height:1.6;color:#5f6670;text-align:left\">{foot}</td></tr></table>\n\
+         </td></tr></table>\n</body>\n</html>\n",
+        link = dark[0],
+        on = dark[2],
+        foot = footer.html_lines(),
+    )
+}
+
+/// The mail as it goes out: placeholders filled, the fixed footer under text and HTML. A mail built from blocks
+/// (every default) gets the shared frame in the accent colour; own HTML keeps its frame and gets the footer.
+pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str) -> Mail {
+    let mut v = v.clone();
+    v.customer = sender_name(&v.customer, &footer.contact);
+    let body = format!("{}{}", fill(&t.text, &v, false).trim_end(), footer.text());
+    let mut inline = vec![];
+    let html = match (&t.blocks, &t.html) {
+        (Some(blocks), _) => {
+            let body = fill(&system_body(blocks, &v, accent), &v, true);
+            inline.extend(footer.logo.iter().map(|l| crate::mailer::InlineImage {
+                cid: format!("media-{}@newsletter", l.token),
+                mime: l.mime.clone(),
+                data: l.data.clone(),
+            }));
+            Some(system_frame(&body, footer, accent))
+        }
+        (None, Some(h)) => {
+            let h = fill(h, &v, true);
+            let foot = footer.html();
+            Some(match h.to_ascii_lowercase().rfind("</body>") {
+                Some(i) => format!("{}{foot}{}", &h[..i], &h[i..]),
+                None => format!("{h}{foot}"),
+            })
+        }
+        (None, None) => None,
+    };
     Mail {
         to: to.to_string(),
-        subject: fill(&t.subject, v, false),
+        subject: fill(&t.subject, &v, false),
         body,
         headers: footer.headers.clone(),
         html,
-        inline: vec![],
+        inline,
     }
 }
 
@@ -809,6 +962,48 @@ fn ms(t: DateTime<Utc>) -> NaiveDateTime {
 }
 
 impl Store {
+    /// The newsletter's logo for its reader pages, if one is chosen.
+    pub async fn newsletter_page_logo(&self, customer: &Mandant) -> Option<PageLogo> {
+        let medium = self.medium(customer.logo_media_id?).await.ok()?;
+        let (width, height) = logo_size(medium.width, medium.height);
+        Some(PageLogo {
+            src: crate::media::path(&medium.token, &medium.filename),
+            alt: match medium.alt_text.trim() {
+                "" => customer.name.clone(),
+                alt => alt.to_string(),
+            },
+            width,
+            height,
+        })
+    }
+
+    /// The newsletter's logo with its bytes, if one is chosen. A mail without it rather than none.
+    pub async fn newsletter_logo(&self, customer: &Mandant) -> Option<Logo> {
+        let medium = self.medium(customer.logo_media_id?).await.ok()?;
+        match self.public_medium(&medium.token).await {
+            Ok(Some((mime, data))) => {
+                let (width, height) = logo_size(medium.width, medium.height);
+                let alt = match medium.alt_text.trim() {
+                    "" => customer.name.clone(),
+                    alt => alt.to_string(),
+                };
+                Some(Logo {
+                    token: medium.token,
+                    mime,
+                    alt,
+                    data,
+                    width,
+                    height,
+                })
+            }
+            Ok(None) => None,
+            Err(e) => {
+                tracing::error!("read newsletter logo: {e}");
+                None
+            }
+        }
+    }
+
     /// The stored row of a mail of this customer.
     pub async fn signup_mail(
         &self,
@@ -1146,17 +1341,28 @@ pub async fn newsletter_confirm(
         confirm_link: link.into(),
         ..Values::default()
     };
-    render(&t, &values, &confirm_footer(customer, sender, None), to)
+    let footer = Footer {
+        logo: store.newsletter_logo(customer).await,
+        ..confirm_footer(customer, sender, None)
+    };
+    render(&t, &values, &footer, customer.farbe(), to)
 }
 
 fn confirm_footer(customer: &Mandant, sender: &str, tag: Option<&str>) -> Footer {
+    let sender = sender_name(sender, &customer.contact());
+    let at = if generic_sender(&sender) {
+        String::new()
+    } else {
+        format!(" bei {sender}")
+    };
     Footer {
         reason: match tag {
             Some(tag) => format!(
-                "Sie erhalten diese E-Mail, weil diese Adresse bei {sender} für „{tag}“ eingetragen wurde."
+                "Sie erhalten diese E-Mail, weil diese Adresse{at} für „{tag}“ eingetragen wurde."
             ),
             None => format!(
-                "Sie erhalten diese E-Mail, weil diese Adresse für den Newsletter von {sender} eingetragen wurde."
+                "Sie erhalten diese E-Mail, weil diese Adresse für {} eingetragen wurde.",
+                newsletter_of(&sender)
             ),
         },
         ..Footer::for_customer(customer)
@@ -1190,10 +1396,15 @@ pub async fn newsletter_welcome(
         topic: topic.into(),
         ..Values::default()
     };
+    let footer = Footer {
+        logo: store.newsletter_logo(customer).await,
+        ..welcome_footer(customer, sender, n.liste(), link, headers)
+    };
     Some(render(
         &t,
         &values,
-        &welcome_footer(customer, sender, n.liste(), link, headers),
+        &footer,
+        customer.farbe(),
         &contact.email,
     ))
 }
@@ -1205,15 +1416,20 @@ fn welcome_footer(
     link: String,
     headers: Vec<(String, String)>,
 ) -> Footer {
+    let sender = sender_name(sender, &customer.contact());
+    let from = if generic_sender(&sender) {
+        String::new()
+    } else {
+        format!(" von {sender}")
+    };
     Footer {
         reason: match list {
             Some(name) => {
-                format!(
-                    "Sie erhalten diese E-Mail, weil Sie „{name}“ von {sender} abonniert haben."
-                )
+                format!("Sie erhalten diese E-Mail, weil Sie „{name}“{from} abonniert haben.")
             }
             None => format!(
-                "Sie erhalten diese E-Mail, weil Sie den Newsletter von {sender} abonniert haben."
+                "Sie erhalten diese E-Mail, weil Sie {} abonniert haben.",
+                newsletter_of(&sender)
             ),
         },
         link: Some((crate::mailer::abmelde_text(list), link)),
@@ -1250,12 +1466,11 @@ pub async fn already_subscribed(
         topic: tag.unwrap_or_default().into(),
         ..Values::default()
     };
-    render(
-        &t,
-        &values,
-        &welcome_footer(customer, sender, n.liste(), link, headers),
-        &contact.email,
-    )
+    let footer = Footer {
+        logo: store.newsletter_logo(customer).await,
+        ..welcome_footer(customer, sender, n.liste(), link, headers)
+    };
+    render(&t, &values, &footer, customer.farbe(), &contact.email)
 }
 
 /// The confirmation mail of an entry for a tag, always the standard text; `links` are (confirm, "Austragen").
@@ -1278,13 +1493,19 @@ pub fn tag_confirm(
         link: Some(("Austragen".into(), leave)),
         ..confirm_footer(customer, sender, Some(&tag.name))
     };
-    render(&t, &values, &footer, to)
+    render(&t, &values, &footer, customer.farbe(), to)
 }
 
 fn unsubscribe_link_footer(customer: &Mandant, sender: &str) -> Footer {
+    let sender = sender_name(sender, &customer.contact());
+    let at = if generic_sender(&sender) {
+        String::new()
+    } else {
+        format!(" bei {sender}")
+    };
     Footer {
         reason: format!(
-            "Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmelde-Link bei {sender} angefordert wurde."
+            "Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmelde-Link{at} angefordert wurde."
         ),
         ..Footer::for_customer(customer)
     }
@@ -1313,6 +1534,7 @@ pub async fn unsubscribe_link_mail(
         public_url,
         contact.unsubscribe_token.as_deref().unwrap_or_default(),
     );
+    let mut unsubscribe_links = vec![];
     let (link, headers) = if abos.is_empty() {
         (link, headers)
     } else {
@@ -1320,7 +1542,9 @@ pub async fn unsubscribe_link_mail(
             .iter()
             .map(|(name, token)| {
                 let link = crate::links::unsubscribe(public_url, token).0;
-                format!("{}:\n{link}", crate::mailer::abmelde_text(Some(name)))
+                let label = crate::mailer::abmelde_text(Some(name));
+                unsubscribe_links.push((label.clone(), link.clone()));
+                format!("{label}:\n{link}")
             })
             .collect();
         // Which newsletter one click would leave is unclear: no one-click headers.
@@ -1330,13 +1554,15 @@ pub async fn unsubscribe_link_mail(
         customer: sender.into(),
         newsletter: newsletter_name(n),
         unsubscribe_link: link,
+        unsubscribe_links,
         ..Values::default()
     };
     let footer = Footer {
+        logo: store.newsletter_logo(customer).await,
         headers,
         ..unsubscribe_link_footer(customer, sender)
     };
-    render(&t, &values, &footer, &contact.email)
+    render(&t, &values, &footer, customer.farbe(), &contact.email)
 }
 
 /// What a reader page needs besides its text: the newsletter (`None`: the customer's first one) and the values.
@@ -1460,6 +1686,12 @@ pub fn sample(
     };
     let values = Values {
         unsubscribe_link: test.clone(),
+        unsubscribe_links: match newsletter.liste() {
+            Some(name) if kind == Kind::UnsubscribeLink => {
+                vec![(crate::mailer::abmelde_text(Some(name)), test.clone())]
+            }
+            _ => vec![],
+        },
         signup_link: test.clone(),
         ..values
     };
@@ -1492,7 +1724,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_valid_and_keep_the_old_wording() {
+    fn defaults_are_valid_and_say_the_point() {
         for kind in [Kind::Confirm, Kind::Welcome] {
             for several in [false, true] {
                 let t = default_template(kind, several, true);
@@ -1503,16 +1735,16 @@ mod tests {
             &default_template(Kind::Confirm, false, false),
             &values(),
             &Footer::default(),
+            "#0054a3",
             "a@example.test",
         );
         assert_eq!(m.subject, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung");
         assert!(
-            m.body
-                .contains("Interesse am Newsletter von Beispielpraxis."),
+            m.body.contains("Newsletter von Beispielpraxis."),
             "{}",
             m.body
         );
-        assert!(m.body.contains("Der Link ist 7 Tage gültig."), "{}", m.body);
+        assert!(m.body.contains("Der Link gilt 7 Tage."), "{}", m.body);
         assert!(
             m.body.contains("https://n.example.test/bestaetigen?t=abc"),
             "{}",
@@ -1562,6 +1794,7 @@ mod tests {
             imprint: Some("https://praxis.example.test/impressum".into()),
             privacy: None,
             headers: vec![],
+            ..Footer::default()
         };
         let t = Template {
             subject: "Hallo {{customer}}".into(),
@@ -1573,12 +1806,85 @@ mod tests {
             customer: "A & B".into(),
             ..values()
         };
-        let m = render(&t, &v, &footer, "a@example.test");
+        let m = render(&t, &v, &footer, "#0054a3", "a@example.test");
         assert_eq!(m.subject, "Hallo A & B");
         assert!(m.body.ends_with("-- \nDarum.\nAustragen: https://n.example.test/raus\nImpressum: https://praxis.example.test/impressum\n"), "{}", m.body);
         let html = m.html.unwrap();
         assert!(html.contains("<p>A &amp; B</p>"), "{html}");
-        assert!(html.contains("Impressum</a></p></body></html>"), "{html}");
+        assert!(
+            html.contains("Impressum</a></p></div></body></html>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn logo_fits_wide_and_tall_without_growing() {
+        assert_eq!(logo_size(160, 64), (160, 64));
+        assert_eq!(logo_size(320, 128), (180, 72));
+        assert_eq!(logo_size(900, 128), (180, 26));
+        assert_eq!(logo_size(200, 300), (48, 72));
+        assert_eq!(logo_size(40, 40), (40, 40));
+    }
+
+    #[test]
+    fn a_generic_sender_never_reads_newsletter_von_newsletter() {
+        let customer = Mandant {
+            contact_name: Some("Beispielpraxis".into()),
+            ..Mandant::default()
+        };
+        for (customer, expected) in [
+            (customer, "Newsletter von Beispielpraxis"),
+            (Mandant::default(), "unseren Newsletter abonniert"),
+        ] {
+            let footer = welcome_footer(&customer, "Newsletter", None, "u".into(), vec![]);
+            let m = render(
+                &default_template(Kind::Welcome, false, false),
+                &Values {
+                    customer: "Newsletter".into(),
+                    ..Values::default()
+                },
+                &footer,
+                "#0054a3",
+                "a@example.test",
+            );
+            assert!(m.body.contains(expected), "{}", m.body);
+            let all = format!("{} {} {:?}", m.subject, m.body, m.html);
+            assert!(!all.contains("Newsletter von Newsletter"), "{all}");
+        }
+    }
+
+    #[test]
+    fn several_newsletters_get_one_button_each() {
+        let links = vec![
+            (
+                "Von A abmelden".to_string(),
+                "https://n.example.test/a".to_string(),
+            ),
+            (
+                "Von B abmelden".to_string(),
+                "https://n.example.test/b".to_string(),
+            ),
+        ];
+        let m = render(
+            &default_template(Kind::UnsubscribeLink, true, false),
+            &Values {
+                unsubscribe_link: "Von A abmelden:\nhttps://n.example.test/a".into(),
+                unsubscribe_links: links,
+                ..values()
+            },
+            &Footer::default(),
+            "#0054a3",
+            "a@example.test",
+        );
+        let html = m.html.unwrap();
+        for part in [
+            "Von A abmelden</a>",
+            "Von B abmelden</a>",
+            "href=\"https://n.example.test/b\"",
+        ] {
+            assert!(html.contains(part), "{part}: {html}");
+        }
+        assert!(!html.contains("{{"), "{html}");
     }
 
     #[test]
@@ -1663,6 +1969,7 @@ mod tests {
                 ..values()
             },
             &Footer::default(),
+            "#0054a3",
             "a@example.test",
         );
         assert_eq!(m.subject, "Vom Newsletter abmelden");
