@@ -328,8 +328,8 @@ deploy/compose/update.sh                          # holt die Betriebsdateien, pr
 ```
 
 **Vorabprüfung:** Braucht eine Version vor der Umstellung einen bestimmten Bestand, prüft `update.sh` das selbst mit dem
-neuen Abbild, bevor es etwas umschaltet. Von Hand ist nichts auszuführen. Besteht die Prüfung nicht, ändert sich nichts,
-die bisherige Version läuft weiter, und die Meldung nennt den Grund und den nächsten Schritt. `--dry-run` prüft ebenso
+neuen Abbild, bevor es etwas umschaltet. Von Hand ist nichts auszuführen. Besteht die Prüfung nicht, bleibt das laufende
+System unverändert, die bisherige Version läuft weiter, und die Meldung nennt den Grund und den nächsten Schritt. `--dry-run` prüft ebenso
 (er lädt dafür das neue Abbild) und ändert nichts.
 
 Zu den Betriebsdateien und zum Git-Ordner: [Betriebsdateien und Git-Ordner](#betriebsdateien-und-git-ordner).

@@ -419,8 +419,8 @@ spec_vorher=$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app
 for modus in --dry-run --yes; do
   if "$U2" --tag "$TAG_B" "$modus" >"$TMP/preflight.out" 2>&1; then cat "$TMP/preflight.out"; fehler "update.sh $modus übergeht die Vorabprüfung"; fi
   cat "$TMP/preflight.out"
-  grep -q 'die inneren Listen zu einer zusammenlegen' "$TMP/preflight.out" || fehler "Vorabprüfung $modus nennt den Grund nicht"
-  grep -q 'läuft unverändert weiter. Nächster Schritt' "$TMP/preflight.out" || fehler "Vorabprüfung $modus ohne nächsten Schritt"
+  grep -q 'mehr als eine interne Adressliste' "$TMP/preflight.out" || fehler "Vorabprüfung $modus nennt den Grund nicht"
+  grep -q 'läuft unverändert weiter. Nächster Schritt: diese Ausgabe an die Entwicklung' "$TMP/preflight.out" || fehler "Vorabprüfung $modus ohne nächsten Schritt"
   cmp -s "$B2/.env" "$TMP/env-preflight" || fehler "Vorabprüfung $modus hat die .env geändert"
   [[ "$(docker service inspect --format '{{.Version.Index}}' "${STACK}_app" "${STACK}_migrate")" == "$spec_vorher" ]] ||
     fehler "Vorabprüfung $modus hat die Dienste geändert"

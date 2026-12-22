@@ -350,28 +350,46 @@ preflight_ref() { # -> PREFLIGHT_REF, empty = nothing to check (reads CUR, TAG, 
 }
 # The report without Docker's progress lines and the program's own error line (the script says that itself).
 preflight_text() { grep -v -e '^Error:' -e 'Abbruch:' -e '^ *Container ' <<<"$PREFLIGHT_LOG" || true; }
+# The findings for the operator. Published images print them in their own words, which name things the administration
+# does not show, so they are said again here (the two sentences come from src/access_preflight.rs).
+preflight_findings() {
+  echo "Vorher zu klären:"
+  sed -n \
+    -e 's/^  - \(.*\): die inneren Listen zu einer zusammenlegen\.$/  - \1: mehr als eine interne Adressliste. In der Verwaltung lässt sich das nicht ändern./' \
+    -e 's/^  - \(.*\): die eine vorgemerkte Person bestätigen lassen oder löschen\.$/  - \1: 1 vorgemerkte Person (noch ohne Newsletter)./' \
+    -e 's/^  - \(.*\): die \([0-9]*\) Vorgemerkten bestätigen lassen oder löschen\.$/  - \1: \2 vorgemerkte Personen (noch ohne Newsletter)./' \
+    -e '/^  - /p' <<<"$PREFLIGHT_LOG"
+}
 preflight() { # RUNNER: „RUNNER pull“ loads PREFLIGHT_REF, „RUNNER run“ checks and sets PREFLIGHT_LOG
-  local rc=0 next reason
+  local rc=0 next="" reason
   preflight_ref
   [ -n "$PREFLIGHT_REF" ] || return 0
-  "$1" pull || fail "Neues Abbild $PREFLIGHT_REF nicht ladbar (Meldung von Docker oben). Nichts geändert: $CUR läuft \
-unverändert weiter. Nächster Schritt: Netz und Versionsnummer prüfen, dann denselben Befehl erneut ausführen."
+  local same="Am laufenden System wurde nichts geändert (Dienst, .env, Datenbank): $CUR läuft unverändert weiter."
+  "$1" pull || fail "Neues Abbild $PREFLIGHT_REF nicht ladbar (Meldung von Docker oben). $same \
+Nächster Schritt: Netz und Versionsnummer prüfen, dann denselben Befehl erneut ausführen."
   image_contains "$PREFLIGHT_REF" "$PREFLIGHT_MARKER" || rc=$?
   [ "$rc" != 1 ] || return 0 # this version has nothing to check
-  [ "$rc" = 0 ] || fail "Neues Abbild $PREFLIGHT_REF nicht prüfbar (Meldung von Docker oben). Nichts geändert: $CUR \
-läuft unverändert weiter. Nächster Schritt: denselben Befehl erneut ausführen."
+  [ "$rc" = 0 ] || fail "Neues Abbild $PREFLIGHT_REF nicht prüfbar (Meldung von Docker oben). $same \
+Nächster Schritt: denselben Befehl erneut ausführen."
   step "Vorabprüfung mit dem neuen Abbild $PREFLIGHT_REF (liest nur, ändert nichts)"
   if "$1" run; then preflight_text; ok "Vorabprüfung bestanden"; return 0; fi
   if grep -q "$PREFLIGHT_MARKER" <<<"$PREFLIGHT_LOG"; then
-    preflight_text >&2
+    preflight_findings >&2
     reason="Die neue Version kann so nicht übernommen werden (Gründe oben)"
-    next="die genannten Punkte in der Verwaltung klären, dann denselben Befehl erneut ausführen"
+    if grep -q 'die inneren Listen' <<<"$PREFLIGHT_LOG"; then
+      next="diese Ausgabe an die Entwicklung weitergeben (sie nennt den Newsletter, also nicht öffentlich)"
+    fi
+    if grep -q 'vorgemerkte Person\|Vorgemerkten' <<<"$PREFLIGHT_LOG"; then
+      echo '  Vorgemerkte finden: Verwaltung, Seite „Empfänger“, Filter „Status: Kein Newsletter“.' >&2
+      next="${next:+$next; }die vorgemerkten Personen bestätigen lassen oder löschen"
+    fi
+    next="${next:-die genannten Punkte klären}, dann denselben Befehl erneut ausführen"
   else
     printf '%s\n' "$PREFLIGHT_LOG" >&2
     reason="Die Vorabprüfung ließ sich nicht ausführen (Meldung oben)"
     next="prüfen, ob die Datenbank läuft und die Zugangsdaten stimmen, dann denselben Befehl erneut ausführen"
   fi
-  fail "$reason. Nichts geändert: $CUR läuft unverändert weiter. Nächster Schritt: $next."
+  fail "$reason. $same Nächster Schritt: $next."
 }
 
 # Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
