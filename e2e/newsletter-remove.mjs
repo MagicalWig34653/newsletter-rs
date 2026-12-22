@@ -165,7 +165,8 @@ await dialog().getByRole('checkbox').check();
 await button('Endgültig löschen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await message(`„${NORTH}“ ist gelöscht.`);
-assert.equal(await p.getByText(NORTH, { exact: true }).count(), 0, 'still listed after deleting');
+// The message comes first, the list reloads right after it: wait until the entry is gone instead of counting at once.
+await p.getByText(NORTH, { exact: true }).first().waitFor({ state: 'detached' });
 assert.ok(!(await get('customers')).mandanten.some((c) => c.id === north.id), 'still there after deleting');
 assert.equal((await (await ctx.request.get(`${BASE}/c/${north.kennung}/subscribe`)).status()), 404, 'sign-up page after deleting');
 await images('deleted');
