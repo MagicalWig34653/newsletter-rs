@@ -12,6 +12,8 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import { anfrage } from '../api.svelte';
+  import type { ListedMedium } from '../media';
 
   let {
     open = $bindable(false),
@@ -94,6 +96,30 @@
     if (error === null) open = false;
   }
 
+  // Pictures are called by their name in „Medien“, never by their address. An embedded one (`cid:`) carries only
+  // the token of its link, so the names come from the list of „Medien“.
+  let names = $state<Record<string, string>>({});
+  $effect(() => {
+    if (!open || !`${current.html}${shown?.html}`.includes('cid:media-')) return;
+    void anfrage<{ media: ListedMedium[] }>('GET', 'media').then((r) => {
+      if (r.status === 200) names = Object.fromEntries(r.daten.media.map((m) => [m.link.split('/media/')[1]?.split('/')[0], m.filename]));
+    });
+  });
+  // What is shown ends before this mark; what follows only tells two files of the same name apart.
+  const MARK = '\u0001';
+  const MEDIA_LINK = /(?:https?:\/\/[^\s/]+)?\/media\/([\w-]+)\/([^\s)\]?#]+)/g;
+  const named = (text: string) => text.replace(MEDIA_LINK, (_, token: string, name: string) => `Bild ${decodeURIComponent(name)}${MARK}${token}${MARK}`);
+  function picture(img: Element): string {
+    const src = img.getAttribute('src') ?? '';
+    const cid = src.match(/^cid:media-([\w-]+)@/)?.[1];
+    const link = [...src.matchAll(MEDIA_LINK)][0];
+    const file = src.startsWith('data:') ? '' : src.split(/[?#]/)[0].split('/').pop();
+    const name = cid ? names[cid] : link ? decodeURIComponent(link[2]) : file;
+    const alt = img.getAttribute('alt');
+    return `[Bild: ${name || (cid ? 'aus „Medien“' : 'eingefügt')}${alt ? `, „${alt}“` : ''}${cid ? ', in die Mail eingebettet' : ''}]${MARK}${cid ?? link?.[1] ?? src}${MARK}`;
+  }
+  const visible = (line: string) => line.split(MARK).filter((_, i) => i % 2 === 0).join('');
+
   // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
   /** The words a reader sees in an HTML mail, with where its links and pictures lead. */
   function visibleText(html: string): string {
@@ -101,8 +127,8 @@
       html.replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' '),
       'text/html',
     );
-    for (const a of doc.querySelectorAll('a[href]')) a.append(` (Link: ${a.getAttribute('href')})`);
-    for (const img of doc.querySelectorAll('img')) img.replaceWith(`[Bild: ${img.getAttribute('alt') || 'ohne Beschreibung'}, ${img.getAttribute('src') ?? ''}]`);
+    for (const a of doc.querySelectorAll('a[href]')) a.append(` (Link: ${named(a.getAttribute('href') ?? '')})`);
+    for (const img of doc.querySelectorAll('img')) img.replaceWith(picture(img));
     return doc.body.textContent ?? '';
   }
   type Line = { kind: 'same' | 'ins' | 'del'; text: string };
@@ -115,7 +141,7 @@
     const lines = (c: VersionContent) => [
       `Betreff: ${c.subject}`,
       ...words(c),
-      ...clean(c.text)
+      ...clean(named(c.text))
         .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
         .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
     ];
@@ -203,9 +229,9 @@
                   <p class="m-0 text-xs text-muted-foreground"><ins class="version-ins">Grün</ins> kommt beim Wiederherstellen zurück, <del class="version-del">rot</del> fällt weg.</p>
                   <div class="max-h-60 overflow-auto text-sm break-words">
                     {#each diff as l, i (i)}
-                      {#if l.kind === 'ins'}<ins class="version-ins block">{l.text}</ins>
-                      {:else if l.kind === 'del'}<del class="version-del block">{l.text}</del>
-                      {:else}<span class="block text-muted-foreground">{l.text}</span>{/if}
+                      {#if l.kind === 'ins'}<ins class="version-ins block">{visible(l.text)}</ins>
+                      {:else if l.kind === 'del'}<del class="version-del block">{visible(l.text)}</del>
+                      {:else}<span class="block text-muted-foreground">{visible(l.text)}</span>{/if}
                     {/each}
                   </div>
                 {:else}
