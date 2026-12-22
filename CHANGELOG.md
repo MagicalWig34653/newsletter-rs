@@ -30,6 +30,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   wurden, gehen nach einem Rückweg ins Leere.
 
 ### Geändert
+- **Anmeldeseite: längere Einleitung.** Unter „Einstellungen“ fasst die Einleitung jetzt bis zu 1.000 Zeichen,
+  Zeilenumbrüche bleiben als Absätze erhalten. Dort steht nun auch der Satz neben dem Häkchen samt Stand (nur zum
+  Lesen), auch im Assistenten.
 - **Statuszeile der Sicherheitsprüfung einstellbar.** „Sicherheitsprüfung abgeschlossen.“ lässt sich je Newsletter und je
   Einbindung (Anmeldeseite, Formular) ein- oder ausblenden, vorerst im Assistenten (`status_line_save`). Vorgabe ist
   unsichtbar, Fehler stehen immer da. Eingebaute Formulare folgen ohne neuen Code; das gilt nach dem Update auch für Code
@@ -189,6 +192,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Wer sich abgemeldet hatte, meldet sich auch bei mehreren Newslettern wieder bei dem an, den er verlassen hat.
+- Die Rückfrage beim Abmelden nennt den Weg zurück, statt ihn auszuschließen.
 - Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
   anzeigen“ fehl.
 - Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“

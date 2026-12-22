@@ -1,6 +1,6 @@
 //! Signup mails (card DD603CB1, concept `docs/konzept/signup-mails.md`): the confirmation and welcome mail of each
-//! newsletter. Tags have no own texts (Lino 20.12., question 8); their confirmation mail is the fixed standard
-//! text built by `tag_confirm`. One function builds preview, test mail and the real mail, so what
+//! newsletter. Tags have no mail of their own (Lino 20.12., question 8; card 2C527233); `tag_confirm` only serves
+//! entries that were still waiting when that changed. One function builds preview, test mail and the real mail, so what
 //! the administration shows is what readers get. Texts are templates with placeholders; the confirmation link, the
 //! unsubscribe or "Austragen" link, imprint and privacy policy are fixed parts the program adds or demands.
 //!
