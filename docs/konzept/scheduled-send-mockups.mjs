@@ -72,13 +72,13 @@ patch('seiten/Versand.svelte', '      <section class="rounded-xl border p-5" ari
         </section>
         <Dialog.Root open={dialog === 'time'} onOpenChange={(open) => !open && (dialog = null)}>
           <Dialog.Content class="sm:max-w-md">
-            <Dialog.Header><Dialog.Title>Versandzeit ändern</Dialog.Title><Dialog.Description>Text und Empfänger bleiben. Sie brauchen keinen neuen Code.</Dialog.Description></Dialog.Header>
+            <Dialog.Header><Dialog.Title>Versandzeit ändern</Dialog.Title><Dialog.Description>{when === 'now' ? \`Geht sofort an alle \${zahl(b.bericht.total)} Empfänger, ohne neuen Code. Verschickte Mails lassen sich nicht zurückholen.\` : 'Text und Empfänger bleiben. Sie brauchen keinen neuen Code.'}</Dialog.Description></Dialog.Header>
             <div class="flex flex-col gap-2 text-sm">
               <label class="flex min-h-6 items-center gap-2"><input type="radio" value="now" bind:group={when} />Jetzt versenden</label>
               <label class="flex min-h-6 items-center gap-2"><input type="radio" value="later" bind:group={when} />Am … um … Uhr</label>
               <div class="grid grid-cols-[3fr_2fr] gap-2"><Input type="date" aria-label="Tag" bind:value={day} /><Input type="time" aria-label="Uhrzeit" bind:value={time} /></div>
             </div>
-            <Dialog.Footer class="gap-2"><Button variant="outline" onclick={() => (dialog = null)}>Zurück</Button><Button>Zeit speichern</Button></Dialog.Footer>
+            <Dialog.Footer class="gap-2"><Button variant="outline" onclick={() => (dialog = null)}>Zurück</Button><Button>{when === 'now' ? \`Jetzt an \${zahl(b.bericht.total)} Empfänger versenden\` : 'Zeit speichern'}</Button></Dialog.Footer>
           </Dialog.Content>
         </Dialog.Root>
         <Dialog.Root open={dialog === 'cancel'} onOpenChange={(open) => !open && (dialog = null)}>
@@ -90,6 +90,14 @@ patch('seiten/Versand.svelte', '      <section class="rounded-xl border p-5" ari
       {:else}
       <section class="rounded-xl border p-5" aria-labelledby="fortschritt">`);
 patch('seiten/Versand.svelte', '      {#if b.bericht.failed.length}', '      {/if}\n      {#if b.bericht.failed.length}');
+
+patch('seiten/Versand.svelte', '      d = r.daten;\n', `      d = r.daten;
+      const notice = (r.daten.versand as any).notice;
+      if (notice === 'planned') meldung = { art: 'ok', text: 'Geplant. Der Newsletter geht am Montag, 28.12. um 08:00 Uhr an 128 Empfänger.' };
+      if (notice === 'too-late') meldung = { art: 'fehler', text: 'Der Versand hat schon begonnen. Zeit ändern und Abbrechen gehen nicht mehr. Mit „Anhalten“ stoppen Sie den Rest.' };
+`);
+patch('seiten/Versand.svelte', '<div class="mb-4"><Meldung art={meldung.art}>', '<div class="mb-4" data-mark><Meldung art={meldung.art}>');
+patch('seiten/Versaende.svelte', 'Was verschickt wurde oder gerade rausgeht, das Neueste zuerst.', 'Was geplant ist, gerade rausgeht oder verschickt wurde, das Neueste zuerst.');
 
 execFileSync('npm', ['run', '--silent', 'build'], { cwd: work, stdio: ['ignore', 'ignore', 'inherit'] });
 
@@ -110,6 +118,8 @@ const fake = (path) => {
   if (path === 'session') return session;
   if (path === 'campaigns/7') return { versand: { ...campaign, status: 'draft', zustand: 'Entwurf', freigegeben: null, fertig: null }, bericht: report, hinweis: null, empfaenger_bei_freigabe: 128, without_proof: 0, excluded: [] };
   if (path === 'campaigns/8') return { versand: { ...campaign, id: 8, status: 'approved', scheduled: true, zustand: 'geplant', freigegeben: '2026-12-22T15:12:00Z', fertig: null }, bericht: report, hinweis: null, empfaenger_bei_freigabe: 128, without_proof: 0, excluded: [] };
+  if (path === 'campaigns/9') { const planned = fake('campaigns/8'); return { ...planned, versand: { ...planned.versand, id: 9, notice: 'planned' } }; }
+  if (path === 'campaigns/10') return { versand: { ...campaign, id: 10, status: 'sending', notice: 'too-late', zustand: 'wird verschickt', freigegeben: '2026-12-22T15:12:00Z', fertig: null }, bericht: { ...report, sent: 23, pending: 105 }, hinweis: null, empfaenger_bei_freigabe: 128, without_proof: 0, excluded: [] };
   if (path === 'campaigns/preview') return { betreff: subject, absender: 'Beispielpraxis <praxis@example.test>', text, hat_html: true, url: 'preview.html' };
   if (path === 'campaigns') return { versaende: [
     { id: 8, betreff: subject, status: 'approved', zustand: 'geplant für Mo., 28.12., 08:00', freigegeben: '2026-12-22T15:12:00Z', fertig: null, empfaenger: 128, zugestellt: 0, gescheitert: 0, offen: 128, tags: [], tags_label: null },
@@ -191,6 +201,18 @@ for (const phone of [false, true]) for (const dark of [false, true]) {
     await mark(page);
     if (button) await page.getByRole('button', { name: button }).click({ timeout: 10000 });
     else await page.locator('[data-mark]').evaluate((e) => e.scrollIntoView({ block: 'center' }), null, { timeout: 10000 });
+    await shot(page, `${name}-${suffix}`);
+  });
+  await attempt(`change-now-${suffix}`, async () => {
+    const page = await open('/admin/campaigns/8', { phone, dark });
+    await page.getByRole('button', { name: 'Zeit ändern' }).click({ timeout: 10000 });
+    await page.getByRole('radio', { name: 'Jetzt versenden' }).check({ timeout: 10000 });
+    await shot(page, `change-now-${suffix}`);
+  });
+  for (const [name, id] of [['confirmed', 9], ['too-late', 10]]) await attempt(`${name}-${suffix}`, async () => {
+    const page = await open(`/admin/campaigns/${id}`, { phone, dark });
+    await page.getByText(id === 9 ? 'Geplant. Der Newsletter' : 'Der Versand hat schon begonnen').waitFor({ timeout: 10000 });
+    await mark(page);
     await shot(page, `${name}-${suffix}`);
   });
   await attempt(`list-${suffix}`, async () => {
