@@ -2908,6 +2908,13 @@ habe.“
 - **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
   schreibt sie nicht).
 
+## 21.12.2026 – Editor: Vollbild, Speichern-Knopf, Versionsverlauf (Karte 8F14B715)
+
+- **Vollbild gehört dem Editor, nicht der Seite:** Der Knopf „Vollbild“ sitzt in der Werkzeugleiste des Mail-Editors (Esc beendet). Er gilt damit für Entwürfe, Mails und Seiten an Leser; das frühere Vollbild der Entwurfsansicht entfällt (kein zweiter Weg). **Grund:** Karte verlangt Vollbild nur für den Editor.
+- **Ein Speichern-Knopf in der Werkzeugleiste** (Primär, „Speichern“/„Gespeichert“, Strg/⌘+S, am Handy fest unten rechts). Entwürfe speichern weiter von selbst (Entscheidung vom 18.12. bleibt); der Knopf speichert sofort. Neuer Entwurf: „Entwurf anlegen“, angehaltener Versand: nur per Knopf. Die Systemmail-Seite nutzt denselben Knopf.
+- **HTML-Feld nutzt die volle Breite;** die Vorschau steht darunter, im Vollbild daneben. Seiten mit Editor haben keine Breitenbegrenzung.
+- **Ein Versionsverlauf für alles:** `VersionHistory.svelte` (Liste, Vorschau, Vergleich Text + Ansicht, „Wiederherstellen“) für Entwürfe und Systemmails/Seiten; die eigene Liste auf der Systemmail-Seite entfällt. Neu: `GET versaende/{id}/versions/{version}` und `draft_versions` mit `version` für den Assistenten.
+
 ## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
 
 - **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in
@@ -2923,6 +2930,25 @@ habe.“
 - **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
+
+## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
+
+- **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
+  eine Stelle: `Store::resubscribe` (`src/assignments.rs`). Standard ist die Bestätigungs-Mail über dieselbe Warteschlange
+  wie beim Zuordnen; bis zum Klick ändert sich nichts (ADR 15.12. bleibt). **Grund:** kein zweiter Weg neben dem
+  Zuordnen.
+- **Entscheidung:** „Ohne Bestätigung“ gibt es nur mit dem eigenen Recht `contacts.resubscribe_unconfirmed` (Migration 0068:
+  an die Gruppen, die Gruppen verwalten). Der Dialog nennt die Einwilligung und das Protokoll
+  (`kontakt.wieder_anmelden_ohne_bestaetigung`). Wer die Adresse nie selbst bestätigt hat, wird dabei übersprungen.
+- **Ändert die Entscheidung vom 19.12.** („aufheben kann eine Abmeldung nur die Person selbst“, Tags): Linos Wunsch vom
+  21.12. (HITL, Punkt 11) erlaubt es für den Newsletter ausdrücklich, mit Recht und Protokoll. Tags heben eine
+  Abmeldung weiterhin nie auf.
+- **Nie:** unzustellbare („dauerhaft ausgeschlossen“) Adressen; gelöschte stehen nicht in der Liste, Assistent und
+  Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
+- **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
+  offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
+- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
+  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
 
 ## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
 
