@@ -1222,7 +1222,7 @@ async fn f3_mailgrenze_je_empfaenger() {
     let sent = e.sent().await;
     assert_eq!(mails_an(&sent, ziel), 1, "nur eine Mail im Zeitfenster");
     let t1 = token_from(&sent[0].body);
-    e.st.check_confirm_token(&t1, e.now())
+    e.st.bestaetigung(&t1, e.now())
         .await
         .expect("erster Link gilt weiter");
     e.advance(Duration::minutes(16));

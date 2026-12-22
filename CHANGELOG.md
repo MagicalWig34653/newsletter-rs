@@ -6,6 +6,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
+  „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
+  Stilllegen, Löschen und Gruppen bleiben bei Personen, die alles verwalten dürfen.
 - **Rollen statt Rechtegruppen je Newsletter.** Eine Person bekommt je Newsletter eine oder mehrere Rollen; eine Rolle
   gilt bei jedem Newsletter gleich (Seite „Personen & Rechte“, Reiter „Rollen“; im Assistenten `roles`, `role_save`,
   `role_delete`). Das Update übernimmt die bisherigen Rechtegruppen: gleiche Gruppen verschiedener Newsletter werden eine
@@ -160,6 +163,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
+  anzeigen“ fehl.
 - Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
   wieder die alte Mail (in „Text ändern“) statt einer leeren Fläche.
 - Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.

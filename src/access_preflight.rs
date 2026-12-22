@@ -65,10 +65,12 @@ impl Preflight {
                 ));
             }
             if n.preregistered_only > 0 {
-                out.push(format!(
-                    "{}: die {} Vorgemerkten bestätigen lassen oder löschen.",
-                    n.name, n.preregistered_only
-                ));
+                let who = if n.preregistered_only == 1 {
+                    "die eine vorgemerkte Person".to_string()
+                } else {
+                    format!("die {} Vorgemerkten", n.preregistered_only)
+                };
+                out.push(format!("{}: {who} bestätigen lassen oder löschen.", n.name));
             }
         }
         out
@@ -109,5 +111,25 @@ impl Preflight {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_preregistered_person_reads_as_one() {
+        let p = Preflight {
+            newsletters: vec![NewsletterCheck {
+                name: "Beispielverein".into(),
+                inner_lists: 1,
+                preregistered_only: 1,
+            }],
+        };
+        assert_eq!(
+            p.findings(),
+            ["Beispielverein: die eine vorgemerkte Person bestätigen lassen oder löschen."]
+        );
     }
 }

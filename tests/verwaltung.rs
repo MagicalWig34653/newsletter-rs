@@ -435,9 +435,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
 
 /// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
 const SUPERADMIN: &[(&str, &str)] = &[
-    ("GET", "/verwaltung/api/mandanten"),
     ("POST", "/verwaltung/api/mandanten"),
-    ("POST", "/verwaltung/api/mandanten/{id}"),
     ("POST", "/verwaltung/api/mandanten/{id}/group"),
     ("GET", "/verwaltung/api/newsletter-groups"),
     ("POST", "/verwaltung/api/newsletter-groups"),
@@ -656,6 +654,9 @@ async fn jede_route_genau_ein_recht() {
         // The role of the target is held by somebody: it stays, the answer says so (after the right was checked).
         ("POST", "/verwaltung/api/roles/{id}/delete", gid, "gruppen.verwalten", leer.clone(), ZUSTAND),
         ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        // The page „Newsletter“ for who may rename: its list and the name; `{id}` is the newsletter itself.
+        ("GET", "/verwaltung/api/mandanten", 0, "newsletter.bearbeiten", leer.clone(), OK),
+        ("POST", "/verwaltung/api/mandanten/{id}", 1, "newsletter.bearbeiten", json!({"name": "Umbenannt"}), OK),
         // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
         ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
         ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
@@ -1674,7 +1675,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
             .contains("Neue Anmeldung angefragt"),
         "{k}"
     );
-    e.st.check_confirm_token(&token(&m), e.t()).await.unwrap();
+    e.st.bestaetigung(&token(&m), e.t()).await.unwrap();
     let c = e.st.confirm(&token(&m), e.t(), "192.0.2.5").await.unwrap();
     assert_eq!(
         (c.id, c.email.as_str(), c.status.as_str()),

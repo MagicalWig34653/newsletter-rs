@@ -80,8 +80,8 @@ jede Person mit dem Recht „Personen anlegen“; hat sie weniger Rechte als die
 | Farbe, Texte der Anmeldeseite, Website-Anbindung ändern | ja | – | – | – |
 
 „Verwaltung“ und „Adresspflege“ gibt es schon, ihre Rechte bleiben genau so. „Redaktion“ und „Nur ansehen“ sind neu.
-Alle vier gelten für alle Newsletter. „Adresspflege“ darf heute Newsletter-Namen ändern; das geht nur im Chat, und
-dorthin hat die Rolle keinen Zugang.
+Alle vier gelten für alle Newsletter. „Adresspflege“ darf Newsletter-Namen ändern, auf der Seite „Newsletter“ (seit
+22.12.) und im Chat.
 
 ## 1. Rolle je Kunde, sichtbar
 

@@ -527,6 +527,8 @@ async fn activity(st: &Store, id: u64, only: Option<u64>) -> Result<Vec<Activity
     Ok(rows
         .into_iter()
         .map(|(at, by, way, action, details, customer)| {
+            // Roles for a whole group concern no single newsletter, although the log files them under one.
+            let customer = customer.filter(|_| !details.starts_with("Newsletter-Gruppe: "));
             let (text, details) = crate::audit::words(&action, "user", &details);
             Activity {
                 at,
