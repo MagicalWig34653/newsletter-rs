@@ -248,6 +248,14 @@ await editor.waitFor({ state: 'hidden' });
   await solved(`${address}?own=always`);
   await line.getByText(DONE).waitFor();
   assert.equal(await visibleTexts(DONE), 1, 'the website shows it although the setting hides it');
+  // "hide-complete" of the website keeps the success line away, with either setting and either kind of code.
+  for (const value of ['hidden', 'visible']) {
+    assistant('status_line_save', { embed: 'Fußzeile', value });
+    for (const query of ['own=hide-complete', 'old=1&own=hide-complete']) {
+      await solved(`${address}?${query}`);
+      assert.equal(await visibleTexts(DONE), 0, `hide-complete wins (${value}, ${query})`);
+    }
+  }
   // Errors show in any case, hidden or visible, and only once.
   await site.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
   for (const value of ['hidden', 'visible']) {
