@@ -394,7 +394,7 @@
   $effect(() => {
     if (htmlError && modes.some((m) => m.id === 'html')) mode = 'html';
   });
-  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
+  const tab = 'inline-flex h-8 cursor-pointer items-center whitespace-nowrap rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm max-sm:px-2';
   const iconButton = 'inline-flex size-8 cursor-pointer items-center justify-center rounded-md border bg-background hover:bg-muted disabled:cursor-default disabled:opacity-40 aria-pressed:border-foreground aria-pressed:bg-muted';
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
@@ -403,7 +403,7 @@
 
 <div bind:this={root} class="mail-editor flex min-w-0 flex-col gap-3 {full ? 'editor-fullscreen' : ''}" data-testid="mail-editor">
   <div class="mail-toolbar flex flex-wrap items-center gap-2" role="toolbar" aria-label="Mail bearbeiten">
-    <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
+    <div class="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Art">
       {#each modes as m (m.id)}
         <button type="button" class="{tab} {m.id === 'preview' ? (editable ? 'xl:hidden' : '') : ''}" aria-pressed={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
       {/each}
