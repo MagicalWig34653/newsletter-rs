@@ -3180,3 +3180,9 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
   beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
 - **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
+
+## 2026-12-22 – Schreiben und Versenden vereinfachen: erst Vorschlag, dann Bau (Karte BB05585F)
+
+- **Entscheidung:** Für Übersicht, Entwurf und Versand gibt es zunächst nur Zählung, Tabelle und Entwurfsbilder
+  (`docs/konzept/write-send-simplify.md`). Gebaut wird erst nach Linos Ja; keine Funktion entfällt. **Grund:** Auftrag
+  zur Karte und „Erst das Bild, dann der Bau“ (Lino 22.12.). Der Vorschlag ist noch nicht angenommen.
