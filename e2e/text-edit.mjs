@@ -39,6 +39,9 @@ p.on('console', (m) => {
   errors.push(m.text());
 });
 p.on('pageerror', (e) => errors.push(String(e)));
+// The page's own questions ("really drop this?"): answered per step.
+let confirmAnswer = () => true;
+p.on('dialog', (d) => void (confirmAnswer(d.message()) ? d.accept() : d.dismiss()));
 const cdp = await context.newCDPSession(p);
 await cdp.send('WebAuthn.enable');
 await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -311,11 +314,50 @@ await changes.getByText('Geändert: 5 Texte, 1 Link').waitFor();
 await p.getByRole('button', { name: 'Fertig' }).click();
 await saved();
 
+// A real double click on a link or the button marks the word under the mouse: nothing moves the mail after the
+// first click, so the second one hits the same place.
+for (const [label, at, word] of [
+  ['Termin buchen', 0.7, 'holen'],
+  ['Alle Zeiten', 0.8, 'Daten'],
+]) {
+  const link = frame.getByRole('link', { name: label });
+  await link.scrollIntoViewIfNeeded();
+  const before = await link.boundingBox();
+  await p.mouse.dblclick(before.x + before.width * at, before.y + before.height / 2, { delay: 40 });
+  await warte(900);
+  await p.keyboard.type(word);
+  const [first] = label.split(' ');
+  await frame.getByRole('link', { name: `${first} ${word}` }).waitFor({ timeout: 3000 });
+  await changes.getByRole('listitem').filter({ hasText: `${first} ${word}` }).getByRole('button', { name: 'Zurücknehmen' }).click();
+  await frame.getByRole('link', { name: label }).waitFor({ timeout: 3000 });
+  const done = p.getByRole('button', { name: 'Fertig' });
+  if (await done.count()) await done.click();
+  await saved();
+}
+
 // Characters that would change the formatting are refused and said so; the block stays as it was.
 await fix('Liebe Patientinnen', 'Liebe', '**Liebe**');
 await editRegion.getByText('würde die Formatierung verändern').waitFor();
 assert.equal(await editRegion.getByRole('button', { name: 'Erneut versuchen' }).count(), 0, 'trying the same input again is not offered');
+// While something is refused, nothing claims to be stored and no mail goes out with the old words.
+const release = p.locator('.draft-release');
+const testButton = release.getByRole('button', { name: 'Test-Mail an mich' });
+await testButton.waitFor({ timeout: 3000 });
+assert.ok(await testButton.isDisabled(), 'no test mail while a change is not stored');
+assert.ok(await p.getByLabel('Code aus der Test-Mail').isDisabled(), 'no release while a change is not stored');
+await release.getByText('unter „Text ändern“').waitFor({ timeout: 3000 });
+await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ timeout: 3000 });
+assert.ok(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).isDisabled());
 await image('bausteine-abgelehnt', undefined, editRegion.getByText('würde die Formatierung verändern'));
+// Another way of working would drop what is not stored: the page asks first, and "no" keeps everything.
+let asked = '';
+confirmAnswer = (message) => ((asked = message), false);
+await mode('Gestalten').click();
+await warte(300);
+assert.match(asked, /noch nicht gespeichert/, 'asked before the typed words are dropped');
+assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true');
+await place('**Liebe**').waitFor({ timeout: 3000 });
+confirmAnswer = () => true;
 await changes.getByRole('listitem').filter({ hasText: 'Liebe Patientinnen' }).getByRole('button', { name: 'Zurücknehmen' }).click();
 await editRegion.getByText('würde die Formatierung verändern').waitFor({ state: 'detached' });
 
@@ -364,6 +406,38 @@ await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 await mode('Text ändern').click();
 await frame.locator('[data-edit-text]').first().waitFor();
+// Placeholders stand there by name, as in "Gestalten", and typing around them keeps them.
+const mailBody = frame.locator('body');
+assert.doesNotMatch(await mailBody.innerText(), /\{\{/, 'no raw placeholder codes in the mail');
+const marked = frame.locator('[data-edit-text]:has(.placeholder-mark)').first();
+await marked.waitFor({ timeout: 3000 });
+const names = await marked.locator('.placeholder-mark').allInnerTexts();
+await marked.evaluate((e) => {
+  e.focus();
+  const range = e.ownerDocument.createRange();
+  range.selectNodeContents(e);
+  range.collapse(false);
+  e.ownerDocument.getSelection().removeAllRanges();
+  e.ownerDocument.getSelection().addRange(range);
+});
+await p.keyboard.type(' Danke.');
+await changes.getByText('Geändert: 1 Text').waitFor();
+assert.doesNotMatch(await changes.innerText(), /\{\{/, 'no raw codes in the list of changes');
+assert.deepEqual(await marked.locator('.placeholder-mark').allInnerTexts(), names);
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Speichern' }).click();
+await p.getByTestId('mail-editor').getByRole('button', { name: 'Gespeichert' }).waitFor();
+await mode('Gestalten').click();
+await mode('Text ändern').click();
+await frame.locator('[data-edit-text]').filter({ hasText: 'Danke.' }).locator('.placeholder-mark').first().waitFor();
+// The whole mail is in view, nothing cut off on the right.
+for (const size of [DESKTOP, PHONE]) {
+  await p.setViewportSize(size);
+  await p.getByTestId('mail-editor').getByRole('button', { name: size === PHONE ? 'Handy' : 'Rechner' }).click();
+  await warte(400);
+  const box = await p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => f.parentElement.scrollWidth - f.parentElement.clientWidth);
+  assert.ok(box <= 1, `the mail is ${box}px wider than its box at ${size.width}px`);
+}
+await image('leser-mail', undefined, editRegion, 'start');
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
