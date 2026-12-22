@@ -611,8 +611,28 @@ impl From<StoreError> for ConvertError {
 
 impl Store {
     /// The context a customer's mail is converted with.
-    pub async fn convert_context(&self) -> Result<Context, StoreError> {
-        Ok(Context::new(self.kunde().await?.farbe()))
+    pub async fn convert_context(
+        &self,
+        html: &str,
+        public_url: &str,
+    ) -> Result<Context, StoreError> {
+        // The pictures of "Medien" the mail shows, found by their unguessable token.
+        let media: Vec<(u64, String)> =
+            sqlx::query_as("SELECT id, token FROM media WHERE customer_id = ?")
+                .bind(self.mandant())
+                .fetch_all(self.pool())
+                .await?;
+        let shown: Vec<Block> = media
+            .into_iter()
+            .filter(|(_, token)| html.contains(token.as_str()))
+            .map(|(media, _)| Block::Image {
+                media,
+                embed: false,
+                link: String::new(),
+                align: Align::Left,
+            })
+            .collect();
+        self.mail_context(&shown, public_url).await
     }
 
     /// Converts the HTML of a draft (for the assistant). Saving keeps the pasted mail as an earlier version, keeps
@@ -621,6 +641,7 @@ impl Store {
         &self,
         id: u64,
         save: bool,
+        public_url: &str,
     ) -> Result<(Conversion, Context), ConvertError> {
         let c = self.campaign(id).await?;
         if c.status != "draft" && c.status != "paused" {
@@ -638,7 +659,7 @@ impl Store {
                 "Dieser Entwurf hat kein HTML, nur Text; es gibt nichts umzuwandeln.".into(),
             ));
         };
-        let ctx = self.convert_context().await?;
+        let ctx = self.convert_context(html, public_url).await?;
         let conversion = convert(html, &ctx).map_err(ConvertError::Refused)?;
         if save {
             let blocks = serde_json::to_string(&conversion.blocks).expect("blocks serialize");

@@ -142,6 +142,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer
+  HTML-Stück); der Satz dazu im Dialog stimmt jetzt.
 - Formular-Code ohne Sicherheitsprüfung enthält nichts mehr zu Cloudflare Turnstile (vorher blieben ein leeres Feld,
   ein Feldname im PHP-Beispiel und die Klasse `nl-turnstile` im Hinweis stehen). Mit dem Schutz vor automatischen
   Anmeldungen heißt das Feld der Prüfung `nl-check`; Code mit Schutz bitte neu einfügen, falls die Seite `nl-turnstile` gestaltet.

@@ -141,3 +141,57 @@ async fn assistant_converts_with_a_dry_run_first() {
     assert!(err, "{text}");
     assert!(text.contains("schon aus Bausteinen"), "{text}");
 }
+
+#[tokio::test]
+async fn a_picture_from_media_becomes_an_image_block() {
+    use base64::Engine;
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::from(image::RgbImage::from_pixel(
+        600,
+        300,
+        image::Rgb([0, 84, 163]),
+    ))
+    .write_to(&mut png, image::ImageFormat::Png)
+    .unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(png.into_inner());
+    let (s, m) = app
+        .k_post(
+            &w,
+            1,
+            "media",
+            json!({"filename": "wartezimmer.png", "data": data, "alt_text": "Unser Wartezimmer"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{m}");
+    let link = m["link"].as_str().expect("link");
+    let pasted =
+        format!("<h1>Neues Wartezimmer</h1><img src=\"{link}\" alt=\"Unser Wartezimmer\">");
+
+    let preview = app
+        .ok_post(&w, "mail-blocks/convert", json!({"html": pasted}))
+        .await;
+    assert_eq!(preview["found"]["images"], 1, "{preview}");
+    assert_eq!(preview["blocks"][1]["type"], "image", "{preview}");
+    assert!(
+        preview["html"].as_str().unwrap().contains(link),
+        "{preview}"
+    );
+
+    // The assistant takes the same way.
+    let id = app
+        .ok_post(
+            &w,
+            "versaende",
+            json!({"betreff": "Wartezimmer", "text": "Neues Wartezimmer", "html": pasted}),
+        )
+        .await["id"]
+        .as_u64()
+        .expect("id");
+    let (err, text, data) = app
+        .mcp(&[])
+        .werkzeug("draft_convert_blocks", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(data["found"]["images"], 1, "{data}");
+}
