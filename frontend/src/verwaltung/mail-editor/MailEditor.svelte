@@ -43,6 +43,7 @@
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     htmlError = null,
     emptyNote = null,
+    marks = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -70,6 +71,8 @@
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
+    /** Placeholders the canvas shows by name. */
+    marks?: { code: string; label: string }[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -267,6 +270,24 @@
 
   /** Puts the mail HTML of a block into the page. The page's security policy blocks `style` attributes, so the
    *  HTML is parsed apart and its styles are set through the style object, which the policy allows. */
+  /** Placeholders in the text become named marks on the canvas; the blocks and links keep the codes. */
+  function markPlaceholders(root: HTMLElement, list: { code: string; label: string }[]) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const found: Text[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.includes('{{')) found.push(n as Text);
+    for (const node of found) {
+      const pieces = (node.textContent ?? '').split(/(\{\{[a-z_]+\}\})/).map((piece) => {
+        const label = list.find((m) => m.code === piece)?.label;
+        if (!label) return piece;
+        const mark = document.createElement('span');
+        mark.className = 'placeholder-mark';
+        mark.textContent = label;
+        return mark;
+      });
+      node.replaceWith(...pieces);
+    }
+  }
+
   function mailPart(node: HTMLElement, part: string) {
     const put = (h: string) => {
       const doc = new DOMParser().parseFromString(h, 'text/html');
@@ -277,6 +298,7 @@
       });
       node.replaceChildren(...doc.body.childNodes);
       for (const [el, css] of styled) el.style.cssText = css;
+      if (marks.length) markPlaceholders(node, marks);
     };
     put(part);
     return { update: put };
@@ -548,6 +570,15 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  .mail-card :global(.placeholder-mark) {
+    display: inline-block;
+    border-radius: 4px;
+    background: #dbeafe;
+    color: #1e40af;
+    padding: 0 0.35em;
+    font-size: 0.9em;
+    line-height: 1.5;
   }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
