@@ -306,7 +306,7 @@
     e.preventDefault();
     busy = true;
     message = null;
-    const r = await anfrage<{ sendungen: number }>('POST', `campaigns/${id}/${resume ? 'fortsetzen' : 'freigeben'}`, { code: code.trim() });
+    const r = await anfrage<{ sendungen: number }>('POST', `campaigns/${id}/${resume ? 'resume' : 'release'}`, { code: code.trim() });
     busy = false;
     if (r.status === 200) {
       code = '';

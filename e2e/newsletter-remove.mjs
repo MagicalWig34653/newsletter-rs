@@ -89,7 +89,7 @@ assert.equal((await get('customers')).mandanten.find((c) => c.id === north.id).a
 const reader = await ctx.newPage();
 await reader.goto(`${BASE}/c/${north.kennung}/subscribe`);
 await reader.getByText('Hier ist gerade keine Anmeldung möglich.').waitFor();
-assert.equal(await reader.getByRole('button', { name: /subscribe|eintragen/i }).count(), 0, 'sign-up button on a deactivated newsletter');
+assert.equal(await reader.getByRole('button', { name: /anmelden|eintragen/i }).count(), 0, 'sign-up button on a deactivated newsletter');
 await images('paused');
 
 // A deactivated newsletter: its delete dialog does not offer "Stilllegen" again.
@@ -107,7 +107,7 @@ await button(`${NORTH} wieder einschalten`).click();
 await message(`„${NORTH}“ ist wieder eingeschaltet.`);
 await p.getByText('Stillgelegt', { exact: true }).waitFor({ state: 'detached' });
 await reader.reload();
-await reader.getByRole('button', { name: /subscribe|eintragen/i }).first().waitFor();
+await reader.getByRole('button', { name: /anmelden|eintragen/i }).first().waitFor();
 
 // ---------------------------------------------------------------- Delete dialog: nothing happens without name and tick
 await button(`${NORTH} endgültig löschen`).click();
