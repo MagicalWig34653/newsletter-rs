@@ -5,6 +5,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.25.0] – 2026-12-22
+
 ### Absender und Domains
 - **Neue Seite „Absender“** (Verwaltung): Name, Adresse, Antwort-Adresse, Mailserver und DKIM-Weg („Newslettersystem
   signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender die DNS-Einträge (SPF, DKIM, DMARC, MX) zum

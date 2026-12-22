@@ -3181,3 +3181,12 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
   Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
   `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.
+
+## 2026-12-22 – The image smoke is an update run from the previous release (card CE415332)
+
+- **Decision:** `scripts/smoke.sh` sets up the installation with the published v0.24.0 image (mail server stored as
+  its administration does it), then starts the built image on the same database and requires the default sender
+  and the confirmation mail. Nothing is entered again after the update.
+- **Why:** After the senders migration (0073) the old smoke inserted a mail server without a sender and failed. The
+  program was right: every existing mail server becomes a sender. The smoke now proves exactly that, per architecture,
+  instead of copying the new schema by hand.
