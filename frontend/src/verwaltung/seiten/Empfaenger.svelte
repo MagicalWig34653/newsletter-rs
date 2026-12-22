@@ -18,6 +18,7 @@
   import TagAssignDialog, { type Confirmation, type Outcome } from '../TagAssignDialog.svelte';
   import { Checkbox } from '$lib/components/ui/checkbox';
   import SelectableCard from '../SelectableCard.svelte';
+  import ResubscribeDialog from '../ResubscribeDialog.svelte';
   import SelectionBar from '../SelectionBar.svelte';
   import { Selection } from '../selection.svelte';
   import DeleteContacts, { deletionMessage, deletionNotice, type ContactDeletion } from '../DeleteContacts.svelte';
@@ -169,12 +170,15 @@
   const selected = $derived(selection.ids);
   let everyHit = $state(false);
   let assigning = $state(false);
+  let resubscribing = $state(false);
+  let resubscribed = $state<{ outcome: Outcome; confirmation: Confirmation } | null>(null);
   let result = $state<{ outcome: Outcome; confirmation: Confirmation } | null>(null);
   $effect(() => {
     void parameter;
     selection.clear();
     everyHit = false;
     result = null;
+    resubscribed = null;
   });
   const pageIds = $derived(d?.empfaenger.map((e) => e.id) ?? []);
   const pageSelected = $derived(selection.all(pageIds));
@@ -198,6 +202,11 @@
     deletion = deletionMessage(d);
     clearSelection();
     await laden();
+  }
+  async function resubscribeDone(outcome: Outcome, confirmation: Confirmation) {
+    resubscribed = { outcome, confirmation };
+    clearSelection();
+    await Promise.all([laden(), loadFailed()]);
   }
   async function assigned(outcome: Outcome, confirmation: Confirmation) {
     result = { outcome, confirmation };
@@ -267,6 +276,21 @@
           {o.queued === 1 ? '1 Bestätigungs-Mail' : `${zahl(o.queued)} Bestätigungs-Mails`} für „{o.name}“ {o.queued === 1 ? 'ist' : 'sind'} unterwegs. Die Anmeldung gilt erst nach dem Klick.
         {:else}
           „{o.name}“ gilt jetzt für {zahl(o.assigned)} {o.assigned === 1 ? 'Adresse' : 'Adressen'}. Es ging keine Mail raus.
+        {/if}
+      </p>
+      {#if o.skipped_text}<p class="mt-1 mb-0">Übersprungen: {o.skipped_text}</p>{/if}
+    </Meldung>
+  </div>
+{/if}
+{#if resubscribed}
+  {@const o = resubscribed.outcome}
+  <div class="mb-4">
+    <Meldung art="ok">
+      <p class="m-0 font-medium">
+        {#if resubscribed.confirmation === 'email'}
+          {o.queued === 1 ? '1 Bestätigungs-Mail' : `${zahl(o.queued)} Bestätigungs-Mails`} {o.queued === 1 ? 'ist' : 'sind'} unterwegs. Angemeldet {o.queued === 1 ? 'ist die Person' : 'sind die Personen'} erst nach dem Klick auf den Link.
+        {:else}
+          {zahl(o.assigned)} {o.assigned === 1 ? 'Adresse ist' : 'Adressen sind'} wieder angemeldet, ohne Mail. Das steht im Protokoll.
         {/if}
       </p>
       {#if o.skipped_text}<p class="mt-1 mb-0">Übersprungen: {o.skipped_text}</p>{/if}
@@ -418,6 +442,7 @@
           <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
         {/if}
         {#if mayTag}<Button onclick={() => (assigning = true)}>Tag setzen</Button>{/if}
+        {#if mayTag}<Button variant="outline" onclick={() => (resubscribing = true)}>Wieder anmelden</Button>{/if}
         {#if mayDelete}
           <DeleteContacts ids={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} emails={everyHit ? [] : (d?.empfaenger.filter((e) => selected.includes(e.id)).map((e) => e.email) ?? [])} ondone={deleted} />
         {/if}
@@ -429,6 +454,7 @@
 </div>
 
 {#if mayTag}
+  <ResubscribeDialog bind:open={resubscribing} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={resubscribeDone} />
   <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />
 {/if}
 

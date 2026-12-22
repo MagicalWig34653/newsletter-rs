@@ -171,18 +171,18 @@ if (!LAYOUT_REPORT_ONLY) {
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
     // This draft has pasted HTML: the mail editor opens on „Text ändern“ (card 51A9F673) with the mail on screen,
-    // and its HTML has the preview beside it (card 7B5355B7).
+    // and its HTML has the whole width (card 8F14B715).
     await onScreen(p.getByRole('group', { name: 'Art' }), `editor modes ${at}`);
     const wanted = size.height >= 900 ? 298 : 260;
     const mail = await p.getByRole('region', { name: 'Text ändern' }).locator('iframe').boundingBox();
     assert.ok(Math.min(mail.y + mail.height, size.height) - mail.y >= wanted, `mail to change not ${wanted} px in view ${at}`);
     await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
-    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })], ['preview', p.getByRole('region', { name: 'Vorschau' })]]) {
+    // The code takes the whole width, the preview follows below it (card 8F14B715; beside it only in fullscreen).
+    for (const [what, part] of [['HTML field', p.getByLabel('HTML der Mail', { exact: true })]]) {
       const box = await part.boundingBox();
       const shown = Math.min(box.y + box.height, size.height) - box.y;
       assert.ok(shown >= wanted, `${what} only ${shown} px in view ${at}, wanted ${wanted}`);
     }
-    await onScreen(p.getByRole('region', { name: 'Vorschau' }).locator('iframe'), `mail view ${at}`);
     await onScreen(p.getByLabel('Betreff'), `subject ${at}`);
     await onScreen(p.getByTestId('save-state'), `save state ${at}`);
     await onScreen(p.getByRole('button', { name: /Test-Mail an mich|Erneut senden/ }), `test mail ${at}`);

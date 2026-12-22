@@ -304,7 +304,7 @@ await aktuell(1);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).waitFor();
 assert.equal(await erneut.count(), 0);
 // Saved by itself; back to the tested text the test mail counts again, also after a reload.
-const gespeichert = p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ });
+const gespeichert = p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ });
 await gespeichert.waitFor();
 await p.getByLabel('Betreff').fill(betreff);
 await gespeichert.waitFor();

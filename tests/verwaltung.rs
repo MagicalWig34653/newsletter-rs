@@ -545,6 +545,7 @@ async fn jede_route_genau_ein_recht() {
         .await
         .unwrap();
     let assignment = json!({"target": {"tag_id": tag}, "confirmation": "none", "contacts": [k3]});
+    let resubscribe = json!({"confirmation": "email", "contacts": []});
     // A 1×1 PNG, and two media: one to change, one to delete.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     let mut media = vec![];
@@ -595,6 +596,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe/preview", 0, "kontakte.aendern", resubscribe.clone(), OK),
+        ("POST", "/verwaltung/api/resubscribe", 0, "kontakte.aendern", resubscribe.clone(), OK),
         ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
         ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
@@ -606,6 +609,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
         ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
         ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/verwaltung/api/versaende/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
         ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
         ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
@@ -702,14 +706,26 @@ async fn jede_route_genau_ein_recht() {
     };
     let geschuetzt = routen.iter().map(|r| (r.0, r.1));
     for (m, p) in geschuetzt.chain([ANGEMELDET, SUPERADMIN].concat()) {
-        let r = ruf(None, m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            None,
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{m} {p}: {}", r.body);
     }
     // Auch alle Rechte zusammen machen niemanden zum Betreiber.
     let alle: Vec<&str> = RECHTE.iter().map(|(r, _)| *r).collect();
     let (_, alles) = e.mit_rechten("Alles", &alle).await;
     for (m, p) in SUPERADMIN {
-        let r = ruf(Some(alles.clone()), m, p.replace("{id}", "1"), json!({})).await;
+        let r = ruf(
+            Some(alles.clone()),
+            m,
+            p.replace("{id}", "1").replace("{version}", "1"),
+            json!({}),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
         // The newsletter lifecycle routes answer with the English key.
         let key = if p.contains("/customers/") && !p.ends_with(".csv") {
@@ -730,6 +746,7 @@ async fn jede_route_genau_ein_recht() {
         };
         let pfad = p
             .replace("{id}", &id.to_string())
+            .replace("{version}", "999999")
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
         let andere: Vec<&str> = RECHTE
             .iter()
@@ -975,6 +992,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/verwaltung/api/versaende/text-edit",
     "/verwaltung/api/versaende/text-edit/apply",
     "/verwaltung/api/tag-assignments/preview",
+    "/verwaltung/api/resubscribe/preview",
     "/verwaltung/api/mail-blocks/render",
     "/verwaltung/api/mail-blocks/convert",
     "/verwaltung/api/signup-mails/{key}/preview",
@@ -995,6 +1013,10 @@ const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
     (
         "/verwaltung/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
+    ),
+    (
+        "/verwaltung/api/resubscribe",
+        "resubscribing_without_confirmation_needs_its_own_right_and_is_logged",
     ),
     (
         "/verwaltung/api/tag-assignments/retry",
