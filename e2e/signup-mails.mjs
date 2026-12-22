@@ -197,7 +197,8 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- navigation, loading, error, empty
 const bar = p.getByRole('navigation', { name: 'Hauptnavigation' });
 const items = (await bar.getByRole('link').allInnerTexts()).map((t) => t.trim());
-assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Formulare') + 1, `„Mails an Leser“ is not below „Formulare“: ${items}`);
+// The last entry of the group „E-Mails“ (card 9F055689).
+assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Medien') + 1, `„Mails an Leser“ is not below „Medien“: ${items}`);
 
 const listUrl = (url) => url.pathname.endsWith('/api/signup-mails');
 let release;
