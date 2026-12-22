@@ -21,6 +21,7 @@ cat > "$WORK/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo "${STUB_MANAGER:-true}" ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") [ -z "${STUB_SECRET_FEHLER:-}" ] || exit 1; cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -989,6 +990,7 @@ cat > "$WORK/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "secret inspect") exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -1008,6 +1010,7 @@ cat > "$WORK/bin/docker" <<'EOF2'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "secret inspect") for s in ${STUB_SECRETS:-}; do [ "$s" = "$3" ] && exit 0; done; exit 1 ;;
   "secret create") cat > "$STUB_DIR/secret.$3"; echo "id-$3" ;;
@@ -1510,6 +1513,7 @@ cat > "$SPBIN/docker" <<'EOF3'
 #!/usr/bin/env bash
 printf 'docker %s\n' "$*" >> "$STUB_LOG"
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format") echo true ;;
   "config create")
     n="${@: -2:1}"; [ ! -e "$STUB_DIR/config.$n" ] || exit 1
@@ -1616,6 +1620,7 @@ for a in "$@"; do
   esac
 done
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "info --format")
     an=1; [ "${STUB_SWARM:-active}" != inactive ] || [ -e "$STUB_DIR/swarm-an" ] || an=0
     case "$*" in *NodeID*) echo nid2 ;; *LocalNodeState*) [ "$an" = 1 ] && echo active || echo inactive ;; *) [ "$an" = 1 ] && echo true || echo false ;; esac ;;
@@ -1890,6 +1895,7 @@ BIN6="$WORK/bin-neu"; mkdir -p "$BIN6"
 cat > "$BIN6/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
+  "create "*) echo cid ;;
   "run --rm") printf 'docker %s\n' "$*" >> "$STUB_LOG"
     case " $* " in *" -i "*) cat >> "$STUB_DIR/sql" ;; *) [ -z "${STUB_DB_FEHLT:-}" ] || [ -s "$STUB_DIR/sql" ] || { echo "ERROR 1045 (28000): Access denied" >&2; exit 1; } ;; esac ;;
   "version --format") echo "${STUB_ARCH:-amd64}" ;;

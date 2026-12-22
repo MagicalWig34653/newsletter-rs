@@ -320,17 +320,63 @@ stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt i
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)
 # compose_init liest die .env im Projektordner (zwei Ebenen über deploy/compose) und setzt ROOT, ENV_FILE, COMPOSE_FILE.
-# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
-# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
-trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+# What an image can do is read from its program, so it also works for images already published.
+image_contains() { # IMAGE TEXT -> 0: yes, 1: no, 2: cannot tell
   local cid tmp rc=0
   cid="$(docker create "$1")" || cid=""
-  [ -n "$cid" ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
+  [ -n "$cid" ] || return 2
   tmp="$(mktemp -d)"
-  if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/programm" >/dev/null; then grep -q mandant_mitglieder "$tmp/programm" || rc=1
+  if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/program" >/dev/null; then LC_ALL=C grep -aq -- "$2" "$tmp/program" || rc=1
   else rc=2; fi
   docker rm "$cid" >/dev/null 2>&1 || true
   rm -rf "$tmp"
+  return "$rc"
+}
+
+# ---------------------------------------------------------------- Preflight of the new version (update.sh, both ways)
+# Deploy standard: what a version needs checked runs here, with the new image, before anything changes (also in
+# --dry-run). Nobody runs it by hand.
+PREFLIGHT_MARKER="Die Vorprüfung ist nicht bestanden" # printed by images that know `access preflight`
+preflight_ref() { # -> PREFLIGHT_REF, empty = nothing to check (reads CUR, TAG, IMAGE)
+  PREFLIGHT_REF=""
+  [ -n "$CUR" ] || return 0 # installation
+  # A version that runs or ran here (rollback, then forward again) has passed already.
+  [ "$TAG" != "$CUR" ] && [ "$TAG" != "${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}" ] || return 0
+  case "$TAG" in
+    "sha-<"*) PREFLIGHT_REF="$IMAGE:latest" ;; # dry run: the build behind latest is the target
+    "<"*) trocken "Vorabprüfung: Zielversion unbekannt (GitHub nicht erreichbar), nicht geprüft" ;;
+    *) PREFLIGHT_REF="$IMAGE:$TAG" ;;
+  esac
+}
+preflight() { # RUNNER: „RUNNER pull“ loads PREFLIGHT_REF, „RUNNER run“ checks and sets PREFLIGHT_LOG
+  local rc=0 next reason
+  preflight_ref
+  [ -n "$PREFLIGHT_REF" ] || return 0
+  "$1" pull || fail "Neues Abbild $PREFLIGHT_REF nicht ladbar (Meldung von Docker oben). Nichts geändert: $CUR läuft \
+unverändert weiter. Nächster Schritt: Netz und Versionsnummer prüfen, dann denselben Befehl erneut ausführen."
+  image_contains "$PREFLIGHT_REF" "$PREFLIGHT_MARKER" || rc=$?
+  [ "$rc" != 1 ] || return 0 # this version has nothing to check
+  [ "$rc" = 0 ] || fail "Neues Abbild $PREFLIGHT_REF nicht prüfbar (Meldung von Docker oben). Nichts geändert: $CUR \
+läuft unverändert weiter. Nächster Schritt: denselben Befehl erneut ausführen."
+  step "Vorabprüfung mit dem neuen Abbild $PREFLIGHT_REF (liest nur, ändert nichts)"
+  if "$1" run; then printf '%s\n' "$PREFLIGHT_LOG"; ok "Vorabprüfung bestanden"; return 0; fi
+  if grep -q "$PREFLIGHT_MARKER" <<<"$PREFLIGHT_LOG"; then
+    grep -v '^Error:' <<<"$PREFLIGHT_LOG" >&2 || true
+    reason="Die neue Version kann so nicht übernommen werden (Gründe oben)"
+    next="die genannten Punkte in der Verwaltung klären, dann denselben Befehl erneut ausführen"
+  else
+    printf '%s\n' "$PREFLIGHT_LOG" >&2
+    reason="Die Vorabprüfung ließ sich nicht ausführen (Meldung oben)"
+    next="prüfen, ob die Datenbank läuft und die Zugangsdaten stimmen, dann denselben Befehl erneut ausführen"
+  fi
+  fail "$reason. Nichts geändert: $CUR läuft unverändert weiter. Nächster Schritt: $next."
+}
+
+# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
+# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
+trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+  local rc=0
+  image_contains "$1" mandant_mitglieder || rc=$?
   [ "$rc" != 2 ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
   return "$rc"
 }

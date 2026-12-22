@@ -133,3 +133,33 @@ async fn an_empty_database_passes() {
     assert!(ok, "{report}");
     assert!(report.contains("Die Umstellung kann laufen."), "{report}");
 }
+
+/// After the conversion, „only preregistered“ is normal (tag sign-up without a subscription). update.sh runs the
+/// preflight before every update, so it must not stop an installation that is converted already.
+#[tokio::test]
+async fn a_converted_stock_passes_even_with_preregistered_people() {
+    let (url, pool) = old_database().await;
+    let migrate = Command::new(env!("CARGO_BIN_EXE_newsletter"))
+        .arg("migrate")
+        .env_clear()
+        .env("DATABASE_URL", &url)
+        .output()
+        .unwrap();
+    assert!(
+        migrate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&migrate.stderr)
+    );
+    run(
+        &pool,
+        "INSERT INTO contacts (mandant_id, email, status) VALUES (2, 'tom@example.test', 'ohne')",
+    )
+    .await;
+    let before = fingerprint(&pool).await;
+
+    let (ok, report) = preflight(&url);
+
+    assert!(ok, "{report}");
+    assert!(report.contains("schon gelaufen"), "{report}");
+    assert_eq!(fingerprint(&pool).await, before);
+}

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Update des Compose-Betriebs auf ein neues Abbild (zweiter Weg ohne Swarm; Ablauf wie deploy/swarm/update.sh).
 #
-# Ablauf: .env laden -> Tag bestimmen -> „Was ist neu“ zeigen -> eine Bestätigung -> Sicherung (backup.sh oder
+# Ablauf: .env laden -> Tag bestimmen -> „Was ist neu“ zeigen -> Vorabprüfung mit dem neuen Abbild (auch im
+# Trockenlauf; schlägt sie fehl, ändert sich nichts) -> eine Bestätigung -> Sicherung (backup.sh oder
 # NEWSLETTER_BACKUP_COMMAND) -> Abbild ziehen, App ersetzen (kurze Unterbrechung; das Programm spielt die Migrationen
 # beim Start ein) -> Tag in .env (alter Tag bleibt als NEWSLETTER_IMAGE_TAG_PREVIOUS) -> warten, bis sie gesund meldet.
 # Scheitert das Ziehen oder Ersetzen, bleibt .env beim bisherigen Stand.
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
     --no-tui) NO_TUI=1; shift ;;
     --no-fetch) NO_FETCH=1; shift ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -88,6 +89,17 @@ nicht_ausgerollt() { # nach gescheitertem pull oder up: an .env hat sich nichts 
   fail "Abgebrochen (Meldung von Docker oben). In $ENV_FILE steht weiter ${CUR:-kein Stand}: Ursache beheben, dann erneut ausführen."
 }
 
+# Runner for preflight (lib.sh). Compose needs the key variable for every command; the check itself does not use it,
+# and .env stays untouched.
+compose_preflight() { # pull|run
+  local tag="${PREFLIGHT_REF##*:}" key="${NEWSLETTER_ENCRYPTION_KEY:-preflight-only}"
+  if [ "$1" = pull ]; then
+    [ "$NO_PULL" = 1 ] || NEWSLETTER_IMAGE_TAG="$tag" NEWSLETTER_ENCRYPTION_KEY="$key" C pull -q app
+  else
+    PREFLIGHT_LOG="$(NEWSLETTER_IMAGE_TAG="$tag" NEWSLETTER_ENCRYPTION_KEY="$key" C run --rm -T --no-deps app access preflight 2>&1)"
+  fi
+}
+
 if [ "$REDEPLOY" = 1 ]; then
   { [ "$ROLLBACK" = 0 ] && [ -z "$TAG" ]; } || fail "--redeploy nimmt weder --tag noch --rollback"
   fest "$CUR" || fail "kein fester NEWSLETTER_IMAGE_TAG in $ENV_FILE: erst installieren (setup.sh bzw. update.sh --tag)"
@@ -131,6 +143,7 @@ else
   was_ist_neu "$IMAGE" "$TAG" "$CUR"
   FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
 fi
+preflight compose_preflight
 
 if [ "$SKIP_BACKUP" = 1 ] && [ -z "$CUR" ]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
 elif [ "$SKIP_BACKUP" = 1 ]; then SICHERUNG="Sicherung: übersprungen (--skip-backup)."

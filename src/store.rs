@@ -172,7 +172,7 @@ impl Store {
             .filter(|m| !m.migration_type.is_down_migration())
             .all(|m| eingespielt.contains(&m.version));
         // The tables alone grant nothing: rights count as current only once they are converted.
-        Ok(migrated && crate::access_conversion::done(self).await?)
+        Ok(migrated && crate::access_conversion::done(&self.pool).await?)
     }
 
     /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
@@ -236,7 +236,7 @@ impl Store {
         }
         // Before the first change: is the stock fit for roles? If not, the database stays as the previous version
         // left it, which keeps running.
-        if !crate::access_conversion::done(self).await? {
+        if !crate::access_conversion::done(&self.pool).await? {
             let preflight = crate::access_preflight::run(&self.pool).await?;
             if !preflight.passes() {
                 return Err(StoreError::State(preflight.report()));

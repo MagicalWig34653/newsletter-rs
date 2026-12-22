@@ -3,7 +3,8 @@
 #
 # Vor jedem Update sichert scripts/backup-db.sh die Datenbank nach backups/; NEWSLETTER_BACKUP_COMMAND ersetzt das.
 #
-# Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Sicherung -> Migrationsjob mit neuem Abbild (hält die
+# Ablauf: .env laden -> Tag bestimmen -> Änderungsliste zeigen -> Vorabprüfung mit dem neuen Abbild (auch im
+# Trockenlauf; schlägt sie fehl, ändert sich nichts) -> Sicherung -> Migrationsjob mit neuem Abbild (hält die
 # DB-Sperre) -> Stack rollierend -> /ready -> Tag in .env schreiben (alter Tag bleibt als NEWSLETTER_IMAGE_TAG_PREVIOUS).
 # Bricht etwas davor ab, bleibt .env beim bisherigen Stand.
 #
@@ -53,7 +54,7 @@ while [[ $# -gt 0 ]]; do
     --no-tui) NO_TUI=1; shift ;;
     --no-fetch) NO_FETCH=1; shift ;;
     --no-color) NO_COLOR=1; lib_farben; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) fail "unbekannte Option $1 (--help)" ;;
   esac
 done
@@ -115,6 +116,20 @@ db_pruefen() {
   [[ -n "${DB_HOST:-}" ]] || [[ $DRY == 1 ]] || fail "DB_HOST fehlt in $ENV_FILE: deploy/swarm/settings.sh (Gruppe Datenbank)"
 }
 
+# Runner for preflight (lib.sh): a one-off service on this node, with the database password of the stack.
+swarm_preflight() { # pull|run
+  if [[ $1 == pull ]]; then docker pull -q "$PREFLIGHT_REF" >/dev/null; return; fi
+  [[ -n "${DB_HOST:-}" ]] || { PREFLIGHT_LOG="DB_HOST fehlt in $ENV_FILE (deploy/swarm/settings.sh)"; return 1; }
+  EINMAL_LOG_PATTERN='kann laufen|nichts zu klären|nicht bestanden|^Error' einmal_dienst "${STACK}_preflight" \
+    --with-registry-auth --network "${STACK}_intern" --secret "source=$DB_PASSWORD_SECRET,target=db_password" \
+    --env "DB_HOST=$DB_HOST" --env "DB_PORT=${DB_PORT:-3306}" --env "DB_NAME=${DB_NAME:-newsletter}" \
+    --env "DB_USER=${DB_USER:-newsletter}" --env DB_PASSWORD_FILE=/run/secrets/db_password \
+    "$PREFLIGHT_REF" access preflight ||
+    { PREFLIGHT_LOG="Der Prüfdienst ${STACK}_preflight ließ sich nicht starten."; return 1; }
+  PREFLIGHT_LOG="$DIENST_LOG"
+  [[ "$DIENST_STAND" == Complete* ]] || { PREFLIGHT_LOG+="${PREFLIGHT_LOG:+$'\n'}$DIENST_STAND"; return 1; }
+}
+
 if [[ $REDEPLOY == 1 ]]; then
   # Nach einer Änderung an .env (settings.sh): gleiches Abbild, neue Werte. Ohne Migration und Backup, denn das Schema
   # bleibt gleich; Swarm ersetzt die Replikas rollierend (start-first) und rollt bei Fehlern zurück.
@@ -163,6 +178,8 @@ else
   [[ "$TAG" == "$CUR" ]] || was_ist_neu "$IMAGE" "$TAG" "$CUR"
   FRAGE="Update $IMAGE:$CUR -> $TAG ausführen?"
 fi
+[[ -z "$CUR" ]] || db_pruefen
+preflight swarm_preflight
 
 # Eine Bestätigung für das ganze Update; sie sagt, wie gesichert wird.
 if [[ $SKIP_BACKUP == 1 && -z "$CUR" ]]; then SICHERUNG=""  # Erstinstallation: nichts zu sichern
