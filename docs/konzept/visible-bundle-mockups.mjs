@@ -31,6 +31,7 @@ const extra = `
 .share{max-width:400px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--soft)}.share .img{height:190px;background:#0054a3;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
 .share .txt{padding:10px 14px}
 .bars{display:flex;align-items:flex-end;gap:3px;height:60px;margin:8px 0}.bars i{flex:1;background:#2f6fd6;border-radius:2px;position:relative}.bars i:before{content:"";position:absolute;left:0;right:0;bottom:100%;height:var(--r);background:#e08a1e;border-radius:2px}
+.warn{margin-bottom:14px}.box{display:inline-block;width:18px;height:18px;border:1.5px solid var(--mut);border-radius:4px;flex:none}.group{margin:14px 10px 4px;color:var(--mut);font-size:12px;font-weight:600}.dark .admin-name{color:#e3a6d6!important}
 .phone h1{font-size:25px}.phone .card{padding:14px}.phone .row>.btn{flex:1}`;
 
 const nav = (active) => `<aside><div class="logo"><span class="tile">B</span><span><b>Beispielpraxis</b><br><span class="m small">Newsletter</span></span></div>
@@ -47,28 +48,30 @@ const save = (t = 'Speichern', note = 'Ungespeicherte Änderungen') => `<div cla
 
 const CATS = [
   ['Branding', 'Logo, Farbe, Schrift'],
-  ['Anmeldung', 'Seite und Website'],
+  ['Anmeldung', 'Seite, Bestätigung, Website'],
   ['Versand', 'Grenzen, Berichte, Tests'],
   ['Kontakt und Rechtliches', 'Fuß der Mails und Seiten'],
   ['Zuweisen', 'An anderen Newsletter'],
-  ['Aussehen der Verwaltung', 'Gilt für alle'],
+  ['Aussehen der Verwaltung', 'Name, Logo, Farbe'],
 ];
-const settings = (on, body, phone, title = on) => {
-  if (phone)
-    return page('Einstellungen', `<div class="small" style="margin-bottom:8px">‹ Einstellungen</div>${head(title, 'Beispielpraxis')}${body}`, phone);
-  const cats = CATS.map(([n, t]) => `<div class="cat ${n === on ? 'on' : ''}">${n}<small>${t}</small></div>`).join('');
-  return page('Einstellungen', `${head('Einstellungen', 'Für den Newsletter „Beispielpraxis“')}<div class="cols"><div><div class="inp m" style="margin-bottom:10px">Einstellung suchen …</div>${cats}</div><div>${body}</div></div>`, phone);
+const ADMIN = 'Aussehen der Verwaltung';
+const catRow = (n, t, on) => `${n === ADMIN ? '<div class="group">Für alle Newsletter</div>' : ''}<div class="cat ${n === on ? 'on' : ''}">${n}<small>${t}</small></div>`;
+const settings = (on, body, phone) => {
+  const scope = on === ADMIN ? 'Gilt für alle Newsletter dieser Installation' : 'Für den Newsletter „Beispielpraxis“';
+  if (phone) return page('Einstellungen', `<div class="small" style="margin-bottom:8px">‹ Einstellungen</div>${head(on, scope)}${body}`, phone);
+  const cats = CATS.map(([n, t]) => catRow(n, t, on)).join('');
+  return page('Einstellungen', `${head('Einstellungen', scope)}<div class="cols"><div><div class="inp m" style="margin-bottom:10px">Einstellung suchen …</div>${cats}</div><div>${body}</div></div>`, phone);
 };
-const settingsList = () => page('Einstellungen', `${head('Einstellungen', 'Beispielpraxis')}<div class="inp m" style="margin-bottom:12px">Einstellung suchen …</div>${CATS.map(([n, t]) => `<div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between"><span><b>${n}</b><br><span class="m small">${t}</span></span><span class="m">›</span></div>`).join('')}`, true);
+const settingsList = () => page('Einstellungen', `${head('Einstellungen', 'Beispielpraxis')}<div class="inp m" style="margin-bottom:12px">Einstellung suchen …</div>${CATS.map(([n, t]) => `${n === ADMIN ? '<div class="group">Für alle Newsletter</div>' : ''}<div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between"><span><b>${n}</b><br><span class="m small">${t}</span></span><span class="m">›</span></div>`).join('')}`, true);
 
 const signupPaper = (small) => `<div class="paper"><span class="mark"><span class="dot">B</span> Beispielpraxis</span><h2 style="margin:12px 0 4px">Neues aus der Praxis</h2><p class="${small ? 'small' : ''}">Einmal im Monat: Sprechzeiten, Termine, Tipps.</p><b class="small">Ihre E-Mail-Adresse</b><div class="inp">anna@example.test</div><span class="blue">Anmelden</span></div>`;
 
-const anmeldung = (phone) => settings('Anmeldung', `<div class="card">${line('Anmeldeseite', 'news.example.test/anmelden', sw(true))}${line('Aufbau und Texte der Seite', 'Überschrift, Einleitung, Knopf und Bilder', '<span class="btn">Seite bearbeiten</span>')}${line('Thema', 'Steht nach der Bestätigung: „… mit Praxis-Tipps“', '<span class="inp">Praxis-Tipps</span>')}${line('Adresse in E-Mails', 'news.example.test', '<span class="btn">Ändern</span>')}</div><div class="card"><h2>Anmeldung über die eigene Website</h2>${line('Schlüssel für die Website', 'Ein Schlüssel ist eingerichtet.', '<span class="btn">Neue Datei</span>')}</div>${save()}`, phone);
+const anmeldung = (phone) => settings('Anmeldung', `<div class="card">${line('Anmeldeseite', 'news.example.test/anmelden', sw(true))}${line('Bestätigungs-Mail', 'An: Anmeldungen gelten erst nach dem Klick in der Mail. <a>Text der Mail bearbeiten</a>', sw(true))}${line('Aufbau und Texte der Seite', 'Überschrift, Einleitung, Knopf und Bilder', '<span class="btn">Seite bearbeiten</span>')}${line('Thema', 'Steht nach der Bestätigung: „… mit Praxis-Tipps“', '<span class="inp">Praxis-Tipps</span>')}</div><div class="card"><h2>Eigene Website und Adresse</h2>${line('Adresse in E-Mails', 'news.example.test · eigene Domain, frühere Adressen', '<span class="btn">Ändern</span>')}${line('Schlüssel für die Website', 'Ein Schlüssel ist eingerichtet.', '<span class="row"><span class="btn">Neue Schlüsseldatei</span><span class="btn r">Anbindung entfernen</span></span>')}</div>${save()}`, phone);
 
-const branding = (phone) => settings('Branding', `<div class="${phone ? '' : 'two'}"><div><div class="card">${field('Name', 'Beispielpraxis <span class="m small">· ändern unter „Newsletter“</span>')}
-<div class="field"><label>Logo (hell)</label><div class="drop"><span class="mark"><span class="dot">B</span> Beispielpraxis</span><span class="btn" style="margin-left:auto">Ändern</span></div></div>
+const branding = (phone) => settings('Branding', `<div class="two"><div><div class="card"><p><b>Name:</b> Beispielpraxis<br><span class="m small">Geändert wird er unter <a>Newsletter</a>.</span></p>
+<div class="field"><label>Logo (hell)</label><div class="drop"><span class="mark"><span class="dot">B</span> Beispielpraxis</span><span class="row" style="margin-left:auto"><span class="btn">Ändern</span><span class="btn">Entfernen</span></span></div></div>
 <div class="field"><label>Logo für dunklen Hintergrund</label><div class="drop m">Ohne eigenes: helles Logo auf weißem Feld<span class="btn" style="margin-left:auto">Wählen</span></div></div>
-<div class="field"><label>Kleines Symbol <span class="m small">(Browser-Tab, Lesezeichen)</span></label><div class="drop"><span class="dot lg">B</span><span class="m small">quadratisch, ab 180 Pixel</span></div></div>
+<div class="field"><label>Kleines Symbol <span class="m small">(Browser-Tab, Lesezeichen)</span></label><div class="drop"><span class="dot lg">B</span><span class="m small">quadratisch, ab 180 Pixel</span><span class="row" style="margin-left:auto"><span class="btn">Ändern</span><span class="btn">Entfernen</span></span></div></div>
 ${field('Akzentfarbe', '<span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:#0054a3"></span> #0054a3')}
 ${field('Schrift', 'Ohne Serifen (Standard)', true)}</div></div>
 <div><div class="card"><div class="row small" style="margin-bottom:10px"><span class="chip tag">Anmeldeseite</span><span class="chip">Mail</span><span class="chip">Browser-Tab</span></div>${signupPaper(true)}</div>
@@ -79,10 +82,10 @@ ${field('Schrift', 'Ohne Serifen (Standard)', true)}</div></div>
 const editor = (phone) => {
   const blocks = `<div class="paper"><div class="blk"><span class="mark"><span class="dot">B</span> Beispielpraxis</span></div>
 <div class="blk"><h2 style="margin:0">Neues aus der Praxis</h2></div><div class="blk">Einmal im Monat: Sprechzeiten, Termine, Tipps.</div>
-<div class="blk sel"><div class="lock">🔒 Anmeldeformular – fester Baustein</div><b class="small">Ihre E-Mail-Adresse</b><div class="inp"></div><span class="blue">Anmelden</span></div>
+<div class="blk sel"><div class="lock">🔒 Anmeldeformular – fester Baustein</div><b class="small">Ihre E-Mail-Adresse</b><div class="inp"></div><div class="row small" style="flex-wrap:nowrap;align-items:flex-start;margin-top:10px"><span class="box"></span><span>Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.</span></div><span class="blue">Anmelden</span></div>
 <div class="blk small">Impressum · Datenschutz <span class="lock">🔒 immer dabei</span></div></div>`;
-  const panel = `<div class="card"><h2>Anmeldeformular</h2>${field('Text auf dem Knopf', 'Anmelden')}<p class="small m">Verschieben ja, löschen oder doppeln nein. Feld, Prüfung und Einwilligung bleiben immer erhalten.</p></div><div class="card"><b>Baustein hinzufügen</b><p class="small m" style="margin:6px 0 0">Überschrift · Text · Bild · Knopf · Trenner</p></div>`;
-  return page('Mails an Leser', `<div class="small m">‹ Mails an Leser · Seiten</div>${head('Anmeldeseite', 'Die Seite, auf der sich Leser eintragen')}<div class="row" style="margin-bottom:14px"><span class="btn">Vorschau</span><span class="btn">Standard</span><span class="btn p">Veröffentlichen</span></div><div class="${phone ? '' : 'two'}"><div>${blocks}</div><div>${panel}</div></div>`, phone);
+  const panel = `<div class="card"><h2>Anmeldeformular</h2>${field('Text auf dem Knopf', 'Anmelden')}<p class="small m">Verschieben ja, löschen oder doppeln nein. Feld, Prüfung und Haken bleiben immer erhalten. Der Einwilligungssatz ist fest: Er ist Ihr Nachweis (Stand Dezember 2026) und wird mit jeder Anmeldung gespeichert.</p></div><div class="card"><b>Baustein hinzufügen</b><p class="small m" style="margin:6px 0 0">Überschrift · Text · Bild · Knopf · Trenner</p></div>`;
+  return page('Mails an Leser', `<div class="small m">‹ Mails an Leser · Seiten</div>${head('Anmeldeseite', 'Die Seite, auf der sich Leser eintragen')}<div class="row" style="margin-bottom:14px"><span class="btn">Vorschau</span><span class="btn">Auf Standardseite zurücksetzen</span><span class="btn p">Veröffentlichen</span></div><p class="small m">Zurücksetzen verwirft Ihren eigenen Aufbau; vorher wird nachgefragt.</p><div class="two"><div>${blocks}</div><div>${panel}</div></div>`, phone);
 };
 
 const share = (phone) => {
@@ -92,32 +95,51 @@ const share = (phone) => {
 <div><h2>Neu</h2>${tab('<span class="dot" style="width:16px;height:16px;font-size:10px;border-radius:4px">B</span>', 'Neues aus der Praxis')}<p class="small m" style="margin-top:14px">Geteilter Link:</p><div class="share"><div class="img"><span class="dot lg" style="background:#fff;color:#0054a3">B</span><b style="font-size:20px">Beispielpraxis</b></div><div class="txt"><b>Neues aus der Praxis</b><br><span class="small">Einmal im Monat: Sprechzeiten, Termine, Tipps.</span><br><span class="small m">news.example.test</span></div></div></div></div></div>`;
 };
 
+const bars = () => `<div class="bars" style="height:36px">${Array.from({ length: 30 }, (_, i) => `<i style="height:${10 + ((i * 7) % 18)}px;--r:${(i * 5) % 8}px"></i>`).join('')}</div>`;
+const sel = (v, w = 190) => `<span class="inp sel" style="min-width:${w}px">${v}</span>`;
 const bots = (phone) => {
-  const bars = `<div class="bars">${Array.from({ length: 30 }, (_, i) => `<i style="height:${20 + ((i * 7) % 26)}px;--r:${(i * 5) % 17}px"></i>`).join('')}</div>`;
-  const way = (n, hint, v) => line(n, hint, `<span class="inp sel" style="min-width:${phone ? 130 : 170}px">${v}</span>`);
+  const way = (n, hint, v, status) => line(n, hint, `<span class="row" style="justify-content:flex-end">${sel(v)}${status ? `<span class="small m">Statuszeile</span>${sel(status, 170)}` : ''}</span>`);
+  const stat = (n, passed, rejected, reasons) => `<div class="line" style="display:block"><b>${n}</b> <span class="m small">${passed} angenommen · ${rejected} abgewiesen</span>${bars()}<span class="small m">${reasons} · <a>Zahlen je Tag</a></span></div>`;
   return page('Schutz vor Bots', `${head('Schutz vor Bots', 'Hält Programme ab, die massenhaft Adressen eintragen')}
-<div class="card"><h2>Wo wird geprüft?</h2>${way('Anmeldeseite', 'news.example.test/anmelden', 'Torwache')}${way('Formular „Website-Fuß“', 'Auf der Website eingebaut', 'Torwache')}${way('Formular „Kursanmeldung“', 'Secret Key gespeichert', 'Turnstile')}${way('Formular „Messe“', 'Ohne Prüfung', 'Keine')}</div>
-<div class="card">${line('Statuszeile unter dem Knopf', 'Aus: Leser sehen nur etwas, wenn die Prüfung nicht klappt.', `<span class="row" style="flex-wrap:nowrap"><span class="small m">${'Aus'}</span>${sw(false)}</span>`)}</div>
-<div class="card"><h2>Letzte 30 Tage</h2><div class="row"><span><b style="font-size:24px">412</b> <span class="m">angenommen</span></span><span><b style="font-size:24px">97</b> <span class="m">abgewiesen</span></span></div>${bars}<p class="small m">Blau angenommen, orange abgewiesen.</p>${line('Aufgabe nicht gelöst', '', '<b>71</b>')}${line('Verstecktes Feld ausgefüllt', '', '<b>19</b>')}${line('Zu viele Versuche', '', '<b>7</b>')}</div>${save('Speichern', 'Gespeichert wird keine IP-Adresse in der Statistik.')}`, phone);
+<div class="card">${line('Schutz einschalten', 'Aus: Anmeldungen werden nicht geprüft und nicht gezählt.', sw(true))}
+${line('Statuszeile unter dem Knopf', 'Aus: Leser sehen nur etwas, wenn die Prüfung nicht klappt. Unten je Stelle abweichend.', sw(false))}
+<p class="small m" style="margin:10px 0 0"><b>Eigene Prüfung (Torwache):</b> kurze Rechenaufgabe im Browser, kein fremder Dienst.<br><b>Turnstile:</b> Prüfung der Firma Cloudflare; die Schlüssel dafür stehen im Formular.</p></div>
+<div class="card"><h2>Anmeldeseite</h2>${way('Unter der Adresse des Programms', 'mail.example.test/anmelden', 'Eigene Prüfung', 'Wie oben')}${way('Unter Ihrer eigenen Domain', 'news.example.test/anmelden', 'Eigene Prüfung', 'Zeigen')}</div>
+<div class="card"><h2>Formulare auf Ihrer Website</h2>${way('„Website-Fuß“', 'Neuen Code kopieren nach dem Wechsel', 'Eigene Prüfung', 'Wie oben')}${way('„Kursanmeldung“', 'Schlüssel von Cloudflare hinterlegt', 'Turnstile')}${way('„Messe“', 'Jeder kann absenden', 'Keine')}
+<div class="line" style="display:block"><b>Adressen Ihrer Website</b><div class="small m">Nur von dort nimmt die eigene Prüfung Formulare an. Eine Adresse je Zeile.</div><div class="inp" style="margin-top:6px">www.example.test<br>kurse.example.test</div></div>
+<p class="small m" style="margin:8px 0 0">Meldet Ihre Website über die PHP-Bibliothek an, prüft sie wie heute selbst mit Turnstile.</p></div>
+${save()}
+<div class="card" style="margin-top:14px"><h2>Letzte 30 Tage</h2><p class="small m">Blau angenommen, orange abgewiesen. IP-Adressen werden dafür nicht gespeichert.</p>
+${stat('Anmeldeseite (Programm)', 61, 12, 'Aufgabe nicht gelöst 9, verstecktes Feld 3')}${stat('Anmeldeseite (eigene Domain)', 214, 40, 'Aufgabe nicht gelöst 31, verstecktes Feld 7, zu viele Versuche 2')}${stat('Formulare', 137, 45, 'Aufgabe nicht gelöst 31, verstecktes Feld 9, zu viele Versuche 5')}</div>`, phone);
 };
 
-const admin = (phone) => settings('Aussehen der Verwaltung', `<div class="${phone ? '' : 'two'}"><div class="card"><p class="small m">Gilt für alle Newsletter. Nur sichtbar mit dem Recht für Servereinstellungen.</p>${field('Name', 'Praxisverbund Nord')}${line('Logo', '', '<span class="btn">Ändern</span>')}${line('Symbol (Tab und App auf dem Handy)', '', '<span class="dot lg" style="background:#7a2e6b">P</span>')}${field('Akzentfarbe', '#7a2e6b')}<div class="row"><span class="btn p">Speichern</span><span class="btn">Standard</span></div></div>
-<div class="card"><p class="small m">Vorschau Anmeldung der Verwaltung</p><div class="paper"><span class="mark" style="color:#7a2e6b"><span class="dot" style="background:#7a2e6b">P</span> Praxisverbund Nord</span><h2 style="margin:12px 0">Anmelden</h2><div class="inp">clara@example.test</div><span class="blue" style="background:#7a2e6b">Weiter</span></div></div></div>`, phone);
+const admin = (phone) => settings('Aussehen der Verwaltung', `<div class="two"><div class="card"><p class="small m">Nur sichtbar mit dem Recht für Servereinstellungen.</p>${field('Name', 'Praxisverbund Nord')}${line('Logo', 'logo-praxisverbund.png', '<span class="row"><span class="btn">Ändern</span><span class="btn">Entfernen</span></span>')}${line('Symbol (Tab und App auf dem Handy)', 'quadratisch, ab 180 Pixel', '<span class="row"><span class="dot lg" style="background:#7a2e6b">P</span><span class="btn">Ändern</span><span class="btn">Entfernen</span></span>')}${field('Akzentfarbe', '#7a2e6b')}<div class="row"><span class="btn p">Speichern</span><span class="btn">Auf Standard zurücksetzen</span></div><p class="small m" style="margin:8px 0 0">Zurücksetzen: wieder Name, Zeichen und Farbe des Programms.</p></div>
+<div class="card"><p class="small m">Vorschau Anmeldung der Verwaltung. Farbige Schrift wird je nach Hintergrund heller oder dunkler, damit man sie lesen kann.</p><div class="paper"><span class="mark admin-name" style="color:#7a2e6b"><span class="dot" style="background:#7a2e6b">P</span> Praxisverbund Nord</span><h2 style="margin:12px 0">Anmelden</h2><div class="inp">clara@example.test</div><span class="blue" style="background:#7a2e6b">Weiter</span></div></div></div>`, phone);
 
-const states = (phone) => `<div style="padding:${phone ? 16 : 32}px"><h1>Sonderfälle</h1><div class="${phone ? '' : 'two'}" style="grid-template-columns:1fr 1fr">
+const states = (phone) => `<div style="padding:${phone ? 16 : 32}px"><h1>Sonderfälle</h1><div class="two" style="grid-template-columns:${phone ? '1fr' : '1fr 1fr'}">
 <div class="card"><b>Noch nichts eingestellt</b><div class="drop m" style="margin-top:8px">Noch kein Logo. Bis dahin steht der Name in der Akzentfarbe oben.</div></div>
+<div class="card"><b>Bestätigungs-Mail ausgeschaltet</b><div class="warn" style="margin-top:8px">Ohne Bestätigungs-Mail braucht die Anmeldeseite eine bestandene Sicherheitsprüfung. Schalten Sie sie unter <a>Schutz vor Bots</a> ein. Bis dahin werden Anmeldungen abgewiesen.</div></div>
 <div class="card"><b>Laden</b><div class="skeleton" style="margin:12px 0;width:60%"></div><div class="skeleton" style="margin:12px 0;height:40px"></div><div class="skeleton" style="height:40px"></div></div>
 <div class="card"><b>Speichern scheitert</b><div class="alert" style="margin-top:8px">Das Logo ist zu groß (höchstens 1 MB). Ihre Eingaben bleiben stehen.</div></div>
-<div class="card"><b>Nur Leserecht</b><p class="m" style="margin-top:8px">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</p>${field('Akzentfarbe', '#0054a3')}</div></div></div>`;
+<div class="card"><b>Nur Leserecht</b><p class="m" style="margin-top:8px">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</p><p>Akzentfarbe: #0054a3</p></div></div></div>`;
+
+const rest = (phone) => {
+  const cat = (name, body) => `<div class="card"><h2>${name}</h2>${body}</div>`;
+  return `<div style="padding:${phone ? 16 : 32}px"><h1>Die übrigen Kategorien</h1><p class="m">Jede erscheint einzeln rechts neben der Liste.</p><div class="two" style="grid-template-columns:${phone ? '1fr' : '1fr 1fr 1fr'}">
+${cat('Versand', `${line('Absender', 'Beispielpraxis · Postfach und Grenzen je <a>Mailserver</a>', '')}${line('Zustellversuche je Mail', '', '<b>4</b>')}${line('Bericht nach dem Versand an', '', '<span class="inp">clara@example.test</span>')}${line('Test-Mails des Assistenten an', '', '<span class="inp">test@example.test</span>')}${save()}`)}
+${cat('Kontakt und Rechtliches', `${field('Firma', 'Beispielpraxis')}${field('Straße, Ort', 'Musterweg 1, 12345 Beispielstadt')}${field('Telefon, E-Mail, Website', '0123 456 · praxis@example.test')}${field('Link zur Datenschutzerklärung', 'https://example.test/datenschutz')}${field('Link zum Impressum', 'https://example.test/impressum')}<p class="small m">Einwilligungstext: Stand Dezember 2026</p>${save()}`)}
+${cat('Zuweisen', `<p class="small m">Nur für die Verwaltung aller Newsletter. Sie sehen zuerst, was mitgeht.</p>${line('Newsletter', '', '<span class="btn">Zuweisen</span>')}${line('Adresse in E-Mails', '', '<span class="btn">Zuweisen</span>')}${line('Website-Anbindung', '', '<span class="btn">Zuweisen</span>')}`)}</div></div>`;
+};
 
 const SCREENS = [
   ['1-settings', 'Einstellungen gegliedert', 'Hier prüfen: sechs Kategorien links, am Handy erst eine Liste. Passt die Aufteilung?', anmeldung, settingsList],
   ['2-branding', 'Branding je Newsletter', 'Hier prüfen: Sind alle Angaben zum Aussehen dabei, und reicht die Vorschau rechts?', branding],
   ['3-signup-page', 'Anmeldeseite im Editor', 'Hier prüfen: Die Seite wird wie eine Mail gebaut, das Formular (blau umrandet) ist fest.', editor],
   ['4-tab-and-link', 'Tab-Symbol und Link-Vorschau', 'Hier prüfen: Vergleich „Heute“ und „Neu“.', share],
-  ['5-bot-protection', 'Neue Seite „Schutz vor Bots“', 'Hier prüfen: je Weg eine Auswahl, darunter der Schalter für die Statuszeile.', bots],
+  ['5-bot-protection', 'Neue Seite „Schutz vor Bots“', 'Hier prüfen: je Stelle eine Prüfung und die Statuszeile, darunter der Verlauf.', bots],
   ['6-admin-look', 'Aussehen der Verwaltung', 'Hier prüfen: Name, Logo und Farbe der Verwaltung selbst.', admin],
   ['7-states', 'Leer, Laden, Fehler, nur Lesen', 'Hier prüfen: Meldungen in Alltagssprache.', states],
+  ['8-other-categories', 'Versand, Kontakt, Zuweisen', 'Hier prüfen: Liegt jede Einstellung am richtigen Platz?', rest],
 ];
 
 const browser = await chromium.launch();
@@ -138,11 +160,19 @@ for (const [id, title, hint, view, phoneView] of SCREENS.filter(([id]) => !only 
     const phone = await shot((phoneView ?? view)(true), dark, true);
     // Second phone screen of the settings: the sub page behind the list.
     const phone2 = phoneView ? await shot(view(true), dark, true) : null;
-    const p = await browser.newPage({ viewport: { width: phone2 ? 2160 : 1750, height: 400 } });
+    const size = await browser.newPage();
+    const height = (src) => size.evaluate((s) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i.height); i.src = s; }), src);
+    const [dh, ph] = [await height(desk), await height(phone)];
+    await size.close();
+    const parts = !phone2 && ph > Math.max(dh, 900) * 1.15 ? Math.ceil(ph / Math.max(dh, 900)) : 1;
+    const part = Math.ceil(ph / parts);
+    const p = await browser.newPage({ viewport: { width: 1750 + 414 * ((phone2 ? 2 : parts) - 1), height: 400 } });
     const col = (label, src, w) => `<div style="width:${w}px"><b>${label}</b><img src="${src}" style="width:${w}px;display:block;margin-top:6px;border:1px solid #999"></div>`;
+    const slice = (i) => `<div style="width:390px"><b>Handy (${i + 1} von ${parts})</b><div style="height:${Math.min(part, ph - i * part)}px;overflow:hidden;margin-top:6px;border:1px solid #999"><img src="${phone}" style="width:390px;display:block;margin-top:-${i * part}px"></div></div>`;
+    const phones = parts > 1 ? Array.from({ length: parts }, (_, i) => slice(i)).join('') : col(phone2 ? 'Handy: Liste' : 'Handy', phone, 390);
     await p.setContent(`<body style="margin:0;padding:24px;background:${dark ? '#3a3a40' : '#e9e9ec'};color:${dark ? '#fff' : '#111'};font:18px -apple-system,Arial">
 <div style="font-size:30px;font-weight:700">${title} · ${dark ? 'dunkel' : 'hell'} <span style="font-size:16px;font-weight:400">Entwurf mit Beispieldaten, noch nicht gebaut</span></div><div style="margin:6px 0 18px">${hint}</div>
-<div style="display:flex;gap:24px;align-items:flex-start">${col('Rechner', desk, 1280)}${col(phone2 ? 'Handy: Liste' : 'Handy', phone, 390)}${phone2 ? col('Handy: Unterseite', phone2, 390) : ''}</div></body>`);
+<div style="display:flex;gap:24px;align-items:flex-start">${col('Rechner', desk, 1280)}${phones}${phone2 ? col('Handy: Unterseite', phone2, 390) : ''}</div></body>`);
     const png = `${OUT}${id}-${dark ? 'dark' : 'light'}.png`;
     await p.screenshot({ path: png, fullPage: true });
     await p.close();

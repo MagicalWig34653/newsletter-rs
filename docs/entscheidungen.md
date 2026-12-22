@@ -3096,3 +3096,7 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 - **Reihenfolge:** PR 240 und 267, Schutz-Seite, Einstellungen gliedern ohne neue Funktion, Branding, Symbol und
   Link-Vorschau, Anmeldeseite im Editor. **Grund:** keine Seite zweimal umbauen.
 - Gebaut wird erst nach Linos Ja.
+- **Nachtrag nach der Abnahme (Vorschlag):** Der Einwilligungssatz bleibt fester Programmtext (Nachweis mit Stand).
+  Farbige Schrift wird je Hintergrund bis Kontrast 4,5 : 1 angepasst. Auf „Schutz vor Bots“ bleiben Hauptschalter,
+  Systemadresse, eigene Domain, Website-Adressen und Verlauf je Weg; die Auswahl je Formular ersetzt nur den
+  gemeinsamen Schalter „Formulare“. **Grund:** nichts, was heute einstellbar ist, darf beim Umbau verschwinden.
