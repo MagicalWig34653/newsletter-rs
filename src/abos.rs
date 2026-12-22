@@ -629,7 +629,7 @@ async fn unsubscribe_contact(
 }
 
 /// Art im `notify_log`: je Newsletter eine eigene Grenze; der Standard behält den bisherigen Namen.
-fn mail_art(newsletter: u64, standard: bool) -> String {
+pub(crate) fn mail_art(newsletter: u64, standard: bool) -> String {
     if standard {
         "bestaetigen".into()
     } else {
