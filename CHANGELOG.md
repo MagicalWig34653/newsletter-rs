@@ -11,10 +11,6 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Frühere Fassungen“ → „Vergleich“ nennt Bilder beim Dateinamen statt mit internen Adressen.
 - „Speichern“ antwortet: Der Knopf zeigt kurz „Fassung gesichert“.
 
-### KI-Hilfe im Mail-Editor
-- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
-  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
-
 ### Alte Zeilen in der `.env`
 - **`settings.sh` sperrt das Speichern nicht mehr** wegen Zeilen, die eine frühere Version gebraucht hat. Sie gelten als
   Hinweis („wird nicht mehr gebraucht, steht jetzt in der Verwaltung“), nicht mehr als Tippfehler. Echte Tippfehler
@@ -30,6 +26,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - `update.sh` holt die neuen Betriebsdateien jetzt selbst, hält den Git-Ordner klein und behält lokale Änderungen, die
   dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 
+### Behoben
+
+- „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
+  Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
+  Gestaltungsfläche als benannte Marken statt als Codes.
+
 ## [0.25.0] – 2026-12-22
 
 ### Absender und Domains
@@ -41,6 +43,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `mail_server_default` sind durch `sender_assign` und `sender_default` ersetzt.
 - **Beim Update** wird aus jedem Mailserver ein Absender mit seinem Namen und seiner Adresse; Standard und Zuweisung je
   Newsletter bleiben. Niemand versendet danach anders.
+
+### KI-Hilfe im Mail-Editor
+- **Vorschläge von Claude** zum Neuschreiben, Überarbeiten und Reparieren einer Mail, auch im Assistenten (`ai_assist`).
+  Geändert wird erst nach „Übernehmen“. Einzurichten unter „Server“ (eigener Claude-Schlüssel, Modell, Tageslimit).
 
 ### Englische Adressen
 - **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
@@ -217,6 +223,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+
 - Wer sich abgemeldet hatte, meldet sich auch bei mehreren Newslettern wieder bei dem an, den er verlassen hat.
 - Die Rückfrage beim Abmelden nennt den Weg zurück, statt ihn auszuschließen.
 - Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
