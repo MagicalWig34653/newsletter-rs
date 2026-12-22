@@ -6,7 +6,7 @@ Gruppen (B)?
 ## Ausgangslage
 
 Das Menü hat 16 Einträge unter zwei Überschriften („Newsletter“ mit 10, „Verwaltung“ mit 6). Schon auf einem
-Laptop (1280 × 800) passt es nicht: 716 px Menü in 609 px Platz, die letzten vier Einträge sieht man erst nach Scrollen.
+Laptop (1280 × 800) passt es nicht: 716 px Menü in 609 px Platz, die letzten drei Einträge (Server, Protokoll, Einstellungen) sieht man erst nach Scrollen.
 
 ## Gruppen (in beiden Varianten gleich)
 
@@ -34,8 +34,18 @@ scrollen (754 px in 609 px).
 - Die Wahl merkt sich der Browser (wie bei der eingeklappten Seitenleiste).
 - Wird eine Seite aus einer zugeklappten Gruppe geöffnet (Link, Lesezeichen), geht die Gruppe auf.
 - Bedienbar mit Maus, Finger und Tastatur; am Handy sind die Überschriften so hoch wie die Einträge (40 px).
-- Ist die Seitenleiste auf den Symbolstreifen eingeklappt, zeigt sie immer alle Symbole mit Trennstrichen.
+- Klappt man die Gruppe der gerade offenen Seite zu, bleibt ihre Überschrift hervorgehoben (wie sonst der offene
+  Eintrag), damit man weiß, wo man ist. Die Seite selbst bleibt offen.
+- Ist die Seitenleiste auf den Symbolstreifen eingeklappt, zeigt sie immer alle 16 Symbole mit Trennstrichen, auch
+  wenn Gruppen zugeklappt sind. Klappt man die Leiste wieder auf, sind die Gruppen so zu wie vorher.
 - Mit „Adressen“ und „Verwaltung“ zugeklappt passt das Menü am Laptop ohne Scrollen (609 px in 609 px).
+
+**Nachteile von B:**
+
+- Ein zugeklappter Eintrag kostet einen Klick mehr.
+- Beim ersten Besuch ist alles offen und das Menü mit 760 px sogar etwas höher als bei A (754 px): Am Laptop muss
+  man scrollen oder selbst zuklappen. Wer nie zuklappt, hat nur einen Knopf mehr pro Überschrift.
+- Die Wahl gilt je Browser, nicht je Person: Auf einem zweiten Gerät ist wieder alles offen.
 
 **Empfehlung: B.** Wer nur Mails schreibt, klappt den Rest zu; wer alles sehen will, merkt keinen Unterschied zu A.
 
@@ -48,9 +58,13 @@ Echte Oberfläche mit erfundenen Daten; das neue Menü ist darin ein Prototyp im
 | Rechner: Heute, A, B | ![](../bilder/menu-groups-concept/desktop-hell.webp) | ![](../bilder/menu-groups-concept/desktop-dunkel.webp) |
 | Handy: Heute, A, B | ![](../bilder/menu-groups-concept/phone-hell.webp) | ![](../bilder/menu-groups-concept/phone-dunkel.webp) |
 | Ganzes Fenster mit B | ![](../bilder/menu-groups-concept/window-hell.webp) | ![](../bilder/menu-groups-concept/window-dunkel.webp) |
+| Symbolstreifen (Rechner) | ![](../bilder/menu-groups-concept/strip-hell.webp) | ![](../bilder/menu-groups-concept/strip-dunkel.webp) |
+
+Gruppe der offenen Seite zugeklappt (Rechner und Handy, hell und dunkel):
+![](../bilder/menu-groups-concept/current-group.webp)
 
 Neu erzeugen: `npm run build` in `frontend/`, dann `docs/konzept/menu-groups-mockups.sh`. Das Skript klickt B vorher
-durch (zuklappen, neu laden, Tastatur, Seite in zugeklappter Gruppe öffnen) und bricht bei Abweichungen ab.
+durch (zuklappen, neu laden, Tastatur, Gruppe der offenen Seite, Symbolstreifen, Seite in zugeklappter Gruppe öffnen) und bricht bei Abweichungen ab.
 
 ## Bau nach der Antwort
 
