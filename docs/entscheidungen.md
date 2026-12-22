@@ -3140,6 +3140,9 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
   **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
   Mail. Ihr Entfernen gehört zum Aufräum-Schritt.
 - **Nicht gebaut:** Schritt 5 (innere Liste, alte Tabellen und Datenbanknamen) laut Konzept „erst nach längerem Betrieb“.
+- **Im Tag-Fenster steht keine Kennung „Für die Website“ mehr** (22.12.). **Grund:** die Website trägt Personen über
+  ein Formular ein; die Kennung wird dort nicht mehr gebraucht. MCP nennt sie weiter.
+
 
 ## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
 
