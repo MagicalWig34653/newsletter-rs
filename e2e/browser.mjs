@@ -103,7 +103,7 @@ if (process.argv.includes('--filters')) {
   await rows.nth(1).waitFor();
   await page.evaluate(async () => {
     const api = '/admin/api/';
-    const { csrf } = await (await fetch(api + 'sitzung')).json();
+    const { csrf } = await (await fetch(api + 'session')).json();
     const post = async (path, body) => {
       const result = await fetch(api + path, {
         method: 'POST',

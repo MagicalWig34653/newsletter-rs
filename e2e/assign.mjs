@@ -278,7 +278,7 @@ await post('ways', { name: 'Website', tag_id: tag, integration: 'php', confirmat
 const draft = (await post('campaigns', { betreff: 'Sommerprogramm', text: 'Hallo' })).id;
 for (const [path, title, name] of [
   ['tags', 'Tags', 'tag'],
-  ['formulare', 'Formulare', 'form'],
+  ['forms', 'Formulare', 'form'],
   [`drafts/${draft}`, 'Sommerprogramm', 'draft'],
 ]) {
   await p.goto(`${BASE}/admin/${path}`);
