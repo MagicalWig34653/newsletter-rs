@@ -3170,7 +3170,7 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
 
 ## 2026-12-22 – Absender nach `main` gemergt (Karte CE415332)
 
-- **Migration heißt `0072_senders.sql`** (vorher 0067). Grund: `main` belegt 0067 bis 0071; der Branch war nie
+- **Migration heißt `0073_senders.sql`** (vorher 0067, kurz 0072). Grund: `main` belegt 0067 bis 0072; der Branch war nie
   veröffentlicht, keine Installation hat die alte Nummer.
 - **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
   Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
