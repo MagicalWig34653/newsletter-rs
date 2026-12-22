@@ -476,20 +476,20 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
     })
 }
 
-/// The own key of the sender in this row, if it signs itself.
+/// The own key of the sender in this row, if it signs itself. A missing part stays empty here, and signing then
+/// fails: never "no key", which would send unsigned.
 fn signing(r: &sqlx::mysql::MySqlRow) -> Result<Option<crate::senders::Signing>, StoreError> {
     let mode: Option<String> = r.try_get("dkim_mode")?;
     let selector: Option<String> = r.try_get("dkim_selector")?;
     let key: Option<String> = r.try_get("dkim_private_key")?;
     let address: String = r.try_get("sender_address")?;
-    Ok(match (mode.as_deref(), selector, key) {
-        (Some("own"), Some(selector), Some(encrypted_key)) => Some(crate::senders::Signing {
-            selector,
+    Ok(
+        (mode.as_deref() == Some("own")).then(|| crate::senders::Signing {
+            selector: selector.unwrap_or_default(),
             domain: crate::senders::domain_of(&address),
-            encrypted_key,
+            encrypted_key: key.unwrap_or_default(),
         }),
-        _ => None,
-    })
+    )
 }
 
 /// A server for unit tests, never stored.
