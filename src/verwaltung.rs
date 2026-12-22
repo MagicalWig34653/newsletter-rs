@@ -5143,12 +5143,38 @@ async fn superadmin(a: &App, h: &HeaderMap, aendert: bool) -> Result<Sitzung, Re
     Ok(s)
 }
 
+/// Renaming a newsletter; who holds it for a newsletter sees that one on the page „Newsletter“.
+const RENAME_RIGHT: &str = "newsletter.bearbeiten";
+
+/// May this person rename that newsletter? Superadmins hold every right everywhere.
+async fn may_rename(a: &App, s: &Sitzung, newsletter: u64) -> Result<bool, StoreError> {
+    let st = a.o.store.fuer(newsletter);
+    Ok(crate::rechte::zugriff(&st, s.benutzer.id)
+        .await?
+        .hat(RENAME_RIGHT))
+}
+
 async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
-    if let Err(r) = superadmin(&a, &h, false).await {
-        return r;
-    }
+    let s = tor!(a, h, false, None);
     match mandanten::liste(&a.o.store).await {
-        Ok(l) => {
+        Ok(mut l) => {
+            if !s.benutzer.superadmin {
+                let mut own = vec![];
+                for m in l {
+                    match may_rename(&a, &s, m.id).await {
+                        Ok(true) => own.push(m),
+                        Ok(false) => {}
+                        Err(e) => return failure("read access", e),
+                    }
+                }
+                if own.is_empty() {
+                    return api(
+                        StatusCode::FORBIDDEN,
+                        json!({"fehler": "recht", "recht": RENAME_RIGHT}),
+                    );
+                }
+                l = own;
+            }
             let groups = match newsletter_groups::of_newsletters(&a.o.store).await {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
@@ -5285,10 +5311,17 @@ async fn mandant_umbenennen(
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
-    let s = match superadmin(&a, &h, true).await {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
+    let s = tor!(a, h, true, None);
+    match may_rename(&a, &s, id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api(
+                StatusCode::FORBIDDEN,
+                json!({"fehler": "recht", "recht": RENAME_RIGHT}),
+            );
+        }
+        Err(e) => return failure("read access", e),
+    }
     bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     let b: NurName = koerper!(body);
     let now = (a.o.clock)();

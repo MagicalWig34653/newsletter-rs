@@ -1384,7 +1384,7 @@ assert.ok(!/kontakte\.|versand\.|benutzer\./.test(await p.locator('main').innerT
 // A role applies to every newsletter alike: no newsletter choice on the card.
 assert.equal(await p.getByText('Nur diese:').count(), 0, 'role card still offers a newsletter choice');
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-const renameRight = gKarte.getByLabel('Name eines Newsletters im Chat ändern');
+const renameRight = gKarte.getByLabel('Name eines Newsletters ändern (im Chat braucht es auch das Chat-Recht zum Schreiben)');
 const saveRights = gKarte.getByRole('button', { name: 'Rechte speichern' });
 assert.ok(await renameRight.isChecked(), 'Adresspflege ohne „Name ändern“');
 assert.ok(await saveRights.isDisabled(), 'Speichern ohne Änderung möglich');

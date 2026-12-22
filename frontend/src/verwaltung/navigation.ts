@@ -24,7 +24,7 @@ export const BEREICHE: Bereich[] = [
   { id: 'import', pfad: '/import', titel: 'Import', beschreibung: 'Adressen aus Mailchimp übernehmen', gruppe: 'Newsletter', recht: 'import.ausfuehren', icon: Upload },
   { id: 'personen', pfad: '/personen', titel: 'Personen & Rechte', beschreibung: 'Wer die Verwaltung nutzt und was er darf', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: UsersRound },
   { id: 'mailserver', pfad: '/mailserver', titel: 'Mailserver', beschreibung: 'Postausgang und Absender', gruppe: 'Verwaltung', recht: 'mailserver.verwalten', icon: Server },
-  { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Newsletter anlegen, stilllegen und löschen', gruppe: 'Verwaltung', recht: 'superadmin', icon: Building2 },
+  { id: 'newsletter', pfad: '/newsletter', titel: 'Newsletter', beschreibung: 'Namen, Anlegen und Stilllegen', gruppe: 'Verwaltung', recht: 'newsletter.bearbeiten', icon: Building2 },
   { id: 'server', pfad: '/server', titel: 'Server', beschreibung: 'Assistenten-Zugang, Foto-Quellen, Proxys', gruppe: 'Verwaltung', recht: 'superadmin', icon: ServerCog },
   { id: 'protokoll', pfad: '/audit-log', titel: 'Protokoll', beschreibung: 'Wer wann was getan hat', gruppe: 'Verwaltung', recht: 'benutzer.verwalten', icon: History },
   { id: 'einstellungen', pfad: '/einstellungen', titel: 'Einstellungen', beschreibung: 'Anmeldeseite und Versand', gruppe: 'Verwaltung', recht: 'einstellungen.lesen', icon: Settings },
