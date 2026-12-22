@@ -1,4 +1,4 @@
-//! Verwalter-Oberfläche: JSON-API unter `/verwaltung/api/…` und Auslieferung der Oberfläche
+//! Verwalter-Oberfläche: JSON-API unter `/admin/api/…` und Auslieferung der Oberfläche
 //! (`verwaltung.html`). Jede Route prüft genau ein Recht (siehe `docs/konzept/verwaltung.md`).
 //!
 //! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
@@ -35,446 +35,386 @@ const SEITE: u32 = 50;
 
 pub(crate) fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/verwaltung", get(spa))
-        .route("/verwaltung/", get(spa))
-        .route("/verwaltung/thema.js", get(thema_js))
-        .route("/verwaltung/icon/{datei}", get(icon_datei))
-        .route("/verwaltung/{*rest}", get(spa))
-        .route("/verwaltung/api/sitzung", get(sitzung))
-        .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
-        .route("/verwaltung/api/anmelden", post(anmelden))
+        .route("/admin", get(spa))
+        .route("/admin/", get(spa))
+        .route("/admin/theme.js", get(thema_js))
+        .route("/admin/icon/{datei}", get(icon_datei))
+        .route("/admin/{*rest}", get(spa))
+        .route("/admin/api/session", get(sitzung))
+        .route("/admin/api/passkey/options", post(passkey_optionen))
+        .route("/admin/api/sign-in", post(anmelden))
         .route(
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             post(zugang::anmelden_passwort),
         )
-        .route("/verwaltung/api/anmelden/code", post(zugang::anmelden_code))
+        .route("/admin/api/sign-in/code", post(zugang::anmelden_code))
         .route(
-            "/verwaltung/api/passwort-vorschlag",
+            "/admin/api/password-suggestion",
             get(zugang::passwort_vorschlag),
         )
         .route(
-            "/verwaltung/api/einrichten/passwort",
+            "/admin/api/setup/password",
             post(zugang::einrichten_passwort),
         )
+        .route("/admin/api/account/sign-in", get(zugang::konto_anmeldung))
+        .route("/admin/api/account/password", post(zugang::konto_passwort))
         .route(
-            "/verwaltung/api/konto/anmeldung",
-            get(zugang::konto_anmeldung),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort",
-            post(zugang::konto_passwort),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort/entfernen",
+            "/admin/api/account/password/remove",
             post(zugang::konto_passwort_entfernen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/beginnen",
+            "/admin/api/account/two-factor/begin",
             post(zugang::zweistufig_beginnen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aktivieren",
+            "/admin/api/account/two-factor/activate",
             post(zugang::zweistufig_aktivieren),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aus",
+            "/admin/api/account/two-factor/disable",
             post(zugang::zweistufig_aus),
         )
         .route(
-            "/verwaltung/api/konto/geraete/{id}/entfernen",
+            "/admin/api/account/devices/{id}/remove",
             post(zugang::geraet_entfernen),
         )
-        .route("/verwaltung/api/abmelden", post(abmelden))
-        .route("/verwaltung/api/link-anfordern", post(link_anfordern))
+        .route("/admin/api/sign-out", post(abmelden))
+        .route("/admin/api/request-link", post(link_anfordern))
+        .route("/admin/api/setup", get(einrichten_pruefen).post(einrichten))
+        .route("/admin/api/setup/options", post(einrichten_optionen))
         .route(
-            "/verwaltung/api/einrichten",
-            get(einrichten_pruefen).post(einrichten),
-        )
-        .route(
-            "/verwaltung/api/einrichten/optionen",
-            post(einrichten_optionen),
-        )
-        .route(
-            "/verwaltung/api/konto/passkeys",
+            "/admin/api/account/passkeys",
             get(konto_passkeys).post(konto_passkey_anlegen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/optionen",
+            "/admin/api/account/passkeys/options",
             post(konto_passkey_optionen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/name",
+            "/admin/api/account/passkeys/{id}/name",
             post(konto_passkey_name),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/entfernen",
+            "/admin/api/account/passkeys/{id}/remove",
             post(konto_passkey_entfernen),
         )
-        .route("/verwaltung/api/konto/sitzungen", get(konto_sitzungen))
+        .route("/admin/api/account/sessions", get(konto_sitzungen))
         .route(
-            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            "/admin/api/account/sessions/sign-out-others",
             post(konto_andere_abmelden),
         )
         .route(
-            "/verwaltung/api/konto/sitzungen/{id}/abmelden",
+            "/admin/api/account/sessions/{id}/sign-out",
             post(konto_sitzung_abmelden),
         )
-        .route("/verwaltung/api/konto/name", post(konto_name))
-        .route("/verwaltung/api/konto/adresse", post(konto_adresse))
+        .route("/admin/api/account/name", post(konto_name))
+        .route("/admin/api/account/address", post(konto_adresse))
         .route(
-            "/verwaltung/api/adresse",
+            "/admin/api/address",
             get(adresse_pruefen).post(adresse_bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung",
+            "/admin/api/confirmation",
             get(bestaetigung_stand).post(bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung/optionen",
+            "/admin/api/confirmation/options",
             post(bestaetigung_optionen),
         )
-        .route("/verwaltung/api/uebersicht", get(uebersicht))
-        .route("/verwaltung/api/overview/series", get(overview_series))
+        .route("/admin/api/overview", get(uebersicht))
+        .route("/admin/api/overview/series", get(overview_series))
         .route(
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
-        .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
-        .route("/verwaltung/api/tags", get(tags::liste).post(tags::anlegen))
-        .route("/verwaltung/api/tags/{id}", post(tags::aendern))
-        .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
-        .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
-        .route("/verwaltung/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
+        .route("/admin/api/tags/{id}", post(tags::aendern))
+        .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
+        .route("/admin/api/recipients/{id}/tags", post(tags::setzen))
+        .route("/admin/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/resubscribe", post(assignments::resubscribe))
         .route(
-            "/verwaltung/api/resubscribe",
-            post(assignments::resubscribe),
-        )
-        .route(
-            "/verwaltung/api/resubscribe/preview",
+            "/admin/api/resubscribe/preview",
             post(assignments::resubscribe_preview),
         )
         .route(
-            "/verwaltung/api/tag-assignments/preview",
+            "/admin/api/tag-assignments/preview",
             post(assignments::preview),
         )
         .route(
-            "/verwaltung/api/tag-assignments/targets",
+            "/admin/api/tag-assignments/targets",
             get(assignments::targets),
         )
         .route(
-            "/verwaltung/api/tag-assignments/failed",
+            "/admin/api/tag-assignments/failed",
             get(assignments::failed),
         )
+        .route("/admin/api/tag-assignments/retry", post(assignments::retry))
         .route(
-            "/verwaltung/api/tag-assignments/retry",
-            post(assignments::retry),
-        )
-        .route(
-            "/verwaltung/api/contact-groups",
+            "/admin/api/contact-groups",
             get(contact_groups::list).post(contact_groups::create),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}",
+            "/admin/api/contact-groups/{id}",
             post(contact_groups::rename),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/delete",
+            "/admin/api/contact-groups/{id}/delete",
             post(contact_groups::delete),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/members",
+            "/admin/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
-        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route("/admin/api/signup-mails", get(signup_mails::list))
         .route(
-            "/verwaltung/api/signup-mails/{key}",
+            "/admin/api/signup-mails/{key}",
             get(signup_mails::read).post(signup_mails::save),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/preview",
+            "/admin/api/signup-mails/{key}/preview",
             post(signup_mails::preview),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/test",
+            "/admin/api/signup-mails/{key}/test",
             post(signup_mails::test),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/publish",
+            "/admin/api/signup-mails/{key}/publish",
             post(signup_mails::publish),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/reset",
+            "/admin/api/signup-mails/{key}/reset",
             post(signup_mails::reset),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/restore",
+            "/admin/api/signup-mails/{key}/restore",
             post(signup_mails::restore),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/enabled",
+            "/admin/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
-        .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
-        .route("/verwaltung/api/ways/{id}", post(ways::update))
-        .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
-        .route("/verwaltung/api/ways/{id}/test", post(ways::test))
-        .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/ways", get(ways::list).post(ways::create))
+        .route("/admin/api/ways/{id}", post(ways::update))
+        .route("/admin/api/ways/{id}/delete", post(ways::delete))
+        .route("/admin/api/ways/{id}/test", post(ways::test))
+        .route("/admin/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/contacts/delete", post(contact_delete::delete))
+        .route("/admin/api/recipients/{id}", get(empfaenger_einzeln))
         .route(
-            "/verwaltung/api/contacts/delete",
-            post(contact_delete::delete),
-        )
-        .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
-        .route(
-            "/verwaltung/api/empfaenger/{id}/abmelden",
+            "/admin/api/recipients/{id}/unsubscribe",
             post(empfaenger_abmelden),
         )
         .route(
-            "/verwaltung/api/empfaenger/{id}/adresse",
+            "/admin/api/recipients/{id}/address",
             post(empfaenger_adresse),
         )
-        .route("/verwaltung/api/empfaenger/{id}/note", post(recipient_note))
+        .route("/admin/api/recipients/{id}/note", post(recipient_note))
         .route(
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             get(versand_liste).post(versand_anlegen),
         )
         .route(
-            "/verwaltung/api/versaende/{id}",
+            "/admin/api/campaigns/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions",
+            "/admin/api/campaigns/{id}/versions",
             get(draft_versions_list),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions/{version}",
+            "/admin/api/campaigns/{id}/versions/{version}",
             get(draft_version_read),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions/restore",
+            "/admin/api/campaigns/{id}/versions/restore",
             post(draft_version_restore),
         )
-        .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/admin/api/campaigns/preview", post(versand_vorschau))
+        .route("/admin/api/mail-blocks/render", post(mail_editor::render))
+        .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route(
-            "/verwaltung/api/mail-blocks/render",
-            post(mail_editor::render),
-        )
-        .route(
-            "/verwaltung/api/mail-blocks/convert",
-            post(mail_editor::convert),
-        )
-        .route(
-            "/verwaltung/api/templates",
+            "/admin/api/templates",
             get(templates::list).post(templates::save),
         )
-        .route("/verwaltung/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}/delete", post(templates::delete))
         .route(
-            "/verwaltung/api/templates/{id}/delete",
-            post(templates::delete),
-        )
-        .route(
-            "/verwaltung/api/templates/{id}/draft",
+            "/admin/api/templates/{id}/draft",
             post(templates::create_draft),
         )
+        .route("/admin/api/templates/{id}/preview", get(templates::preview))
+        .route("/admin/api/drafts/delete", post(drafts_delete))
+        .route("/admin/api/campaigns/tags", get(campaign_tags))
+        .route("/admin/preview/{token}", get(vorschau_seite))
+        .route("/admin/api/campaigns/text-edit", post(text_edit::open))
         .route(
-            "/verwaltung/api/templates/{id}/preview",
-            get(templates::preview),
-        )
-        .route("/verwaltung/api/drafts/delete", post(drafts_delete))
-        .route("/verwaltung/api/versaende/tags", get(campaign_tags))
-        .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
-        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
-        .route(
-            "/verwaltung/api/versaende/text-edit/apply",
+            "/admin/api/campaigns/text-edit/apply",
             post(text_edit::apply),
         )
-        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
+        .route("/admin/text-edit/{token}", get(text_edit::page))
+        .route("/admin/page-preview/{token}", get(page_preview_document))
+        .route("/admin/api/campaigns/{id}/test", post(versand_test))
+        .route("/admin/api/campaigns/{id}/copy", post(campaign_copy))
         .route(
-            "/verwaltung/page-preview/{token}",
-            get(page_preview_document),
-        )
-        .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
-        .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
-        .route(
-            "/verwaltung/api/versaende/{id}/spam-check",
+            "/admin/api/campaigns/{id}/spam-check",
             get(campaign_spam_check),
         )
+        .route("/admin/api/campaigns/{id}/release", post(versand_freigeben))
+        .route("/admin/api/campaigns/{id}/pause", post(versand_anhalten))
+        .route("/admin/api/campaigns/{id}/resume", post(versand_fortsetzen))
         .route(
-            "/verwaltung/api/versaende/{id}/freigeben",
-            post(versand_freigeben),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/anhalten",
-            post(versand_anhalten),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/fortsetzen",
-            post(versand_fortsetzen),
-        )
-        .route(
-            "/verwaltung/api/import",
+            "/admin/api/import",
             post(import_lauf).layer(DefaultBodyLimit::max(MAX_IMPORT)),
         )
         .route(
-            "/verwaltung/api/benutzer",
+            "/admin/api/users",
             get(benutzer_liste).post(benutzer_anlegen),
         )
-        .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
-        .route("/verwaltung/api/people/{id}/setup-link", post(setup_link))
-        .route("/verwaltung/api/benutzer/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/link", post(benutzer_link))
+        .route("/admin/api/people/{id}/setup-link", post(setup_link))
+        .route("/admin/api/users/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/block", post(benutzer_sperren))
+        .route("/admin/api/users/{id}/unblock", post(benutzer_entsperren))
+        .route("/admin/api/users/{id}/roles", post(set_user_roles))
+        .route("/admin/api/audit-log", get(audit_log))
+        .route("/admin/api/audit-log/export", get(audit_log_export))
+        .route("/admin/api/audit-log/last", get(audit_log_last))
+        .route("/admin/api/people/{id}", get(people::person))
         .route(
-            "/verwaltung/api/benutzer/{id}/sperren",
-            post(benutzer_sperren),
-        )
-        .route(
-            "/verwaltung/api/benutzer/{id}/entsperren",
-            post(benutzer_entsperren),
-        )
-        .route("/verwaltung/api/benutzer/{id}/roles", post(set_user_roles))
-        .route("/verwaltung/api/audit-log", get(audit_log))
-        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
-        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
-        .route("/verwaltung/api/people/{id}", get(people::person))
-        .route(
-            "/verwaltung/api/people/{id}/customers",
+            "/admin/api/people/{id}/customers",
             post(people::person_change),
         )
-        .route("/verwaltung/api/people/{id}/name", post(people::name))
-        .route("/verwaltung/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/name", post(people::name))
+        .route("/admin/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
-            "/verwaltung/api/people/{id}/sign-out",
-            post(people::sign_out),
-        )
-        .route(
-            "/verwaltung/api/people/{id}/manages-all",
+            "/admin/api/people/{id}/manages-all",
             post(people::manages_all),
         )
-        .route("/verwaltung/api/assign/targets", get(assign::targets))
-        .route("/verwaltung/api/assign/preview", post(assign::preview))
-        .route("/verwaltung/api/assign", post(assign::apply))
-        .route("/verwaltung/api/roles", get(role_list).post(role_create))
-        .route("/verwaltung/api/roles/{id}", post(role_edit))
-        .route("/verwaltung/api/roles/{id}/rights", post(role_rights))
-        .route("/verwaltung/api/roles/{id}/delete", post(role_delete))
+        .route("/admin/api/assign/targets", get(assign::targets))
+        .route("/admin/api/assign/preview", post(assign::preview))
+        .route("/admin/api/assign", post(assign::apply))
+        .route("/admin/api/roles", get(role_list).post(role_create))
+        .route("/admin/api/roles/{id}", post(role_edit))
+        .route("/admin/api/roles/{id}/rights", post(role_rights))
+        .route("/admin/api/roles/{id}/delete", post(role_delete))
+        .route("/admin/api/newsletter/{id}/slug", post(newsletter_kennung))
         .route(
-            "/verwaltung/api/newsletter/{id}/kennung",
-            post(newsletter_kennung),
-        )
-        .route(
-            "/verwaltung/api/einstellungen",
+            "/admin/api/settings",
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
-            "/verwaltung/api/signup-protection",
+            "/admin/api/signup-protection",
             get(signup_protection).post(signup_protection_save),
         )
         .route(
-            "/verwaltung/api/signup-protection/status-line",
+            "/admin/api/signup-protection/status-line",
             post(status_line_save),
         )
         .route(
-            "/verwaltung/api/ways/{id}/link-address",
+            "/admin/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
         .route(
-            "/verwaltung/api/website-files",
+            "/admin/api/website-files",
             english(get(link_address::website_files)),
         )
         .route(
-            "/verwaltung/api/link-address",
+            "/admin/api/link-address",
             english(get(link_address::read).post(link_address::save)),
         )
         .route(
-            "/verwaltung/api/link-address/remove",
+            "/admin/api/link-address/remove",
             english(post(link_address::remove)),
         )
         .route(
-            "/verwaltung/api/link-address/key",
+            "/admin/api/link-address/key",
             english(post(link_address::new_key)),
         )
         .route(
-            "/verwaltung/api/mandanten",
+            "/admin/api/customers",
             get(mandanten_liste).post(mandant_anlegen),
         )
-        .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
+        .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
-            "/verwaltung/api/mandanten/{id}/group",
+            "/admin/api/customers/{id}/group",
             post(newsletter_group_assign),
         )
         .route(
-            "/verwaltung/api/newsletter-groups",
+            "/admin/api/newsletter-groups",
             get(newsletter_groups_list).post(newsletter_group_create),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}",
+            "/admin/api/newsletter-groups/{id}",
             post(newsletter_group_rename),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}/delete",
+            "/admin/api/newsletter-groups/{id}/delete",
             post(newsletter_group_delete),
         )
         .route(
-            "/verwaltung/api/customers/{id}/archive",
+            "/admin/api/customers/{id}/archive",
             english(post(customers::archive)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/restore",
+            "/admin/api/customers/{id}/restore",
             english(post(customers::restore)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/deletion",
+            "/admin/api/customers/{id}/deletion",
             english(get(customers::deletion)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/delete",
+            "/admin/api/customers/{id}/delete",
             english(post(customers::delete)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            "/admin/api/customers/{id}/consent-proofs.csv",
             get(customers::consent_proofs),
         )
         .route(
-            "/verwaltung/api/installation",
+            "/admin/api/installation",
             get(installation_lesen).post(installation_speichern),
         )
         .route(
-            "/verwaltung/api/mailserver",
+            "/admin/api/mail-servers",
             get(mailserver_liste).post(mailserver_anlegen),
         )
-        .route("/verwaltung/api/mailserver/{id}", post(mailserver_aendern))
+        .route("/admin/api/mail-servers/{id}", post(mailserver_aendern))
         .route(
-            "/verwaltung/api/mailserver/{id}/loeschen",
+            "/admin/api/mail-servers/{id}/delete",
             post(mailserver_loeschen),
         )
         .route(
-            "/verwaltung/api/mailserver/{id}/standard",
+            "/admin/api/mail-servers/{id}/default",
             post(mailserver_zum_standard),
         )
         .route(
-            "/verwaltung/api/mailserver/{id}/check",
+            "/admin/api/mail-servers/{id}/check",
             post(mail_server_check),
         )
+        .route("/admin/api/mail-servers/{id}/test", post(mailserver_test))
         .route(
-            "/verwaltung/api/mailserver/{id}/test",
-            post(mailserver_test),
-        )
-        .route(
-            "/verwaltung/api/mailserver/assignment",
+            "/admin/api/mail-servers/assignment",
             post(mail_server_assignment),
         )
         .route(
-            "/verwaltung/api/media",
+            "/admin/api/media",
             get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}", get(media::detail))
-        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route("/admin/api/media/{id}", get(media::detail))
+        .route("/admin/api/media/{id}/alt-text", post(media::describe))
         .route(
-            "/verwaltung/api/media/{id}/replace",
+            "/admin/api/media/{id}/replace",
             post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
-        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
+        .route("/admin/api/media/{id}/restore", post(media::restore))
+        .route("/admin/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -523,7 +463,7 @@ fn admin_csp() -> String {
 }
 
 async fn spa(uri: Uri) -> Response {
-    if uri.path().starts_with("/verwaltung/api/") {
+    if uri.path().starts_with("/admin/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
     }
     match Assets::get("verwaltung.html") {
@@ -574,7 +514,28 @@ fn cookie(a: &App, name: &str, wert: &str, pfad: &str, alter: i64) -> Option<Hea
 
 /// Setzt das Cookie der Sitzung; mit leerem Token und `alter` 0 löscht es.
 fn sitzungs_cookie(a: &App, token: &str, alter: i64) -> Option<HeaderValue> {
-    cookie(a, COOKIE, token, "/verwaltung", alter)
+    cookie(a, COOKIE, token, "/admin", alter)
+}
+
+/// A session cookie set before the paths became English is bound to `/verwaltung`: a live session gets it again for
+/// `/admin`, and the old one is removed.
+pub(crate) async fn move_former_cookie(a: &App, h: &HeaderMap) -> Vec<HeaderValue> {
+    let token = cookie_token(h);
+    if token.is_empty() {
+        return Vec::new();
+    }
+    let live = matches!(
+        benutzer::sitzung(&a.o.store, &token, (a.o.clock)()).await,
+        Ok(Some(_))
+    );
+    let max_age = benutzer::sitzung_hoechstens().num_seconds();
+    [
+        live.then(|| sitzungs_cookie(a, &token, max_age)).flatten(),
+        cookie(a, COOKIE, "", "/verwaltung", 0),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Routes of the addresses in mails answer with `error`/`field`, also for refusals of the session checks.
@@ -3480,7 +3441,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Ok(t) => t,
                 Err(e) => return failure("Vorschau speichern", e),
             };
-            Some(format!("/verwaltung/vorschau/{token}"))
+            Some(format!("/admin/preview/{token}"))
         }
         None => None,
     };
@@ -4536,7 +4497,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/admin\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -5046,7 +5007,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
-            "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "anmeldeseite": format!("{}/subscribe", k.basis(&o.public_url)),
             "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
@@ -5229,7 +5190,7 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "id": m.id, "name": m.name, "kennung": m.kennung,
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "anmeldeseite": format!("{}/subscribe", m.basis(&a.o.public_url)),
                 "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}))

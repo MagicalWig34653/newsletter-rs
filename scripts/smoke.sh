@@ -97,14 +97,14 @@ INSERT INTO mailserver (mandant_id, bezeichnung, host, port, tls, benutzer, abse
   VALUES (1, 'Smoke-Mailserver', 'mailpit', 1025, 'none', '', 'Beispielpraxis', 'newsletter@example.test', 1);
 INSERT INTO einstellungen (name, wert) VALUES ('interne_mailserver', 'an') ON DUPLICATE KEY UPDATE wert = 'an'"
 sleep 3
-CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/anmelden")
-[[ "$CODE" == 200 ]] || fehler "GET /anmelden: $CODE"
-log "Anmeldeseite /anmelden: 200"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/subscribe")
+[[ "$CODE" == 200 ]] || fehler "GET /subscribe: $CODE"
+log "Anmeldeseite /subscribe: 200"
 
 ADRESSE="smoke-$ARCH-$(date +%s)@example.test"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
-  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true,\"website\":\"\"}" "$BASE/api/anmelden")
-[[ "$CODE" == 200 ]] || fehler "POST /api/anmelden: $CODE"
+  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true,\"website\":\"\"}" "$BASE/api/subscribe")
+[[ "$CODE" == 200 ]] || fehler "POST /api/subscribe: $CODE"
 log "Anmeldung $ADRESSE: 200"
 
 # mail_an ANZAHL -> wartet, bis Mailpit so viele Mails an ADRESSE hat, und gibt die ID der neuesten aus.
@@ -123,14 +123,14 @@ mail_an() {
 ID=$(mail_an 1) || fehler "keine Bestätigungs-Mail in Mailpit"
 MAIL=$(curl -fs "$MAILPIT/api/v1/message/$ID")
 log "Bestätigungs-Mail in Mailpit: Betreff \"$(json 'd["Subject"]' <<<"$MAIL")\""
-TOKEN=$(json 'd["Text"]' <<<"$MAIL" | grep -o '/bestaetigen?token=[A-Za-z0-9_-]*' | head -1 | cut -d= -f2)
+TOKEN=$(json 'd["Text"]' <<<"$MAIL" | grep -o '/confirm?token=[A-Za-z0-9_-]*' | head -1 | cut -d= -f2)
 [[ -n "$TOKEN" ]] || fehler "kein Bestätigungs-Link in der Mail"
-[[ "$(json 'd["Text"]' <<<"$MAIL")" == *"$BASE/bestaetigen?token="* ]] || fehler "Link zeigt nicht auf $BASE"
-log "Bestätigungs-Link zeigt auf $BASE/bestaetigen"
+[[ "$(json 'd["Text"]' <<<"$MAIL")" == *"$BASE/confirm?token="* ]] || fehler "Link zeigt nicht auf $BASE"
+log "Bestätigungs-Link zeigt auf $BASE/confirm"
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
-  -d "{\"token\":\"$TOKEN\"}" "$BASE/api/bestaetigen")
-[[ "$CODE" == 200 ]] || fehler "POST /api/bestaetigen: $CODE"
+  -d "{\"token\":\"$TOKEN\"}" "$BASE/api/confirm")
+[[ "$CODE" == 200 ]] || fehler "POST /api/confirm: $CODE"
 ID=$(mail_an 2) || fehler "keine Willkommens-Mail in Mailpit"
 log "Bestätigt; Willkommens-Mail in Mailpit: Betreff \"$(curl -fs "$MAILPIT/api/v1/message/$ID" | json 'd["Subject"]')\""
 

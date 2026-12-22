@@ -80,7 +80,7 @@ await admin.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await admin.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
 
 // ---------------------------------------------------------------- Off: nothing is checked or counted
-await admin.goto(`${BASE}/verwaltung/einstellungen`);
+await admin.goto(`${BASE}/admin/settings`);
 const card = admin.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
 await card.waitFor();
 const main = card.getByRole('switch', { name: 'Schutz einschalten' });
@@ -109,7 +109,7 @@ await images(admin, 'settings-on', card);
 
 // ---------------------------------------------------------------- The embed code of a form carries only the protection
 // Card 58A2A8A5: no script, class or site key of Cloudflare Turnstile next to it.
-await admin.goto(`${BASE}/verwaltung/formulare`);
+await admin.goto(`${BASE}/admin/forms`);
 await admin.getByRole('button', { name: 'Neues Formular' }).click();
 const editor = admin.getByRole('dialog');
 await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
@@ -270,13 +270,13 @@ await editor.waitFor({ state: 'hidden' });
   rmSync(dir, { recursive: true, force: true });
   server.close();
 }
-await admin.goto(`${BASE}/verwaltung/einstellungen`);
+await admin.goto(`${BASE}/admin/settings`);
 await card.waitFor();
 
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
 const [, reader] = await newPage();
 await recordMessages(reader);
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.getByTestId('schutz').waitFor();
 const formHeight = () => reader.locator('form').evaluate((f) => f.getBoundingClientRect().height);
 const pageHeight = () => reader.evaluate(() => document.documentElement.scrollHeight);
@@ -315,7 +315,7 @@ for (const width of [390, 320]) {
   await down.setViewportSize({ width, height: 844 });
   // The task cannot be fetched: first the "try again" text, in the end the "call us" text (the longest).
   await down.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, body: '{}' }));
-  await down.goto(`${BASE}/anmelden`);
+  await down.goto(`${BASE}/subscribe`);
   await down.getByTestId('schutz').waitFor();
   const idle = await down.locator('form').evaluate((f) => f.getBoundingClientRect().height);
   await down.fill('#email', 'ausfall@example.test');
@@ -350,7 +350,7 @@ assistant('status_line_save', { embed: 'signup_page', value: 'default' });
 
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {
-  const r = await fetch(`${base}/api/anmelden`, {
+  const r = await fetch(`${base}/api/subscribe`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'programm@example.test', einwilligung: true }),
@@ -374,7 +374,7 @@ await images(admin, 'statistics', card.getByRole('heading', { name: 'Anmeldungen
 await card.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
 await card.getByRole('button', { name: 'Schutz speichern' }).click();
 await card.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.fill('#email', 'max.muster@example.test');
 await reader.click('#einwilligung');
 assert.equal(await reader.getByTestId('schutz').count(), 0, 'no task on a way that is off');

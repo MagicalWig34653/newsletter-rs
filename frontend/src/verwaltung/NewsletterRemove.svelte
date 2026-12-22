@@ -6,7 +6,7 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, BASIS } from './api.svelte';
+  import { API, anfrage, BASIS } from './api.svelte';
   import Feld from './Feld.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
@@ -56,13 +56,13 @@
     if (!target) return;
     downloadNote = null;
     // The proofs are sensitive: ask for the passkey or password first (if needed), then start the download.
-    const r = await anfrage('GET', 'bestaetigung');
+    const r = await anfrage('GET', 'confirmation');
     if (r.status !== 200) {
       downloadNote = r.status === 403 ? 'Nicht heruntergeladen, weil Sie nicht bestätigt haben.' : r.fehler;
       return;
     }
     const a = document.createElement('a');
-    a.href = `${BASIS}/api/customers/${target.id}/consent-proofs.csv`;
+    a.href = `${API}/customers/${target.id}/consent-proofs.csv`;
     a.download = 'einwilligungs-nachweise.csv';
     a.click();
     downloadNote = 'Die Tabelle wird heruntergeladen.';

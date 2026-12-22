@@ -76,7 +76,7 @@ const context = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP })
 const p = await context.newPage();
 p.on('console', (m) => {
   if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
-  if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+  if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
   errors.push(m.text());
@@ -129,7 +129,7 @@ async function image(name, focus = editor) {
 }
 
 // ---------------------------------------------------------------- Empty mail: two ways to start
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await p.getByTestId('mail-empty').waitFor();
 assert.equal(await mode('Gestalten').getAttribute('aria-pressed'), 'true', 'a new draft starts in „Gestalten“');
 await image('leer');
@@ -233,7 +233,7 @@ await image('bild-link', canvas.locator('img'));
 
 // The draft saves itself once it exists.
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/, { timeout: 10000 }).catch(async (e) => {
+await p.waitForURL(/\/admin\/drafts\/\d+$/, { timeout: 10000 }).catch(async (e) => {
   await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/mail-editor-failed.png`, fullPage: true });
   throw e;
 });
@@ -453,14 +453,14 @@ await subjectField.fill('Sprechzeiten ab Januar');
 await saveButton.waitFor();
 await saveState.filter({ hasText: 'Noch nicht gespeichert' }).waitFor();
 await Promise.all([
-  p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }),
+  p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${id}`), { timeout: 600 }),
   p.keyboard.press('ControlOrMeta+s'),
 ]);
 await isStored('Sprechzeiten ab Januar');
 await savedButton.waitFor();
 await image('speichern-gespeichert', null);
 await subjectField.fill('Sprechzeiten ab Februar');
-await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }), saveButton.click()]);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${id}`), { timeout: 600 }), saveButton.click()]);
 await isStored('Sprechzeiten ab Februar');
 
 // The HTML field takes the whole width of the editor.
@@ -532,7 +532,7 @@ await p.setViewportSize(DESKTOP);
 // ---------------------------------------------------------------- Acceptance findings (f-14abd82c): refused save in fullscreen,
 // comparison of HTML mails, toolbar below the page bar on the phone, texts on the buttons, saves that are pressed
 await p.setViewportSize({ width: 1280, height: 800 });
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await subjectField.fill('Wortlaut im HTML');
 await mode('HTML').click();
 await p.locator('#mail-html').fill('<p>Erster Wortlaut</p>');
@@ -552,13 +552,13 @@ assert.equal(await p.locator('[inert] #betreff, [inert] #leiste, #leiste[inert]'
 await image('vollbild-anlegen-fehler', null);
 await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Erster Wortlaut');
 await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
 await mode('HTML').click();
 // Saving with the button keeps the saved state as a version, also within two minutes and after the draft saved itself.
 const pressSave = async (text) => {
   await p.locator('#mail-html').fill(text);
-  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
+  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
   for (let i = 0; i < 100 && !sql(`SELECT body_html FROM campaigns WHERE id = ${htmlId}`).includes(text); i++) await new Promise((d) => setTimeout(d, 100));
 };
 await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
@@ -589,7 +589,7 @@ await versions.waitFor({ state: 'detached' });
 await p.locator('#mail-html').fill('<p>Vierter Wortlaut</p>');
 await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await p.waitForTimeout(3000);
-await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Gespeichert', exact: true }).click()]);
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/campaigns/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Gespeichert', exact: true }).click()]);
 for (let i = 0; i < 100 && versionCount() < 4; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(versionCount(), 4, 'pressing save after the automatic save keeps this state');
 assert.match(sql(`SELECT body_html FROM campaign_versions WHERE campaign_id = ${htmlId} ORDER BY id DESC LIMIT 1`), /Vierter Wortlaut/);

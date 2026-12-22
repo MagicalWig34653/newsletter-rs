@@ -62,9 +62,9 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/roles`, { roles: ['Adresspflege'] });
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+const mia = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${mia.id}/roles`, { roles: ['Adresspflege'] });
 
 const people = [
   'anna.berger', 'bernd.krause', 'carla.schmidt', 'david.yilmaz', 'emma.wagner', 'felix.hoffmann', 'greta.neumann',
@@ -78,7 +78,7 @@ sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_a
 const [anna, bernd, carla, david] = people.slice(0, 4).map((n) => `${n}@example.test`);
 
 // ---------------------------------------------------------------- The list: three ticked, "Löschen" in the bar
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await h1(p, 'Empfänger');
 for (const email of [anna, bernd, carla]) await tick(email).click();
 await chosen(3);
@@ -103,7 +103,7 @@ assert.equal(contacts(), people.length, 'cancelling deletes nothing');
 // ---------------------------------------------------------------- While deleting, then no connection: nothing gone, ticks stay
 let release;
 const held = new Promise((r) => (release = r));
-await p.route('**/verwaltung/api/contacts/delete', async (route) => {
+await p.route('**/admin/api/contacts/delete', async (route) => {
   await held;
   await route.abort();
 });
@@ -117,7 +117,7 @@ release();
 await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
 await images('error');
 await button('Abbrechen', dialog()).click();
-await p.unroute('**/verwaltung/api/contacts/delete');
+await p.unroute('**/admin/api/contacts/delete');
 await chosen(3);
 assert.equal(contacts(), people.length);
 
@@ -136,7 +136,7 @@ await images('deleted');
 
 // ---------------------------------------------------------------- A blocked address cannot sign up again
 const signup = await p.evaluate(async (email) => {
-  const r = await fetch('/api/anmelden', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, einwilligung: true, quelle: 'website' }) });
+  const r = await fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, einwilligung: true, quelle: 'website' }) });
   return r.status;
 }, anna);
 assert.equal(signup, 200, 'the answer looks like any other');
@@ -196,7 +196,7 @@ await images('unsubscribe-differs');
 await button('Abbrechen', dialog()).click();
 
 // ---------------------------------------------------------------- The log names how many, never who
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 await p.getByText('3 Empfänger gelöscht, 3 Adressen gesperrt', { exact: false }).waitFor();
 assert.equal(await p.getByText(anna, { exact: false }).count(), 0, 'address in the log');
 
@@ -205,13 +205,13 @@ const m = await page();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await m.locator('h1').first().waitFor();
-await m.goto(`${BASE}/verwaltung/empfaenger`);
+await m.goto(`${BASE}/admin/recipients`);
 await h1(m, 'Empfänger');
 await m.getByRole('checkbox', { name: 'emma.wagner@example.test auswählen', exact: true }).filter({ visible: true }).click();
 await m.getByTestId('selection-bar').getByRole('button', { name: 'Tag setzen' }).waitFor();
 assert.equal(await m.getByTestId('selection-bar').getByRole('button', { name: 'Löschen' }).count(), 0, 'delete without the right');
 await images('no-right', m);
-await m.goto(`${BASE}/verwaltung/empfaenger`);
+await m.goto(`${BASE}/admin/recipients`);
 await m.getByRole('link', { name: /^emma\.wagner@example\.test/ }).filter({ visible: true }).click();
 await h1(m, 'emma.wagner@example.test');
 assert.equal(await m.getByRole('button', { name: 'Löschen' }).count(), 0, 'delete on the page without the right');

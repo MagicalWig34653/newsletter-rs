@@ -481,7 +481,7 @@ mod tests {
                 ),
                 &crate::signup_mails::Values::default(),
                 &crate::signup_mails::Footer {
-                    link: Some((abmelde_text(liste), format!("{url}/abmelden?token=t"))),
+                    link: Some((abmelde_text(liste), format!("{url}/unsubscribe?token=t"))),
                     ..Default::default()
                 },
                 "#0054a3",
@@ -547,7 +547,7 @@ mod tests {
         assert!(r.contains("To: c@example.test"), "{r}");
         assert!(r.contains("Subject: =?utf-8?"), "{r}");
         assert!(
-            r.contains("List-Unsubscribe: <https://n.example.test/abmelden?token=tok>\r\n"),
+            r.contains("List-Unsubscribe: <https://n.example.test/unsubscribe?token=tok>\r\n"),
             "{r}"
         );
         assert!(
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn photos_follow_the_customer_address() {
-        let k = kampagne(Some("<img src=\"https://n.example.test/fotos/a.jpg\">"));
+        let k = kampagne(Some("<img src=\"https://n.example.test/photos/a.jpg\">"));
         let own = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
@@ -613,15 +613,15 @@ mod tests {
         );
         let html = m.html.unwrap();
         assert!(
-            html.contains("https://news.p.example.test/fotos/a.jpg"),
+            html.contains("https://news.p.example.test/photos/a.jpg"),
             "{html}"
         );
         assert!(!html.contains("n.example.test/"), "{html}");
-        // Without an own address the system address stays (also for /k/… of further customers).
+        // Without an own address the system address stays (also for /c/… of further customers).
         let same = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
-            "https://n.example.test/k/verein",
+            "https://n.example.test/c/verein",
         );
         assert_eq!(same, k);
     }
@@ -663,7 +663,8 @@ mod tests {
             m.body
         );
         assert!(
-            m.body.contains("https://n.example.test/abmelden?token=t"),
+            m.body
+                .contains("https://n.example.test/unsubscribe?token=t"),
             "{}",
             m.body
         );
@@ -732,10 +733,10 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains("href=\"https://n.example.test/abmelden?token=t\""),
+            html.contains("href=\"https://n.example.test/unsubscribe?token=t\""),
             "{html}"
         );
-        let fuss = html.find("abmelden?token=t").unwrap();
+        let fuss = html.find("unsubscribe?token=t").unwrap();
         assert!(
             fuss < html.find("</body>").unwrap(),
             "Fußzeile vor </body>: {html}"

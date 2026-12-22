@@ -19,7 +19,7 @@ if (process.argv.includes('--filters')) {
   const button = (name) => page.getByRole('button', { name, exact: true });
   await button('Weiter zur Verwaltung').click();
   await page.getByRole('heading', { name: 'Übersicht' }).first().waitFor();
-  await page.goto(BASE + '/verwaltung/empfaenger');
+  await page.goto(BASE + '/admin/recipients');
   const capture = async (state, fullPage = false) => {
     if (!process.env.FILTER_IMAGES) return;
     for (const width of [1280, 390])
@@ -87,7 +87,7 @@ if (process.argv.includes('--filters')) {
   await rows.nth(1).waitFor();
   let release;
   const gate = new Promise((resolve) => (release = resolve));
-  await page.route('**/api/empfaenger?*', async (route) => {
+  await page.route('**/api/recipients?*', async (route) => {
     await gate;
     await route.fulfill({ status: 500, json: {} });
   });
@@ -102,8 +102,8 @@ if (process.argv.includes('--filters')) {
   await button('Erneut versuchen').click();
   await rows.nth(1).waitFor();
   await page.evaluate(async () => {
-    const api = '/verwaltung/api/';
-    const { csrf } = await (await fetch(api + 'sitzung')).json();
+    const api = '/admin/api/';
+    const { csrf } = await (await fetch(api + 'session')).json();
     const post = async (path, body) => {
       const result = await fetch(api + path, {
         method: 'POST',
@@ -114,7 +114,7 @@ if (process.argv.includes('--filters')) {
       return result.json();
     };
     const { id } = await post('contact-groups', { name: 'Chor' });
-    const { empfaenger } = await (await fetch(api + 'empfaenger?search=anna')).json();
+    const { empfaenger } = await (await fetch(api + 'recipients?search=anna')).json();
     await post('contact-groups/' + id + '/members', { contacts: [empfaenger[0].id], active: true });
   });
   await page.reload();
@@ -134,7 +134,7 @@ if (process.argv.includes('--filters')) {
   // „Keine Treffer“ names the real cause, never offers a step that ends at zero again and keeps the bucket
   // „mindestens einen“ apart from the required tags.
   const tagId = await page.evaluate(async () => {
-    const tags = await (await fetch('/verwaltung/api/tags')).json();
+    const tags = await (await fetch('/admin/api/tags')).json();
     return Object.fromEntries(tags.map((tag) => [tag.name, String(tag.id)]));
   });
   const concert = tagId.Konzerte;
@@ -149,7 +149,7 @@ if (process.argv.includes('--filters')) {
   };
   const resetAll = 'Alle Filter zurücksetzen';
   const open = async (query) => {
-    await page.goto(BASE + '/verwaltung/empfaenger?' + query);
+    await page.goto(BASE + '/admin/recipients?' + query);
     await box.waitFor();
     // The next steps appear once their numbers are known.
     await box.getByRole('button').first().waitFor();
@@ -236,15 +236,15 @@ if (process.argv.includes('--filters')) {
   });
   // 6. An old link with „zustellbar“ reads as a sentence.
   await scenario('old link chip', async () => {
-    await page.goto(BASE + '/verwaltung/empfaenger?deliverable=false');
+    await page.goto(BASE + '/admin/recipients?deliverable=false');
     // The chip (a plain label, it can only be removed) and the sentence under the bar read the same.
     await page.getByText('Zustellbarkeit: unzustellbar', { exact: true }).nth(1).waitFor();
-    await page.goto(BASE + '/verwaltung/empfaenger?deliverable=true');
+    await page.goto(BASE + '/admin/recipients?deliverable=true');
     await page.getByText('Zustellbarkeit: zustellbar', { exact: true }).nth(1).waitFor();
   });
   // Escape closes an open suggestion list first; the dialog and the picked tags stay. A second Escape closes the dialog.
   await scenario('escape', async () => {
-    await page.goto(BASE + '/verwaltung/empfaenger');
+    await page.goto(BASE + '/admin/recipients');
     await button('Filter').click();
     await button('Tags').click();
     await page.getByLabel('Muss alle haben', { exact: true }).fill('Pat');
@@ -258,11 +258,11 @@ if (process.argv.includes('--filters')) {
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
   });
   assert.deepEqual(failures, []);
-  await page.route('**/api/sitzung', async (route) => {
+  await page.route('**/api/session', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), all_contacts: false } });
   });
-  await page.goto(BASE + '/verwaltung/empfaenger');
+  await page.goto(BASE + '/admin/recipients');
   await button('Filter').click();
   await button('Tags').waitFor();
   assert.equal(await button('Gruppe').count(), 0);
@@ -319,7 +319,7 @@ const VEREIN = {
 };
 
 async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
-  await p.goto(`${t.base}/anmelden?quelle=browser`);
+  await p.goto(`${t.base}/subscribe?quelle=browser`);
   // Am Rechner ist der Knopf so breit wie das E-Mail-Feld (wie schon am Handy).
   await p.getByRole('button', { name: t.knopf }).waitFor();
   const feld = await p.locator('input[type=email]').boundingBox();
@@ -340,16 +340,16 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   // The page "Bitte bestätigen" comes from the server ("Mails an Leser"), with the same validity as the mail.
   await p.getByText('Der Link gilt 7 Tage.').waitFor();
 
-  const l = link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen');
+  const l = link(await mail(email, 'Bitte bestätigen Sie'), '/confirm');
   await p.goto(l);
   await h1(p).filter({ hasText: 'Anmeldung bestätigen' }).waitFor();
   // Das Öffnen allein bestätigt nicht: der Link ist weiterhin gültig.
   const tok = new URL(l).searchParams.get('token');
-  assert.equal((await fetch(`${t.base}/api/bestaetigen?token=${tok}`)).status, 200);
+  assert.equal((await fetch(`${t.base}/api/confirm?token=${tok}`)).status, 200);
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind angemeldet' }).waitFor();
   assert.ok((await p.locator('main').innerText()).includes(t.angemeldet), 'Satz auf der Seite „Sie sind angemeldet“');
-  assert.equal((await fetch(`${t.base}/api/bestaetigen?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
+  assert.equal((await fetch(`${t.base}/api/confirm?token=${tok}`)).status, 404, 'nach Bestätigung verbraucht');
 }
 
 // (a) Anmeldung und Bestätigung
@@ -362,7 +362,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 // Fehlermeldung bei ungültiger Eingabe
 {
   const p = await neueSeite();
-  await p.goto(`${BASE}/anmelden`);
+  await p.goto(`${BASE}/subscribe`);
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
   await p.$eval('form', (f) => (f.noValidate = true));
@@ -377,7 +377,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const p = await neueSeite();
   const email = addr('c');
   await anmeldenUndBestaetigen(p, email);
-  const l = link(await mail(email, 'Willkommen'), '/abmelden');
+  const l = link(await mail(email, 'Willkommen'), '/unsubscribe');
   await p.goto(l);
   await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await p.click('button[type=submit]');
@@ -388,10 +388,10 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 // (d) Ungültiger Link
 {
   const p = await neueSeite();
-  await p.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+  await p.goto(`${BASE}/confirm?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.getByText('Schon bestätigt?').waitFor();
-  await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await p.goto(`${BASE}/unsubscribe?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.goto(`${BASE}/gibtsnicht`);
   await h1(p).filter({ hasText: 'Seite nicht gefunden' }).waitFor();
@@ -403,9 +403,9 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const p = await neueSeite();
   const email = addr('e');
   await anmeldenUndBestaetigen(p, email);
-  await p.goto(`${BASE}/abmelden`);
+  await p.goto(`${BASE}/unsubscribe`);
   await p.getByText('dann schicken wir Ihnen einen Abmelde-Link').waitFor();
-  await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await p.goto(`${BASE}/unsubscribe?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.getByText('dann schicken wir Ihnen einen neuen Abmelde-Link').waitFor();
   await p.fill('#email', 'keine-adresse');
@@ -416,7 +416,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.fill('#email', email);
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-  await p.goto(link(await mail(email, 'Vom Newsletter abmelden'), '/abmelden'));
+  await p.goto(link(await mail(email, 'Vom Newsletter abmelden'), '/unsubscribe'));
   await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Sie sind abgemeldet' }).waitFor();
@@ -436,14 +436,14 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 // (g) Drosselung beim Anfordern eines neuen Abmelde-Links (eigene Instanz, eigener Zähler)
 {
   for (let i = 0; i < 5; i++) {
-    await fetch(`${BASE_TEXTE}/api/abmeldelink`, {
+    await fetch(`${BASE_TEXTE}/api/unsubscribe-link`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: addr('viel') }),
     });
   }
   const p = await neueSeite();
-  await p.goto(`${BASE_TEXTE}/abmelden`);
+  await p.goto(`${BASE_TEXTE}/unsubscribe`);
   await p.fill('#email', addr('g'));
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Einen Moment bitte' }).waitFor();
@@ -478,11 +478,11 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
     }
   }
   const p = await neueSeite();
-  await p.goto(`${BASE}/anmelden`);
+  await p.goto(`${BASE}/subscribe`);
   await h1(p).filter({ hasText: 'Newsletter' }).waitFor();
   await ungetrennt(p, 'Anmeldung');
   // Absenden über die zweite Instanz: die Anmeldegrenze der ersten ist durch die Tests oben fast erreicht.
-  await p.goto(`${BASE_TEXTE}/anmelden`);
+  await p.goto(`${BASE_TEXTE}/subscribe`);
   await h1(p).filter({ hasText: 'Neues aus dem Verein' }).waitFor();
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
@@ -494,10 +494,10 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.click('button[type=submit]');
   await h1(p).filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
   await ungetrennt(p, 'Danke');
-  await p.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+  await p.goto(`${BASE}/confirm?token=gibtsnicht`);
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await ungetrennt(p, 'Link ungültig');
-  await p.goto(`${BASE}/abmelden`);
+  await p.goto(`${BASE}/unsubscribe`);
   await h1(p).filter({ hasText: 'Vom Newsletter abmelden' }).waitFor();
   await ungetrennt(p, 'Abmelde-Link anfordern');
   await p.fill('#email', addr('h2'));
@@ -523,8 +523,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   const status = await p.evaluate(
     async ([base, email]) => {
       const opts = (body) => ({ method: 'POST', mode: 'no-cors', body: JSON.stringify(body) });
-      await fetch(`${base}/api/anmelden`, opts({ email, einwilligung: true }));
-      await fetch(`${base}/api/abmeldelink`, opts({ email }));
+      await fetch(`${base}/api/subscribe`, opts({ email, einwilligung: true }));
+      await fetch(`${base}/api/unsubscribe-link`, opts({ email }));
       return 'gesendet';
     },
     [BASE, email],
@@ -541,7 +541,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 {
   const p = await neueSeite();
   const email = addr('j');
-  await p.goto(`${BASE_ABOS}/anmelden`);
+  await p.goto(`${BASE_ABOS}/subscribe`);
   const praxis = p.getByRole('checkbox', { name: /Praxis-Neuigkeiten/ });
   const rezepte = p.getByRole('checkbox', { name: /Rezepte & Tipps/ });
   await rezepte.waitFor();
@@ -558,12 +558,12 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
 
   let abmelden;
   for (const name of ['Praxis-Neuigkeiten', 'Rezepte & Tipps']) {
-    await p.goto(link(await mail(email, `Bitte bestätigen Sie Ihre Anmeldung: ${name}`), '/bestaetigen'));
+    await p.goto(link(await mail(email, `Bitte bestätigen Sie Ihre Anmeldung: ${name}`), '/confirm'));
     await p.getByText(`„${name}“`).waitFor();
     await p.click('button[type=submit]');
     await h1(p).filter({ hasText: 'Sie sind angemeldet' }).waitFor();
     await p.getByText(`„${name}“`).waitFor();
-    abmelden = link(await mail(email, `Willkommen: ${name}`), '/abmelden');
+    abmelden = link(await mail(email, `Willkommen: ${name}`), '/unsubscribe');
   }
 
   await p.goto(abmelden);
@@ -577,7 +577,7 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   assert.equal(await p.getByRole('button', { name: /allen anderen/ }).count(), 0);
 
   // Die Seite eines Newsletters: seine Texte, er ist angekreuzt, weitere lassen sich aufklappen.
-  await p.goto(`${BASE_ABOS}/anmelden/rezepte`);
+  await p.goto(`${BASE_ABOS}/subscribe/rezepte`);
   await h1(p).filter({ hasText: 'Rezepte aus der Küche' }).waitFor();
   assert.equal(await rezepte.getAttribute('aria-checked'), 'true');
   assert.equal(await praxis.isVisible(), false);

@@ -24,7 +24,7 @@
 
   // The mail as it goes out (with sender and footer), served by the server into a frame without scripts.
   async function previewUrl(mail: string): Promise<string | null> {
-    const r = await anfrage<Preview>('POST', 'versaende/vorschau', { id: null, betreff: '', text: '', html: mail });
+    const r = await anfrage<Preview>('POST', 'campaigns/preview', { id: null, betreff: '', text: '', html: mail });
     return r.status === 200 ? r.daten.url : null;
   }
 

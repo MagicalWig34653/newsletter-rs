@@ -3105,3 +3105,18 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   eingefügt wird.
 - **Offen:** Der Schalter in der Verwaltung (Karte 93BCF6BA) folgt nach Linos Ja zum gebündelten Konzept
   (`brain/nl-visible-bundle-concept`); die Route dafür steht. Die eigenständige Torwache bekommt später denselben Wert.
+
+## 2026-12-22 – Pfade englisch, alte Adressen bleiben gültig (Karte E6D09A52)
+
+- **Entscheidung:** Alle Pfade sind englisch (`/admin/…`, `/subscribe`, `/confirm`, `/unsubscribe`, `/preregistration/…`,
+  `/c/<kennung>/…`, `/photos/…`, `/theme.css`, `/api/…` samt Verwaltungs-Schnittstelle; `mandanten` heißt `customers`,
+  `versaende` in der Schnittstelle `campaigns`). Die früheren Namen stehen nur noch in `src/legacy_paths.rs`.
+  `/mcp`, `/.well-known/…`, OAuth, `/health`, `/healthz`, `/ready` sind unverändert. Query-Parameter, JSON-Felder,
+  Werkzeug- und Befehlsnamen folgen mit Karte 94EAB215.
+- **Alte Adressen:** Seitenaufrufe werden mit 307 samt Token weitergeleitet; POSTs und Dateien (Fotos, Farben, Icon)
+  werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
+  ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
+  ersten Aufruf auf den Cookie-Pfad `/admin` um.
+- **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
+  PHP-Kopien dürfen nie brechen.
+- **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.

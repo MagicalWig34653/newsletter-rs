@@ -10,7 +10,7 @@ export function mailJa(browser, zustand = { zeigen: false }) {
   const neu = browser.newContext.bind(browser);
   browser.newContext = async (...args) => {
     const ctx = await neu(...args);
-    await ctx.route('**/verwaltung/api/**', (route) => {
+    await ctx.route('**/admin/api/**', (route) => {
       const r = route.request();
       if (zustand.zeigen || r.method() !== 'POST') return route.continue();
       return route.continue({ headers: { ...r.headers(), 'x-mail-bestaetigt': 'ja' } });
@@ -75,14 +75,14 @@ export async function passkeyEinrichten(s, url) {
 /** Aufrufe der Verwaltung mit der Sitzung des Kontexts; `vorher` läuft vor jeder Änderung. */
 export async function verwaltungsApi(ctx, base, vorher = () => {}) {
   const rq = ctx.request;
-  const { csrf } = await (await rq.get(`${base}/verwaltung/api/sitzung`)).json();
+  const { csrf } = await (await rq.get(`${base}/admin/api/session`)).json();
   const post = async (pfad, data = {}, kopf = {}) => {
     vorher();
-    const a = await rq.post(`${base}/verwaltung/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: base, 'X-Mail-Bestaetigt': 'ja', ...kopf } });
+    const a = await rq.post(`${base}/admin/api/${pfad}`, { data, headers: { 'X-CSRF-Token': csrf, Origin: base, 'X-Mail-Bestaetigt': 'ja', ...kopf } });
     if (!a.ok()) throw new Error(`${pfad}: ${a.status()} ${await a.text()}`);
     return a.json();
   };
-  const get = async (pfad) => (await rq.get(`${base}/verwaltung/api/${pfad}`)).json();
+  const get = async (pfad) => (await rq.get(`${base}/admin/api/${pfad}`)).json();
   return { rq, post, get };
 }
 
