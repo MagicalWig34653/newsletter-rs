@@ -2957,3 +2957,11 @@ HTML-Stück.
 Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 2026-12-22 – Hinweis zu unzustellbaren Adressen und Zeiten des Assistenten (Pflege-Runde)
+
+- **Entscheidung:** Rückmeldung, Versandbericht, Assistenten-Anleitung und README nennen „Adresse ändern“ unter
+  „Empfänger“ und die Anmeldung auf der Website. **Grund:** Der alte Satz („nicht von Hand eintragen oder ändern“)
+  stammt vom 4.12. und galt seit Karte 4C5531D9 nicht mehr.
+- **Entscheidung:** Sätze des Assistenten nennen deutsche Zeit, seine Datenfelder bleiben UTC. **Grund:** Wie in der
+  Verwaltung.
