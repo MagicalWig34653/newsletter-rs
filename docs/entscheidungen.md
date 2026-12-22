@@ -2958,5 +2958,7 @@ Für torwache, thermoctl-fleet, turaco, weather-backend, form-backend, lab-hub, 
 - **Je Projekt:** der Aufruf am Anfang von `update.sh` samt Neustart mit Schleifenschutz (Variable
   `<PROJEKT>_SKRIPTE_GEWECHSELT`), Schalter `--no-fetch`, die Proben aus `scripts/test-deploy-skripte.sh`
   (Abschnitt „update.sh: fetches the operating files itself“).
+- **Offen (Entscheidung nötig):** Parallel schlägt PR #248 `deploy/common/` als gemeinsame Quelle vor (noch nicht
+  gemergt, von keinem Skript genutzt). Vor der Übernahme in andere Projekte muss eine der beiden Quellen weichen.
 - **Offen:** Die Abweichungs-Prüfung (Vergleich der Kopie mit dieser Quelle in der CI der anderen Projekte) kommt
   mit der Übernahme dort.
