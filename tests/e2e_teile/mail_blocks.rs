@@ -164,7 +164,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
 }
 
 /// A medium of customer 1 written straight into "Medien"; returns its id and token.
-async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
+pub(super) async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
     let token = newsletter::links::new_token();
     let r = sqlx::query(
         "INSERT INTO media (customer_id, token, filename, mime, width, height, bytes, original_bytes, alt_text, \
