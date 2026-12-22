@@ -22,7 +22,12 @@ const CAPTIONS = {
   'role-rename': 'Rolle ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
   'role-renamed': 'Rolle · Hier prüfen: Die Meldung „Rolle … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
   'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
-  'signup-page-off': 'Einstellungen · Hier prüfen: Die Anmeldeseite ist ausgeschaltet, der Text darunter sagt, was weiter geht.',
+  'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht „Noch nicht gespeichert“ mit „Übernehmen“.',
+  'signup-page-off': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist aus, der Text darunter sagt, was weiter geht.',
+  'signup-public-off': 'Öffentliche Seite /anmelden bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
+  'rename-only': 'Seite „Newsletter“ mit dem Recht „Name ändern“ · Hier prüfen: Es gibt nur „Umbenennen“, kein Anlegen, Stilllegen oder Löschen.',
+  'rename-only-dialog': 'Seite „Newsletter“, umbenennen · Hier prüfen: Das Fenster zum neuen Namen.',
+  'rename-only-done': 'Seite „Newsletter“, umbenannt · Hier prüfen: Die Meldung „Umbenannt in …“ und der neue Name.',
   'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
   'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
@@ -58,7 +63,7 @@ const linkTo = (name) => p.getByRole('link', { name, exact: true }).filter({ vis
 const message = (text, page = p) => page.getByText(text).filter({ visible: true }).first().waitFor();
 
 /** The current state in four versions; also checks that nothing scrolls sideways. `at` is scrolled into view. */
-async function images(name, at, page = p) {
+async function images(name, at, page = p, block = 'center', reader = false) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -71,8 +76,11 @@ async function images(name, at, page = p) {
     await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid="platzhalter"]')].some((e) => e.checkVisibility()), null, { timeout: 10000 });
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await setScreenshotColorScheme(page, mode);
-      if (at) await at.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      // Reader pages have no theme switch of their own, they follow the browser setting by CSS alone.
+      if (reader) await page.emulateMedia({ colorScheme: mode });
+      else await setScreenshotColorScheme(page, mode);
+      // 'start' leaves room above for the page bar, so that a switch at the top of a tall section stays visible.
+      if (at) await at.evaluate((e, block) => { e.style.scrollMarginTop = '6rem'; e.scrollIntoView({ block }); }, block);
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !at, handy: device === 'phone', caption: CAPTIONS[name] });
     }
   }
@@ -125,7 +133,7 @@ const visitor = await browser.newPage();
 await signup.click();
 // Switched but not saved: the page says so right below the switch, with a button of its own.
 await p.getByText('Noch nicht gespeichert').waitFor();
-await images('signup-page-unsaved', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
+await images('signup-page-unsaved', signup, p, 'start');
 assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200, 'nothing changes before saving');
 await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
 await message('Gespeichert.');
@@ -133,10 +141,11 @@ await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
 await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
-await images('signup-page-off', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
+await images('signup-page-off', signup, p, 'start');
 assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 404);
 await visitor.getByRole('heading', { name: 'Diese Seite gibt es nicht' }).waitFor();
 assert.equal(await visitor.locator('form, a').count(), 0);
+await images('signup-public-off', null, visitor, 'center', true);
 await signup.click();
 await button('Speichern').click();
 await message('Gespeichert.');
@@ -287,6 +296,25 @@ await m.goto(`${BASE}/verwaltung/personen/rollen`);
 await message('Ändern kann die Rolle nur, wer mindestens so viel darf.', m);
 assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Rolle Verwaltung ändern' }).count(), 0);
 await images('role-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
+
+// ---------------------------------------------------------------- Right to edit only: rename on „Newsletter“
+await post('roles', { name: 'Namen', description: '', rights: ['newsletter.bearbeiten', 'kontakte.lesen'] });
+await post(`benutzer/${user.id}/roles`, { roles: ['Namen'] });
+// A newsletter inside a group stays listed for them, although they do not see the groups.
+const region = (await post('newsletter-groups', { name: 'Region Nord' })).id;
+await post('mandanten/1/group', { group: region });
+await m.goto(`${BASE}/verwaltung/newsletter`);
+await m.locator('h1').filter({ hasText: 'Newsletter' }).waitFor();
+const renameButton = m.getByRole('button', { name: /umbenennen$/ });
+await renameButton.waitFor();
+assert.equal(await m.getByRole('button', { name: /Neuer Newsletter|Neue Gruppe|stilllegen|löschen/i }).count(), 0);
+await images('rename-only', null, m);
+await renameButton.click();
+await m.getByRole('dialog').getByLabel('Name').fill('Beispielpraxis Aktuell');
+await images('rename-only-dialog', null, m);
+await m.getByRole('dialog').getByRole('button', { name: 'Speichern', exact: true }).click();
+await message('Umbenannt in Beispielpraxis Aktuell.', m);
+await images('rename-only-done', null, m);
 
 assert.deepEqual(errors, []);
 await browser.close();

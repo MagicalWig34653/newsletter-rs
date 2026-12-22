@@ -23,14 +23,16 @@ pub(super) fn tools() -> Vec<Value> {
             "name": "person_newsletters",
             "title": "Change a person's newsletters",
             "description": "Gives a person access to a newsletter, changes their roles there, removes the newsletter or \
-                            unlocks the access. Removing the last newsletter blocks the access: only with block: true and \
+                            unlocks the access; group_roles sets their roles for all newsletters of a newsletter \
+                            group, also ones added later (empty roles take it away). Removing the last newsletter blocks the access: only with block: true and \
                             only after the user explicitly confirmed that. A newly added person gets a hint mail. To \
                             move a person to another newsletter use assign_to_newsletter. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"},
-                "action": {"type": "string", "enum": ["add", "roles", "remove", "unlock"]},
+                "action": {"type": "string", "enum": ["add", "roles", "group_roles", "remove", "unlock"]},
                 "newsletter": {"type": "string", "description": "Name of the newsletter"},
-                "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names at the newsletter (see roles)"},
+                "group": {"type": "string", "description": "group_roles only: name of the newsletter group (see newsletter_groups)"},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names at the newsletter or group (see roles)"},
                 "block": {"type": "boolean", "description": "Last newsletter only: block the access"}
             }, "required": ["email", "action"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
@@ -157,7 +159,12 @@ impl Server {
                 .map(|k| {
                     let mut roles = k.selected.clone();
                     roles.extend(k.via_group.iter().cloned());
-                    format!("{} [{}]", k.name, roles.join(", "))
+                    let roles = if roles.is_empty() {
+                        "keine Rolle".to_string()
+                    } else {
+                        roles.join(", ")
+                    };
+                    format!("{} [{roles}]", k.name)
                 })
                 .collect();
             let note = match (p.blocked, p.manages_all) {
@@ -196,6 +203,15 @@ impl Server {
                 let customer = customer()?;
                 new = Some(customer);
                 Action::Add { customer, roles }
+            }
+            "group_roles" => {
+                let groups = crate::newsletter_groups::list(&self.store)
+                    .await
+                    .map_err(message)?;
+                Action::GroupRoles {
+                    group: super::newsletter_groups::find_group(&groups, text(a, "group")?)?.id,
+                    roles,
+                }
             }
             "roles" => Action::Roles {
                 customer: customer()?,

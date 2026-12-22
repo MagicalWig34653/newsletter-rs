@@ -6,12 +6,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ## [Unveröffentlicht]
 
 ### Geändert
+- **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
+  „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
+  Stilllegen, Löschen und Gruppen bleiben bei Personen, die alles verwalten dürfen.
 - **Rollen statt Rechtegruppen je Newsletter.** Eine Person bekommt je Newsletter eine oder mehrere Rollen; eine Rolle
   gilt bei jedem Newsletter gleich (Seite „Personen & Rechte“, Reiter „Rollen“; im Assistenten `roles`, `role_save`,
   `role_delete`). Das Update übernimmt die bisherigen Rechtegruppen: gleiche Gruppen verschiedener Newsletter werden eine
   Rolle, abweichende behalten den Namen mit Zusatz. Niemand bekommt dabei ein Recht dazu oder verliert eines. Wer bei
   einem Newsletter bisher gar kein Recht hatte, sieht ihn jetzt nicht mehr. Die Auswahl einzelner Adresslisten je Gruppe
   entfällt.
+- **Rollen für ganze Newsletter-Gruppen.** Wer alle Newsletter verwaltet, gibt einer Person auf ihrer Seite (im
+  Assistenten `person_newsletters` mit `group_roles`) Rollen für eine Gruppe; sie gelten auch bei später
+  hinzukommenden Newslettern. Beim Löschen einer Gruppe steht dabei, wer seine Rollen dafür verliert.
 - **Vor dem Update prüfen:** `newsletter access preflight` sagt, ob die Umstellung möglich ist. Schlägt die Prüfung beim
   Update fehl, ändert sich nichts und die bisherige Version läuft weiter.
 - Ohne freigegebenen Newsletter steht nach der Anmeldung „Ihnen ist noch kein Newsletter freigegeben.“
@@ -154,6 +160,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sondern sagt, dass er schon stillgelegt ist. Solange noch Mails unterwegs sind, bleibt „Endgültig löschen“ gesperrt.
 
 ### Behoben
+- Werden zwei Vorschauen im selben Moment gespeichert (Vergleich beim Umwandeln), schlägt keine mehr mit „gerade nicht
+  anzeigen“ fehl.
+- Nach dem Umwandeln in Bausteine zeigt der Editor bei „Rückgängig“ und bei „Frühere Fassungen“ → „Wiederherstellen“
+  wieder die alte Mail (in „Text ändern“) statt einer leeren Fläche.
 - Seitenwechsel auf einem sehr ausgelasteten Gerät: Fällt die Schiebe-Animation aus, wird kein Fehler mehr gemeldet.
 - Am Handy ist eine Mail im Entwurf nicht mehr rechts abgeschnitten: Die Ansicht startet dort in „Handy“-Breite.
 - „In Bausteine umwandeln“: Bilder aus „Medien“ werden jetzt wirklich zu „Bild“-Bausteinen (bisher blieben sie immer

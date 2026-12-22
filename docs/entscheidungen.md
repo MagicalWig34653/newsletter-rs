@@ -3016,6 +3016,9 @@ Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „
   nicht noch einmal umgestellt, Änderungen aus der alten Version bleiben also aus.
 - **Spätere Migrationen, die ein neues Recht verteilen, schreiben nach `role_rights`**, nicht nach `user_group_rights`.
 - Bereit meldet die Anwendung erst, wenn die Umstellung gelaufen ist, nicht schon mit den Tabellen.
+- **Rollen für eine Newsletter-Gruppe vergibt nur, wer alle Newsletter verwaltet** (Gruppen pflegt ohnehin nur diese
+  Person; sonst müsste man die Grenzen über alle, auch künftige, Newsletter der Gruppe prüfen). Dafür geht keine
+  Hinweis-Mail raus, anders als beim Hinzufügen zu einem einzelnen Newsletter.
 - `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
   bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
 
@@ -3060,6 +3063,30 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
   folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
 - **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
   die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
+
+## 2026-12-22 – Umbenennen auch in der Verwaltung (Karte AB3A585F, Befund B3)
+
+- **Entscheidung:** Die Seite „Newsletter“ ist auch für Personen mit `newsletter.bearbeiten` sichtbar. Sie sehen dort nur
+  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu „Wechseln“ und die Adresse der Anmeldeseite).
+  Anlegen, Gruppen, Stilllegen und Löschen bleiben Superadmin.
+- **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
+  Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
+  gepflegt, es gibt keine zweite Seite.
+
+
+## 2026-12-22 – Nach dem Rückweg öffnet „Text ändern“
+
+Entscheidung: Fallen die Bausteine weg und es steht wieder eingefügtes HTML da, wechselt der Editor von „Gestalten“
+zu „Text ändern“ (ohne Bearbeitung der Texte: „HTML“), so wie eine eingefügte Mail sonst auch öffnet.
+Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust aus.
+
+## 2026-12-22 – Zweiter Löschweg entfernt (Karte D5DC4DA1)
+
+- **Entscheidung:** Einen Newsletter löscht nur `customer_lifecycle::delete` über `removal::wipe_customer`.
+  `removal::delete_customer`, `removal::delete_newsletter` und die Test-Kurzformen `check_confirm_token` und
+  `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
+- **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
+  Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
 
 ## 2026-12-22 – Bilder der Einstellungen zeigen die gemeinte Stelle (Karte 055890AC, f-9a985d4f)
 

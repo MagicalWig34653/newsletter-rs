@@ -44,7 +44,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
     (
         "newsletter.bearbeiten",
-        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+        "Name eines Newsletters ändern (im Chat braucht es auch das Chat-Recht zum Schreiben)",
     ),
     (
         "newsletter.verwalten",
@@ -713,7 +713,10 @@ pub(crate) async fn require_no_group_access(
     }
 }
 
-async fn role_ids(tx: &mut sqlx::MySqlConnection, names: &[&str]) -> Result<Vec<u64>, StoreError> {
+pub(crate) async fn role_ids(
+    tx: &mut sqlx::MySqlConnection,
+    names: &[&str],
+) -> Result<Vec<u64>, StoreError> {
     let mut ids = Vec::new();
     for n in names {
         let id: Option<u64> = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")

@@ -157,6 +157,7 @@ pub(super) async fn manages_all(
 struct Wish {
     action: String,
     customer: u64,
+    group: u64,
     roles: Vec<String>,
     block: bool,
 }
@@ -184,6 +185,10 @@ pub(super) async fn person_change(
         "remove" => Action::Remove {
             customer,
             block: w.block,
+        },
+        "group_roles" => Action::GroupRoles {
+            group: w.group,
+            roles,
         },
         "unlock" => Action::Unlock,
         _ => return fehler(StatusCode::BAD_REQUEST, "Die Anfrage ist ungültig."),
