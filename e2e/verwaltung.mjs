@@ -1098,7 +1098,7 @@ await ohneKontaktLinks(p);
   await p.goto(`${BASE}/admin/campaigns`);
   const fertigNr = (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
   await p.goto(`${BASE}/admin/drafts`);
-  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/neu"])').first().getAttribute('href')).split('/').pop();
+  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/new"])').first().getAttribute('href')).split('/').pop();
   await erneut('', 'overview');
   await erneut('/recipients', 'recipients');
   await erneut(`/recipients/${einerNr}`, `recipients/${einerNr}`);
