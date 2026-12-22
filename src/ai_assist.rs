@@ -19,9 +19,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-6";
+/// Claude has no server-side fallback for Haiku: `fallbacks` must not be sent with it.
+const HAIKU: &str = "claude-haiku-5-5";
 /// What the settings offer.
-pub const MODELS: [&str; 2] = ["claude-sonnet-5-5", "claude-opus-5-5"];
+pub const MODELS: [&str; 3] = [DEFAULT_MODEL, "claude-opus-5-6", HAIKU];
 pub const DEFAULT_DAILY_LIMIT: u32 = 30;
 pub const MAX_DAILY_LIMIT: u32 = 1000;
 /// Real API address; tests (the end-to-end build) point the program to a faked one.
@@ -150,7 +152,13 @@ async fn read_settings(st: &Store) -> Result<(Option<String>, String, u32), sqlx
     .fetch_all(st.pool())
     .await?;
     let get = |n: &str| rows.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    // Values saved by earlier versions move on to the successor.
     let model = get(MODEL)
+        .map(|m| match m.as_str() {
+            "claude-sonnet-5-5" => DEFAULT_MODEL.into(),
+            "claude-opus-5-5" => "claude-opus-5-6".into(),
+            _ => m,
+        })
         .filter(|m| MODELS.contains(&m.as_str()))
         .unwrap_or_else(|| DEFAULT_MODEL.into());
     let limit = get(LIMIT)
@@ -656,25 +664,27 @@ async fn call(
     prompt: &str,
     effort: &str,
 ) -> Result<String, AiError> {
-    let body = json!({
+    let mut body = json!({
         "model": model,
         "max_tokens": MAX_TOKENS,
         "system": SYSTEM,
         "messages": [{"role": "user", "content": prompt}],
         "output_config": {"effort": effort},
-        // A declined request moves on to a fallback model on Anthropic's side.
-        "fallbacks": "default",
     });
     let client = reqwest::Client::builder()
         .timeout(ep.timeout)
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| AiError::Api)?;
-    let sent = client
-        .post(format!("{}/v1/messages", ep.base.trim_end_matches('/')))
+    let mut request = client.post(format!("{}/v1/messages", ep.base.trim_end_matches('/')));
+    if model != HAIKU {
+        // A declined request moves on to a fallback model on Anthropic's side.
+        body["fallbacks"] = json!("default");
+        request = request.header("anthropic-beta", "server-side-fallback-2026-07-01");
+    }
+    let sent = request
         .header("x-api-key", key)
         .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", "server-side-fallback-2026-07-01")
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
