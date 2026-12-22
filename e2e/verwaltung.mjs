@@ -1920,12 +1920,14 @@ await geraet(vp);
 await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'));
 await h1(vp, 'Übersicht');
 assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
-assert.equal(await vp.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link', { name: 'Newsletter', exact: true }).count(), 0);
 await nav(vp, 'Empfänger');
 await vp.getByText(mitglied).first().waitFor();
 assert.ok(!(await vp.locator('main').innerText()).includes(annaDoch), 'fremde Empfänger sichtbar');
-await vp.goto(`${BASE}/verwaltung/newsletter`);
-await h1(vp, 'Nicht freigegeben');
+// „Verwaltung“ includes the right to edit: the page „Newsletter“ lists only their one, to rename only.
+await nav(vp, 'Newsletter');
+await vp.getByRole('button', { name: 'Beispielverein Nord umbenennen' }).waitFor();
+assert.equal(await vp.getByRole('button', { name: / umbenennen$/ }).count(), 1, 'fremde Newsletter gelistet');
+assert.equal(await vp.getByRole('button', { name: /Neuer Newsletter|Neue Gruppe|stilllegen|löschen/i }).count(), 0);
 await vp.context().close();
 
 // Eine zweite Person mit demselben Konto anlegen heißt: weiterer Zugang, kein neuer Link.
