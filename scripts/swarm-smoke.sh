@@ -179,7 +179,7 @@ done
 grep -q 'deploy/swarm/admin.sh anlegen' "$TMP/setup.out" || fehler "setup.sh nennt den nächsten Schritt nicht"
 "$P/deploy/swarm/admin.sh" anlegen --email chef@example.test --name Chef >"$TMP/chef.out" 2>&1 ||
   { cat "$TMP/chef.out"; fehler "admin.sh für die erste Person scheitert"; }
-grep -q "$PUB/verwaltung/einrichten" "$TMP/chef.out" || { cat "$TMP/chef.out"; fehler "kein Einrichtungslink für den ersten Verwalter"; }
+grep -q "$PUB/admin/setup" "$TMP/chef.out" || { cat "$TMP/chef.out"; fehler "kein Einrichtungslink für den ersten Verwalter"; }
 "${SETUP[@]}" >/dev/null 2>&1 && fehler "zweiter Lauf von setup.sh hat nicht abgebrochen"
 log "Stack läuft: $(docker service ls --filter name=${STACK}_ --format '{{.Name}} {{.Replicas}} {{.Image}}' | tr '\n' ';')"
 
@@ -202,7 +202,7 @@ docker exec "$DB_ID" mariadb -unewsletter -pnur-smoke-test newsletter -e "INSERT
 sleep 3
 ADRESSE="swarm-smoke-$(date +%s)@example.test"
 h -X POST -H 'content-type: application/json' -H "origin: $PUB" -H 'x-forwarded-for: 203.0.113.7' \
-  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/anmelden" >/dev/null ||
+  -d "{\"email\":\"$ADRESSE\",\"einwilligung\":true}" "$APP/api/subscribe" >/dev/null ||
   fehler "Anmeldung abgelehnt"
 gefunden=0
 for _ in $(seq 1 60); do
@@ -294,7 +294,7 @@ log "Zurückgespielt: alter Stand, /ready 200, Probe in restore_probe"
 log "6. healthcheck.sh, Einladung bis zur ersten Anmeldung und Test-Mail (Browser-E2E), admin.sh"
 "$P/deploy/swarm/healthcheck.sh" --url "$APP" | tee "$TMP/health.out" || fehler "healthcheck.sh scheitert"
 grep -q "$TAG_A" "$TMP/health.out" || fehler "healthcheck.sh nennt den laufenden Stand nicht"
-LINK=$(grep -Eo "$PUB/verwaltung/einrichten[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/chef.out" | head -1)
+LINK=$(grep -Eo "$PUB/admin/setup[^ ]*token=[A-Za-z0-9_%-]+" "$TMP/chef.out" | head -1)
 [[ -n "$LINK" ]] || fehler "kein Einrichtungslink der ersten Person in der Ausgabe von admin.sh"
 # shellcheck source=scripts/dienste.sh
 ROOT=$PWD
@@ -308,7 +308,7 @@ tail -1 "$TMP/e2e.log"
 # Erst nach der Browser-Prüfung: deren Einladungszähler soll die zweite Person nicht sehen.
 "$P/deploy/swarm/admin.sh" anlegen --email zweite@example.test --name Zweite >"$TMP/admin.out" 2>&1 ||
   { cat "$TMP/admin.out"; fehler "admin.sh scheitert"; }
-grep -q "verwaltung/einrichten" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
+grep -q "admin/setup" "$TMP/admin.out" || fehler "admin.sh gibt keinen Einrichtungslink aus"
 log "Von null: Einrichtungslink aus admin.sh, Passkey, Einladung per Mail, erste Anmeldung der eingeladenen Person, Test-Mail: grün"
 
 log "6c. Schlüsselwechsel per settings.sh --rotate (die Datenbank hat durch das Browser-E2E verschlüsselte Geheimnisse), danach Update und Rückweg"
@@ -369,7 +369,7 @@ sicherungen() { [[ -e "$TMP/sicherungen" ]] && grep -c . "$TMP/sicherungen" || e
 "${SONDER[@]}" --dry-run >/dev/null || fehler "Trockenlauf mit Sonderwerten scheitert"
 [[ ! -e "$P2/.env" && "$(sicherungen)" == 0 ]] || fehler "Trockenlauf mit Sonderwerten hat etwas geändert oder gesichert"
 "${SONDER[@]}" | tee "$TMP/sonder.out" || fehler "Erstinstallation mit Sonderwerten scheitert"
-grep -q "$PUB/verwaltung/einrichten" "$TMP/sonder.out" || fehler "kein Einrichtungslink aus --admin-email"
+grep -q "$PUB/admin/setup" "$TMP/sonder.out" || fehler "kein Einrichtungslink aus --admin-email"
 for kv in NEWSLETTER_SWARM_PORT=38092 NEWSLETTER_REPLICAS=2; do
   grep -qx "$kv" "$P2/.env" || fehler ".env ohne $kv"
 done
@@ -504,7 +504,7 @@ docker service scale "${STACK}_app=0" >/dev/null
 warte_auf "Manager ohne App (nur der bevorzugte Dienst auf dem zweiten Node)" keiner app
 "$B2/deploy/swarm/admin.sh" anlegen --email dritte@example.test --name Dritte >"$TMP/admin2.out" 2>&1 ||
   { cat "$TMP/admin2.out"; fehler "admin.sh auf dem Manager ohne lokale App scheitert"; }
-grep -q "verwaltung/einrichten" "$TMP/admin2.out" || { cat "$TMP/admin2.out"; fehler "admin.sh gibt ohne lokale App keinen Einrichtungslink aus"; }
+grep -q "admin/setup" "$TMP/admin2.out" || { cat "$TMP/admin2.out"; fehler "admin.sh gibt ohne lokale App keinen Einrichtungslink aus"; }
 [[ -z "$(docker service ls -q -f name="${STACK}_verwalter")" ]] || fehler "Einmal-Dienst für admin.sh bleibt stehen"
 log "admin.sh vom Manager ohne lokale App: Einrichtungslink, Einmal-Dienst wieder entfernt"
 docker service scale "${STACK}_app=1" >/dev/null

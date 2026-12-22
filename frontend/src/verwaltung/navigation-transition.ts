@@ -2,11 +2,9 @@ import { BEREICHE, bereichZu } from './navigation';
 
 export type Slide = 'forward' | 'back';
 
-const BASE = '/verwaltung';
-
-/** Path inside the administration, without the `/verwaltung` prefix. */
+/** Path inside the administration, without its prefix (`/admin`, or the former one of an installed app). */
 function inner(path: string): string {
-  const p = path.startsWith(BASE) ? path.slice(BASE.length) : path;
+  const p = path.replace(/^\/(admin|verwaltung)(?=\/|$)/, '');
   return p.replace(/\/+$/, '') || '/';
 }
 
@@ -24,7 +22,8 @@ export function slideDirection(from: string, to: string): Slide {
 
 /**
  * Runs `update` (which swaps the page) inside a View Transition that slides the content sideways.
- * Without browser support, or with reduced motion, `update` just runs.
+ * Without browser support, or with reduced motion, `update` just runs. The browser may give up a transition
+ * (for example "aborted because of timeout in DOM update"): then `update` still runs once and nothing is thrown.
  */
 export function withSlide(from: string, to: string, update: () => void | Promise<void>): void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -32,11 +31,23 @@ export function withSlide(from: string, to: string, update: () => void | Promise
     void update();
     return;
   }
+  let ran = false;
+  const once = () => {
+    if (ran) return;
+    ran = true;
+    return update();
+  };
   const root = document.documentElement;
   root.dataset.slide = slideDirection(from, to);
-  const transition = document.startViewTransition(update);
-  // A browser too busy to draw skips the slide after a few seconds and rejects `ready`; the page changes anyway.
+  const transition = document.startViewTransition(once);
+  // All three promises can reject when the browser aborts the transition; none of that is an error for the person.
   transition.ready.catch(() => {});
-  const done = () => delete root.dataset.slide;
-  transition.finished.then(done, done);
+  transition.updateCallbackDone.catch(() => {});
+  transition.finished.then(
+    () => delete root.dataset.slide,
+    () => {
+      delete root.dataset.slide;
+      void once();
+    },
+  );
 }

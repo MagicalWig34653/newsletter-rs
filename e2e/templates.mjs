@@ -73,10 +73,10 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('gruppen', { name: 'Lesende', rechte: ['versand.lesen'] });
-const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Lesende'] });
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('roles', { name: 'Lesende', rights: ['versand.lesen'] });
+const mia = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${mia.id}/roles`, { roles: ['Lesende'] });
 
 const blocks = [
   { type: 'heading', text: 'Neues aus der Beispielpraxis' },
@@ -86,11 +86,11 @@ const blocks = [
 ];
 
 // ---------------------------------------------------------------- Empty states
-await p.goto(`${BASE}/verwaltung/templates`);
+await p.goto(`${BASE}/admin/templates`);
 await h1(p, 'Vorlagen');
 await p.getByText('Noch keine Vorlagen.').waitFor();
 await images('empty');
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 await p.getByRole('button', { name: 'Aus Vorlage' }).click();
 await dialog().getByText('Noch keine Vorlage.').waitFor();
@@ -98,8 +98,8 @@ await images('pick-empty');
 await p.keyboard.press('Escape');
 
 // ---------------------------------------------------------------- Save a draft as a template
-const draft = await post('versaende', { betreff: 'Monatsbrief', text: 'Liebe Leserinnen und Leser', blocks });
-await p.goto(`${BASE}/verwaltung/drafts/${draft.id}`);
+const draft = await post('campaigns', { betreff: 'Monatsbrief', text: 'Liebe Leserinnen und Leser', blocks });
+await p.goto(`${BASE}/admin/drafts/${draft.id}`);
 await p.getByRole('button', { name: 'Als Vorlage speichern' }).first().waitFor();
 await images('draft');
 const original = await sendTest(p);
@@ -121,7 +121,7 @@ await images('save-name-taken');
 await dialog().getByRole('button', { name: 'Abbrechen' }).click();
 
 // ---------------------------------------------------------------- List with preview, rename
-await p.goto(`${BASE}/verwaltung/templates`);
+await p.goto(`${BASE}/admin/templates`);
 await h1(p, 'Vorlagen');
 await p.getByText('Monatsbrief mit Terminen').first().waitFor();
 const frame = p.frameLocator('iframe').first();
@@ -135,7 +135,7 @@ await dialog().waitFor({ state: 'detached' });
 await p.getByText('Monatsbrief', { exact: true }).first().waitFor();
 
 // ---------------------------------------------------------------- A new draft from the template: same mail
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 await p.getByRole('button', { name: 'Aus Vorlage' }).click();
 await dialog().getByText('Monatsbrief', { exact: true }).waitFor();
@@ -153,7 +153,7 @@ assert.equal(label.color, 'rgb(255, 255, 255)', `button label colour in the canv
 await images('new-draft');
 const fromTemplate = await sendTest(p);
 assert.equal(fromTemplate.html, original.html, 'the test mail of the new draft equals the one of the original');
-const detail = (await get(`versaende/${newId}`)).versand;
+const detail = (await get(`campaigns/${newId}`)).versand;
 assert.equal(detail.betreff, 'Monatsbrief');
 assert.equal(detail.blocks.length, blocks.length, 'the blocks arrived and stay editable');
 // The test mail as Mailpit shows it.
@@ -171,7 +171,7 @@ assert.equal(templates.length, 1);
 assert.equal(templates[0].name, 'Monatsbrief');
 
 // ---------------------------------------------------------------- Delete
-await p.goto(`${BASE}/verwaltung/templates`);
+await p.goto(`${BASE}/admin/templates`);
 await h1(p, 'Vorlagen');
 await p.getByRole('button', { name: 'Vorlage Monatsbrief löschen' }).click();
 await dialog().getByRole('button', { name: 'Endgültig löschen' }).waitFor();
@@ -183,12 +183,12 @@ assert.equal((await get('templates')).templates.length, 1, 'cancel deletes nothi
 const m = await newPage();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-await m.goto(`${BASE}/verwaltung/templates`);
+await m.goto(`${BASE}/admin/templates`);
 await h1(m, 'Vorlagen');
 await m.getByText('Monatsbrief', { exact: true }).first().waitFor();
 assert.equal(await m.getByRole('button', { name: /umbenennen|löschen/ }).count(), 0, 'no change buttons without the right');
 await images('read-only', m);
-await m.goto(`${BASE}/verwaltung/drafts`);
+await m.goto(`${BASE}/admin/drafts`);
 await h1(m, 'Entwürfe');
 assert.equal(await m.getByRole('button', { name: 'Aus Vorlage' }).count(), 0, 'no "from template" without the right to edit');
 await m.close();
@@ -198,7 +198,7 @@ await dialog().getByRole('button', { name: 'Endgültig löschen' }).click();
 await p.getByText('Noch keine Vorlagen.').waitFor();
 assert.equal((await get('templates')).templates.length, 0);
 // The drafts stay.
-assert.equal((await get(`versaende/${newId}`)).versand.betreff, 'Monatsbrief');
+assert.equal((await get(`campaigns/${newId}`)).versand.betreff, 'Monatsbrief');
 await images('deleted');
 
 await browser.close();

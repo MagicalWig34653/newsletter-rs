@@ -47,7 +47,7 @@
     copied = '';
     report = null;
     localStorage.setItem(storageKey(id), selector.trim());
-    const r = await anfrage<Report>('POST', `mailserver/${id}/check`, { dkim_selector: selector });
+    const r = await anfrage<Report>('POST', `mail-servers/${id}/check`, { dkim_selector: selector });
     // Closed or started again in the meantime.
     if (mine !== run) return;
     running = false;

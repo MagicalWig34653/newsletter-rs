@@ -1,10 +1,11 @@
-//! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Gruppen, Rechte, Sitzungen, Einrichtungslinks und
-//! Protokoll (Konzept 2.3). Gruppen, Mitglieder und Protokoll gehören zum Kunden des [`Store`]
+//! Benutzer der Verwalter-Oberfläche und des Remote-MCP: Rollen, Rechte, Sitzungen, Einrichtungslinks und
+//! Protokoll (Konzept 2.3). Zugriff, Mitglieder und Protokoll gehören zum Kunden des [`Store`]
 //! (`Store::fuer`); ein Superadmin darf bei jedem Kunden alles (Konzept Mandanten, Abschnitt 4). Gemeinsame Basis für Browser-Anmeldung und OAuth: ein Benutzer, seine Passkeys
 //! (`crate::passkey`). Ein Passwort gibt es nicht (Entscheidung 4.12.).
 //!
 //! Rechte sind eine feste Liste im Programm ([`RECHTE`]); welche Gruppe welches Recht hat, steht in der
-//! Datenbank. Ohne Gruppe darf ein Benutzer nichts, ein gesperrter Benutzer ebenfalls nichts. Der letzte
+//! Datenbank, in Rollen, die für alle Newsletter gleich sind. Ohne Rolle darf ein Benutzer nichts, ein gesperrter
+//! Benutzer ebenfalls nichts. Der letzte
 //! aktive Benutzer eines Kunden mit `benutzer.verwalten` lässt sich weder sperren noch entrechten.
 
 use crate::rechte::{self, Zugriff};
@@ -43,7 +44,7 @@ pub const RECHTE: &[(&str, &str)] = &[
     ("import.ausfuehren", "Adressen aus Mailchimp übernehmen"),
     (
         "newsletter.bearbeiten",
-        "Name eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)",
+        "Name eines Newsletters ändern (im Chat braucht es auch das Chat-Recht zum Schreiben)",
     ),
     (
         "newsletter.verwalten",
@@ -68,11 +69,11 @@ pub const RECHTE: &[(&str, &str)] = &[
     ),
     (
         "benutzer.verwalten",
-        "Personen einladen, sperren, entfernen und Gruppen zuweisen",
+        "Personen einladen, sperren, entfernen und Rollen zuweisen",
     ),
     (
         "gruppen.verwalten",
-        "Gruppen anlegen und ihre Rechte festlegen",
+        "Rollen anlegen und ihre Rechte festlegen",
     ),
     (
         "mailserver.verwalten",
@@ -123,7 +124,10 @@ pub struct Benutzer {
     pub angelegt: NaiveDateTime,
     /// Hat mindestens einen Passkey (sonst wartet die Einladung).
     pub eingerichtet: bool,
-    pub gruppen: Vec<String>,
+    /// Roles held for this newsletter itself.
+    pub roles: Vec<String>,
+    /// Roles held through the newsletter's group, as „Rolle (Gruppe Name)“; changed at the group.
+    pub group_roles: Vec<String>,
     /// Darf bei jedem Kunden alles.
     pub superadmin: bool,
     /// Bei wie vielen Kunden die Person Mitglied ist.
@@ -131,16 +135,13 @@ pub struct Benutzer {
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub struct Gruppe {
+pub struct Role {
     pub id: u64,
     pub name: String,
-    pub beschreibung: String,
-    pub rechte: Vec<String>,
-    pub mitglieder: u64,
-    /// Die Newsletter-Rechte gelten für alle Newsletter des Kunden, auch später angelegte.
-    pub alle_newsletter: bool,
-    /// Sonst nur für diese (IDs).
-    pub newsletter: Vec<u64>,
+    pub description: String,
+    pub rights: Vec<String>,
+    /// How many people hold it, anywhere.
+    pub members: u64,
 }
 
 /// Gültige Sitzung mit Benutzer, Rechten und CSRF-Token.
@@ -151,10 +152,10 @@ pub struct Sitzung {
     pub bestaetigt: Option<NaiveDateTime>,
     pub benutzer: Benutzer,
     pub rechte: Vec<String>,
-    /// Die Rechte je Newsletter beim gewählten Kunden.
+    /// Die Rechte beim gewählten Kunden.
     pub zugriff: crate::rechte::Zugriff,
     pub csrf: String,
-    /// Der gewählte Kunde; `rechte` und `benutzer.gruppen` gelten für ihn.
+    /// Der gewählte Kunde; `rechte` und `benutzer.roles` gelten für ihn.
     pub mandant: u64,
     /// Alle Kunden, zu denen die Person wechseln darf: (ID, Name).
     pub mandanten: Vec<(u64, String)>,
@@ -167,13 +168,23 @@ pub struct Sitzung {
 const SELECT_BENUTZER: &str = "SELECT u.id, u.email, u.name, u.disabled_at IS NOT NULL AS gesperrt, \
     u.disabled_at IS NOT NULL AND u.removed_at IS NOT NULL AS removed, u.last_login_at, \
      u.created_at, (u.passwort_hash IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS gesetzt, \
-     COALESCE((SELECT GROUP_CONCAT(g.name ORDER BY g.name SEPARATOR '\\n') FROM user_group_members m \
-       JOIN user_groups g ON g.id = m.group_id WHERE m.user_id = u.id AND g.mandant_id = ?), '') AS gruppen, \
+     COALESCE((SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR '\\n') FROM access_grants a \
+       JOIN roles r ON r.id = a.role_id WHERE a.user_id = u.id AND a.newsletter_id = ?), '') AS roles, \
+     COALESCE((SELECT GROUP_CONCAT(CONCAT(r.name, ' (Gruppe ', g.name, ')') ORDER BY r.name SEPARATOR '\\n') \
+       FROM newsletter_access a JOIN roles r ON r.id = a.role_id \
+       JOIN newsletter_groups g ON g.id = a.newsletter_group_id \
+       WHERE a.user_id = u.id AND a.newsletter_id = ?), '') AS group_roles, \
      u.superadmin <> 0 AS ist_super, \
-     (SELECT COUNT(*) FROM mandant_mitglieder k WHERE k.user_id = u.id) AS kunden FROM users u";
+     (SELECT COUNT(*) FROM newsletter_members k WHERE k.user_id = u.id) AS kunden FROM users u";
 
 fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
-    let gruppen: String = r.get("gruppen");
+    let lines = |column: &str| -> Vec<String> {
+        r.get::<String, _>(column)
+            .split('\n')
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect()
+    };
     Benutzer {
         id: r.get("id"),
         email: r.get("email"),
@@ -183,11 +194,8 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
         letzte_anmeldung: r.get("last_login_at"),
         angelegt: r.get("created_at"),
         eingerichtet: r.get::<i64, _>("gesetzt") != 0,
-        gruppen: gruppen
-            .split('\n')
-            .filter(|s| !s.is_empty())
-            .map(String::from)
-            .collect(),
+        roles: lines("roles"),
+        group_roles: lines("group_roles"),
         superadmin: r.get::<i64, _>("ist_super") != 0,
         kunden: r.get::<i64, _>("kunden") as u64,
     }
@@ -196,10 +204,11 @@ fn benutzer_aus(r: &sqlx::mysql::MySqlRow) -> Benutzer {
 /// Die Benutzer des Kunden, nach Name.
 pub async fn liste(st: &Store) -> Result<Vec<Benutzer>, StoreError> {
     let q = format!(
-        "{SELECT_BENUTZER} WHERE EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?) \
+        "{SELECT_BENUTZER} WHERE EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?) \
          ORDER BY u.name, u.id"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(q))
+        .bind(st.mandant())
         .bind(st.mandant())
         .bind(st.mandant())
         .fetch_all(st.pool())
@@ -211,6 +220,7 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
     let q = format!("{SELECT_BENUTZER} WHERE u.id = ?");
     let r = sqlx::query(sqlx::AssertSqlSafe(q))
         .bind(st.mandant())
+        .bind(st.mandant())
         .bind(id)
         .fetch_optional(st.pool())
         .await?
@@ -218,8 +228,7 @@ pub async fn benutzer(st: &Store, id: u64) -> Result<Benutzer, StoreError> {
     Ok(benutzer_aus(&r))
 }
 
-/// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Gruppe), sortiert. Superadmin: alle.
-/// Ein Newsletter-Recht zählt, wenn es bei mindestens einem Newsletter gilt; welche, sagt [`crate::rechte::zugriff`].
+/// Rechte eines Benutzers beim Kunden (leer, wenn gesperrt oder ohne Rolle), sortiert. Superadmin: alle.
 pub async fn rechte(st: &Store, user_id: u64) -> Result<Vec<String>, StoreError> {
     Ok(crate::rechte::zugriff(st, user_id).await?.rechte())
 }
@@ -234,8 +243,8 @@ pub async fn ist_superadmin(st: &Store, user_id: u64) -> Result<bool, StoreError
 pub async fn mandanten_von(st: &Store, user_id: u64) -> Result<Vec<(u64, String)>, StoreError> {
     Ok(sqlx::query_as(
         "SELECT m.id, m.name FROM mandanten m JOIN users u ON u.id = ? AND u.disabled_at IS NULL \
-         WHERE m.archived_at IS NULL AND (u.superadmin <> 0 OR EXISTS (SELECT 1 FROM mandant_mitglieder k \
-           WHERE k.mandant_id = m.id AND k.user_id = u.id)) ORDER BY m.id",
+         WHERE m.archived_at IS NULL AND (u.superadmin <> 0 OR EXISTS (SELECT 1 FROM newsletter_access a \
+           WHERE a.newsletter_id = m.id AND a.user_id = u.id)) ORDER BY m.id",
     )
     .bind(user_id)
     .fetch_all(st.pool())
@@ -250,8 +259,8 @@ pub async fn konto_mandant<'e, E: sqlx::MySqlExecutor<'e>>(
     user_id: u64,
 ) -> Result<u64, StoreError> {
     let (superadmin, n, erster): (i64, i64, Option<u64>) = sqlx::query_as(
-        "SELECT u.superadmin <> 0, COUNT(k.mandant_id), MIN(k.mandant_id) FROM users u \
-         LEFT JOIN mandant_mitglieder k ON k.user_id = u.id WHERE u.id = ? GROUP BY u.id",
+        "SELECT u.superadmin <> 0, COUNT(k.newsletter_id), MIN(k.newsletter_id) FROM users u \
+         LEFT JOIN newsletter_members k ON k.user_id = u.id WHERE u.id = ? GROUP BY u.id",
     )
     .bind(user_id)
     .fetch_optional(ex)
@@ -278,9 +287,9 @@ pub(crate) async fn verwalter_zahl(
     mandant: u64,
 ) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT u.id) FROM users u JOIN user_group_members m ON m.user_id = u.id \
-         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
-         JOIN user_group_rights r ON r.group_id = m.group_id \
+        "SELECT COUNT(DISTINCT u.id) FROM users u \
+         JOIN newsletter_access a ON a.user_id = u.id AND a.newsletter_id = ? \
+         JOIN role_rights r ON r.role_id = a.role_id \
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten'",
     )
     .bind(mandant)
@@ -291,13 +300,15 @@ pub(crate) async fn verwalter_zahl(
 pub(crate) const LETZTER: &str =
     "Das geht nicht: Danach gäbe es niemanden mehr, der Personen verwalten darf.";
 pub(crate) const SELBST: &str = "Das geht nicht: Sich selbst kann man nicht sperren.";
-const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Newslettern oder verwaltet alle. Hier lassen sich nur ihre Gruppen ändern.";
+const ANDERSWO: &str = "Diese Person hat auch Zugang bei anderen Newslettern oder verwaltet alle. Hier lassen sich nur ihre Rollen ändern.";
 const OWN_LINK: &str = "Für sich selbst geht das unter „Mein Konto“.";
 const SELF_REMOVE: &str = "Das geht nicht: Sich selbst kann man nicht entfernen.";
 pub const PERSON_EXCEEDS: &str = "Diese Person darf mehr als Sie. Ändern, sperren oder entfernen kann sie nur, wer mindestens so viel darf.";
-const GROUP_EXCEEDS: &str = "Diese Gruppe darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
-const NEEDS_GROUP: &str =
-    "Bitte mindestens eine Gruppe wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
+const ROLE_EXCEEDS: &str =
+    "Diese Rolle darf mehr als Sie. Vergeben und ändern kann sie nur, wer mindestens so viel darf.";
+const ROLE_ELSEWHERE: &str = "Diese Rolle gilt auch bei Newslettern, die Sie nicht so verwalten. Ändern kann sie nur, wer dort mindestens so viel darf.";
+const NEEDS_ROLE: &str =
+    "Bitte mindestens eine Rolle wählen. Wer keinen Zugang mehr haben soll, wird entfernt.";
 /// Antwort für alle, die nicht alle Kunden verwalten.
 pub const NUR_SUPERADMIN: &str = "Das darf nur, wer alle Newsletter verwaltet.";
 pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
@@ -305,9 +316,9 @@ pub(crate) const SCHON_DA: &str = "Diese Adresse hat schon einen Zugang.";
 /// Aktive Benutzer des Kunden mit `benutzer.verwalten`, aufsteigend.
 pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
-        "SELECT DISTINCT u.id FROM users u JOIN user_group_members m ON m.user_id = u.id \
-         JOIN user_groups g ON g.id = m.group_id AND g.mandant_id = ? \
-         JOIN user_group_rights r ON r.group_id = m.group_id \
+        "SELECT DISTINCT u.id FROM users u \
+         JOIN newsletter_access a ON a.user_id = u.id AND a.newsletter_id = ? \
+         JOIN role_rights r ON r.role_id = a.role_id \
          WHERE u.disabled_at IS NULL AND r.`right` = 'benutzer.verwalten' ORDER BY u.id",
     )
     .bind(st.mandant())
@@ -315,9 +326,9 @@ pub async fn verwalter_ids(st: &Store) -> Result<Vec<u64>, StoreError> {
     .await?)
 }
 
-/// Sperrt Änderungen an Benutzern und Gruppen gegeneinander (eine Zeile reicht als Riegel).
+/// Sperrt Änderungen an Benutzern und Rollen gegeneinander (eine Zeile reicht als Riegel).
 pub(crate) async fn riegel(tx: &mut sqlx::Transaction<'_, sqlx::MySql>) -> Result<(), StoreError> {
-    sqlx::query("SELECT id FROM user_groups ORDER BY id LIMIT 1 FOR UPDATE")
+    sqlx::query("SELECT id FROM access_conversion FOR UPDATE")
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -343,8 +354,8 @@ pub(crate) async fn konto_pruefen(st: &Store, id: u64, von: Option<u64>) -> Resu
     // Ohne `von` handelt der Betreiber am Server (CLI).
     let Some(von) = von else { return Ok(()) };
     let (mitglied, superadmin, kunden, alle): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
-         u.superadmin <> 0, (SELECT COUNT(*) FROM mandant_mitglieder k WHERE k.user_id = u.id), \
+        "SELECT EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?), \
+         u.superadmin <> 0, (SELECT COUNT(*) FROM newsletter_members k WHERE k.user_id = u.id), \
          (SELECT COUNT(*) FROM mandanten) FROM users u WHERE u.id = ?",
     )
     .bind(st.mandant())
@@ -406,19 +417,82 @@ pub(crate) async fn require_person(
     }
 }
 
-/// Every one of these groups must be within `mine`.
-async fn require_groups(
+/// Every one of these roles must be within `mine`.
+async fn require_roles(
     conn: &mut sqlx::MySqlConnection,
-    customer: u64,
     mine: &Zugriff,
     ids: &[u64],
 ) -> Result<(), StoreError> {
     for id in ids {
-        if !mine.covers(&rechte::group_access(conn, customer, *id).await?) {
-            return Err(StoreError::Forbidden(GROUP_EXCEEDS.into()));
+        if !mine.covers(&rechte::role_access(conn, *id).await?) {
+            return Err(StoreError::Forbidden(ROLE_EXCEEDS.into()));
         }
     }
     Ok(())
+}
+
+/// A role is the same everywhere, so changing it needs the right to manage roles and everything it hands out at
+/// every place where somebody holds it (and at the current newsletter). `extra`: rights it shall get.
+async fn require_role_change(
+    conn: &mut sqlx::MySqlConnection,
+    customer: u64,
+    actor: Option<u64>,
+    role: u64,
+    extra: &[&str],
+) -> Result<(), StoreError> {
+    let Some(a) = actor else { return Ok(()) };
+    if rechte::is_superadmin(conn, a, false).await? {
+        return Ok(());
+    }
+    let mut needed = rechte::role_access(conn, role).await?.rechte();
+    needed.extend(extra.iter().map(|r| (*r).to_string()));
+    let needed = Zugriff::from_rights(needed);
+    let enough = |mine: &Zugriff| mine.hat("gruppen.verwalten") && mine.covers(&needed);
+    if !enough(&rechte::load_access(conn, customer, a, false).await?) {
+        return Err(StoreError::Forbidden(ROLE_EXCEEDS.into()));
+    }
+    let newsletters: Vec<u64> = sqlx::query_scalar(
+        "SELECT DISTINCT newsletter_id FROM access_grants WHERE role_id = ? AND newsletter_id IS NOT NULL",
+    )
+    .bind(role)
+    .fetch_all(&mut *conn)
+    .await?;
+    for n in newsletters {
+        if !enough(&rechte::load_access(conn, n, a, false).await?) {
+            return Err(StoreError::Forbidden(ROLE_ELSEWHERE.into()));
+        }
+    }
+    let groups: Vec<u64> = sqlx::query_scalar(
+        "SELECT DISTINCT newsletter_group_id FROM access_grants WHERE role_id = ? AND newsletter_group_id IS NOT NULL",
+    )
+    .bind(role)
+    .fetch_all(&mut *conn)
+    .await?;
+    for g in groups {
+        if !enough(&group_wide_access(conn, g, a).await?) {
+            return Err(StoreError::Forbidden(ROLE_ELSEWHERE.into()));
+        }
+    }
+    Ok(())
+}
+
+/// What a person may do for a newsletter group as a whole (including newsletters added later): their roles for
+/// that group.
+pub(crate) async fn group_wide_access(
+    conn: &mut sqlx::MySqlConnection,
+    group: u64,
+    user_id: u64,
+) -> Result<Zugriff, StoreError> {
+    let rights: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT r.`right` FROM users u JOIN access_grants a ON a.user_id = u.id \
+         AND a.newsletter_group_id = ? JOIN role_rights r ON r.role_id = a.role_id \
+         WHERE u.id = ? AND u.disabled_at IS NULL",
+    )
+    .bind(group)
+    .bind(user_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(Zugriff::from_rights(rights))
 }
 
 async fn check_person_of(st: &Store, actor: Option<u64>, person: u64) -> Result<(), StoreError> {
@@ -432,36 +506,26 @@ pub async fn check_person(st: &Store, actor: u64, person: u64) -> Result<(), Sto
     check_person_of(st, Some(actor), person).await
 }
 
-/// May `actor` hand out these groups? At least one is needed.
+/// May `actor` hand out these roles? At least one is needed.
 pub async fn check_grant(st: &Store, actor: u64, names: &[&str]) -> Result<(), StoreError> {
     if names.is_empty() {
-        return Err(StoreError::State(NEEDS_GROUP.into()));
+        return Err(StoreError::State(NEEDS_ROLE.into()));
     }
     let mut conn = st.pool().acquire().await?;
-    let ids = gruppen_ids(&mut conn, st.mandant(), names).await?;
+    let ids = role_ids(&mut conn, names).await?;
     let mine = actor_access(&mut conn, st.mandant(), Some(actor)).await?;
-    require_groups(&mut conn, st.mandant(), &mine, &ids).await
+    require_roles(&mut conn, &mine, &ids).await
 }
 
-/// Why a group cannot be handed out or changed, in the words of the permission boxes; `None`: it can.
-fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
-    let beyond = mine.beyond(group);
+/// Why a role cannot be handed out, in the words of the permission boxes; `None`: it can.
+fn locked_reason(mine: &Zugriff, role: &Zugriff) -> Option<String> {
+    let beyond = mine.beyond(role);
     if beyond.is_empty() {
         return None;
     }
-    // Rights not held at all come first; if all are held, the group reaches more newsletters.
-    let missing: Vec<&str> = beyond.iter().filter(|r| !mine.hat(r)).copied().collect();
-    let (lead, rights) = if missing.is_empty() {
-        (
-            "die Gruppe für mehr Newsletter gilt als Ihre Rechte",
-            beyond,
-        )
-    } else {
-        ("Sie das selbst nicht dürfen", missing)
-    };
     let labels: Vec<&str> = RECHTE
         .iter()
-        .filter(|(right, _)| rights.contains(right))
+        .filter(|(right, _)| beyond.contains(right))
         .map(|(_, label)| *label)
         .collect();
     let shown = labels
@@ -474,38 +538,52 @@ fn locked_reason(mine: &Zugriff, group: &Zugriff) -> Option<String> {
         0..=2 => String::new(),
         n => format!(" und {} weitere", n - 2),
     };
-    Some(format!("Nicht änderbar, weil {lead}: {shown}{more}."))
+    Some(format!(
+        "Nicht änderbar, weil Sie das selbst nicht dürfen: {shown}{more}."
+    ))
 }
 
-/// Which people and groups of the customer the actor may touch, for the lists of the administration.
+/// Which people and roles the actor may touch at this newsletter, for the lists of the administration.
 pub struct Reach {
     pub own: Zugriff,
     pub people: std::collections::BTreeSet<u64>,
-    /// Groups the actor cannot hand out or change, each with the reason.
+    /// Roles the actor cannot hand out here, each with the reason.
     pub locked: std::collections::BTreeMap<u64, String>,
+    /// Roles the actor cannot change (they apply beyond the actor's reach), each with the reason.
+    pub fixed: std::collections::BTreeMap<u64, String>,
 }
 
 pub async fn reach(
     st: &Store,
     actor: u64,
     people: &[u64],
-    groups: &[u64],
+    roles: &[u64],
 ) -> Result<Reach, StoreError> {
     let mut conn = st.pool().acquire().await?;
     let mut r = Reach {
         own: actor_access(&mut conn, st.mandant(), Some(actor)).await?,
         people: Default::default(),
         locked: Default::default(),
+        fixed: Default::default(),
     };
     for id in people {
         if person_within(&mut conn, st.mandant(), Some(actor), *id).await? {
             r.people.insert(*id);
         }
     }
-    for id in groups {
-        let group = rechte::group_access(&mut conn, st.mandant(), *id).await?;
-        if let Some(reason) = locked_reason(&r.own, &group) {
-            r.locked.insert(*id, reason);
+    for id in roles {
+        let role = rechte::role_access(&mut conn, *id).await?;
+        if let Some(reason) = locked_reason(&r.own, &role) {
+            r.locked.insert(*id, reason.clone());
+            r.fixed.insert(*id, reason);
+            continue;
+        }
+        match require_role_change(&mut conn, st.mandant(), Some(actor), *id, &[]).await {
+            Ok(()) => {}
+            Err(StoreError::Forbidden(reason)) => {
+                r.fixed.insert(*id, reason);
+            }
+            Err(e) => return Err(e),
         }
     }
     Ok(r)
@@ -523,8 +601,8 @@ pub async fn remove_from_customer(
         return Err(StoreError::State(SELF_REMOVE.into()));
     }
     let (member, others): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(CASE WHEN mandant_id = ? THEN 1 END), COUNT(CASE WHEN mandant_id <> ? THEN 1 END) \
-         FROM mandant_mitglieder WHERE user_id = ?",
+        "SELECT COUNT(CASE WHEN newsletter_id = ? THEN 1 END), COUNT(CASE WHEN newsletter_id <> ? THEN 1 END) \
+         FROM newsletter_members WHERE user_id = ?",
     )
     .bind(st.mandant())
     .bind(st.mandant())
@@ -535,6 +613,7 @@ pub async fn remove_from_customer(
         return Err(StoreError::NotFound);
     }
     let name = st.kunde().await?.name;
+    require_no_group_access(st, id, st.mandant()).await?;
     if others > 0 {
         return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;
     }
@@ -612,20 +691,39 @@ pub async fn log_login(
     Ok(())
 }
 
-async fn gruppen_ids(
+/// Access through the newsletter's group can only be taken away at the group.
+pub(crate) async fn require_no_group_access(
+    st: &Store,
+    user_id: u64,
+    customer: u64,
+) -> Result<(), StoreError> {
+    let group: Option<String> = sqlx::query_scalar(
+        "SELECT g.name FROM newsletter_access a JOIN newsletter_groups g ON g.id = a.newsletter_group_id \
+         WHERE a.user_id = ? AND a.newsletter_id = ? LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(customer)
+    .fetch_optional(st.pool())
+    .await?;
+    match group {
+        Some(g) => Err(StoreError::State(format!(
+            "Diese Person hat hier Zugriff über die Gruppe „{g}“. Der Zugriff wird bei der Gruppe entzogen."
+        ))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) async fn role_ids(
     tx: &mut sqlx::MySqlConnection,
-    mandant: u64,
-    namen: &[&str],
+    names: &[&str],
 ) -> Result<Vec<u64>, StoreError> {
     let mut ids = Vec::new();
-    for n in namen {
-        let id: Option<u64> =
-            sqlx::query_scalar("SELECT id FROM user_groups WHERE mandant_id = ? AND name = ?")
-                .bind(mandant)
-                .bind(n)
-                .fetch_optional(&mut *tx)
-                .await?;
-        ids.push(id.ok_or_else(|| StoreError::State(format!("Gruppe „{n}“ gibt es nicht.")))?);
+    for n in names {
+        let id: Option<u64> = sqlx::query_scalar("SELECT id FROM roles WHERE name = ?")
+            .bind(n)
+            .fetch_optional(&mut *tx)
+            .await?;
+        ids.push(id.ok_or_else(|| StoreError::State(format!("Die Rolle „{n}“ gibt es nicht.")))?);
     }
     Ok(ids)
 }
@@ -643,33 +741,34 @@ pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Setzt die Gruppen beim Kunden und macht die Person dort zum Mitglied.
-pub(crate) async fn mitgliedschaft(
+/// Sets the roles held for the newsletter itself and makes the person a member there. Access through its group is
+/// not touched.
+pub(crate) async fn membership(
     tx: &mut sqlx::MySqlConnection,
-    mandant: u64,
+    customer: u64,
     user_id: u64,
-    namen: &[&str],
+    names: &[&str],
 ) -> Result<(), StoreError> {
-    let ids = gruppen_ids(tx, mandant, namen).await?;
+    let ids = role_ids(tx, names).await?;
     sqlx::query("INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) VALUES (?, ?)")
-        .bind(mandant)
+        .bind(customer)
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "DELETE m FROM user_group_members m JOIN user_groups g ON g.id = m.group_id \
-         WHERE m.user_id = ? AND g.mandant_id = ?",
-    )
-    .bind(user_id)
-    .bind(mandant)
-    .execute(&mut *tx)
-    .await?;
-    for g in ids {
-        sqlx::query("INSERT IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)")
-            .bind(user_id)
-            .bind(g)
-            .execute(&mut *tx)
-            .await?;
+    sqlx::query("DELETE FROM access_grants WHERE user_id = ? AND newsletter_id = ?")
+        .bind(user_id)
+        .bind(customer)
+        .execute(&mut *tx)
+        .await?;
+    for role in ids {
+        sqlx::query(
+            "INSERT IGNORE INTO access_grants (user_id, role_id, newsletter_id) VALUES (?, ?, ?)",
+        )
+        .bind(user_id)
+        .bind(role)
+        .bind(customer)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }
@@ -716,7 +815,7 @@ pub async fn einladung_fall(
     darf_verbinden: bool,
 ) -> Result<Einladung, StoreError> {
     let r: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
+        "SELECT EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?), \
          u.disabled_at IS NOT NULL FROM users u WHERE u.email_norm = ?",
     )
     .bind(st.mandant())
@@ -739,7 +838,7 @@ pub async fn anlegen(
     st: &Store,
     email: &str,
     name: &str,
-    gruppen: &[&str],
+    roles: &[&str],
     von: Option<u64>,
     ttl: Duration,
     now: DateTime<Utc>,
@@ -751,16 +850,16 @@ pub async fn anlegen(
         Some(v) => ist_superadmin(st, v).await?,
         None => true,
     };
-    if von.is_some() && gruppen.is_empty() {
-        return Err(StoreError::State(NEEDS_GROUP.into()));
+    if von.is_some() && roles.is_empty() {
+        return Err(StoreError::State(NEEDS_ROLE.into()));
     }
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
     let mine = actor_access(&mut tx, st.mandant(), von).await?;
-    let ids = gruppen_ids(&mut tx, st.mandant(), gruppen).await?;
-    require_groups(&mut tx, st.mandant(), &mine, &ids).await?;
+    let ids = role_ids(&mut tx, roles).await?;
+    require_roles(&mut tx, &mine, &ids).await?;
     let vorhanden: Option<(u64, i64, i64, i64, String)> = sqlx::query_as(
-        "SELECT u.id, EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id AND k.mandant_id = ?), \
+        "SELECT u.id, EXISTS (SELECT 1 FROM newsletter_members k WHERE k.user_id = u.id AND k.newsletter_id = ?), \
          u.disabled_at IS NOT NULL, u.removed_at IS NOT NULL, u.name FROM users u WHERE u.email_norm = ? FOR UPDATE",
     )
     .bind(st.mandant())
@@ -788,7 +887,7 @@ pub async fn anlegen(
             ));
         }
         Some((id, ..)) => {
-            mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
+            membership(&mut tx, st.mandant(), id, roles).await?;
             (id, None)
         }
         None => {
@@ -802,13 +901,13 @@ pub async fn anlegen(
             .execute(&mut *tx)
             .await?
             .last_insert_id();
-            mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
+            membership(&mut tx, st.mandant(), id, roles).await?;
             // Wer die Instanz vom Server aus einrichtet, wird Superadmin, solange es keinen aktiven gibt.
             if von.is_none() {
                 sqlx::query(
                     "UPDATE users SET superadmin = 1 WHERE id = ? \
-                     AND EXISTS (SELECT 1 FROM user_group_members m JOIN user_group_rights r ON r.group_id = m.group_id \
-                       WHERE m.user_id = ? AND r.`right` = 'benutzer.verwalten') \
+                     AND EXISTS (SELECT 1 FROM access_grants a JOIN role_rights r ON r.role_id = a.role_id \
+                       WHERE a.user_id = ? AND r.`right` = 'benutzer.verwalten') \
                      AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE superadmin <> 0 AND disabled_at IS NULL) s)",
                 )
                 .bind(id)
@@ -820,7 +919,7 @@ pub async fn anlegen(
             (id, Some(token))
         }
     };
-    let det = format!("Gruppen: {}", gruppen.join(", "));
+    let det = format!("Rollen: {}", roles.join(", "));
     protokollieren(
         &mut *tx,
         st.mandant(),
@@ -862,7 +961,7 @@ pub(crate) async fn sperren_als(
     riegel(&mut tx).await?;
     require_person(&mut tx, st.mandant(), von, id).await?;
     let kunden: Vec<u64> =
-        sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ?")
+        sqlx::query_scalar("SELECT newsletter_id FROM newsletter_members WHERE user_id = ?")
             .bind(id)
             .fetch_all(&mut *tx)
             .await?;
@@ -969,48 +1068,54 @@ pub(crate) async fn entsperren_als(
     Ok(())
 }
 
-/// Setzt die Gruppen eines Benutzers beim Kunden, mindestens eine ([`remove_from_customer`] entfernt).
-pub async fn gruppen_setzen(
+/// Sets the roles a person holds for this newsletter (access through its group stays).
+pub async fn set_person_roles(
     st: &Store,
     id: u64,
-    gruppen: &[&str],
+    roles: &[&str],
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    gruppen_setzen_als(st, id, gruppen, von, "web", now).await
+    set_person_roles_as(st, id, roles, von, "web", now).await
 }
 
-pub(crate) async fn gruppen_setzen_als(
+/// [`set_person_roles`] with the way (`web`, `mcp`) for the log.
+pub async fn set_person_roles_as(
     st: &Store,
     id: u64,
-    gruppen: &[&str],
+    roles: &[&str],
     von: Option<u64>,
     actor: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let da: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?",
+    let (member, by_group): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(newsletter_group_id IS NOT NULL), 0) AS SIGNED) FROM ( \
+           SELECT a.newsletter_group_id FROM newsletter_access a WHERE a.user_id = ? AND a.newsletter_id = ? \
+           UNION ALL SELECT NULL FROM mandant_mitglieder k WHERE k.user_id = ? AND k.mandant_id = ?) x",
     )
+    .bind(id)
+    .bind(st.mandant())
     .bind(id)
     .bind(st.mandant())
     .fetch_one(&mut *tx)
     .await?;
-    if da == 0 {
+    if member == 0 {
         return Err(StoreError::NotFound);
     }
-    // After the membership check: who is not a member here stays "not found".
-    if gruppen.is_empty() {
-        return Err(StoreError::State(NEEDS_GROUP.into()));
+    // After the membership check: who is not a member here stays "not found". With access through the group, the
+    // newsletter itself needs no role.
+    if roles.is_empty() && by_group == 0 {
+        return Err(StoreError::State(NEEDS_ROLE.into()));
     }
     require_person(&mut tx, st.mandant(), von, id).await?;
     let mine = actor_access(&mut tx, st.mandant(), von).await?;
-    let ids = gruppen_ids(&mut tx, st.mandant(), gruppen).await?;
-    require_groups(&mut tx, st.mandant(), &mine, &ids).await?;
+    let ids = role_ids(&mut tx, roles).await?;
+    require_roles(&mut tx, &mine, &ids).await?;
     let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
-    mitgliedschaft(&mut tx, st.mandant(), id, gruppen).await?;
-    let det = format!("Gruppen: {}", gruppen.join(", "));
+    membership(&mut tx, st.mandant(), id, roles).await?;
+    let det = format!("Rollen: {}", roles.join(", "));
     protokollieren(
         &mut *tx,
         st.mandant(),
@@ -1025,219 +1130,188 @@ pub(crate) async fn gruppen_setzen_als(
     mit_verwalter(tx, &vorher).await
 }
 
-/// Alle Gruppen mit Rechten und Mitgliederzahl, nach Name.
-pub async fn gruppen(st: &Store) -> Result<Vec<Gruppe>, StoreError> {
-    let rows: Vec<(u64, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, g.description, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id), \
-         g.alle_newsletter \
-         FROM user_groups g WHERE g.mandant_id = ? ORDER BY g.name",
+/// All roles with their rights and how many people hold them, by name. They are the same for every newsletter.
+pub async fn roles(st: &Store) -> Result<Vec<Role>, StoreError> {
+    let rows: Vec<(u64, String, String, i64)> = sqlx::query_as(
+        "SELECT r.id, r.name, r.description, (SELECT COUNT(DISTINCT a.user_id) FROM access_grants a \
+           WHERE a.role_id = r.id) FROM roles r ORDER BY r.name",
     )
-    .bind(st.mandant())
     .fetch_all(st.pool())
     .await?;
-    let rechte: Vec<(u64, String)> =
-        sqlx::query_as("SELECT group_id, `right` FROM user_group_rights ORDER BY `right`")
+    let rights: Vec<(u64, String)> =
+        sqlx::query_as("SELECT role_id, `right` FROM role_rights ORDER BY `right`")
             .fetch_all(st.pool())
             .await?;
-    let zuordnung: Vec<(u64, u64)> = sqlx::query_as(
-        "SELECT gn.group_id, gn.newsletter_id FROM gruppe_newsletter gn \
-         JOIN user_groups g ON g.id = gn.group_id WHERE g.mandant_id = ? ORDER BY gn.newsletter_id",
-    )
-    .bind(st.mandant())
-    .fetch_all(st.pool())
-    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, name, beschreibung, n, alle)| Gruppe {
+        .map(|(id, name, description, members)| Role {
             id,
             name,
-            beschreibung,
-            rechte: rechte
+            description,
+            rights: rights
                 .iter()
-                .filter(|(g, _)| *g == id)
+                .filter(|(r, _)| *r == id)
                 .map(|(_, r)| r.clone())
                 .collect(),
-            mitglieder: n as u64,
-            alle_newsletter: alle != 0,
-            newsletter: zuordnung
-                .iter()
-                .filter(|(g, _)| *g == id)
-                .map(|(_, n)| *n)
-                .collect(),
+            members: members as u64,
         })
         .collect())
 }
 
-fn rechte_pruefen(rechte: &[&str]) -> Result<(), StoreError> {
-    match rechte.iter().find(|r| !ist_recht(r)) {
+fn check_rights(rights: &[&str]) -> Result<(), StoreError> {
+    match rights.iter().find(|r| !ist_recht(r)) {
         Some(r) => Err(StoreError::State(format!("Unbekanntes Recht: {r}"))),
         None => Ok(()),
     }
 }
 
-async fn rechte_schreiben(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    gid: u64,
-    rechte: &[&str],
+async fn write_rights(
+    tx: &mut sqlx::MySqlConnection,
+    role: u64,
+    rights: &[&str],
 ) -> Result<(), StoreError> {
-    sqlx::query("DELETE FROM user_group_rights WHERE group_id = ?")
-        .bind(gid)
-        .execute(&mut **tx)
+    sqlx::query("DELETE FROM role_rights WHERE role_id = ?")
+        .bind(role)
+        .execute(&mut *tx)
         .await?;
-    for r in rechte {
-        sqlx::query("INSERT IGNORE INTO user_group_rights (group_id, `right`) VALUES (?, ?)")
-            .bind(gid)
+    for r in rights {
+        sqlx::query("INSERT IGNORE INTO role_rights (role_id, `right`) VALUES (?, ?)")
+            .bind(role)
             .bind(r)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
     }
     Ok(())
 }
 
-/// Legt eine Gruppe an.
-pub async fn gruppe_anlegen(
-    st: &Store,
-    name: &str,
-    beschreibung: &str,
-    rechte: &[&str],
-    von: Option<u64>,
-    now: DateTime<Utc>,
-) -> Result<u64, StoreError> {
-    create_group_with_scope(st, name, beschreibung, rechte, None, von, now).await
+/// Newsletters where somebody holds the role, with the number of managers each has now.
+async fn managers_where_held(
+    tx: &mut sqlx::MySqlConnection,
+    role: u64,
+) -> Result<Vec<(u64, i64)>, StoreError> {
+    let newsletters: Vec<u64> = sqlx::query_scalar(
+        "SELECT DISTINCT newsletter_id FROM newsletter_access WHERE role_id = ?",
+    )
+    .bind(role)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut before = Vec::new();
+    for n in newsletters {
+        before.push((n, verwalter_zahl(tx, n).await?));
+    }
+    Ok(before)
 }
 
-/// Creates a group with its rights and, if given, its newsletter choice in one transaction.
-pub async fn create_group_with_scope(
+async fn require_role(tx: &mut sqlx::MySqlConnection, role: u64) -> Result<(), StoreError> {
+    let found: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roles WHERE id = ?")
+        .bind(role)
+        .fetch_one(tx)
+        .await?;
+    if found == 0 {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
+/// Creates a role. Nobody creates one that may do more than they may at the current newsletter.
+pub async fn create_role(
     st: &Store,
     name: &str,
-    beschreibung: &str,
-    rechte: &[&str],
-    newsletter: Option<(bool, &[u64])>,
-    von: Option<u64>,
+    description: &str,
+    rights: &[&str],
+    way: &str,
+    by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    rechte_pruefen(rechte)?;
-    let name = group_name(name)?;
+    check_rights(rights)?;
+    let name = role_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let mine = actor_access(&mut tx, st.mandant(), von).await?;
-    let gid =
-        sqlx::query("INSERT INTO user_groups (mandant_id, name, description) VALUES (?, ?, ?)")
-            .bind(st.mandant())
-            .bind(name)
-            .bind(beschreibung.trim())
-            .execute(&mut *tx)
-            .await
-            .map_err(taken_group_name)?
-            .last_insert_id();
-    rechte_schreiben(&mut tx, gid, rechte).await?;
-    if let Some((alle, ids)) = newsletter {
-        set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
-    }
+    let mine = actor_access(&mut tx, st.mandant(), by).await?;
+    let id = sqlx::query("INSERT INTO roles (name, description) VALUES (?, ?)")
+        .bind(name)
+        .bind(description.trim())
+        .execute(&mut *tx)
+        .await
+        .map_err(taken_role_name)?
+        .last_insert_id();
+    write_rights(&mut tx, id, rights).await?;
     // Checked as written; dropping the transaction takes everything back.
-    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
-    let det = rechte_text(rechte);
+    require_roles(&mut tx, &mine, &[id]).await?;
     protokollieren(
         &mut *tx,
         st.mandant(),
-        von,
-        "web",
-        "gruppe.anlegen",
-        ("group", Some(gid)),
-        &det,
+        by,
+        way,
+        "role.create",
+        ("role", Some(id)),
+        &rechte_text(rights),
         now,
     )
     .await?;
     tx.commit().await?;
-    Ok(gid)
+    Ok(id)
 }
 
-/// Rechte und, wenn angegeben, die Newsletter-Auswahl einer Gruppe in **einer** Transaktion: entweder gilt beides
-/// oder nichts (kein Zwischenstand, in dem neue Rechte für alle Newsletter gelten).
-pub async fn gruppe_setzen(
+/// Sets the rights of a role, for everybody who holds it anywhere.
+pub async fn set_role_rights(
     st: &Store,
-    gid: u64,
-    rechte: &[&str],
-    newsletter: Option<(bool, &[u64])>,
+    id: u64,
+    rights: &[&str],
     way: &str,
-    von: Option<u64>,
+    by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    rechte_pruefen(rechte)?;
+    check_rights(rights)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let da: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
-            .bind(gid)
-            .bind(st.mandant())
-            .fetch_one(&mut *tx)
-            .await?;
-    if da == 0 {
-        return Err(StoreError::NotFound);
-    }
-    let mine = actor_access(&mut tx, st.mandant(), von).await?;
-    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
-    let vorher = [(st.mandant(), verwalter_zahl(&mut tx, st.mandant()).await?)];
-    rechte_schreiben(&mut tx, gid, rechte).await?;
-    if let Some((alle, ids)) = newsletter {
-        set_newsletter_scope(&mut tx, st.mandant(), gid, alle, ids, von, now).await?;
-    }
-    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
-    let det = rechte_text(rechte);
+    require_role(&mut tx, id).await?;
+    require_role_change(&mut tx, st.mandant(), by, id, rights).await?;
+    let before = managers_where_held(&mut tx, id).await?;
+    write_rights(&mut tx, id, rights).await?;
     protokollieren(
         &mut *tx,
         st.mandant(),
-        von,
+        by,
         way,
-        "gruppe.rechte",
-        ("group", Some(gid)),
-        &det,
+        "role.rights",
+        ("role", Some(id)),
+        &rechte_text(rights),
         now,
     )
     .await?;
-    mit_verwalter(tx, &vorher).await
+    mit_verwalter(tx, &before).await
 }
 
-/// Changes the name and description of a group. Its rights and members stay; who may not change the rights may not
-/// rename it either.
-pub async fn edit_group(
+/// Changes the name and description of a role; needs the same as changing its rights.
+pub async fn edit_role(
     st: &Store,
-    gid: u64,
+    id: u64,
     name: &str,
     description: &str,
     way: &str,
     by: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let name = group_name(name)?;
+    let name = role_name(name)?;
     let mut tx = st.pool().begin().await?;
     riegel(&mut tx).await?;
-    let found: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
-            .bind(gid)
-            .bind(st.mandant())
-            .fetch_one(&mut *tx)
-            .await?;
-    if found == 0 {
-        return Err(StoreError::NotFound);
-    }
-    let mine = actor_access(&mut tx, st.mandant(), by).await?;
-    require_groups(&mut tx, st.mandant(), &mine, &[gid]).await?;
-    sqlx::query("UPDATE user_groups SET name = ?, description = ? WHERE id = ? AND mandant_id = ?")
+    require_role(&mut tx, id).await?;
+    require_role_change(&mut tx, st.mandant(), by, id, &[]).await?;
+    sqlx::query("UPDATE roles SET name = ?, description = ? WHERE id = ?")
         .bind(name)
         .bind(description.trim())
-        .bind(gid)
-        .bind(st.mandant())
+        .bind(id)
         .execute(&mut *tx)
         .await
-        .map_err(taken_group_name)?;
+        .map_err(taken_role_name)?;
     protokollieren(
         &mut *tx,
         st.mandant(),
         by,
         way,
-        "group.edit",
-        ("group", Some(gid)),
+        "role.edit",
+        ("role", Some(id)),
         name,
         now,
     )
@@ -1246,116 +1320,67 @@ pub async fn edit_group(
     Ok(())
 }
 
-fn group_name(name: &str) -> Result<&str, StoreError> {
+/// Deletes a role nobody holds.
+pub async fn delete_role(
+    st: &Store,
+    id: u64,
+    way: &str,
+    by: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    riegel(&mut tx).await?;
+    require_role(&mut tx, id).await?;
+    require_role_change(&mut tx, st.mandant(), by, id, &[]).await?;
+    let (name, holders): (String, i64) = sqlx::query_as(
+        "SELECT r.name, (SELECT COUNT(DISTINCT a.user_id) FROM access_grants a WHERE a.role_id = r.id) \
+         FROM roles r WHERE r.id = ?",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if holders > 0 {
+        return Err(StoreError::State(format!(
+            "Die Rolle „{name}“ hat noch {holders} {}. Zuerst dort eine andere Rolle geben.",
+            if holders == 1 { "Person" } else { "Personen" }
+        )));
+    }
+    sqlx::query("DELETE FROM roles WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    protokollieren(
+        &mut *tx,
+        st.mandant(),
+        by,
+        way,
+        "role.delete",
+        ("role", Some(id)),
+        &name,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+fn role_name(name: &str) -> Result<&str, StoreError> {
     let name = name.trim();
-    if name.is_empty() || name.chars().count() > 64 {
+    if name.is_empty() || name.chars().count() > 100 {
         return Err(StoreError::State(
-            "Bitte einen Namen (bis 64 Zeichen) eingeben.".into(),
+            "Bitte einen Namen (bis 100 Zeichen) eingeben.".into(),
         ));
     }
     Ok(name)
 }
 
-fn taken_group_name(e: sqlx::Error) -> StoreError {
+fn taken_role_name(e: sqlx::Error) -> StoreError {
     match &e {
         sqlx::Error::Database(d) if d.is_unique_violation() => {
-            StoreError::State("Diese Gruppe gibt es schon.".into())
+            StoreError::State("Diese Rolle gibt es schon.".into())
         }
         _ => StoreError::Db(e),
     }
-}
-
-/// Text der Protokollzeile zur Newsletter-Auswahl einer Gruppe.
-fn newsletter_text(alle: bool, newsletter: &[u64]) -> String {
-    if alle {
-        "alle Newsletter".to_string()
-    } else {
-        format!("{} Newsletter", newsletter.len())
-    }
-}
-
-/// Writes a group's newsletter choice and its log line inside a running transaction.
-async fn set_newsletter_scope(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    mandant: u64,
-    gid: u64,
-    alle: bool,
-    ids: &[u64],
-    von: Option<u64>,
-    now: DateTime<Utc>,
-) -> Result<(), StoreError> {
-    newsletter_schreiben(tx, mandant, gid, alle, ids).await?;
-    // Logged on its own: limiting or widening the newsletters stays traceable.
-    protokollieren(
-        &mut **tx,
-        mandant,
-        von,
-        "web",
-        "gruppe.newsletter",
-        ("group", Some(gid)),
-        &newsletter_text(alle, ids),
-        now,
-    )
-    .await
-}
-
-/// Checks and writes which newsletters a group's newsletter rights apply to (all, also later ones, or at least
-/// one of this customer).
-async fn newsletter_schreiben(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
-    mandant: u64,
-    gid: u64,
-    alle: bool,
-    newsletter: &[u64],
-) -> Result<(), StoreError> {
-    if !alle && newsletter.is_empty() {
-        return Err(StoreError::State(
-            "Bitte mindestens einen Newsletter wählen oder „alle Newsletter“.".into(),
-        ));
-    }
-    let da: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM user_groups WHERE id = ? AND mandant_id = ?")
-            .bind(gid)
-            .bind(mandant)
-            .fetch_one(&mut **tx)
-            .await?;
-    if da == 0 {
-        return Err(StoreError::NotFound);
-    }
-    for n in newsletter {
-        let gehoert: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM newsletters WHERE id = ? AND mandant_id = ?")
-                .bind(n)
-                .bind(mandant)
-                .fetch_one(&mut **tx)
-                .await?;
-        if gehoert == 0 {
-            return Err(StoreError::State(
-                "Diese Liste gibt es bei diesem Newsletter nicht.".into(),
-            ));
-        }
-    }
-    sqlx::query("UPDATE user_groups SET alle_newsletter = ? WHERE id = ?")
-        .bind(i64::from(alle))
-        .bind(gid)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("DELETE FROM gruppe_newsletter WHERE group_id = ?")
-        .bind(gid)
-        .execute(&mut **tx)
-        .await?;
-    if !alle {
-        for n in newsletter {
-            sqlx::query(
-                "INSERT IGNORE INTO gruppe_newsletter (group_id, newsletter_id) VALUES (?, ?)",
-            )
-            .bind(gid)
-            .bind(n)
-            .execute(&mut **tx)
-            .await?;
-        }
-    }
-    Ok(())
 }
 
 /// Welche Sitzungen enden.
@@ -1503,7 +1528,7 @@ pub async fn sitzung(
 /// Deactivated customers of a member, and who to ask about them.
 async fn paused_of(st: &Store, user_id: u64) -> Result<(Vec<String>, String), StoreError> {
     let paused: Vec<String> = sqlx::query_scalar(
-        "SELECT m.name FROM mandanten m JOIN mandant_mitglieder k ON k.mandant_id = m.id AND k.user_id = ? \
+        "SELECT m.name FROM mandanten m JOIN newsletter_members k ON k.newsletter_id = m.id AND k.user_id = ? \
          WHERE m.archived_at IS NOT NULL ORDER BY m.id",
     )
     .bind(user_id)

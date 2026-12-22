@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, href, zahl } from '../api.svelte';
   import ContactFilters from '../ContactFilters.svelte';
   import NoHits from '../NoHits.svelte';
   import Assign from '../Assign.svelte';
@@ -102,13 +102,13 @@
     const request = ++revision;
     fehler = null;
     refreshing = true;
-    const url = BASIS + '/empfaenger' + (query ? '?' + query : '');
+    const url = BASIS + '/recipients' + (query ? '?' + query : '');
     if (url !== location.pathname + location.search) {
       if (previous) history.pushState(null, '', url);
       else history.replaceState(null, '', url);
     }
     previous = url;
-    const r = await anfrage<Daten>('GET', 'empfaenger?' + query);
+    const r = await anfrage<Daten>('GET', 'recipients?' + query);
     if (request !== revision) return;
     refreshing = false;
     if (r.status === 200) d = r.daten;
@@ -135,7 +135,7 @@
     e?.preventDefault();
     neuLaeuft = true;
     neuFehler = null;
-    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'empfaenger', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
+    const r = await anfrage<{ id: number; bestaetigung_gesendet: boolean; grund?: 'angemeldet' | 'sperrfrist' | null; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', 'recipients', { email: neuEmail.trim(), ...(unblock ? { unblock: true } : {}) });
     neuLaeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -239,13 +239,13 @@
   /** Die Adressen sind sensibel: erst bestätigen lassen (falls nötig), dann den Download starten. */
   async function herunterladen() {
     ladeAbbruch = null;
-    const r = await anfrage('GET', 'bestaetigung');
+    const r = await anfrage('GET', 'confirmation');
     if (r.status !== 200) {
       ladeAbbruch = r.status === 403 ? 'Nicht heruntergeladen, weil Sie nicht bestätigt haben.' : r.fehler;
       return;
     }
     const a = document.createElement('a');
-    a.href = `${BASIS}/api/empfaenger.csv?kunde=${app.sitzung?.mandant.id}${parameter ? `&${parameter}` : ''}`;
+    a.href = `${API}/recipients.csv?kunde=${app.sitzung?.mandant.id}${parameter ? `&${parameter}` : ''}`;
     a.download = 'empfaenger.csv';
     a.click();
   }
@@ -388,7 +388,7 @@
               {#if mayAssign}
                 <td class="w-8 py-2.5 pl-3 xl:pl-4"><Checkbox aria-label={`${e.email} auswählen`} checked={everyHit || selected.includes(e.id)} onCheckedChange={(on) => toggle(e.id, on)} /></td>
               {/if}
-              <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/empfaenger/${e.id}`)}>{e.email}</a></td>
+              <td class="px-2 py-2.5 xl:px-4"><a class="font-medium hover:underline" href={href(`/recipients/${e.id}`)}>{e.email}</a></td>
               <td class="px-2 py-2.5 xl:px-4"><Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig /></td>
               <td class="hidden px-2 py-2.5 whitespace-nowrap text-muted-foreground xl:table-cell xl:px-4">{e.herkunft_text}</td>
               {#if mitTags}
@@ -406,7 +406,7 @@
     <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
       {#each d.empfaenger as e (e.id)}
         <SelectableCard column={mayAssign} checked={everyHit || selected.includes(e.id)} label={`${e.email} auswählen`} onchange={(on) => toggle(e.id, on)}>
-          <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/empfaenger/${e.id}`)}>
+          <a class="block min-w-0 flex-1 rounded-xl p-3" class:pl-0={mayAssign} href={href(`/recipients/${e.id}`)}>
             <span class="block font-medium [overflow-wrap:anywhere]">{e.email}</span>
             <span class="mt-1 flex items-center gap-2">
               <Status status={e.status} unzustellbar={e.unzustellbar} zweizeilig />

@@ -12,7 +12,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ versaende: V[] }>('GET', 'versaende');
+    const r = await anfrage<{ versaende: V[] }>('GET', 'campaigns');
     if (r.status !== 200) return void (fehler = r.fehler);
     // Nur Freigegebenes (läuft, angehalten, fertig), das zuletzt Freigegebene zuerst.
     liste = r.daten.versaende

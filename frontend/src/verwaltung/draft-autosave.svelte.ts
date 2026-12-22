@@ -31,12 +31,12 @@ export class Autosave {
     this.#timer = setTimeout(() => void this.run(), PAUSE);
   }
 
-  /** Saves now. False if the content is not stored. */
-  async run(): Promise<boolean> {
+  /** Saves now. False if the content is not stored. `force`: also when nothing changed (the person pressed save). */
+  async run(force = false): Promise<boolean> {
     clearTimeout(this.#timer);
     while (this.#running) await this.#running;
     if (this.state === 'conflict') return false;
-    if (!this.#dirty()) {
+    if (!force && !this.#dirty()) {
       this.state = 'saved';
       return true;
     }

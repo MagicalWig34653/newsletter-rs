@@ -235,21 +235,21 @@
     }
   });
   const footerNote = $derived.by(() => {
-    if (isPage) return 'Rahmen mit Absender und Farben sowie die Links zu Impressum und Datenschutz setzt das Programm selbst.';
-    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, Impressum und Datenschutz.';
-    return 'Unten kommen immer dazu: warum die Mail kommt, Impressum und Datenschutz.';
+    if (isPage) return 'Rahmen mit Logo, Absender und Farben, die Kontaktdaten und die Links zu Impressum und Datenschutz setzt das Programm selbst.';
+    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, die Kontaktdaten, Impressum und Datenschutz.';
+    return 'Unten kommen immer dazu: warum die Mail kommt, die Kontaktdaten, Impressum und Datenschutz.';
   });
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
     switch (mail?.kind) {
       case 'welcome':
-        return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       case 'unsubscribe_link':
-        return 'Für Mailprogramme ohne HTML. Der Abmeldelink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Der Abmeldelink muss darin stehen; Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       case 'already_subscribed':
-        return 'Für Mailprogramme ohne HTML. Abmeldelink, Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
       default:
-        return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; Impressum und Datenschutz kommen unten dazu.';
+        return 'Für Mailprogramme ohne HTML. Der Bestätigungslink muss darin stehen; Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
@@ -257,7 +257,7 @@
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
-<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/mails-an-leser')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
+<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
 
 {#if missing}
   <PageHeader title="Mails an Leser" description="" />
@@ -292,13 +292,13 @@
     {#if !mail.sent}
       <Alert art="warnung">
         Die Bestätigungs-Mail ist in den Einstellungen ausgeschaltet. Neue Anmeldungen gelten sofort, {mail.kind === 'welcome' ? 'und auch diese Willkommens-Mail' : 'diese Mail'} geht gerade nicht raus.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
-        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/einstellungen')}>Zu den Einstellungen</a>{/if}
+        {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}

@@ -79,7 +79,7 @@ p.on('console', (m) => {
   if (failing && /status of 503/.test(m.text())) return;
   // The preview loads images over https only; this test serves them over plain http.
   if (/Loading the image 'http:\/\/localhost:\d+\/media\/.*"img-src https:"/.test(m.text())) return;
-  if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+  if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
   errors.push(m.text());
 });
 p.on('pageerror', (e) => errors.push(String(e)));
@@ -100,10 +100,10 @@ const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('but
 const dialog = p.getByTestId('convert-dialog');
 const saved = () => p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 
-async function image(name, { phoneToo = true, focus = null } = {}) {
+async function image(name, { phoneToo = true, desktopToo = true, focus = null } = {}) {
   if (!IMAGES) return;
   const before = p.viewportSize();
-  for (const [device, size] of phoneToo ? [['rechner', DESKTOP], ['handy', PHONE]] : [['rechner', DESKTOP]]) {
+  for (const [device, size] of [...(desktopToo ? [['rechner', DESKTOP]] : []), ...(phoneToo ? [['handy', PHONE]] : [])]) {
     await p.setViewportSize(size);
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(p, scheme);
@@ -140,7 +140,7 @@ async function readable(html) {
 }
 
 // ---------------------------------------------------------------- A pasted mail
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill(SUBJECT);
 await mode('HTML').click();
@@ -148,7 +148,7 @@ await p.locator('#mail-html').fill(PASTED);
 // Pasted HTML has no text version of its own: people write it (Mailchimp offers one to copy).
 await p.locator('#text').fill('Neuigkeiten aus der Beispielpraxis: Sprechzeiten zwischen den Jahren.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
+await p.waitForURL(/\/admin\/drafts\/\d+$/, { timeout: 15000 }).catch(async (e) => {
   await p.screenshot({ path: `${process.env.TMPDIR ?? '/tmp'}/convert-blocks-failed.png`, fullPage: true });
   throw e;
 });
@@ -250,7 +250,7 @@ assert.equal(sql(`SELECT blocks IS NULL FROM campaigns WHERE id = ${id}`), '1', 
 assert.equal(sql(`SELECT MD5(body_html) FROM campaigns WHERE id = ${id}`), createHash('md5').update(PASTED).digest('hex'), 'the pasted mail is unchanged');
 
 // ---------------------------------------------------------------- Loading, and a server that does not answer
-const CONVERT = '**/verwaltung/api/mail-blocks/convert';
+const CONVERT = '**/admin/api/mail-blocks/convert';
 let release;
 const held = new Promise((r) => (release = r));
 await p.route(CONVERT, async (route) => {
@@ -355,8 +355,43 @@ const at = got.words.findIndex((_, i) => want.words.every((w, j) => got.words[i 
 assert.ok(at >= 0, `the test mail shows the words of the pasted mail\nwant ${want.words.join(' ')}\ngot ${got.words.join(' ')}`);
 assert.deepEqual(got.links.slice(0, want.links.length), want.links, 'and its links, in the same order');
 
+// ---------------------------------------------------------------- Both ways back show the old mail, not an empty one
+const oldMailShows = async (way, name) => {
+  await p.getByTestId('convert-hint').waitFor({ timeout: 10000 });
+  assert.equal(await mode('Text ändern').getAttribute('aria-pressed'), 'true', `${way}: the old mail opens in „Text ändern“`);
+  assert.equal(await p.getByTestId('mail-empty').count(), 0, `${way}: no empty canvas`);
+  await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
+  await saved();
+  assert.equal(
+    sql(`SELECT CONCAT(blocks IS NULL, ' ', MD5(body_html)) FROM campaigns WHERE id = ${id}`),
+    `1 ${createHash('md5').update(PASTED).digest('hex')}`,
+    `${way}: the pasted mail is stored again`,
+  );
+  await image(name, { phoneToo: false, focus: editor });
+  await p.setViewportSize(PHONE);
+  await editor.getByRole('button', { name: 'Handy' }).click();
+  await p.waitForTimeout(500);
+  await p.frameLocator('iframe[title="Mail zum Ändern"]').getByText('Termin online buchen').waitFor();
+  await image(name, { desktopToo: false, focus: editor });
+  await p.setViewportSize(DESKTOP);
+  await editor.getByRole('button', { name: 'Rechner' }).click();
+};
+await editor.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+await oldMailShows('undo', 'nach-rueckgaengig');
+await editor.getByRole('button', { name: 'Wiederholen', exact: true }).click();
+await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 6);
+await saved();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('version-history');
+// The oldest version is the pasted mail.
+await versions.getByRole('button', { name: /^Fassung / }).last().click();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await oldMailShows('restored version', 'nach-wiederherstellen');
+
 // ---------------------------------------------------------------- Nothing to recognise: a plain message
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Zwei Spalten');
 await mode('HTML').click();
@@ -376,7 +411,7 @@ const token = randomBytes(32).toString('base64url');
 sql(`INSERT INTO media (customer_id, token, filename, mime, width, height, original_bytes, alt_text, data, created_at)
      VALUES (1, '${token}', 'wartezimmer.png', 'image/png', 352, 220, ${ROOM.length}, 'Unser Wartezimmer', X'${ROOM.toString('hex')}', UTC_TIMESTAMP(3))`);
 const WITH_MEDIA = `<h1>Neues Wartezimmer</h1><p>Schauen Sie vorbei.</p><img src="${BASE}/media/${token}/wartezimmer.png" alt="Unser Wartezimmer" width="352">`;
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await editor.waitFor();
 await p.getByRole('textbox', { name: 'Betreff' }).fill('Neues Wartezimmer');
 await mode('HTML').click();

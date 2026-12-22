@@ -84,11 +84,11 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('mandanten', { name: NORTH });
-await post('gruppen', { name: 'Lesende', rechte: ['versand.lesen'] });
-const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Lesende'] });
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('customers', { name: NORTH });
+await post('roles', { name: 'Lesende', rights: ['versand.lesen'] });
+const mia = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${mia.id}/roles`, { roles: ['Lesende'] });
 
 const subjects = [
   'Herbstsprechstunde: neue Zeiten ab November',
@@ -106,13 +106,13 @@ const subjects = [
   'Befunde künftig online abholen',
   'Telefonzeiten ändern sich',
 ];
-for (const betreff of subjects) await post('versaende', { betreff, text: 'Guten Tag,\n\nhier sind unsere Neuigkeiten.' });
+for (const betreff of subjects) await post('campaigns', { betreff, text: 'Guten Tag,\n\nhier sind unsere Neuigkeiten.' });
 // Newest first, as the list shows them.
 const [first, second, third, fourth, fifth] = [...subjects].reverse();
 
 // ---------------------------------------------------------------- Hover greys the whole entry, pages slide in
 // (card FCE7E435). The picture comes first, so that a run against the old state leaves the "before" image.
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 const entry = p.locator('li').filter({ has: row(second) });
 const background = (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -178,11 +178,37 @@ await h1(p, 'Entwürfe');
 assert.deepEqual(await slides(), [], 'no transition with reduced motion');
 await p.emulateMedia({ reducedMotion: null });
 
+// The browser may give up a transition ("aborted because of timeout in DOM update"): the page must still change and
+// nothing may surface as an unhandled error (CI failure on main, card f-4df4eaef).
+await p.evaluate(() => {
+  window.realStart = document.startViewTransition.bind(document);
+  document.startViewTransition = () => {
+    const fail = () => Promise.reject(new DOMException('Transition was aborted because of timeout in DOM update', 'TimeoutError'));
+    return { ready: fail(), updateCallbackDone: fail(), finished: fail(), skipTransition() {} };
+  };
+});
+await p.locator('aside').getByRole('link', { name: 'Versände', exact: true }).click();
+await h1(p, 'Versände');
+await p.locator('aside').getByRole('link', { name: 'Entwürfe', exact: true }).click();
+await h1(p, 'Entwürfe');
+await p.evaluate(() => { document.startViewTransition = window.realStart; });
+
+// Every list looks the same: the entry is grey under the pointer (not only the draft list).
+for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'Mailserver'], ['people', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
+  await p.goto(`${BASE}/admin/${path}`);
+  await h1(p, heading);
+  const entryRow = p.locator('main li.list-row').first();
+  await entryRow.waitFor();
+  await entryRow.hover();
+  await frames();
+  assert.equal(await background(entryRow), grey, `${path}: the entry is grey under the pointer`);
+}
+
 // The slide itself, frozen at a few moments (for the card: still pictures and a short animation).
 if (IMAGES) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
-    await p.goto(`${BASE}/verwaltung/drafts`);
+    await p.goto(`${BASE}/admin/drafts`);
     await row(second).waitFor();
     await frames();
     await p.screenshot({ path: `${IMAGES}/slide-${device}-000.png` });
@@ -207,7 +233,7 @@ if (IMAGES) {
 }
 
 // ---------------------------------------------------------------- Nothing ticked: no bar
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 await tick(first).waitFor();
 assert.equal(await bar().count(), 0, 'selection bar without a tick');
@@ -280,16 +306,16 @@ await images('confirm');
 await button('Abbrechen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await chosen(3);
-assert.equal((await get('versaende')).versaende.length, subjects.length);
+assert.equal((await get('campaigns')).versaende.length, subjects.length);
 
 // ---------------------------------------------------------------- No connection: drafts and ticks stay
-await p.route('**/verwaltung/api/drafts/delete', (route) => route.abort());
+await p.route('**/admin/api/drafts/delete', (route) => route.abort());
 await button('Löschen', bar()).click();
 await button('Endgültig löschen', dialog()).click();
 await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
 await images('error');
 await button('Abbrechen', dialog()).click();
-await p.unroute('**/verwaltung/api/drafts/delete');
+await p.unroute('**/admin/api/drafts/delete');
 await chosen(3);
 for (const s of [first, second, third]) await row(s).waitFor();
 
@@ -302,7 +328,7 @@ await p.getByText(`Nicht gelöscht, weil schon freigegeben: „${third}“.`, { 
 await row(first).waitFor({ state: 'detached' });
 await row(third).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
-assert.equal((await get('versaende')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
+assert.equal((await get('campaigns')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
 // The button that was used is gone: the keyboard focus must not fall back to the page.
 assert.notEqual(await p.evaluate(() => document.activeElement?.tagName), 'BODY', 'focus lost after deleting');
 await images('deleted-one-released');
@@ -342,7 +368,7 @@ await images('deleted-single');
 // ---------------------------------------------------------------- Recipients: the same bar, also while scrolling
 sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token)
   SELECT CONCAT('leser', seq, '@example.test'), 'subscribed', 'website', NOW(), UUID() FROM seq_1_to_40`);
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await h1(p, 'Empfänger');
 for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
   await p.setViewportSize(viewport);
@@ -361,7 +387,7 @@ await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 // Which page a person lands on depends on their rights.
 await m.locator('h1').first().waitFor();
-await m.goto(`${BASE}/verwaltung/drafts`);
+await m.goto(`${BASE}/admin/drafts`);
 await h1(m, 'Entwürfe');
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).waitFor();
 assert.equal(await m.getByRole('checkbox').count(), 0, 'ticks without the right');
@@ -373,7 +399,7 @@ assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(),
 await images('no-right-draft', m);
 
 // ---------------------------------------------------------------- The log says who deleted what
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 await p.locator('li').filter({ hasText: 'Entwurf gelöscht' }).filter({ hasText: `„${remaining}“` }).first().waitFor();
 
 assert.deepEqual(errors, [], 'console errors');

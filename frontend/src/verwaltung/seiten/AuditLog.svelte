@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -37,7 +37,7 @@
   const csvLink = $derived.by(() => {
     const q = new URLSearchParams(Object.entries(values).filter(([k]) => kinds.some((x) => x.keys.includes(k))));
     q.set('kunde', String(app.sitzung?.mandant.id));
-    return `${BASIS}/api/audit-log/export?${q}`;
+    return `${API}/audit-log/export?${q}`;
   });
 
   let log = $state<Log | null>(null);
@@ -247,7 +247,7 @@
         <h2 class="m-0 mb-1.5 text-sm font-semibold text-muted-foreground">{group.name}</h2>
         <ul class="m-0 flex list-none flex-col divide-y rounded-xl border p-0">
           {#each group.entries as e (e.id)}
-            <li>
+            <li class="list-row first:rounded-t-xl last:rounded-b-xl">
               <div class="flex items-start gap-3 px-3 py-2.5 text-sm sm:px-4">
                 <time class="hidden w-12 shrink-0 pt-1.5 text-xs tabular-nums text-muted-foreground sm:block" datetime={e.at}>{uhrzeit(new Date(e.at))}</time>
                 <span class="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold" aria-hidden="true">{initials(e.name)}</span>

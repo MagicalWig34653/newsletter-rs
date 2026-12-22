@@ -178,7 +178,7 @@ impl Env {
         if rechte.contains(&"assistent.versenden") {
             rechte.extend(["versand.bearbeiten", "versand.freigeben"]);
         }
-        benutzer::gruppe_anlegen(&self.st, &gruppe, "", &rechte, None, now)
+        benutzer::create_role(&self.st, &gruppe, "", &rechte, "web", None, now)
             .await
             .unwrap();
         let (id, g) =
@@ -585,7 +585,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
             "overview".to_string(),
             "people".to_string(),
             "person".to_string(),
-            "rights_groups".to_string(),
+            "roles".to_string(),
             "signup_mail_read".to_string(),
             "signup_mails".to_string(),
             "signup_protection".to_string(),
@@ -657,11 +657,11 @@ async fn rechte_entzogen_oder_gesperrt_wirkt_sofort() {
     let r = e.refresh(&client, &tok(&t, "refresh_token")).await;
     assert_eq!(r.json()["error"], "invalid_grant");
 
-    // Recht aus der Gruppe genommen: das Werkzeug ist nicht mehr erlaubt.
+    // The right taken out of the role: the tool is not allowed any more.
     let (_, t) = e.tokens("entzug@example.test", ALLE, None).await;
     sqlx::query(
-        "DELETE r FROM user_group_rights r JOIN user_group_members m ON m.group_id = r.group_id \
-         JOIN users u ON u.id = m.user_id WHERE u.email = ? AND r.`right` = 'assistent.versenden'",
+        "DELETE r FROM role_rights r JOIN access_grants a ON a.role_id = r.role_id \
+         JOIN users u ON u.id = a.user_id WHERE u.email = ? AND r.`right` = 'assistent.versenden'",
     )
     .bind("entzug@example.test")
     .execute(e.st.pool())
@@ -685,7 +685,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let o = e
         .send(
             "POST",
-            "/verwaltung/api/passkey/optionen",
+            "/admin/api/passkey/options",
             &[("content-type", "application/json"), ("origin", PUBLIC)],
             "{}",
         )
@@ -700,7 +700,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let r = e
         .send(
             "POST",
-            "/verwaltung/api/anmelden",
+            "/admin/api/sign-in",
             &[("content-type", "application/json"), ("origin", PUBLIC)],
             &json!({"credential": pk}).to_string(),
         )
@@ -712,7 +712,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
     let r = e
         .send(
             "POST",
-            "/verwaltung/api/abmelden",
+            "/admin/api/sign-out",
             &[
                 ("content-type", "application/json"),
                 ("origin", PUBLIC),
@@ -723,7 +723,7 @@ async fn sitzungs_cookie_unter_https_wird_wie_gesetzt_geloescht() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let merkmale = "Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age";
+    let merkmale = "Path=/admin; HttpOnly; SameSite=Strict; Max-Age";
     assert!(
         gesetzt.ends_with(&format!("{merkmale}=86400; Secure")),
         "{gesetzt}"
@@ -777,7 +777,7 @@ async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
             assert!(r.body.contains(text), "{text} fehlt: {}", r.body);
         }
         let r = verwaltung(
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
         )
         .await;
@@ -802,7 +802,7 @@ async fn sperre_nennt_auf_beiden_wegen_denselben_text_mit_ende() {
     }
     vor(Duration::minutes(16));
     let r = verwaltung(
-        "/verwaltung/api/anmelden/passwort",
+        "/admin/api/sign-in/password",
         json!({"email": "p@example.test", "passwort": "falsch-aber-lang"}),
     )
     .await;
@@ -841,9 +841,9 @@ async fn anmeldeseite_und_falscher_passkey() {
     );
     // Das Newsletter-Icon im Tab (Karte 385C011C), von der eigenen Adresse und ohne fremde Quelle.
     for erwartet in [
-        r#"<link rel="icon" type="image/png" sizes="16x16" href="/verwaltung/icon/favicon-16.png">"#,
-        r#"<link rel="icon" type="image/png" sizes="32x32" href="/verwaltung/icon/favicon-32.png">"#,
-        r#"<link rel="apple-touch-icon" sizes="180x180" href="/verwaltung/icon/apple-touch-icon.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="16x16" href="/admin/icon/favicon-16.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="32x32" href="/admin/icon/favicon-32.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="180x180" href="/admin/icon/apple-touch-icon.png">"#,
     ] {
         assert!(r.body.contains(erwartet), "fehlt: {erwartet}");
     }

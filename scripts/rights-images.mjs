@@ -12,23 +12,23 @@ const owner = await (await browser.newContext({ locale: 'de-DE' })).newPage();
 await passkeyEinrichten(owner, CHEF_LINK);
 const admin = await verwaltungsApi(owner.context(), BASE);
 // A customer name as people would read it, instead of the default of a fresh installation.
-await admin.post('mandanten/1', { name: 'Beispielpraxis' });
-await admin.post('gruppen', {
+await admin.post('customers/1', { name: 'Beispielpraxis' });
+await admin.post('roles', {
   name: 'Büroleitung',
-  beschreibung: 'Team verwalten und Empfänger pflegen',
-  rechte: ['benutzer.verwalten', 'gruppen.verwalten', 'kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'newsletter.bearbeiten'],
+  description: 'Team verwalten und Empfänger pflegen',
+  rights: ['benutzer.verwalten', 'gruppen.verwalten', 'kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'newsletter.bearbeiten'],
 });
 for (const [name, email, group] of [
   ['Lena Leitung', 'lena@example.test', 'Büroleitung'],
   ['Paul Pflege', 'paul@example.test', 'Adresspflege'],
   ['Vera Verwaltung', 'vera@example.test', 'Verwaltung'],
-]) await admin.post('benutzer', { email, name, gruppen: [group] });
+]) await admin.post('users', { email, name, roles: [group] });
 
 const leadContext = await browser.newContext({ locale: 'de-DE' });
 const lead = await leadContext.newPage();
-await passkeyEinrichten(lead, link(await mail('lena@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await passkeyEinrichten(lead, link(await mail('lena@example.test', 'Zugang'), '/admin/setup'));
 const state = await leadContext.storageState();
-const paul = (await admin.get('benutzer')).benutzer.find((b) => b.email === 'paul@example.test').id;
+const paul = (await admin.get('users')).benutzer.find((b) => b.email === 'paul@example.test').id;
 
 for (const modus of ['hell', 'dunkel']) {
   for (const geraet of ['rechner', 'handy']) {
@@ -47,7 +47,7 @@ for (const modus of ['hell', 'dunkel']) {
       assert.notEqual(await boxStyle(/^Büroleitung/), 'dashed');
     };
 
-    await p.goto(`${BASE}/verwaltung/personen`);
+    await p.goto(`${BASE}/admin/people`);
     const paulsLink = p.getByRole('link', { name: 'Paul Pflege bearbeiten' });
     await paulsLink.waitFor();
     await shot('people', 'Hier prüfen: Jede Karte hat nur „Bearbeiten“, keine weiteren Knöpfe.');
@@ -62,16 +62,16 @@ for (const modus of ['hell', 'dunkel']) {
 
     await p.getByRole('button', { name: 'Person anlegen' }).click();
     await checkLocked(dialog);
-    await shot('invite', 'Hier prüfen: Jede gesperrte Gruppe nennt ihren Grund und hat ein gestricheltes Kästchen.', false);
+    await shot('invite', 'Hier prüfen: Jede gesperrte Rolle nennt ihren Grund und hat ein gestricheltes Kästchen.', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
     // Everything about a person happens on their page.
     await paulsLink.click();
     await checkLocked(p.getByRole('listitem', { name: 'Beispielpraxis', exact: true }));
-    await shot('change-groups', 'Hier prüfen: Auf der Seite der Person nennt jede gesperrte Gruppe den Grund.');
+    await shot('change-roles', 'Hier prüfen: Auf der Seite der Person nennt jede gesperrte Rolle den Grund.');
 
     await p.getByRole('button', { name: 'Sperren', exact: true }).click();
-    await dialog.getByText('Zuordnung und Gruppen bleiben gespeichert', { exact: false }).waitFor();
+    await dialog.getByText('Zuordnung und Rollen bleiben gespeichert', { exact: false }).waitFor();
     await shot('lock-question', 'Hier prüfen: „Sperren“ ist eine Pause, die Zuordnung bleibt.', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
@@ -127,15 +127,15 @@ for (const modus of ['hell', 'dunkel']) {
     await shot('reinvite', 'Hier prüfen: Neu einladen nennt den Zustand und den Weg zurück („Entsperren“).', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
-    await p.goto(`${BASE}/verwaltung/personen/gruppen`);
+    await p.goto(`${BASE}/admin/people/roles`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
     const admins = p.getByRole('region', { name: 'Verwaltung' });
-    await admins.getByText('Nicht änderbar, weil Sie das selbst nicht dürfen').waitFor();
+    await admins.getByText('Ändern kann die Rolle nur, wer mindestens so viel darf.', { exact: false }).waitFor();
     assert.equal(await admins.getByRole('button', { name: 'Rechte speichern' }).count(), 0, 'nothing to save here');
-    await shot('groups', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
+    await shot('roles', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
 
     const api = await verwaltungsApi(p.context(), BASE);
-    await api.post(`benutzer/${paul}/entsperren`);
+    await api.post(`users/${paul}/unblock`);
     await p.context().close();
   }
 }

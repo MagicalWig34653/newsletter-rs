@@ -18,7 +18,7 @@ async fn as_assign_recipient_and_person_web_and_assistant() {
     // A reader subscribes; the welcome mail carries the unsubscribe link that must keep working.
     let reader = unique("assign");
     let welcome = app.subscribe(&reader).await;
-    let unsubscribe = link(&app.mail_text(&welcome).await, "/abmelden");
+    let unsubscribe = link(&app.mail_text(&welcome).await, "/unsubscribe");
     let id = app.contact(&reader).await.id;
 
     // Administration: preview changes nothing, apply needs the consent and the code of the preview.
@@ -51,7 +51,7 @@ async fn as_assign_recipient_and_person_web_and_assistant() {
     // Page per person through the assistant: add a customer, the administration shows it.
     let (err, text, _) = mcp.werkzeug(
         "person_newsletters",
-        json!({"action": "add", "email": chef.email, "customer": "Beispielverein Nord", "groups": ["Verwaltung"]}),
+        json!({"action": "add", "email": chef.email, "customer": "Beispielverein Nord", "roles": ["Verwaltung"]}),
     );
     assert!(!err, "{text}");
     let (err, text, d) = mcp.werkzeug("people", json!({}));

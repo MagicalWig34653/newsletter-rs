@@ -564,15 +564,6 @@ impl Store {
         Ok(tokens.pop().map(|(_, token)| (token, email)))
     }
 
-    /// Prüft ein Bestätigungs-Token, ohne etwas zu ändern.
-    pub async fn check_confirm_token(
-        &self,
-        token: &str,
-        now: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        self.bestaetigung(token, now).await.map(|_| ())
-    }
-
     /// Bestätigt die Anmeldung und hält die IP-Adresse des Aufrufers fest.
     pub async fn confirm(
         &self,
@@ -581,11 +572,6 @@ impl Store {
         ip: &str,
     ) -> Result<Contact, StoreError> {
         Ok(self.confirm_abo(token, now, ip).await?.0)
-    }
-
-    /// Prüft ein Abmelde-Token, ohne etwas zu ändern.
-    pub async fn check_unsubscribe_token(&self, token: &str) -> Result<(), StoreError> {
-        self.abmeldung(token).await.map(|_| ())
     }
 
     /// Meldet vom Newsletter des Links ab; mehrfacher Aufruf ändert den Zeitpunkt der Abmeldung nicht.
@@ -643,7 +629,7 @@ async fn unsubscribe_contact(
 }
 
 /// Art im `notify_log`: je Newsletter eine eigene Grenze; der Standard behält den bisherigen Namen.
-fn mail_art(newsletter: u64, standard: bool) -> String {
+pub(crate) fn mail_art(newsletter: u64, standard: bool) -> String {
     if standard {
         "bestaetigen".into()
     } else {

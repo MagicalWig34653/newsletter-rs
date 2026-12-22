@@ -1,4 +1,4 @@
-// Browser E2E: every object stays editable later (card D3F4F627): rights group, newsletter name, paused campaign,
+// Browser E2E: every object stays editable later (card D3F4F627): role, newsletter name, paused campaign,
 // sent campaign. Started by scripts/e2e.sh (own instance; sets BASE, MAILPIT_API, ADMIN_LINK, MEMBER_LINK). With
 // EDIT_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -17,12 +17,17 @@ const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 // The line under each image: what the person who looks at it should check.
 const CAPTIONS = {
-  'group-card': 'Rechtegruppe · Hier prüfen: Jede Gruppe hat den Knopf „Ändern“ für Name und Beschreibung, auch mit Mitgliedern.',
-  'group-rename-taken': 'Gruppe ändern · Hier prüfen: Ein Name, den es schon gibt, wird am Feld gemeldet; nichts wird gespeichert.',
-  'group-rename': 'Gruppe ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
-  'group-renamed': 'Rechtegruppe · Hier prüfen: Die Meldung „Gruppe … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
-  'group-no-rights': 'Rechtegruppe ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Gruppe nicht geändert werden darf.',
-  'signup-page-off': 'Einstellungen · Hier prüfen: Die Anmeldeseite ist ausgeschaltet, der Text darunter sagt, was weiter geht.',
+  'role-card': 'Rolle · Hier prüfen: Jede Rolle hat den Knopf „Ändern“ für Name und Beschreibung, auch mit Mitgliedern.',
+  'role-rename-taken': 'Rolle ändern · Hier prüfen: Ein Name, den es schon gibt, wird am Feld gemeldet; nichts wird gespeichert.',
+  'role-rename': 'Rolle ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
+  'role-renamed': 'Rolle · Hier prüfen: Die Meldung „Rolle … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
+  'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
+  'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht „Noch nicht gespeichert“ mit „Übernehmen“.',
+  'signup-page-off': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist aus, der Text darunter sagt, was weiter geht.',
+  'signup-public-off': 'Öffentliche Seite /subscribe bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
+  'rename-only': 'Seite „Newsletter“ mit dem Recht „Name ändern“ · Hier prüfen: Es gibt nur „Umbenennen“, kein Anlegen, Stilllegen oder Löschen.',
+  'rename-only-dialog': 'Seite „Newsletter“, umbenennen · Hier prüfen: Das Fenster zum neuen Namen.',
+  'rename-only-done': 'Seite „Newsletter“, umbenannt · Hier prüfen: Die Meldung „Umbenannt in …“ und der neue Name.',
   'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
   'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
@@ -58,7 +63,7 @@ const linkTo = (name) => p.getByRole('link', { name, exact: true }).filter({ vis
 const message = (text, page = p) => page.getByText(text).filter({ visible: true }).first().waitFor();
 
 /** The current state in four versions; also checks that nothing scrolls sideways. `at` is scrolled into view. */
-async function images(name, at, page = p) {
+async function images(name, at, page = p, block = 'center', reader = false) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -71,8 +76,11 @@ async function images(name, at, page = p) {
     await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid="platzhalter"]')].some((e) => e.checkVisibility()), null, { timeout: 10000 });
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
-      await setScreenshotColorScheme(page, mode);
-      if (at) await at.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      // Reader pages have no theme switch of their own, they follow the browser setting by CSS alone.
+      if (reader) await page.emulateMedia({ colorScheme: mode });
+      else await setScreenshotColorScheme(page, mode);
+      // 'start' leaves room above for the page bar, so that a switch at the top of a tall section stays visible.
+      if (at) await at.evaluate((e, block) => { e.style.scrollMarginTop = '6rem'; e.scrollIntoView({ block }); }, block);
       await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open && !at, handy: device === 'phone', caption: CAPTIONS[name] });
     }
   }
@@ -87,34 +95,34 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 const rows = ['anna.beispiel', 'ben.beispiel', 'cem.beispiel'].map((n) => `${n}@example.test`).join('\n');
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: `Email Address\n${rows}\n` }] });
 
-// ---------------------------------------------------------------- Rights group: name and description
-await post('gruppen', { name: 'Aushilfen', beschreibung: 'Im Sommer', rechte: ['versand.lesen', 'einstellungen.lesen', 'gruppen.verwalten'] });
-await p.goto(`${BASE}/verwaltung/personen/gruppen`);
+// ---------------------------------------------------------------- Role: name and description
+await post('roles', { name: 'Aushilfen', description: 'Im Sommer', rights: ['versand.lesen', 'einstellungen.lesen', 'gruppen.verwalten'] });
+await p.goto(`${BASE}/admin/people/roles`);
 await h1('Personen & Rechte');
-const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Gruppe ${name} ändern` });
+const rename = (name) => p.getByRole('button', { name: `Name und Beschreibung der Rolle ${name} ändern` });
 await rename('Aushilfen').waitFor();
 // The button and the window say what they do: name and description change, so it is not "Umbenennen".
 assert.equal((await rename('Aushilfen').innerText()).trim(), 'Ändern');
-await images('group-card', rename('Aushilfen'));
+await images('role-card', rename('Aushilfen'));
 await rename('Aushilfen').click();
-await dialog().getByRole('heading', { name: 'Gruppe ändern', exact: true }).waitFor();
+await dialog().getByRole('heading', { name: 'Rolle ändern', exact: true }).waitFor();
 await dialog().getByLabel('Name').fill('Verwaltung');
 await button('Speichern', dialog()).click();
 await dialog().getByRole('alert').waitFor();
-await images('group-rename-taken');
+await images('role-rename-taken');
 await dialog().getByLabel('Name').fill('Aushilfen Herbst');
 await dialog().getByLabel('Beschreibung').fill('Für das Herbstprogramm');
-await images('group-rename');
+await images('role-rename');
 await button('Speichern', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
-await message('Gruppe „Aushilfen Herbst“ gespeichert.');
-await images('group-renamed', rename('Aushilfen Herbst'));
+await message('Rolle „Aushilfen Herbst“ gespeichert.');
+await images('role-renamed', rename('Aushilfen Herbst'));
 await p.reload();
 await rename('Aushilfen Herbst').waitFor();
 await message('Für das Herbstprogramm');
 
 // ---------------------------------------------------------------- Signup page on and off, name only on „Newsletter“
-await p.goto(`${BASE}/verwaltung/einstellungen`);
+await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 const signup = p.getByRole('switch', { name: 'Anmeldeseite' });
 await signup.waitFor();
@@ -123,24 +131,30 @@ assert.equal(await p.getByRole('button', { name: 'Umbenennen' }).count(), 0, 'no
 // A visitor of its own: the 404 of the switched-off page is expected, not an error of the administration.
 const visitor = await browser.newPage();
 await signup.click();
-await button('Speichern').click();
+// Switched but not saved: the page says so right below the switch, with a button of its own.
+await p.getByText('Noch nicht gespeichert').waitFor();
+await images('signup-page-unsaved', signup, p, 'start');
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 200, 'nothing changes before saving');
+await p.locator('#switches-unsaved').getByRole('button', { name: 'Übernehmen' }).click();
 await message('Gespeichert.');
+await p.getByText('Noch nicht gespeichert').waitFor({ state: 'detached' });
 await p.reload();
 await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
-await images('signup-page-off', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
-assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 404);
+await images('signup-page-off', signup, p, 'start');
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 404);
 await visitor.getByRole('heading', { name: 'Diese Seite gibt es nicht' }).waitFor();
 assert.equal(await visitor.locator('form, a').count(), 0);
+await images('signup-public-off', null, visitor, 'center', true);
 await signup.click();
 await button('Speichern').click();
 await message('Gespeichert.');
-assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200);
+assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 200);
 // „/“ leads to the administration: signed in the overview, otherwise the sign-in.
 await p.goto(`${BASE}/`);
 await h1('Übersicht');
 await visitor.goto(`${BASE}/`);
-assert.equal(new URL(visitor.url()).pathname, '/verwaltung');
+assert.equal(new URL(visitor.url()).pathname, '/admin');
 await visitor.getByRole('button', { name: /Anmelden|Passkey/ }).first().waitFor();
 await visitor.close();
 
@@ -149,25 +163,25 @@ sql('UPDATE mailserver SET pro_minute = 1');
 let lastTestMail = 0;
 const testMail = async (id, subject) => {
   const known = await bekannte('chef@example.test', subject);
-  await post(`versaende/${id}/test`);
+  await post(`campaigns/${id}/test`);
   const text = await mail('chef@example.test', subject, known);
   lastTestMail = Date.now();
   return text.match(/\b\d{6}\b/)[0];
 };
-const paused = (await post('versaende', { betreff: 'Herbstangebot', text: 'Ab Montag ist geöfnet.' })).id;
-await post(`versaende/${paused}/freigeben`, { code: await testMail(paused, 'Herbstangebot') });
+const paused = (await post('campaigns', { betreff: 'Herbstangebot', text: 'Ab Montag ist geöfnet.' })).id;
+await post(`campaigns/${paused}/release`, { code: await testMail(paused, 'Herbstangebot') });
 /** Waits until the report of a campaign fulfils `done`. */
 async function until(id, done) {
   for (let i = 0; i < 300; i++) {
-    if (done(await get(`versaende/${id}`))) return;
+    if (done(await get(`campaigns/${id}`))) return;
     await p.waitForTimeout(100);
   }
   throw new Error(`campaign ${id} did not get there`);
 }
 // One person has the mail, two are still open (one mail per minute).
 await until(paused, (d) => d.bericht.sent === 1);
-await post(`versaende/${paused}/anhalten`);
-await p.goto(`${BASE}/verwaltung/campaigns/${paused}`);
+await post(`campaigns/${paused}/pause`);
+await p.goto(`${BASE}/admin/campaigns/${paused}`);
 await h1('Herbstangebot');
 await linkTo('Text ändern').waitFor();
 await images('paused-unchanged');
@@ -186,7 +200,7 @@ const nothingHidden = async (what) => {
 };
 await images('edit-paused-saved', section);
 await nothingHidden('saved');
-await p.goto(`${BASE}/verwaltung/campaigns/${paused}`);
+await p.goto(`${BASE}/admin/campaigns/${paused}`);
 await linkTo('Testen und fortsetzen').waitFor();
 assert.equal(await button('Fortsetzen').count(), 0, 'resume without test mail offered');
 await images('paused-changed');
@@ -224,10 +238,10 @@ await images('resumed');
 
 // ---------------------------------------------------------------- Sent campaign: copy as a new draft
 sql('UPDATE mailserver SET pro_minute = 0');
-const sent = (await post('versaende', { betreff: 'Sommerpause', text: 'Wir sind im September wieder da.' })).id;
-await post(`versaende/${sent}/freigeben`, { code: await testMail(sent, 'Sommerpause') });
+const sent = (await post('campaigns', { betreff: 'Sommerpause', text: 'Wir sind im September wieder da.' })).id;
+await post(`campaigns/${sent}/release`, { code: await testMail(sent, 'Sommerpause') });
 await until(sent, (d) => d.versand.status === 'done');
-await p.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await p.goto(`${BASE}/admin/campaigns/${sent}`);
 await h1('Sommerpause');
 await button('Als neuen Entwurf übernehmen').waitFor();
 await images('sent');
@@ -254,34 +268,53 @@ assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
 await p.getByLabel('Betreff').fill('Winterpause');
 await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await images('copied-draft');
-assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
+assert.equal((await get(`campaigns/${sent}`)).versand.betreff, 'Sommerpause');
 
 // ---------------------------------------------------------------- Without the rights: nothing to change is offered
-const user = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${user.id}/gruppen`, { gruppen: ['Aushilfen Herbst'] });
+const user = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${user.id}/roles`, { roles: ['Aushilfen Herbst'] });
 sql('UPDATE mailserver SET pro_minute = 1');
-const another = (await post('versaende', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
-await post(`versaende/${another}/freigeben`, { code: await testMail(another, 'Winterangebot') });
-await post(`versaende/${another}/anhalten`);
+const another = (await post('campaigns', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
+await post(`campaigns/${another}/release`, { code: await testMail(another, 'Winterangebot') });
+await post(`campaigns/${another}/pause`);
 const [, m] = await newPage();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-await m.goto(`${BASE}/verwaltung/campaigns/${another}`);
+await m.goto(`${BASE}/admin/campaigns/${another}`);
 await m.locator('h1').filter({ hasText: 'Winterangebot' }).waitFor();
 assert.equal(await m.getByRole('link', { name: 'Text ändern' }).count(), 0);
 assert.equal(await m.getByRole('button', { name: 'Fortsetzen' }).count(), 0);
 await images('paused-no-rights', null, m);
-await m.goto(`${BASE}/verwaltung/campaigns/${sent}`);
+await m.goto(`${BASE}/admin/campaigns/${sent}`);
 await m.locator('h1').filter({ hasText: 'Sommerpause' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Als neuen Entwurf übernehmen' }).count(), 0);
-await m.goto(`${BASE}/verwaltung/einstellungen`);
+await m.goto(`${BASE}/admin/settings`);
 await m.locator('h1').filter({ hasText: 'Einstellungen' }).waitFor();
 await m.getByRole('heading', { name: 'Absender und Anmeldeseite' }).waitFor();
 assert.equal(await m.getByRole('button', { name: 'Umbenennen' }).count(), 0);
-await m.goto(`${BASE}/verwaltung/personen/gruppen`);
-await message('Ändern kann die Gruppe nur, wer mindestens so viel darf.', m);
-assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Gruppe Verwaltung ändern' }).count(), 0);
-await images('group-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
+await m.goto(`${BASE}/admin/people/roles`);
+await message('Ändern kann die Rolle nur, wer mindestens so viel darf.', m);
+assert.equal(await m.getByRole('button', { name: 'Name und Beschreibung der Rolle Verwaltung ändern' }).count(), 0);
+await images('role-no-rights', m.getByRole('heading', { name: 'Verwaltung', exact: true }), m);
+
+// ---------------------------------------------------------------- Right to edit only: rename on „Newsletter“
+await post('roles', { name: 'Namen', description: '', rights: ['newsletter.bearbeiten', 'kontakte.lesen'] });
+await post(`users/${user.id}/roles`, { roles: ['Namen'] });
+// A newsletter inside a group stays listed for them, although they do not see the groups.
+const region = (await post('newsletter-groups', { name: 'Region Nord' })).id;
+await post('customers/1/group', { group: region });
+await m.goto(`${BASE}/admin/newsletter`);
+await m.locator('h1').filter({ hasText: 'Newsletter' }).waitFor();
+const renameButton = m.getByRole('button', { name: /umbenennen$/ });
+await renameButton.waitFor();
+assert.equal(await m.getByRole('button', { name: /Neuer Newsletter|Neue Gruppe|stilllegen|löschen/i }).count(), 0);
+await images('rename-only', null, m);
+await renameButton.click();
+await m.getByRole('dialog').getByLabel('Name').fill('Beispielpraxis Aktuell');
+await images('rename-only-dialog', null, m);
+await m.getByRole('dialog').getByRole('button', { name: 'Speichern', exact: true }).click();
+await message('Umbenannt in Beispielpraxis Aktuell.', m);
+await images('rename-only-done', null, m);
 
 assert.deepEqual(errors, []);
 await browser.close();

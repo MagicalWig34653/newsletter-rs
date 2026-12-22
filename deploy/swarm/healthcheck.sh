@@ -123,7 +123,7 @@ setup_checklist() {
   [ ! -e "$(dirname "$ENV_FILE")/schluessel-sichern.txt" ] ||
     echo "    offen: Schlüssel aus schluessel-sichern.txt wegsichern, dann die Datei löschen"
   if [ -n "$public_url" ]; then
-    echo "    Mailserver, Test-Mail, Prüfadresse und zweiter Passkey: $public_url/verwaltung (Übersicht)"
+    echo "    Mailserver, Test-Mail, Prüfadresse und zweiter Passkey: $public_url/admin (Übersicht)"
   fi
 }
 [ "$SETUP_CHECK" = 0 ] || setup_checklist

@@ -23,14 +23,15 @@
     letzte_anmeldung: '2026-12-14T10:00:00',
     angelegt: '2026-12-14T10:00:00',
     eingerichtet: true,
-    gruppen: ['Verwaltung'],
+    roles: ['Verwaltung'],
+    group_roles: [],
     sperrbar: true,
     changeable: true,
     removable: true,
   }));
   let benutzer = $state<Benutzer[] | null>(null);
-  let gruppen = $state<string[]>([]);
-  // Groups the signed-in person cannot hand out: they stay visible but disabled, each with its reason.
+  let roles = $state<string[]>([]);
+  // Roles the signed-in person cannot hand out: they stay visible but disabled, each with its reason.
   let locked = $state<Record<string, string>>({});
   let ich = $state(app.sitzung?.benutzer.id ?? 0);
   let fehler = $state<string | null>(null);
@@ -40,19 +41,20 @@
   let neu = $state(false);
   let neuName = $state('');
   let neuEmail = $state('');
-  let neuGruppen = $state<string[]>(['Adresspflege']);
+  let newRoles = $state<string[]>(['Adresspflege']);
   let byMail = $state(true);
   let neuFehler = $state<Record<string, string>>({});
   let laeuft = $state(false);
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ benutzer: Benutzer[]; gruppen: string[]; locked_groups: Record<string, string>; ich: number }>('GET', 'benutzer');
+    const r = await anfrage<{ benutzer: Benutzer[]; roles: string[]; locked_roles: Record<string, string>; ich: number }>('GET', 'users');
     if (r.status === 200) {
       benutzer = r.daten.benutzer;
-      gruppen = r.daten.gruppen;
-      locked = r.daten.locked_groups;
-      neuGruppen = neuGruppen.filter((g) => !locked[g]);
+      roles = r.daten.roles;
+      locked = r.daten.locked_roles;
+      // The preselected role may not exist (renamed or deleted).
+      newRoles = newRoles.filter((g) => roles.includes(g) && !locked[g]);
       ich = r.daten.ich;
     } else fehler = r.fehler;
   }
@@ -64,7 +66,7 @@
     neuFehler = {};
     meldung = null;
     const name = neuName.trim();
-    const r = await anfrage<{ vorhanden?: boolean; link?: string; mail_sent?: boolean; feld?: string }>('POST', 'benutzer', { name, email: neuEmail.trim(), gruppen: neuGruppen, send_mail: byMail });
+    const r = await anfrage<{ vorhanden?: boolean; link?: string; mail_sent?: boolean; feld?: string }>('POST', 'users', { name, email: neuEmail.trim(), roles: newRoles, send_mail: byMail });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
@@ -103,7 +105,7 @@
 {/snippet}
 
 {#snippet hints(selected: string[])}
-  {#if !selected.length}<p class="m-0 mt-2 text-xs text-muted-foreground">Bitte mindestens eine Gruppe wählen.</p>{/if}
+  {#if !selected.length}<p class="m-0 mt-2 text-xs text-muted-foreground">Bitte mindestens eine Rolle wählen.</p>{/if}
 {/snippet}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -114,7 +116,7 @@
 {#if meldung}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
 
 {#snippet karte(b: Benutzer)}
-      <li class="flex flex-col gap-3 rounded-xl border p-4">
+      <li class="list-row flex flex-col gap-3 rounded-xl border p-4">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
@@ -128,16 +130,14 @@
         </div>
         <div class="text-xs text-muted-foreground">Angelegt <span class="laden-wert">{datum(b.angelegt)}</span> · Letzte Anmeldung <span class="laden-wert">{b.letzte_anmeldung ? datum(b.letzte_anmeldung) : 'noch nie'}</span></div>
         <div class="flex flex-wrap items-center gap-1.5 text-sm">
-          {#if b.gesperrt && b.gruppen.length}<span class="text-xs text-muted-foreground">Nach dem Entsperren wieder:</span>{/if}
-          {#if b.gruppen.length}
-            {#each b.gruppen as g (g)}<span class="laden-wert rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
-          {:else}
-            <span class="text-xs text-muted-foreground">Keine Gruppe – darf nichts</span>
-          {/if}
+          {#if b.gesperrt && (b.roles.length || b.group_roles.length)}<span class="text-xs text-muted-foreground">Nach dem Entsperren wieder:</span>{/if}
+          {#each b.roles as g (g)}<span class="laden-wert rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
+          {#each b.group_roles as g (g)}<span class="laden-wert rounded-md border px-2 py-0.5 text-xs font-medium">{g}</span>{/each}
+          {#if !b.roles.length && !b.group_roles.length}<span class="text-xs text-muted-foreground">Keine Rolle – darf nichts</span>{/if}
         </div>
         <!-- Every change happens on the person's page: the only way to edit. -->
         <div class="mt-auto">
-          <Button variant="outline" size="sm" href={href(`/personen/person/${b.id}`)} aria-label="{b.name} bearbeiten">Bearbeiten</Button>
+          <Button variant="outline" size="sm" href={href(`/people/person/${b.id}`)} aria-label="{b.name} bearbeiten">Bearbeiten</Button>
         </div>
       </li>
 {/snippet}
@@ -174,11 +174,11 @@
         <Input id="neu-benutzer-email" type="email" autocomplete="off" bind:value={neuEmail} aria-invalid={neuFehler.email ? 'true' : undefined} />
       </Feld>
       <fieldset class="m-0 border-0 p-0">
-        <legend class="mb-2 text-sm font-medium">Gruppen</legend>
-        {#each gruppen as g (g)}
-          {@render choice(g, neuGruppen.includes(g), (an) => (neuGruppen = umschalten(neuGruppen, g, an)))}
+        <legend class="mb-2 text-sm font-medium">Rollen</legend>
+        {#each roles as g (g)}
+          {@render choice(g, newRoles.includes(g), (an) => (newRoles = umschalten(newRoles, g, an)))}
         {/each}
-        {@render hints(neuGruppen)}
+        {@render hints(newRoles)}
       </fieldset>
       <fieldset class="m-0 border-0 p-0">
         <legend class="mb-2 text-sm font-medium">Einladung</legend>
@@ -190,7 +190,7 @@
       {#if neuFehler.allgemein}<Meldung>{neuFehler.allgemein}</Meldung>{/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (neu = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !neuGruppen.length}>{byMail ? 'Anlegen und einladen' : 'Anlegen ohne E-Mail'}</Button>
+        <Button type="submit" disabled={laeuft || !neuName.trim() || !neuEmail.trim() || !newRoles.length}>{byMail ? 'Anlegen und einladen' : 'Anlegen ohne E-Mail'}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

@@ -7,5 +7,5 @@
 <div class="max-w-xl">
   <h1>{titel}</h1>
   <p class="text-muted-foreground">{text}</p>
-  <Button variant="outline" href={href('/konto')}>Eigene Rechte ansehen</Button>
+  <Button variant="outline" href={href('/account')}>Eigene Rechte ansehen</Button>
 </div>

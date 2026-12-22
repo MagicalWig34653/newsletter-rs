@@ -128,7 +128,7 @@ impl Env {
     }
 
     async fn preview(&self, w: &Who, v: &Value) -> Value {
-        self.post(w, "/verwaltung/api/assign/preview", v.clone())
+        self.post(w, "/admin/api/assign/preview", v.clone())
             .await
             .ok()
     }
@@ -136,7 +136,7 @@ impl Env {
     async fn apply(&self, w: &Who, v: &Value, code: &Value) -> Resp {
         let mut v = v.clone();
         v["code"] = code.clone();
-        self.post(w, "/verwaltung/api/assign", v).await
+        self.post(w, "/admin/api/assign", v).await
     }
 
     /// Preview, then assign with its code; both must succeed.
@@ -278,7 +278,7 @@ impl Env {
     /// Status of the public unsubscribe check for a link token on a host (system address: `news.example.test`).
     async fn unsubscribe_link(&self, host: &str, token: &str) -> StatusCode {
         let r = Request::builder()
-            .uri(format!("/api/abmelden?token={token}"))
+            .uri(format!("/api/unsubscribe?token={token}"))
             .header("host", host);
         self.send(r.body(Body::empty()).unwrap()).await.status
     }
@@ -308,29 +308,26 @@ fn lines(p: &Value, key: &str) -> String {
 }
 
 #[tokio::test]
-async fn person_is_assigned_with_groups_of_the_target() {
+async fn person_is_assigned_with_roles_at_the_target() {
     let e = env().await;
     let w = e.chef().await;
     let mia = e.user(e.north, "Mia", &["Adresspflege"]).await;
-    let group = e
-        .number(&format!(
-            "SELECT CAST(id AS SIGNED) FROM user_groups WHERE mandant_id = {} AND name = 'Verwaltung'",
-            e.south
-        ))
+    let role = e
+        .number("SELECT CAST(id AS SIGNED) FROM roles WHERE name = 'Verwaltung'")
         .await;
     let mut r = request("person", &[mia], e.south);
     r["source_customer"] = json!(e.north);
-    // Without a group of the target the person could do nothing there.
+    // Without a role at the target the person could do nothing there.
     let p = e.preview(&w, &r).await;
-    assert!(lines(&p, "blocked").contains("Gruppe"), "{p}");
-    r["group_ids"] = json!([group]);
+    assert!(lines(&p, "blocked").contains("Rolle"), "{p}");
+    r["role_ids"] = json!([role]);
     let p = e.assign(&w, r).await;
     assert!(lines(&p, "moves").contains("Mia"), "{p}");
     assert!(lines(&p, "changes").contains("Adresspflege"), "{p}");
-    assert!(lines(&p, "warnings").contains("Gruppen"), "{p}");
+    assert!(lines(&p, "warnings").contains("Rollen"), "{p}");
     let member = e
         .number(&format!(
-            "SELECT CAST(mandant_id AS SIGNED) FROM mandant_mitglieder WHERE user_id = {mia}"
+            "SELECT CAST(newsletter_id AS SIGNED) FROM newsletter_members WHERE user_id = {mia}"
         ))
         .await;
     assert_eq!(member as u64, e.south);
@@ -352,11 +349,11 @@ async fn only_who_manages_all_customers_may_assign() {
     let c = e.contact(e.north, "a@example.test", "subscribed").await;
     let mut r = request("recipient", &[c], e.south);
     r["consent_confirmed"] = json!(true);
-    for uri in ["/verwaltung/api/assign/preview", "/verwaltung/api/assign"] {
+    for uri in ["/admin/api/assign/preview", "/admin/api/assign"] {
         let a = e.post(&w, uri, r.clone()).await;
         assert_eq!(a.status, StatusCode::FORBIDDEN, "{}", a.body);
     }
-    for uri in ["/verwaltung/api/assign/targets", "/verwaltung/api/people/1"] {
+    for uri in ["/admin/api/assign/targets", "/admin/api/people/1"] {
         let expected = if uri.ends_with("targets") {
             StatusCode::FORBIDDEN
         } else {
@@ -368,7 +365,7 @@ async fn only_who_manages_all_customers_may_assign() {
     let a = e
         .post(
             &w,
-            "/verwaltung/api/people/1/customers",
+            "/admin/api/people/1/customers",
             json!({"action": "unlock"}),
         )
         .await;
@@ -615,33 +612,6 @@ async fn old_links_survive_repeated_assignments() {
 }
 
 #[tokio::test]
-async fn group_moves_with_new_name_and_optionally_its_members() {
-    let e = env().await;
-    let w = e.chef().await;
-    let mia = e.user(e.north, "Mia", &["Adresspflege"]).await;
-    e.user(e.north, "Nora", &["Verwaltung"]).await;
-    let group = e
-        .number(&format!(
-            "SELECT CAST(id AS SIGNED) FROM user_groups WHERE mandant_id = {} AND name = 'Adresspflege'",
-            e.north
-        ))
-        .await as u64;
-    let mut r = request("group", &[group], e.south);
-    r["include_members"] = json!(true);
-    let p = e.assign(&w, r).await;
-    assert!(lines(&p, "existing").contains("Adresspflege (2)"), "{p}");
-    assert_eq!(e.owner("user_groups", group).await, e.south);
-    assert_eq!(
-        e.number(&format!(
-            "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = {mia} AND mandant_id = {}",
-            e.south
-        ))
-        .await,
-        1
-    );
-}
-
-#[tokio::test]
 async fn tag_takes_entries_and_is_blocked_while_a_draft_uses_it() {
     let e = env().await;
     let w = e.chef().await;
@@ -761,7 +731,7 @@ async fn campaigns_move_with_photos_and_numbers() {
     .await;
     let done = e.campaign(e.north, "Fertig", "done").await;
     e.run(&format!(
-        "UPDATE campaigns SET body_html = '<img src=\"/fotos/{photo}.jpg\">' WHERE id = {done}"
+        "UPDATE campaigns SET body_html = '<img src=\"/photos/{photo}.jpg\">' WHERE id = {done}"
     ))
     .await;
     e.delivery(done, c).await;
@@ -826,7 +796,7 @@ async fn domain_and_website_connection_but_no_mail_server() {
     let r = e
         .post(
             &w,
-            "/verwaltung/api/assign/preview",
+            "/admin/api/assign/preview",
             request("mail_server", &[own], e.south),
         )
         .await;
@@ -937,12 +907,12 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
     let e = env().await;
     let w = e.chef().await;
     let mia = e.user(e.north, "Mia", &["Adresspflege"]).await;
-    let uri = format!("/verwaltung/api/people/{mia}/customers");
-    let page = format!("/verwaltung/api/people/{mia}");
+    let uri = format!("/admin/api/people/{mia}/customers");
+    let page = format!("/admin/api/people/{mia}");
     e.post(
         &w,
         &uri,
-        json!({"action": "add", "customer": e.south, "groups": ["Adresspflege"]}),
+        json!({"action": "add", "customer": e.south, "roles": ["Adresspflege"]}),
     )
     .await
     .ok();
@@ -976,7 +946,7 @@ async fn person_page_adds_removes_and_locks_on_the_last_customer() {
         "{text}"
     );
     let args = json!({"action": "add", "email": "mia@example.test", "customer": "Beispielladen Süd",
-                      "groups": ["Adresspflege"]});
+                      "roles": ["Adresspflege"]});
     let (failed, _, text) = e.mcp(None, "person_newsletters", args).await;
     assert!(!failed, "{text}");
 }
@@ -1027,7 +997,7 @@ async fn blocked_person_page_names_the_reason() {
     let chef = e.chef().await;
     let mia = e.user(FIRST, "Mia", &["Verwaltung"]).await;
     let old = e.st.fuer(FIRST).kunde().await.unwrap().name;
-    let uri = format!("/verwaltung/api/people/{mia}");
+    let uri = format!("/admin/api/people/{mia}");
     assert_eq!(
         e.get(&chef, &uri).await.ok()["person"]["block"],
         Value::Null
@@ -1059,11 +1029,11 @@ async fn customer_admin_edits_members_only_within_the_customer() {
     let own = e.user(e.north, "Paul", &["Verwaltung"]).await;
     let other = e.user(e.south, "Sven", &["Verwaltung"]).await;
     let both = e.user(e.north, "Bea", &["Verwaltung"]).await;
-    let uri = |id: u64, tail: &str| format!("/verwaltung/api/people/{id}{tail}");
+    let uri = |id: u64, tail: &str| format!("/admin/api/people/{id}{tail}");
     e.post(
         &chef,
         &uri(both, "/customers"),
-        json!({"action": "add", "customer": e.south, "groups": ["Verwaltung"]}),
+        json!({"action": "add", "customer": e.south, "roles": ["Verwaltung"]}),
     )
     .await
     .ok();
@@ -1080,7 +1050,7 @@ async fn customer_admin_edits_members_only_within_the_customer() {
     let paul = e.session(own).await;
     e.post(&admin, &uri(own, "/sign-out"), json!({})).await.ok();
     assert_eq!(
-        e.get(&paul, "/verwaltung/api/konto/sitzungen").await.status,
+        e.get(&paul, "/admin/api/account/sessions").await.status,
         StatusCode::UNAUTHORIZED
     );
 
@@ -1148,7 +1118,7 @@ async fn manages_all_reaches_every_customer_and_can_be_handed_on() {
     let e = env().await;
     let chef = e.chef().await;
     let sven = e.user(e.south, "Sven", &["Verwaltung"]).await;
-    let uri = format!("/verwaltung/api/people/{sven}");
+    let uri = format!("/admin/api/people/{sven}");
 
     // Sven is only at the third customer; chosen is the first. The page names the customer to lock at.
     e.user(e.south, "Sina", &["Verwaltung"]).await;
@@ -1157,7 +1127,7 @@ async fn manages_all_reaches_every_customer_and_can_be_handed_on() {
     e.post_at(
         &chef,
         e.south,
-        &format!("/verwaltung/api/benutzer/{sven}/sperren"),
+        &format!("/admin/api/users/{sven}/block"),
         json!({}),
     )
     .await
@@ -1170,7 +1140,7 @@ async fn manages_all_reaches_every_customer_and_can_be_handed_on() {
     e.post_at(
         &chef,
         e.south,
-        &format!("/verwaltung/api/benutzer/{sven}/entsperren"),
+        &format!("/admin/api/users/{sven}/unblock"),
         json!({}),
     )
     .await

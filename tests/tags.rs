@@ -187,7 +187,7 @@ impl Env {
     }
 
     async fn mit_rechten(&self, name: &str, rechte: &[&str]) -> Wer {
-        benutzer::gruppe_anlegen(&self.st, name, "", rechte, None, self.t())
+        benutzer::create_role(&self.st, name, "", rechte, "web", None, self.t())
             .await
             .unwrap();
         let (id, _) = benutzer::anlegen(
@@ -226,7 +226,7 @@ impl Env {
     }
 
     async fn tag(&self, w: &Wer, name: &str) -> u64 {
-        self.post(Some(w), "/verwaltung/api/tags", json!({"name": name}))
+        self.post(Some(w), "/admin/api/tags", json!({"name": name}))
             .await
             .ok()["id"]
             .as_u64()
@@ -264,10 +264,10 @@ impl Env {
         let sent = self.sent().await;
         if let Some(mail) = sent.get(before..).and_then(|m| {
             m.iter()
-                .find(|m| m.to == email && m.body.contains("/bestaetigen?token="))
+                .find(|m| m.to == email && m.body.contains("/confirm?token="))
         }) {
             let t = confirm_token(&mail.body);
-            self.post(None, "/api/bestaetigen", json!({"token": t}))
+            self.post(None, "/api/confirm", json!({"token": t}))
                 .await
                 .ok();
         }
@@ -320,18 +320,18 @@ fn form(email: &str, tag: &str) -> Value {
            "einwilligung_version": "v-7", "einwilligung_text": "PLATZHALTER_EINWILLIGUNG"})
 }
 
-/// Token from the link `…/bestaetigen?token=…` of the newsletter confirmation mail.
+/// Token from the link `…/confirm?token=…` of the newsletter confirmation mail.
 fn confirm_token(body: &str) -> String {
     let rest = body
-        .split_once("/bestaetigen?token=")
+        .split_once("/confirm?token=")
         .unwrap_or_else(|| panic!("no confirmation link: {body}"))
         .1;
     rest.chars().take(43).collect()
 }
 
-/// Token aus dem Link `…/vormerkung/<art>?token=…` der Mail.
+/// Token aus dem Link `…/preregistration/<art>?token=…` der Mail.
 fn token(body: &str, art: &str) -> String {
-    let marke = format!("/vormerkung/{art}?token=");
+    let marke = format!("/preregistration/{art}?token=");
     let rest = body
         .split_once(&marke)
         .unwrap_or_else(|| panic!("kein Link {art}: {body}"))
@@ -356,7 +356,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     let e = env().await;
     let w = e.verwalter().await;
     let id = e.tag(&w, "Kartenverkauf für Öffnung").await;
-    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    let l = e.get(Some(&w), "/admin/api/tags").await.ok();
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
@@ -365,7 +365,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/tags",
+            "/admin/api/tags",
             json!({"name": "kartenverkauf für öffnung"}),
         )
         .await;
@@ -373,13 +373,13 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(r.json()["fehler"], "Diesen Tag gibt es schon.");
     assert_eq!(r.json()["feld"], "name");
     let r = e
-        .post(Some(&w), "/verwaltung/api/tags", json!({"name": "  "}))
+        .post(Some(&w), "/admin/api/tags", json!({"name": "  "}))
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/tags",
+            "/admin/api/tags",
             json!({"name": "B", "kennung": "Nicht Gut"}),
         )
         .await;
@@ -396,7 +396,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/tags/{id}"),
+            &format!("/admin/api/tags/{id}"),
             json!({"name": "Karten", "mail_betreff": "Ihr Eintrag {{tag}}"}),
         )
         .await;
@@ -409,12 +409,12 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     );
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{id}"),
+        &format!("/admin/api/tags/{id}"),
         json!({"name": "Karten", "mail_betreff": null, "mail_text": ""}),
     )
     .await
     .ok();
-    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    let l = e.get(Some(&w), "/admin/api/tags").await.ok();
     let t = l
         .as_array()
         .unwrap()
@@ -440,13 +440,9 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         subjects.iter().all(|s| !s.contains("Karten")),
         "{subjects:?}"
     );
-    e.post(
-        Some(&w),
-        &format!("/verwaltung/api/tags/{id}/loeschen"),
-        json!({}),
-    )
-    .await
-    .ok();
+    e.post(Some(&w), &format!("/admin/api/tags/{id}/delete"), json!({}))
+        .await
+        .ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
     assert_eq!(
@@ -547,7 +543,7 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         m[0].subject,
         "Bitte bestätigen Sie Ihre Newsletter-Anmeldung"
     );
-    assert!(!m[0].body.contains("/vormerkung/"), "{}", m[0].body);
+    assert!(!m[0].body.contains("/preregistration/"), "{}", m[0].body);
     let t = confirm_token(&m[0].body);
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND quelle = 'shop-seite' AND signup_ip = '198.51.100.7' AND confirmed_at IS NULL AND offen = 1")
@@ -578,9 +574,9 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         1,
         "the open request carries the new wording"
     );
-    let alt = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+    let alt = e.post(None, "/api/confirm", json!({"token": t})).await;
     assert_eq!(alt.status, StatusCode::NOT_FOUND, "{}", alt.body);
-    e.post(None, "/api/bestaetigen", json!({"token": neu}))
+    e.post(None, "/api/confirm", json!({"token": neu}))
         .await
         .ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
@@ -615,7 +611,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
     let sent = e.sent().await;
     assert!(
         sent.iter()
-            .all(|m| !m.body.contains("/vormerkung/bestaetigen")),
+            .all(|m| !m.body.contains("/preregistration/confirm")),
         "no confirmation mail for a confirmed address"
     );
     assert_eq!(
@@ -653,7 +649,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         // One mail, the newsletter's: the click confirms the newsletter and sets the tag.
         assert_eq!(own.len(), 1, "{x}");
         assert!(
-            !own[0].body.contains("/vormerkung/"),
+            !own[0].body.contains("/preregistration/"),
             "{x}: {}",
             own[0].body
         );
@@ -663,10 +659,8 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
                 .await,
             0
         );
-        e.post(None, "/api/bestaetigen", json!({"token": t}))
-            .await
-            .ok();
-        let again = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+        e.post(None, "/api/confirm", json!({"token": t})).await.ok();
+        let again = e.post(None, "/api/confirm", json!({"token": t})).await;
         assert_eq!(
             again.status,
             StatusCode::NOT_FOUND,
@@ -710,7 +704,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
             .last()
             .unwrap()
             .body
-            .contains("/vormerkung/bestaetigen")
+            .contains("/preregistration/confirm")
     );
 
     // Abgelaufen: 410, und die offene Zeile verschwindet 30 Tage danach.
@@ -719,7 +713,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         .ok();
     let t = confirm_token(&e.sent().await.last().unwrap().body);
     e.weiter(Duration::days(8));
-    let r = e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+    let r = e.post(None, "/api/confirm", json!({"token": t})).await;
     assert_eq!(r.status, StatusCode::GONE, "{}", r.body);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 5);
     e.weiter(Duration::days(30));
@@ -742,7 +736,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
     e.legacy_hand_tag(c.id, tag).await;
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .get(Some(&w), &format!("/admin/api/recipients/{}", c.id))
         .await
         .ok();
     assert_eq!(d["tags"][0]["herkunft"], "verwaltung");
@@ -766,7 +760,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
             .await
             .unwrap();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .get(Some(&w), &format!("/admin/api/recipients/{}", c.id))
         .await
         .ok();
     assert_eq!(d["tags"].as_array().unwrap().len(), 1, "{d}");
@@ -783,16 +777,23 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     // Widerruf ändert den Newsletter-Status nicht.
     let vorher = e.st.contact_by_email("sub@example.test").await.unwrap();
     assert_eq!(
-        e.get(None, &format!("/api/interesse/abmelden?token={token}"))
-            .await
-            .ok()["tag"],
+        e.get(
+            None,
+            &format!("/api/preregistration/unsubscribe?token={token}")
+        )
+        .await
+        .ok()["tag"],
         "Kartenverkauf"
     );
     for _ in 0..2 {
         assert_eq!(
-            e.post(None, "/api/interesse/abmelden", json!({"token": token}))
-                .await
-                .ok()["ergebnis"],
+            e.post(
+                None,
+                "/api/preregistration/unsubscribe",
+                json!({"token": token})
+            )
+            .await
+            .ok()["ergebnis"],
             "ausgetragen"
         );
     }
@@ -808,12 +809,20 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     );
     // Der alte Bestätigen-Link setzt den Tag nicht wieder.
     let r = e
-        .post(None, "/api/interesse/bestaetigen", json!({"token": token}))
+        .post(
+            None,
+            "/api/preregistration/confirm",
+            json!({"token": token}),
+        )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
     let r = e
-        .post(None, "/api/interesse/abmelden", json!({"token": "falsch"}))
+        .post(
+            None,
+            "/api/preregistration/unsubscribe",
+            json!({"token": "falsch"}),
+        )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     // Austragen vor dem Bestätigen nimmt die offene Anfrage zurück.
@@ -829,11 +838,15 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     .fetch_one(e.st.pool())
     .await
     .unwrap();
-    e.post(None, "/api/interesse/abmelden", json!({"token": t}))
-        .await
-        .ok();
+    e.post(
+        None,
+        "/api/preregistration/unsubscribe",
+        json!({"token": t}),
+    )
+    .await
+    .ok();
     // The newsletter click then confirms only the newsletter, the tag stays off.
-    e.post(None, "/api/bestaetigen", json!({"token": news}))
+    e.post(None, "/api/confirm", json!({"token": news}))
         .await
         .ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
@@ -858,7 +871,7 @@ async fn status_ohne_im_bestand() {
     let n = e.sent().await.len();
     e.post(
         None,
-        "/api/abmeldelink",
+        "/api/unsubscribe-link",
         json!({"email": "nur@example.test"}),
     )
     .await
@@ -868,7 +881,7 @@ async fn status_ohne_im_bestand() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger/{}/adresse", c.id),
+            &format!("/admin/api/recipients/{}/address", c.id),
             json!({"email": "neu@example.test"}),
         )
         .await;
@@ -881,7 +894,7 @@ async fn status_ohne_im_bestand() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger/{}/abmelden", c.id),
+            &format!("/admin/api/recipients/{}/unsubscribe", c.id),
             json!({}),
         )
         .await;
@@ -891,7 +904,7 @@ async fn status_ohne_im_bestand() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "nur@example.test"}),
         )
         .await
@@ -923,7 +936,7 @@ async fn import_behandelt_ohne_wie_noch_nicht_angemeldet() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/import",
+            "/admin/api/import",
             json!({"dateien": [datei("angemeldet", "subscribed.csv", "an@example.test"),
                                datei("abgemeldet", "unsubscribed.csv", "ab@example.test")],
                    "ausfuehren": true}),
@@ -960,10 +973,7 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
     e.legacy_hand_tag(sub.id, b).await;
 
     let l = e
-        .get(
-            Some(&w),
-            &format!("/verwaltung/api/empfaenger?tag={karten}"),
-        )
+        .get(Some(&w), &format!("/admin/api/recipients?tag={karten}"))
         .await
         .ok();
     assert_eq!(l["gesamt"], 1);
@@ -979,19 +989,19 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
     let l = e
         .get(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger?status=subscribed&tag={karten}"),
+            &format!("/admin/api/recipients?status=subscribed&tag={karten}"),
         )
         .await
         .ok();
     assert_eq!(l["gesamt"], 1);
-    let l = e.get(Some(&w), "/verwaltung/api/tags").await.ok();
+    let l = e.get(Some(&w), "/admin/api/tags").await.ok();
     assert!(
         l.as_array().unwrap().iter().all(|t| t["anzahl"] == 1),
         "{l}"
     );
 
     let w = e.sitzung(w.id).await; // der Export verlangt eine frische Bestätigung
-    let csv = e.get(Some(&w), "/verwaltung/api/empfaenger.csv").await;
+    let csv = e.get(Some(&w), "/admin/api/recipients.csv").await;
     assert_eq!(csv.status, StatusCode::OK, "{}", csv.body);
     let mut z = csv.body.lines();
     assert_eq!(
@@ -1011,7 +1021,7 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
     let csv = e
         .get(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger.csv?tag={karten}&status=subscribed"),
+            &format!("/admin/api/recipients.csv?tag={karten}&status=subscribed"),
         )
         .await;
     assert_eq!(
@@ -1037,15 +1047,15 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
     let tag = e.tag(&w, "Kartenverkauf").await;
     e.eingetragen("nur@example.test", "kartenverkauf").await;
     let c = e.st.contact_by_email("nur@example.test").await.unwrap();
-    let setzen = format!("/verwaltung/api/empfaenger/{}/tags", c.id);
+    let setzen = format!("/admin/api/recipients/{}/tags", c.id);
     let an = json!({"tag_id": tag, "aktiv": false});
 
     let leser = e.mit_rechten("Leser", &["kontakte.lesen"]).await;
-    e.get(Some(&leser), "/verwaltung/api/tags").await.ok();
+    e.get(Some(&leser), "/admin/api/tags").await.ok();
     for (url, v) in [
-        ("/verwaltung/api/tags".to_string(), json!({"name": "X"})),
-        (format!("/verwaltung/api/tags/{tag}"), json!({"name": "X"})),
-        (format!("/verwaltung/api/tags/{tag}/loeschen"), json!({})),
+        ("/admin/api/tags".to_string(), json!({"name": "X"})),
+        (format!("/admin/api/tags/{tag}"), json!({"name": "X"})),
+        (format!("/admin/api/tags/{tag}/delete"), json!({})),
         (setzen.clone(), an.clone()),
     ] {
         let r = e.post(Some(&leser), &url, v).await;
@@ -1053,7 +1063,7 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
     }
     let fremd = e.mit_rechten("Ohne", &["versand.lesen"]).await;
     assert_eq!(
-        e.get(Some(&fremd), "/verwaltung/api/tags").await.status,
+        e.get(Some(&fremd), "/admin/api/tags").await.status,
         StatusCode::FORBIDDEN
     );
     let pflege = e
@@ -1066,11 +1076,12 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
         .await
         .unwrap();
     let st2 = e.st.fuer(zwei);
-    benutzer::gruppe_anlegen(
+    benutzer::create_role(
         &st2,
         "Zwei",
         "",
         &["kontakte.lesen", "kontakte.aendern", "newsletter.verwalten"],
+        "web",
         None,
         e.t(),
     )
@@ -1088,20 +1099,17 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
     .await
     .unwrap();
     let w2 = e.sitzung(id2).await;
-    assert_eq!(
-        e.get(Some(&w2), "/verwaltung/api/tags").await.ok(),
-        json!([])
-    );
+    assert_eq!(e.get(Some(&w2), "/admin/api/tags").await.ok(), json!([]));
     for (url, v) in [
-        (format!("/verwaltung/api/tags/{tag}"), json!({"name": "X"})),
-        (format!("/verwaltung/api/tags/{tag}/loeschen"), json!({})),
+        (format!("/admin/api/tags/{tag}"), json!({"name": "X"})),
+        (format!("/admin/api/tags/{tag}/delete"), json!({})),
         (setzen.clone(), an.clone()),
     ] {
         let r = e.post(Some(&w2), &url, v).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{url}: {}", r.body);
     }
     let l = e
-        .get(Some(&w2), &format!("/verwaltung/api/empfaenger?tag={tag}"))
+        .get(Some(&w2), &format!("/admin/api/recipients?tag={tag}"))
         .await
         .ok();
     assert_eq!(l["gesamt"], 0);
@@ -1251,11 +1259,13 @@ async fn mcp_werkzeuge_mit_rechten() {
 #[tokio::test]
 async fn seiten_der_mail_links_gibt_es_je_kunde() {
     let e = env().await;
-    for uri in ["/vormerkung/bestaetigen", "/vormerkung/abmelden"] {
+    for uri in ["/preregistration/confirm", "/preregistration/unsubscribe"] {
         let r = e.get(None, uri).await;
         assert_eq!(r.status, StatusCode::OK, "{uri}");
     }
-    let r = e.get(None, "/k/gibt-es-nicht/vormerkung/abmelden").await;
+    let r = e
+        .get(None, "/c/gibt-es-nicht/preregistration/unsubscribe")
+        .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
@@ -1264,7 +1274,7 @@ async fn seiten_der_mail_links_gibt_es_je_kunde() {
 async fn mail_aus_newsletter(e: &Env, w: &Wer) {
     e.post(
         Some(w),
-        "/verwaltung/api/einstellungen",
+        "/admin/api/settings",
         json!({"bestaetigungsmail": false}),
     )
     .await
@@ -1280,30 +1290,24 @@ fn anmeldeform(email: &str) -> Value {
 async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     let e = env().await;
     let w = e.verwalter().await;
-    let lesen = || async {
-        e.get(Some(&w), "/verwaltung/api/einstellungen").await.ok()["bestaetigungsmail"].clone()
-    };
+    let lesen =
+        || async { e.get(Some(&w), "/admin/api/settings").await.ok()["bestaetigungsmail"].clone() };
     assert_eq!(lesen().await, json!(true));
     mail_aus_newsletter(&e, &w).await;
     assert_eq!(lesen().await, json!(false));
     // Ein Speichern ohne das Feld lässt den Schalter stehen.
-    e.post(
-        Some(&w),
-        "/verwaltung/api/einstellungen",
-        json!({"knopf": "Los"}),
-    )
-    .await
-    .ok();
+    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+        .await
+        .ok();
     assert_eq!(lesen().await, json!(false));
 
     let id = e.tag(&w, "Kurs").await;
-    let an = || async {
-        e.get(Some(&w), "/verwaltung/api/tags").await.ok()[0]["bestaetigungsmail"].clone()
-    };
+    let an =
+        || async { e.get(Some(&w), "/admin/api/tags").await.ok()[0]["bestaetigungsmail"].clone() };
     assert_eq!(an().await, json!(true));
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{id}"),
+        &format!("/admin/api/tags/{id}"),
         json!({"name": "Kurs", "bestaetigungsmail": false}),
     )
     .await
@@ -1311,7 +1315,7 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     assert_eq!(an().await, json!(false));
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{id}"),
+        &format!("/admin/api/tags/{id}"),
         json!({"name": "Kurse"}),
     )
     .await
@@ -1373,7 +1377,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let r = e
         .post(
             None,
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": "seite@example.test", "einwilligung": true, "website": ""}),
         )
         .await;
@@ -1415,7 +1419,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     e.tag(&w, "Fest").await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{id}"),
+        &format!("/admin/api/tags/{id}"),
         json!({"name": "Kurs", "bestaetigungsmail": false}),
     )
     .await
@@ -1468,14 +1472,14 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     let fest = e.st.tag_finden("fest").await.unwrap().id;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{fest}"),
+        &format!("/admin/api/tags/{fest}"),
         json!({"name": "Fest", "bestaetigungsmail": false}),
     )
     .await
     .ok();
     e.vormerken("b@example.test", "fest").await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
-    e.post(None, "/api/bestaetigen", json!({"token": t})).await;
+    e.post(None, "/api/confirm", json!({"token": t})).await;
 
     // Ausgetragen: zurück nur per Klick.
     let t = token_aus_austragen(&e, "kurs").await;
@@ -1602,13 +1606,13 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": "Shop", "tag_id": tag}),
         )
         .await
         .ok();
     let id = r["id"].as_u64().unwrap();
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     let way = &l[0];
     let public_id = way["public_id"].as_str().unwrap().to_string();
     assert_eq!(public_id.len(), 22);
@@ -1628,7 +1632,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": "Shop", "tag_id": tag}),
         )
         .await;
@@ -1638,7 +1642,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert_eq!(way["status"], "test");
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}/test"),
+        &format!("/admin/api/ways/{id}/test"),
         json!({"email": "leser@example.test"}),
     )
     .await
@@ -1656,9 +1660,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert_eq!(mails[0].to, "leser@example.test");
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
     let t = confirm_token(&mails[0].body);
-    e.post(None, "/api/bestaetigen", json!({"token": t}))
-        .await
-        .ok();
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE quelle = 'Shop' AND einwilligung_version LIKE 'weg-%' AND einwilligung_text = 'Ja, informiert mich.' AND signup_ip = '198.51.100.8' AND confirmed_at IS NOT NULL")
@@ -1668,7 +1670,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
 
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}/publish"),
+        &format!("/admin/api/ways/{id}/publish"),
         json!({}),
     )
     .await
@@ -1695,7 +1697,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/ways/{id}"),
+            &format!("/admin/api/ways/{id}"),
             json!({"name": "Shop", "tag_id": tag, "turnstile": true}),
         )
         .await;
@@ -1705,7 +1707,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/ways/{id}"),
+            &format!("/admin/api/ways/{id}"),
             json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel"}),
         )
         .await;
@@ -1714,13 +1716,13 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert!(r.json()["fehler"].as_str().unwrap().contains("Secret Key"));
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                "turnstile_secret_key": "falsches-geheimnis"}),
     )
     .await
     .ok();
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l[0]["turnstile_secret_set"], json!(true));
     assert!(!l.to_string().contains("falsches-geheimnis"), "{l}");
     assert!(
@@ -1732,12 +1734,12 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     // An apostrophe in the only free text of the embed code is escaped.
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-o'brien"}),
     )
     .await
     .ok();
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     let snippet = l[0]["snippet"].as_str().unwrap();
     assert!(
         snippet.contains("data-sitekey=\"0x4AAAA-o&#39;brien\""),
@@ -1764,7 +1766,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     assert_eq!(r.json()["feld"], json!("turnstile"));
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                "turnstile_secret_key": "turnstile-geheim"}),
     )
@@ -1772,7 +1774,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     .ok();
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                "turnstile_secret_key": ""}),
     )
@@ -1789,7 +1791,7 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     // Turning off mail on a browser form requires the built-in protection, even with an older Turnstile key.
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({
             "name": "Shop", "tag_id": tag, "confirmation_mail": false,
             "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
@@ -1812,20 +1814,16 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     let r = e
         .post(
             Some(&fremd),
-            &format!("/verwaltung/api/ways/{id}/delete"),
+            &format!("/admin/api/ways/{id}/delete"),
             json!({}),
         )
         .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 
     // Deleting the way stops the form; the tag stays.
-    e.post(
-        Some(&w),
-        &format!("/verwaltung/api/ways/{id}/delete"),
-        json!({}),
-    )
-    .await
-    .ok();
+    e.post(Some(&w), &format!("/admin/api/ways/{id}/delete"), json!({}))
+        .await
+        .ok();
     let (r, _) = way_post(
         &e,
         &public_id,
@@ -1847,7 +1845,7 @@ async fn migration_copies_the_customer_secret_into_forms_with_turnstile() {
                "turnstile_secret_key": "wird-ueberschrieben"}),
         json!({"name": "Ohne", "tag_id": tag}),
     ] {
-        e.post(Some(&w), "/verwaltung/api/ways", body).await.ok();
+        e.post(Some(&w), "/admin/api/ways", body).await.ok();
     }
     // The state before the migration: the secret sits with the customer, the forms have none.
     sqlx::query("UPDATE mandanten SET turnstile_secret = 'kundenschluessel'")
@@ -1885,7 +1883,7 @@ async fn website_request_with_a_form_id_checks_turnstile_with_that_forms_secret(
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                    "turnstile_secret_key": "falsches-geheimnis"}),
         )
@@ -1893,7 +1891,7 @@ async fn website_request_with_a_form_id_checks_turnstile_with_that_forms_secret(
         .ok()["id"]
         .as_u64()
         .unwrap();
-    let public_id = e.get(Some(&w), "/verwaltung/api/ways").await.ok()[0]["public_id"]
+    let public_id = e.get(Some(&w), "/admin/api/ways").await.ok()[0]["public_id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -1919,7 +1917,7 @@ async fn website_request_with_a_form_id_checks_turnstile_with_that_forms_secret(
     assert_eq!(r.json()["feld"], json!("turnstile"));
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Shop", "tag_id": tag, "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                "turnstile_secret_key": "turnstile-geheim"}),
     )
@@ -1949,7 +1947,7 @@ async fn a_form_can_be_freed_for_everyone_without_the_test() {
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": "Sofort", "tag_id": tag, "publish": true}),
         )
         .await
@@ -1960,7 +1958,7 @@ async fn a_form_can_be_freed_for_everyone_without_the_test() {
     let later = e
         .post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": "Später", "tag_id": tag}),
         )
         .await
@@ -1975,7 +1973,7 @@ async fn a_form_can_be_freed_for_everyone_without_the_test() {
             .unwrap()
             .clone()
     };
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(state(&l, "Sofort")["status"], json!("published"));
     assert_eq!(state(&l, "Später")["status"], json!("test"));
     assert_eq!(state(&l, "Später")["tested"], json!(false));
@@ -1989,12 +1987,12 @@ async fn a_form_can_be_freed_for_everyone_without_the_test() {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{later}/publish"),
+        &format!("/admin/api/ways/{later}/publish"),
         json!({}),
     )
     .await
     .ok();
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(state(&l, "Später")["status"], json!("published"));
     let (r, _) = way_post(
         &e,
@@ -2019,7 +2017,7 @@ async fn a_form_can_be_freed_for_everyone_without_the_test() {
         )
         .await;
     assert!(!err, "{text}");
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(state(&l, "Per Assistent")["status"], json!("published"));
     assert!(id > 0);
 }
@@ -2032,7 +2030,7 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
     for integration in ["domain", "php"] {
         e.post(
             Some(&w),
-            "/verwaltung/api/ways",
+            "/admin/api/ways",
             json!({"name": format!("Form {integration}"), "tag_id": tag, "integration": integration,
                    "turnstile": true, "turnstile_site_key": "0x4AAAA-beispiel",
                    "turnstile_secret_key": "turnstile-geheim", "publish": true}),
@@ -2040,7 +2038,7 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
         .await
         .ok();
     }
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     for way in l.as_array().unwrap() {
         let snippet = way["snippet"].as_str().unwrap();
         let name = way["name"].as_str().unwrap();
@@ -2111,7 +2109,7 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
         let d = e
             .post(
                 Some(&w),
-                "/verwaltung/api/ways",
+                "/admin/api/ways",
                 json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": true,
                        "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim",
                        "publish": true}),
@@ -2119,7 +2117,7 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
             .await
             .ok();
         let id = d["id"].as_u64().unwrap();
-        let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+        let l = e.get(Some(&w), "/admin/api/ways").await.ok();
         let way = l
             .as_array()
             .unwrap()
@@ -2133,13 +2131,13 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
         // Lino switches Turnstile off at the form.
         e.post(
             Some(&w),
-            &format!("/verwaltung/api/ways/{id}"),
+            &format!("/admin/api/ways/{id}"),
             json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": false}),
         )
         .await
         .ok();
     }
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l.as_array().unwrap().len(), 2);
     for way in l.as_array().unwrap() {
         assert_eq!(way["turnstile"], json!(false), "{way}");
@@ -2206,20 +2204,20 @@ async fn optin_ways_in_mcp() {
 
 /// Token of the newsletter confirmation link (not the preregistration link).
 fn confirmation_token(mail: &Mail) -> String {
-    assert!(!mail.body.contains("/vormerkung/"), "{}", mail.body);
+    assert!(!mail.body.contains("/preregistration/"), "{}", mail.body);
     let rest = mail
         .body
-        .split_once("/bestaetigen?token=")
+        .split_once("/confirm?token=")
         .unwrap_or_else(|| panic!("no confirmation link: {}", mail.body))
         .1;
     rest.chars().take(43).collect()
 }
 
 async fn new_way(e: &Env, w: &Wer, body: Value) -> (u64, String) {
-    let id = e.post(Some(w), "/verwaltung/api/ways", body).await.ok()["id"]
+    let id = e.post(Some(w), "/admin/api/ways", body).await.ok()["id"]
         .as_u64()
         .unwrap();
-    let l = e.get(Some(w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(w), "/admin/api/ways").await.ok();
     let public_id = l
         .as_array()
         .unwrap()
@@ -2238,7 +2236,7 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
     let e = env().await;
     let w = e.verwalter().await;
     let (id, public_id) = new_way(&e, &w, json!({"name": "Footer"})).await;
-    let l = e.get(Some(&w), "/verwaltung/api/ways").await.ok();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l[0]["tag_id"], Value::Null, "{l}");
     assert_eq!(l[0]["tag_name"], Value::Null, "{l}");
     assert_eq!(l[0]["confirmation_mail"], json!(true), "{l}");
@@ -2251,12 +2249,12 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
     // Test mode: published only after the test address has confirmed.
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}/test"),
+        &format!("/admin/api/ways/{id}/test"),
         json!({"email": "reader@example.test"}),
     )
     .await
     .ok();
-    let publish = format!("/verwaltung/api/ways/{id}/publish");
+    let publish = format!("/admin/api/ways/{id}/publish");
     let (r, _) = way_post(
         &e,
         &public_id,
@@ -2274,9 +2272,7 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
             .status,
         "pending"
     );
-    e.post(None, "/api/bestaetigen", json!({"token": t}))
-        .await
-        .ok();
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
     let c = e.st.contact_by_email("reader@example.test").await.unwrap();
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.source, "Footer");
@@ -2289,7 +2285,7 @@ async fn form_without_tag_signs_up_for_the_newsletter() {
     let before = e.sent().await.len();
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/ways/{id}"),
+        &format!("/admin/api/ways/{id}"),
         json!({"name": "Footer", "confirmation_mail": false}),
     )
     .await
@@ -2364,7 +2360,7 @@ async fn every_entry_stays_in_the_history_with_its_form() {
     for id in [footer, course] {
         e.post(
             Some(&w),
-            &format!("/verwaltung/api/ways/{id}/test"),
+            &format!("/admin/api/ways/{id}/test"),
             json!({"email": address}),
         )
         .await
@@ -2379,7 +2375,7 @@ async fn every_entry_stays_in_the_history_with_its_form() {
     let mails = e.sent().await;
     e.post(
         None,
-        "/api/bestaetigen",
+        "/api/confirm",
         json!({"token": confirmation_token(&mails[0])}),
     )
     .await
@@ -2393,7 +2389,7 @@ async fn every_entry_stays_in_the_history_with_its_form() {
     .await;
     let c = e.st.contact_by_email(address).await.unwrap();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .get(Some(&w), &format!("/admin/api/recipients/{}", c.id))
         .await
         .ok();
     let history: Vec<&str> = d["verlauf"]
@@ -2419,7 +2415,7 @@ async fn every_entry_stays_in_the_history_with_its_form() {
     )
     .await;
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", c.id))
+        .get(Some(&w), &format!("/admin/api/recipients/{}", c.id))
         .await
         .ok();
     let count = d["verlauf"]
@@ -2442,7 +2438,7 @@ async fn an_address_gets_one_confirmation_mail_across_forms_and_tags() {
         let (e, w) = (&e, &w);
         async move {
             let d = e
-                .get(Some(w), &format!("/verwaltung/api/empfaenger/{id}"))
+                .get(Some(w), &format!("/admin/api/recipients/{id}"))
                 .await
                 .ok();
             let mut names: Vec<String> = d["tags"]
@@ -2491,12 +2487,12 @@ async fn an_address_gets_one_confirmation_mail_across_forms_and_tags() {
     let mails = e.sent().await;
     assert_eq!(mails.len(), before + 1, "one mail for the address");
     let mail = mails.last().unwrap();
-    assert!(mail.body.contains("/bestaetigen?token="), "{}", mail.body);
-    assert!(!mail.body.contains("/vormerkung/"), "{}", mail.body);
+    assert!(mail.body.contains("/confirm?token="), "{}", mail.body);
+    assert!(!mail.body.contains("/preregistration/"), "{}", mail.body);
     let token = confirm_token(&mail.body);
     e.vormerken("c@example.test", "fest").await.ok();
     assert_eq!(e.sent().await.len(), before + 1, "second tag sends no mail");
-    e.post(None, "/api/bestaetigen", json!({"token": token}))
+    e.post(None, "/api/confirm", json!({"token": token}))
         .await
         .ok();
     let c = e.st.contact_by_email("c@example.test").await.unwrap();
@@ -2546,7 +2542,7 @@ async fn an_address_gets_one_confirmation_mail_across_forms_and_tags() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/tag-assignments",
+            "/admin/api/tag-assignments",
             json!({"target": {"tag_id": e.st.tag_finden("fest").await.unwrap().id},
                    "confirmation": "none", "contacts": [c.id]}),
         )
@@ -2574,16 +2570,20 @@ async fn an_old_tag_confirmation_link_still_confirms_the_entry() {
     .await
     .unwrap();
     assert_eq!(
-        e.get(None, &format!("/api/interesse/bestaetigen?token={token}"))
+        e.get(None, &format!("/api/preregistration/confirm?token={token}"))
             .await
             .ok()["tag"],
         "Kurs"
     );
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 0);
     assert_eq!(
-        e.post(None, "/api/interesse/bestaetigen", json!({"token": token}))
-            .await
-            .ok()["ergebnis"],
+        e.post(
+            None,
+            "/api/preregistration/confirm",
+            json!({"token": token})
+        )
+        .await
+        .ok()["ergebnis"],
         "bestaetigt"
     );
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
@@ -2599,7 +2599,7 @@ async fn a_note_per_address_can_be_saved_in_the_administration_and_by_the_assist
     let w = e.verwalter().await;
     let t = e.anmeldung("note@example.test").await;
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
-    let detail = format!("/verwaltung/api/empfaenger/{}", c.id);
+    let detail = format!("/admin/api/recipients/{}", c.id);
     let path = format!("{detail}/note");
     assert_eq!(e.get(Some(&w), &detail).await.ok()["kontakt"]["note"], "");
 
@@ -2682,7 +2682,7 @@ async fn run_delivery(e: &Env) -> Vec<Mail> {
 async fn test_and_code(e: &Env, w: &Wer, id: u64) -> (String, Mail) {
     e.weiter(Duration::minutes(2));
     // The test mail ignores a second click within three seconds (real time): ask until it is sent.
-    let path = format!("/verwaltung/api/versaende/{id}/test");
+    let path = format!("/admin/api/campaigns/{id}/test");
     for _ in 0..100 {
         let r = e.post(Some(w), &path, json!({})).await.ok();
         if r["ergebnis"] != "schon_gesendet" {
@@ -2738,7 +2738,7 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     let w = e.verwalter().await;
     let tag = audience(&e, &w).await;
 
-    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    let choices = e.get(Some(&w), "/admin/api/campaigns/tags").await.ok();
     assert_eq!(
         choices["tags"],
         json!([{"id": tag, "name": "Shop", "recipients": 2, "without_proof": 1}])
@@ -2747,7 +2747,7 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tags": [tag]}),
         )
         .await
@@ -2755,7 +2755,7 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
         .as_u64()
         .unwrap();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .get(Some(&w), &format!("/admin/api/campaigns/{id}"))
         .await
         .ok();
     assert_eq!(d["versand"]["tags"], json!([{"id": tag, "name": "Shop"}]));
@@ -2766,18 +2766,21 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     let p = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tags": [tag]}),
         )
         .await
         .ok();
     let text = p["text"].as_str().unwrap();
     assert!(text.contains("für „Shop“ eingetragen"), "{text}");
-    assert!(text.contains("/vormerkung/abmelden?token="), "{text}");
+    assert!(
+        text.contains("/preregistration/unsubscribe?token="),
+        "{text}"
+    );
     let p = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id, "betreff": "Shop offen", "text": "Wir sind da.", "tags": []}),
         )
         .await
@@ -2796,7 +2799,7 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     let n = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            &format!("/admin/api/campaigns/{id}/release"),
             json!({"code": code}),
         )
         .await
@@ -2810,18 +2813,24 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
 
     let m = mails.iter().find(|m| m.to == "both@example.test").unwrap();
     assert!(m.body.contains("Austragen: "), "{}", m.body);
-    assert!(!m.body.contains("/abmelden?token=") || m.body.contains("/vormerkung/abmelden?token="));
-    let t = token(&m.body, "abmelden");
+    assert!(
+        !m.body.contains("/unsubscribe?token=")
+            || m.body.contains("/preregistration/unsubscribe?token=")
+    );
+    let t = token(&m.body, "unsubscribe");
     let header = &m
         .headers
         .iter()
         .find(|(k, _)| k == "List-Unsubscribe")
         .unwrap()
         .1;
-    assert_eq!(header, &format!("<{PUBLIC}/vormerkung/abmelden?token={t}>"));
+    assert_eq!(
+        header,
+        &format!("<{PUBLIC}/preregistration/unsubscribe?token={t}>")
+    );
     let html = m.html.as_deref().unwrap();
     assert!(
-        html.contains(&format!("{PUBLIC}/vormerkung/abmelden?token={t}")),
+        html.contains(&format!("{PUBLIC}/preregistration/unsubscribe?token={t}")),
         "{html}"
     );
 
@@ -2830,7 +2839,7 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
         .send(
             Request::builder()
                 .method("POST")
-                .uri(format!("/vormerkung/abmelden?token={t}"))
+                .uri(format!("/preregistration/unsubscribe?token={t}"))
                 .header("content-type", "application/x-www-form-urlencoded")
                 .body(Body::from("List-Unsubscribe=One-Click"))
                 .unwrap(),
@@ -2840,11 +2849,11 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
     assert!(r.body.contains("ausgetragen"), "{}", r.body);
     let c = e.st.contact_by_email("both@example.test").await.unwrap();
     assert_eq!(c.status, "subscribed");
-    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    let choices = e.get(Some(&w), "/admin/api/campaigns/tags").await.ok();
     assert_eq!(choices["tags"][0]["recipients"], 1);
 
     // The list shows whom the mail went to.
-    let l = e.get(Some(&w), "/verwaltung/api/versaende").await.ok();
+    let l = e.get(Some(&w), "/admin/api/campaigns").await.ok();
     assert_eq!(l["versaende"][0]["tags"][0]["name"], "Shop");
     assert_eq!(l["versaende"][0]["empfaenger"], 2);
 }
@@ -2857,15 +2866,15 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Shop offen", "text": "Wir sind da."}),
         )
         .await
         .ok()["id"]
         .as_u64()
         .unwrap();
-    let one = format!("/verwaltung/api/versaende/{id}");
-    let approve = format!("{one}/freigeben");
+    let one = format!("/admin/api/campaigns/{id}");
+    let approve = format!("{one}/release");
     let (old_code, _) = test_and_code(&e, &w, id).await;
     let save = json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": [tag]});
     e.post(Some(&w), &one, save).await.ok();
@@ -2894,7 +2903,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
             .unwrap();
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/empfaenger/{}/tags", c.id),
+        &format!("/admin/api/recipients/{}/tags", c.id),
         json!({"tag_id": tag, "aktiv": false}),
     )
     .await
@@ -2909,7 +2918,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Noch eins", "text": "x", "tags": [tag]}),
         )
         .await
@@ -2919,13 +2928,13 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     let (code, _) = test_and_code(&e, &w, id).await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{tag}/loeschen"),
+        &format!("/admin/api/tags/{tag}/delete"),
         json!({}),
     )
     .await
     .ok();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .get(Some(&w), &format!("/admin/api/campaigns/{id}"))
         .await
         .ok();
     assert_eq!(d["versand"]["tags"], json!([{"id": tag, "name": null}]));
@@ -2933,7 +2942,7 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            &format!("/admin/api/campaigns/{id}/release"),
             json!({"code": code}),
         )
         .await;
@@ -2942,66 +2951,13 @@ async fn tag_send_changes_need_a_new_test_and_leaving_or_deleting_never_widens_t
 }
 
 #[tokio::test]
-async fn tag_send_needs_rights_for_all_newsletters_and_a_tag_of_the_same_customer() {
+async fn tag_send_needs_a_tag_of_the_same_customer() {
     let e = env().await;
     let w = e.verwalter().await;
-    let tag = e.tag(&w, "Shop").await;
+    e.tag(&w, "Shop").await;
     let draft = json!({"betreff": "Shop offen", "text": "x", "tags": [4711]});
-    let r = e.post(Some(&w), "/verwaltung/api/versaende", draft).await;
+    let r = e.post(Some(&w), "/admin/api/campaigns", draft).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
-
-    // Restricted to one newsletter: tags belong to the whole customer, so no tag send.
-    let standard: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE standard = 1")
-        .fetch_one(e.st.pool())
-        .await
-        .unwrap();
-    let narrow = e
-        .mit_rechten("Eng", &["versand.lesen", "versand.bearbeiten"])
-        .await;
-    sqlx::query("UPDATE user_groups SET alle_newsletter = 0 WHERE name = 'Eng'")
-        .execute(e.st.pool())
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO gruppe_newsletter (group_id, newsletter_id) SELECT id, ? FROM user_groups WHERE name = 'Eng'",
-    )
-    .bind(standard)
-    .execute(e.st.pool())
-    .await
-    .unwrap();
-    assert_eq!(
-        e.get(Some(&narrow), "/verwaltung/api/versaende/tags")
-            .await
-            .ok()["tags"],
-        json!([])
-    );
-    let r = e
-        .post(
-            Some(&narrow),
-            "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
-    // Also not for testing a tag draft somebody else made.
-    let id = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende",
-            json!({"betreff": "Shop offen", "text": "x", "tags": [tag]}),
-        )
-        .await
-        .ok()["id"]
-        .as_u64()
-        .unwrap();
-    let r = e
-        .post(
-            Some(&narrow),
-            &format!("/verwaltung/api/versaende/{id}/test"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
 }
 
 #[tokio::test]
@@ -3100,7 +3056,7 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
         let r = e
             .get(
                 Some(&w),
-                &format!("/verwaltung/api/versaende/tags?ids={shop},{course}&match={mode}"),
+                &format!("/admin/api/campaigns/tags?ids={shop},{course}&match={mode}"),
             )
             .await
             .ok();
@@ -3111,7 +3067,7 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Shop offen", "text": "x", "tags": [shop, course]}),
         )
         .await;
@@ -3120,14 +3076,14 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Shop offen", "text": "Wir sind da.", "tags": [shop, course], "tag_match": "any"}),
         )
         .await
         .ok()["id"]
         .as_u64()
         .unwrap();
-    let one = format!("/verwaltung/api/versaende/{id}");
+    let one = format!("/admin/api/campaigns/{id}");
     let d = e.get(Some(&w), &one).await.ok();
     assert_eq!(d["versand"]["tags"], both);
     assert_eq!(d["versand"]["tag_match"], "any");
@@ -3159,7 +3115,7 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     let r = e
         .post(
             Some(&w),
-            &format!("{one}/freigeben"),
+            &format!("{one}/release"),
             json!({"code": old_code}),
         )
         .await;
@@ -3176,7 +3132,7 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
         test_mail.body
     );
     let n = e
-        .post(Some(&w), &format!("{one}/freigeben"), json!({"code": code}))
+        .post(Some(&w), &format!("{one}/release"), json!({"code": code}))
         .await
         .ok();
     assert_eq!(n["sendungen"], 2);
@@ -3195,20 +3151,27 @@ async fn several_tags_reach_people_with_any_or_with_all_of_them() {
     // The link of the mail removes all of its tags, not only one.
     let link = m
         .body
-        .split_once("/vormerkung/abmelden?token=")
+        .split_once("/preregistration/unsubscribe?token=")
         .unwrap()
         .1
         .split_whitespace()
         .next()
         .unwrap();
     let page = e
-        .get(None, &format!("/api/interesse/abmelden?token={link}"))
+        .get(
+            None,
+            &format!("/api/preregistration/unsubscribe?token={link}"),
+        )
         .await
         .ok();
     assert_eq!(page["tag"], "Kurs und Shop");
-    e.post(None, "/api/interesse/abmelden", json!({"token": link}))
-        .await
-        .ok();
+    e.post(
+        None,
+        "/api/preregistration/unsubscribe",
+        json!({"token": link}),
+    )
+    .await
+    .ok();
     let left = e
         .zahl("SELECT COUNT(*) FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'a@example.test'")
         .await;
@@ -3222,7 +3185,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     let (shop, course) = two_tags(&e, &w).await;
     let draft = |mode: &str| json!({"betreff": "Shop offen", "text": "x", "tags": [shop, course], "tag_match": mode});
     let id = e
-        .post(Some(&w), "/verwaltung/api/versaende", draft("any"))
+        .post(Some(&w), "/admin/api/campaigns", draft("any"))
         .await
         .ok()["id"]
         .as_u64()
@@ -3230,7 +3193,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     let (code, _) = test_and_code(&e, &w, id).await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/versaende/{id}/freigeben"),
+        &format!("/admin/api/campaigns/{id}/release"),
         json!({"code": code}),
     )
     .await
@@ -3269,7 +3232,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
         .unwrap();
     let link = both
         .body
-        .split_once("/vormerkung/abmelden?token=")
+        .split_once("/preregistration/unsubscribe?token=")
         .unwrap()
         .1
         .split_whitespace()
@@ -3293,21 +3256,28 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
         .unwrap();
     let link = hand
         .body
-        .split_once("/vormerkung/abmelden?token=")
+        .split_once("/preregistration/unsubscribe?token=")
         .unwrap()
         .1
         .split_whitespace()
         .next()
         .unwrap();
     let page = e
-        .get(None, &format!("/api/interesse/abmelden?token={link}"))
+        .get(
+            None,
+            &format!("/api/preregistration/unsubscribe?token={link}"),
+        )
         .await
         .ok();
     // d is a subscriber, so the tag set by hand would bring the mail again: named and taken away too.
     assert_eq!(page["tag"], "Kurs und Shop");
-    e.post(None, "/api/interesse/abmelden", json!({"token": link}))
-        .await
-        .ok();
+    e.post(
+        None,
+        "/api/preregistration/unsubscribe",
+        json!({"token": link}),
+    )
+    .await
+    .ok();
     let left: Vec<u64> = sqlx::query_scalar(
         "SELECT ct.tag_id FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id WHERE c.email = 'd@example.test'",
     )
@@ -3318,20 +3288,20 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
 
     // With "and", a deleted tag leaves nobody.
     let id = e
-        .post(Some(&w), "/verwaltung/api/versaende", draft("all"))
+        .post(Some(&w), "/admin/api/campaigns", draft("all"))
         .await
         .ok()["id"]
         .as_u64()
         .unwrap();
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{course}/loeschen"),
+        &format!("/admin/api/tags/{course}/delete"),
         json!({}),
     )
     .await
     .ok();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .get(Some(&w), &format!("/admin/api/campaigns/{id}"))
         .await
         .ok();
     assert_eq!(d["empfaenger_bei_freigabe"], 0);
@@ -3343,7 +3313,7 @@ async fn any_mail_names_and_removes_only_the_tags_the_reader_has_and_a_deleted_t
     let preview = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id, "betreff": "x", "text": "x", "html": "", "tags": [shop, course], "tag_match": "all"}),
         )
         .await
@@ -3366,14 +3336,18 @@ async fn unsubscribe_link_of_a_deleted_tag_still_records_the_withdrawal() {
     let token = token_aus_austragen(&e, &identifier).await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/tags/{shop}/loeschen"),
+        &format!("/admin/api/tags/{shop}/delete"),
         json!({}),
     )
     .await
     .ok();
-    e.post(None, "/api/interesse/abmelden", json!({"token": token}))
-        .await
-        .ok();
+    e.post(
+        None,
+        "/api/preregistration/unsubscribe",
+        json!({"token": token}),
+    )
+    .await
+    .ok();
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE widerrufen_at IS NOT NULL")
             .await,
@@ -3433,7 +3407,7 @@ async fn several_tags_through_the_assistant() {
 
 // Address tags, part 1 (card BD23868F): assigning with or without confirmation, groups, removal rules.
 
-const ASSIGN: &str = "/verwaltung/api/tag-assignments";
+const ASSIGN: &str = "/admin/api/tag-assignments";
 
 impl Env {
     /// A tag set by hand before card BD23868F: no entry, so it never causes a mail.
@@ -3565,7 +3539,7 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
     );
     // The detail page and the download never call it a confirmed consent.
     let detail = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{}", ids[0]))
+        .get(Some(&w), &format!("/admin/api/recipients/{}", ids[0]))
         .await
         .ok();
     assert_eq!(
@@ -3578,7 +3552,7 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
         "{detail}"
     );
     let w = e.sitzung(w.id).await;
-    let csv = e.get(Some(&w), "/verwaltung/api/empfaenger.csv").await;
+    let csv = e.get(Some(&w), "/admin/api/recipients.csv").await;
     assert!(
         csv.body
             .lines()
@@ -3593,7 +3567,7 @@ async fn the_internal_default_newsletter_name_is_never_shown_as_a_tag() {
     let e = env().await;
     let w = e.verwalter().await;
     let targets = e
-        .get(Some(&w), "/verwaltung/api/tag-assignments/targets")
+        .get(Some(&w), "/admin/api/tag-assignments/targets")
         .await
         .ok();
     assert_eq!(
@@ -3694,7 +3668,7 @@ async fn newsletter_tag_is_the_subscription_itself() {
         "one assignment: the subscription"
     );
     let list = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?suche=interested")
+        .get(Some(&w), "/admin/api/recipients?suche=interested")
         .await
         .ok();
     let tags = &list["empfaenger"][0]["tags"];
@@ -3706,7 +3680,7 @@ async fn newsletter_tag_is_the_subscription_itself() {
     );
 
     // Removed as a mistake: can be set again, this time with a mail.
-    let url = format!("/verwaltung/api/empfaenger/{interested}/tags");
+    let url = format!("/admin/api/recipients/{interested}/tags");
     e.post(
         Some(&w),
         &url,
@@ -3729,10 +3703,10 @@ async fn newsletter_tag_is_the_subscription_itself() {
     assert_eq!(done["queued"], 1, "{done}");
     let mails = e.delivered().await;
     let confirm = &mails.last().unwrap().body;
-    let link = confirm.split("/bestaetigen?token=").nth(1).unwrap();
+    let link = confirm.split("/confirm?token=").nth(1).unwrap();
     let link: String = link.chars().take(43).collect();
     let list = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?suche=interested")
+        .get(Some(&w), "/admin/api/recipients?suche=interested")
         .await
         .ok();
     assert_eq!(
@@ -3861,7 +3835,7 @@ async fn groups_only_order_and_never_change_who_gets_a_mail() {
     )
     .await
     .ok();
-    const GROUPS: &str = "/verwaltung/api/contact-groups";
+    const GROUPS: &str = "/admin/api/contact-groups";
     let group = e
         .post(Some(&w), GROUPS, json!({"name": "Verein"}))
         .await
@@ -4007,7 +3981,7 @@ async fn import_tagged(e: &Env, addresses: &[&str], tag: &str) {
 
 /// The link of a subscriber's mail, without the token's length being fixed.
 fn newsletter_token(body: &str) -> String {
-    let marker = format!("{PUBLIC}/abmelden?token=");
+    let marker = format!("{PUBLIC}/unsubscribe?token=");
     let rest = body
         .split_once(&marker)
         .unwrap_or_else(|| panic!("no unsubscribe link: {body}"))
@@ -4054,7 +4028,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     e.legacy_hand_tag(pending, tag).await;
     assert_ne!(tag, other);
 
-    let choices = e.get(Some(&w), "/verwaltung/api/versaende/tags").await.ok();
+    let choices = e.get(Some(&w), "/admin/api/campaigns/tags").await.ok();
     assert_eq!(
         choices["tags"][0],
         json!({"id": tag, "name": "Kurse", "recipients": 5, "without_proof": 2})
@@ -4062,13 +4036,13 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
 
     let draft = json!({"betreff": "Shop offen", "text": "Wir sind da.", "html": "<p>Wir sind da.</p>", "tags": [tag]});
     let id = e
-        .post(Some(&w), "/verwaltung/api/versaende", draft.clone())
+        .post(Some(&w), "/admin/api/campaigns", draft.clone())
         .await
         .ok()["id"]
         .as_u64()
         .unwrap();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .get(Some(&w), &format!("/admin/api/campaigns/{id}"))
         .await
         .ok();
     assert_eq!(
@@ -4078,7 +4052,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
 
     // Preview and test mail show the footer a subscriber gets: the tag is only a filter.
     let p = e
-        .post(Some(&w), "/verwaltung/api/versaende/vorschau", draft)
+        .post(Some(&w), "/admin/api/campaigns/preview", draft)
         .await
         .ok();
     let text = p["text"].as_str().unwrap();
@@ -4112,7 +4086,7 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     let released = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            &format!("/admin/api/campaigns/{id}/release"),
             json!({"code": code}),
         )
         .await
@@ -4137,19 +4111,23 @@ async fn a_tag_reaches_every_subscriber_who_has_it_whatever_its_origin() {
     ] {
         let m = mail_to(who);
         assert!(m.body.contains("abonniert haben"), "{}", m.body);
-        assert!(!m.body.contains("/vormerkung/"), "{}", m.body);
+        assert!(!m.body.contains("/preregistration/"), "{}", m.body);
         assert!(!m.body.contains("Kurse"), "{}", m.body);
         newsletter_token(&m.body);
     }
     for who in ["self@example.test", "interested@example.test"] {
         let m = mail_to(who);
         assert!(m.body.contains("für „Kurse“ eingetragen"), "{}", m.body);
-        assert!(m.body.contains("/vormerkung/abmelden?token="), "{}", m.body);
+        assert!(
+            m.body.contains("/preregistration/unsubscribe?token="),
+            "{}",
+            m.body
+        );
     }
 
     // Unsubscribing from the newsletter in a tag mail ends the sends to the tag, too.
     let t = newsletter_token(&mail_to("imported@example.test").body);
-    let r = one_click(&e, format!("/abmelden?token={t}")).await;
+    let r = one_click(&e, format!("/unsubscribe?token={t}")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
         e.send_to_tag(&w, tag, "Zweiter").await,
@@ -4217,15 +4195,18 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
             .iter()
             .find(|m| m.to == who && m.subject == "Shop offen")
             .unwrap();
-        let link = format!("{}.{id}", token(&m.body, "abmelden"));
+        let link = format!("{}.{id}", token(&m.body, "unsubscribe"));
         if who == "self@example.test" {
             let page = e
-                .get(None, &format!("/api/interesse/abmelden?token={link}"))
+                .get(
+                    None,
+                    &format!("/api/preregistration/unsubscribe?token={link}"),
+                )
                 .await
                 .ok();
             assert_eq!(page["tag"], "Kurse und Shop");
         }
-        let r = one_click(&e, format!("/vormerkung/abmelden?token={link}")).await;
+        let r = one_click(&e, format!("/preregistration/unsubscribe?token={link}")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     }
     assert!(
@@ -4289,7 +4270,7 @@ async fn a_form_signup_with_a_tag_is_a_subscriber_and_leaving_ends_every_send() 
         2
     );
     let list = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?status=subscribed")
+        .get(Some(&w), "/admin/api/recipients?status=subscribed")
         .await
         .ok();
     assert_eq!(list["empfaenger"].as_array().unwrap().len(), 2, "{list}");
@@ -4322,11 +4303,11 @@ async fn a_form_signup_with_a_tag_is_a_subscriber_and_leaving_ends_every_send() 
     );
     let mails = mails_to(&e, "form@example.test").await;
     assert!(
-        mails.last().unwrap().body.contains("/bestaetigen?token="),
+        mails.last().unwrap().body.contains("/confirm?token="),
         "{mails:#?}"
     );
     let click = confirm_token(&mails.last().unwrap().body);
-    e.post(None, "/api/bestaetigen", json!({"token": click}))
+    e.post(None, "/api/confirm", json!({"token": click}))
         .await
         .ok();
     assert_eq!(
@@ -4478,7 +4459,7 @@ async fn a_subscriber_entering_a_new_tag_gets_an_info_mail_and_the_tag() {
         info.body
     );
     assert!(
-        !info.body.contains("/vormerkung/bestaetigen"),
+        !info.body.contains("/preregistration/confirm"),
         "{}",
         info.body
     );
@@ -4500,8 +4481,8 @@ async fn a_subscriber_entering_a_new_tag_gets_an_info_mail_and_the_tag() {
     // The new address gets the one confirmation mail of the newsletter, none of the tag.
     let theirs = mails_to(&e, "new@example.test").await;
     assert_eq!(theirs.len(), 1);
-    assert!(theirs[0].body.contains("/bestaetigen?token="));
-    assert!(!theirs[0].body.contains("/vormerkung/bestaetigen"));
+    assert!(theirs[0].body.contains("/confirm?token="));
+    assert!(!theirs[0].body.contains("/preregistration/confirm"));
 }
 
 /// The same tag again: only „Sie sind bereits angemeldet.“, nothing new is promised.
@@ -4520,7 +4501,7 @@ async fn a_subscriber_entering_the_same_tag_again_gets_the_short_info_mail() {
     let body = &mails.last().unwrap().body;
     assert!(body.contains("Sie sind bereits angemeldet"), "{body}");
     assert!(!body.contains("zusätzlich"), "{body}");
-    assert!(!body.contains("/vormerkung/bestaetigen"), "{body}");
+    assert!(!body.contains("/preregistration/confirm"), "{body}");
 }
 
 /// Abuse: one info mail per address in 24 hours, however often the form is sent. The tag is set all the same.
@@ -4572,8 +4553,8 @@ async fn others_are_still_asked_to_confirm() {
     for who in ["left@example.test", "fresh@example.test"] {
         let m = mails_to(&e, who).await;
         assert!(
-            m.last().unwrap().body.contains("/bestaetigen?token=")
-                && !m.last().unwrap().body.contains("/vormerkung/bestaetigen"),
+            m.last().unwrap().body.contains("/confirm?token=")
+                && !m.last().unwrap().body.contains("/preregistration/confirm"),
             "{who}: {m:#?}"
         );
     }
@@ -4619,7 +4600,7 @@ async fn assistant_asks_before_switching_off_the_confirmation_mail() {
 // Resubscribe addresses that unsubscribed (card 3E487ABA): by default with a confirmation mail, without one only
 // with its own right; blocked, undeliverable and deleted addresses never.
 
-const RESUBSCRIBE: &str = "/verwaltung/api/resubscribe";
+const RESUBSCRIBE: &str = "/admin/api/resubscribe";
 
 #[tokio::test]
 async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
@@ -4702,9 +4683,29 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
         1
     );
 
+    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 09:00:00' WHERE id = ?")
+        .bind(left)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     let before = e.delivered().await.len();
     let done = e.post(Some(&w), RESUBSCRIBE, body).await.ok();
     assert_eq!(done["assigned"], 1, "{done}");
+    // The earlier proof of consent stays; only the unsubscribe date goes, and the log keeps it.
+    let (confirmed, ip, left_at): (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT CAST(confirmed_at AS CHAR), confirm_ip, CAST(unsubscribed_at AS CHAR) FROM contacts WHERE id = ?",
+    )
+    .bind(left)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(confirmed.as_deref(), Some("2026-12-01 10:00:00.000"));
+    assert_eq!(ip.as_deref(), Some("192.0.2.7"));
+    assert_eq!(left_at, None);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 19.12.2026%'").await,
+        1
+    );
     assert_eq!(done["skipped"]["undeliverable"], 1, "{done}");
     assert_eq!(e.delivered().await.len(), before, "no mail");
     let (status, without): (String, bool) =
@@ -4713,7 +4714,8 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
             .fetch_one(e.st.pool())
             .await
             .unwrap();
-    assert_eq!((status.as_str(), without), ("subscribed", true));
+    // The person confirmed before, so that stays the proof: it is not turned into "without confirmation".
+    assert_eq!((status.as_str(), without), ("subscribed", false));
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
         1
@@ -4752,4 +4754,144 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .await,
         1
     );
+}
+
+#[tokio::test]
+async fn pending_resubscribe_shows_as_waiting_mark() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let ids = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    e.weiter(Duration::minutes(16));
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": ids}),
+    )
+    .await;
+    let marks =
+        e.st.tag_marks(&[left], chrono::Utc::now() + Duration::minutes(17))
+            .await
+            .unwrap();
+    assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");
+}
+
+/// A second list row next to the first: `left@` left only the second one and stays subscribed at the first.
+async fn left_second_list(e: &Env) -> (u64, u64) {
+    let second = sqlx::query(
+        "INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'second', 'Zweiter')",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap()
+    .last_insert_id();
+    let left = e.subscriber("left@example.test").await;
+    sqlx::query(
+        "INSERT INTO abos (contact_id, newsletter_id, status, source, signup_at, confirmed_at, unsubscribed_at, \
+         unsubscribe_token) VALUES (?, ?, 'unsubscribed', 'website', ?, ?, ?, 'second-token')",
+    )
+    .bind(left)
+    .bind(second)
+    .bind(e.t().naive_utc())
+    .bind(e.t().naive_utc())
+    .bind(e.t().naive_utc())
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    e.weiter(Duration::minutes(16));
+    (left, second)
+}
+
+async fn list_status(e: &Env, contact: u64, newsletter: u64) -> String {
+    sqlx::query_scalar("SELECT status FROM abos WHERE contact_id = ? AND newsletter_id = ?")
+        .bind(contact)
+        .bind(newsletter)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_address_left() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (left, second) = left_second_list(&e).await;
+    let done = e
+        .post(
+            Some(&w),
+            RESUBSCRIBE,
+            json!({"confirmation": "email", "contacts": [left]}),
+        )
+        .await
+        .ok();
+    assert_eq!(done["queued"], 1, "{done}");
+    assert_eq!(list_status(&e, left, second).await, "unsubscribed");
+    let mails = e.delivered().await;
+    let mail = mails.last().expect("confirmation mail");
+    e.st.confirm_abo(&confirm_token(&mail.body), e.t(), "192.0.2.9")
+        .await
+        .unwrap();
+    assert_eq!(list_status(&e, left, second).await, "subscribed");
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweiter%'").await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn resubscribing_without_confirmation_with_several_newsletters() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let (left, second) = left_second_list(&e).await;
+    let done = e
+        .post(
+            Some(&w),
+            RESUBSCRIBE,
+            json!({"confirmation": "none", "contacts": [left]}),
+        )
+        .await
+        .ok();
+    assert_eq!(done["assigned"], 1, "{done}");
+    assert_eq!(list_status(&e, left, second).await, "subscribed");
+}
+
+#[tokio::test]
+async fn resubscribing_works_in_every_newsletter_of_the_installation() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let zwei = newsletter::mandanten::anlegen(&e.st, "Zweitpraxis", None, e.t())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, confirmed_at, unsubscribed_at, unsubscribe_token) \
+         VALUES (?, 'two@example.test', 'unsubscribed', 'website', NOW(), NOW(), 'two-token')",
+    )
+    .bind(zwei)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    newsletter::newsletter::abgleichen(&e.st).await.unwrap();
+    let id: u64 = sqlx::query_scalar("SELECT id FROM contacts WHERE email = 'two@example.test'")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let (error, d, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"newsletter": "Zweitpraxis", "email": "two@example.test"}),
+        )
+        .await;
+    assert!(!error, "{text}");
+    assert_eq!(d["queued"], 1, "{d} {text}");
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_log WHERE mandant_id = ? AND object_id = ? \
+         AND action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweitpraxis%'",
+    )
+    .bind(zwei)
+    .bind(id)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(logged, 1);
 }

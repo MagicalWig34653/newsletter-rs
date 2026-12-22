@@ -63,7 +63,7 @@
   let resubscribing = $state(false);
   let mistake = $state(false);
   // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
-  const undoable = $derived(!!newsletterTag && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
+  const undoable = $derived(!!newsletterTag && k?.status !== 'unsubscribed' && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
   let fehler = $state<string | null>(null);
@@ -81,7 +81,7 @@
     laeuft = true;
     noteError = null;
     noteSaved = false;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/note`, { note });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/note`, { note });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
@@ -97,12 +97,12 @@
       return;
     }
     deletionNotice.value = deletionMessage(d);
-    geheZu('/empfaenger');
+    geheZu('/recipients');
   }
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `recipients/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
@@ -123,7 +123,7 @@
     mistake = false;
     laeuft = true;
     ok = aktionsfehler = tagFehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/tags`, { newsletter_tag: true, aktiv: false, reason: 'wrong' });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/tags`, { newsletter_tag: true, aktiv: false, reason: 'wrong' });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) await laden();
@@ -133,7 +133,7 @@
   async function tagSetzen(tag_id: number, aktiv: boolean) {
     laeuft = true;
     ok = aktionsfehler = tagFehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/tags`, { tag_id, aktiv });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/tags`, { tag_id, aktiv });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) await laden();
@@ -149,7 +149,7 @@
   async function adresse(email: string, unblock = false) {
     laeuft = true;
     ok = wechselFehler = aktionsfehler = null;
-    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, unblock ? { email, unblock: true } : { email });
+    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `recipients/${encodeURIComponent(id)}/address`, unblock ? { email, unblock: true } : { email });
     laeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -173,7 +173,7 @@
   async function abmelden() {
     laeuft = true;
     ok = aktionsfehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/abmelden`);
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/unsubscribe`);
     laeuft = false;
     frage = false;
     if (r.status === 200) {
@@ -193,7 +193,7 @@
 </script>
 
 {#snippet back()}
-  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/empfaenger')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
+  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/recipients')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
 {/snippet}
 
 {#if fehler}
@@ -229,7 +229,7 @@
     </div>
   </div>
   {#if app.darf('superadmin')}
-    <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/empfaenger')} /></div>
+    <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/recipients')} /></div>
   {/if}
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
   {#if aktionsfehler}<div class="mb-4"><Meldung>{aktionsfehler}</Meldung></div>{/if}
@@ -250,7 +250,7 @@
     </div>
   {/if}
   {#if k.status === 'cleaned' && app.darf('kontakte.anlegen')}
-    <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/empfaenger')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
+    <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/recipients')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
   {/if}
 
   <div class="page-scroll">
@@ -351,7 +351,7 @@
     {/if}
     <section class="rounded-xl border p-5" aria-labelledby="verlauf">
       <h2 id="verlauf" class="text-base">Verlauf</h2>
-      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/empfaenger/${k.id}`} backLabel="zum Empfänger" linkOnly /></p>
+      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/recipients/${k.id}`} backLabel="zum Empfänger" linkOnly /></p>
       {#if verlauf.length === 0}
         <p class="text-sm text-muted-foreground">Noch keine Einträge.</p>
       {:else}

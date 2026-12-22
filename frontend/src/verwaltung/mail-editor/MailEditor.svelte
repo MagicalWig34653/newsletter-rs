@@ -121,6 +121,15 @@
     if (selected !== null && selected >= n) selected = null;
   });
 
+  // The blocks give way to pasted HTML again ("Rückgängig", an earlier version): "Gestalten" would show an empty mail,
+  // so the old mail opens the way a pasted mail does.
+  let hadBlocks = untrack(() => !!blocks);
+  $effect.pre(() => {
+    const has = !!blocks;
+    if (hadBlocks && !has && html.trim() && untrack(() => mode) === 'design') mode = textEdit ? 'text' : 'html';
+    hadBlocks = has;
+  });
+
   // Undo and redo over blocks and HTML. Typing in one field merges into one step.
   type Snap = { blocks: Block[] | null; html: string };
   let undoStack = $state<Snap[]>([]);
@@ -384,7 +393,7 @@
         {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
-        <Button type="button" variant={save.disabled ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title="{save.label} (⌘S oder Strg+S)" onclick={save.onsave}>
+        <Button type="button" variant={save.disabled || save.done ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title={save.done && !save.disabled ? 'Diesen Stand als frühere Fassung festhalten (⌘S oder Strg+S)' : `${save.label} (⌘S oder Strg+S)`} onclick={save.onsave}>
           {#if save.done}<Check size={16} aria-hidden="true" />{:else}<Save size={16} aria-hidden="true" />{/if}{save.label}
         </Button>
       {/if}

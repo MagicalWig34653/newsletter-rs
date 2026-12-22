@@ -87,7 +87,7 @@
     }
     if (text) probes.push({ removes: '', lead: `Ohne die Suche ${quoted(text)}`, button: 'Suche entfernen', params: current, run: clearSearch });
     const count = async (params: Values): Promise<Hits> => {
-      const result = await anfrage<Hits>('GET', 'empfaenger?' + new URLSearchParams(params).toString());
+      const result = await anfrage<Hits>('GET', 'recipients?' + new URLSearchParams(params).toString());
       return result.status === 200 ? result.daten : { gesamt: 0, empfaenger: [] };
     };
     (async () => {

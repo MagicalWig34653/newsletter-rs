@@ -32,18 +32,18 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 // ---------------------------------------------------------------- Data as after some months of use
 const [host, port] = SMTP_ADDR.split(':');
 const server = (bezeichnung, standard) => ({ bezeichnung, host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard });
-await post('mailserver', server('Praxis-Postfach', true));
-await post('mailserver', server('Aktionen', false));
+await post('mail-servers', server('Praxis-Postfach', true));
+await post('mail-servers', server('Aktionen', false));
 const tags = [];
 for (const name of ['Kartenverkauf', 'Sommerfest', 'Rückenkurs', 'Ernährung', 'Laufgruppe', 'Vorträge', 'Kinderturnen', 'Aktionstage', ...Array.from({ length: 16 }, (_, i) => `Kursgruppe ${i + 1}`)]) {
   tags.push((await post('tags', { name })).id);
 }
 const recipients = [];
 for (let i = 1; i <= 60; i++) recipients.push(`person${String(i).padStart(2, '0')}.beispiel@example.test`);
-for (const email of recipients) await post('empfaenger', { email });
+for (const email of recipients) await post('recipients', { email });
 // One confirmed address, so that a release reaches somebody.
 const reader = await (await browser.newContext({ locale: 'de-DE' })).newPage();
-await reader.goto(link(await mail(recipients[0], 'Bitte bestätigen Sie'), '/bestaetigen'));
+await reader.goto(link(await mail(recipients[0], 'Bitte bestätigen Sie'), '/confirm'));
 await reader.click('button[type=submit]');
 await reader.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor();
 await reader.context().close();
@@ -55,57 +55,57 @@ for (const [name, tag] of [['Website', tags[0]], ['Sommerfest-Anmeldung', tags[1
 const body = Array.from({ length: 12 }, (_, i) => `Absatz ${i + 1}: Neues aus der Beispielpraxis, mit Terminen und Hinweisen für die nächsten Wochen.`).join('\n\n');
 const html = `<h1>Neues aus der Praxis</h1>${body.split('\n\n').map((t) => `<p>${t}</p>`).join('')}`;
 const test = async (id, subject) => {
-  await post(`versaende/${id}/test`);
+  await post(`campaigns/${id}/test`);
   return (await mail(ADMIN, subject)).match(/\b(\d{6})\b/)[1];
 };
 let campaign;
 for (const betreff of ['Frühlingsfest im April', 'Neue Kurse ab Mai', 'Sommeröffnungszeiten', 'Rückblick Aktionstag', 'Herbstprogramm', 'Ferienzeiten', 'Neues Team', 'Wandertag', 'Laufgruppe startet', 'Vortrag Schlaf', 'Kinderturnen', 'Rezept des Monats']) {
-  const { id } = await post('versaende', { betreff, text: body });
-  await post(`versaende/${id}/freigeben`, { code: await test(id, betreff) });
+  const { id } = await post('campaigns', { betreff, text: body });
+  await post(`campaigns/${id}/release`, { code: await test(id, betreff) });
   campaign = id;
 }
 for (const betreff of ['Winterpause', 'Gutscheine zum Fest', 'Neue Vortragsreihe', 'Jahresrückblick', 'Kursplan Januar', ...Array.from({ length: 10 }, (_, i) => `Ideen für Ausgabe ${i + 1}`)]) {
-  await post('versaende', { betreff, text: body });
+  await post('campaigns', { betreff, text: body });
 }
 // The draft with the most on its page: HTML version, tags to choose from, two mail servers and a tested state.
 // Its subject is long on purpose: the page head must not grow with it and push the form off the screen.
 const subject = 'Einladung zum Tag der offenen Tür mit Kursvorstellung und Vorträgen';
-const draft = (await post('versaende', { betreff: subject, text: body, html })).id;
+const draft = (await post('campaigns', { betreff: subject, text: body, html })).id;
 await test(draft, subject);
 
-for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('mandanten', { name });
-await post('gruppen', { name: 'Theke', beschreibung: 'Pflegt die Empfängerliste', rechte: ['kontakte.lesen'] });
-await post('gruppen', { name: 'Kursleitung', beschreibung: 'Schreibt die Newsletter', rechte: ['versand.lesen', 'versand.bearbeiten'] });
+for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('customers', { name });
+await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
+await post('roles', { name: 'Kursleitung', description: 'Schreibt die Newsletter', rights: ['versand.lesen', 'versand.bearbeiten'] });
 for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Paula Pflege', 'paula.pflege@example.test'], ['Tom Theke', 'tom.theke@example.test'], ['Rita Redaktion', 'rita.redaktion@example.test']]) {
-  await post('benutzer', { name, email, gruppen: ['Theke'] });
+  await post('users', { name, email, roles: ['Theke'] });
 }
 
-const firstRecipient = (await get('empfaenger')).zeilen?.[0]?.id ?? 1;
-const person = (await get('benutzer')).benutzer?.[0]?.id ?? 1;
+const firstRecipient = (await get('recipients')).zeilen?.[0]?.id ?? 1;
+const person = (await get('users')).benutzer?.[0]?.id ?? 1;
 
 // ---------------------------------------------------------------- Measure every page
 const ROUTES = [
   ['draft', `drafts/${draft}`],
-  ['draft-new', 'drafts/neu'],
+  ['draft-new', 'drafts/new'],
   ['overview', ''],
-  ['recipients', 'empfaenger'],
-  ['recipient', `empfaenger/${firstRecipient}`],
+  ['recipients', 'recipients'],
+  ['recipient', `recipients/${firstRecipient}`],
   ['tags', 'tags'],
-  ['forms', 'formulare'],
+  ['forms', 'forms'],
   ['drafts', 'drafts'],
   ['campaigns', 'campaigns'],
   ['media', 'media'],
   ['campaign', `campaigns/${campaign}`],
   ['import', 'import'],
-  ['people', 'personen'],
-  ['groups', 'personen/gruppen'],
+  ['people', 'people'],
+  ['groups', 'people/roles'],
   ['log', 'audit-log'],
-  ['person', `personen/person/${person}`],
-  ['mail-servers', 'mailserver'],
+  ['person', `people/person/${person}`],
+  ['mail-servers', 'mail-servers'],
   ['newsletters', 'newsletter'],
   ['server', 'server'],
-  ['settings', 'einstellungen'],
-  ['account', 'konto'],
+  ['settings', 'settings'],
+  ['account', 'account'],
 ];
 
 // Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
@@ -126,7 +126,7 @@ await Promise.all(SIZES.map(async (size) => {
   await page.setViewportSize(size);
   page.on('pageerror', (e) => errors.push(String(e)));
   for (const [name, path] of ROUTES) {
-    await page.goto(`${BASE}/verwaltung/${path}`);
+    await page.goto(`${BASE}/admin/${path}`);
     await settle(page);
     const { height, width } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth }));
     const label = `${name} ${size.width}x${size.height}`;
@@ -166,7 +166,7 @@ async function onScreen(locator, what) {
 if (!LAYOUT_REPORT_ONLY) {
   for (const [size, wide] of SIZES.flatMap((size) => [[size, false], [size, true]])) {
     await p.setViewportSize(size);
-    await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
@@ -205,7 +205,7 @@ if (!LAYOUT_REPORT_ONLY) {
   }
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
-  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  await p.goto(`${BASE}/admin/recipients`);
   await settle();
   const last = p.getByRole('table').getByRole('row').last();
   await last.scrollIntoViewIfNeeded();
@@ -218,7 +218,7 @@ if (!LAYOUT_REPORT_ONLY) {
   const widthOf = async (locator) => Math.round((await locator.boundingBox()).width);
   const sidebarIs = (wanted) => p.waitForFunction((w) => Math.round(document.querySelector('#leiste').getBoundingClientRect().width) === w, wanted, { timeout: 5000 })
     .catch(async () => assert.fail(`sidebar is ${await widthOf(sidebar)} px wide, wanted ${wanted}`));
-  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
   await sidebarIs(256);
   await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
@@ -253,7 +253,7 @@ if (!LAYOUT_REPORT_ONLY) {
   // The single draft takes the whole width, also on a large screen; the page still does not scroll.
   for (const size of [{ width: 1920, height: 1080 }, ...SIZES]) {
     await p.setViewportSize(size);
-    await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
     for (const sidebarWidth of [64, 256]) {
       await sidebarIs(sidebarWidth);
@@ -268,7 +268,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await sidebarIs(64);
   // On the phone nothing changes: the menu opens as a drawer with names, whatever was remembered for the laptop.
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
   assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
@@ -278,7 +278,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await onScreen(sidebar.getByRole('combobox', { name: 'Newsletter', exact: true }), 'customer choice in the phone drawer');
   await p.keyboard.press('Escape');
   await p.setViewportSize(SIZES[1]);
-  await p.goto(`${BASE}/verwaltung/`);
+  await p.goto(`${BASE}/admin/`);
   await settle();
   await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
   await sidebarIs(256);

@@ -21,7 +21,9 @@
     archived_at: string | null;
     group: { id: number; name: string } | null;
   };
-  type Group = { id: number; name: string; newsletters: number };
+  type Group = { id: number; name: string; newsletters: number; people: string[] };
+  // Without superadmin (right `newsletter.bearbeiten`) the page lists the person's newsletters, to rename only.
+  const admin = $derived(app.sitzung?.superadmin ?? false);
   let newsletters = $state<Entry[] | null>(null);
   let groups = $state<Group[]>([]);
   let fehler = $state<string | null>(null);
@@ -38,8 +40,8 @@
   async function laden() {
     fehler = null;
     const [r, g] = await Promise.all([
-      anfrage<{ mandanten: Entry[] }>('GET', 'mandanten'),
-      anfrage<{ groups: Group[] }>('GET', 'newsletter-groups'),
+      anfrage<{ mandanten: Entry[] }>('GET', 'customers'),
+      admin ? anfrage<{ groups: Group[] }>('GET', 'newsletter-groups') : { status: 200, daten: { groups: [] as Group[] }, fehler: '' },
     ]);
     if (r.status !== 200) fehler = r.fehler;
     else if (g.status !== 200) fehler = g.fehler;
@@ -48,7 +50,8 @@
       groups = g.daten.groups;
     }
   }
-  const ohneGruppe = $derived((newsletters ?? []).filter((k) => !k.group));
+  // Groups are not loaded without superadmin, so every newsletter is listed flat.
+  const ohneGruppe = $derived((newsletters ?? []).filter((k) => !admin || !k.group));
   const inGruppe = (id: number) => (newsletters ?? []).filter((k) => k.group?.id === id);
   onMount(laden);
 
@@ -64,7 +67,7 @@
     laeuft = true;
     namenFehler = null;
     const neu = name.trim();
-    const r = await anfrage('POST', current ? `mandanten/${current.id}` : 'mandanten', { name: neu });
+    const r = await anfrage('POST', current ? `customers/${current.id}` : 'customers', { name: neu });
     laeuft = false;
     if (r.status !== 200) {
       namenFehler = r.fehler;
@@ -184,7 +187,7 @@
     if (!zuweisen) return;
     laeuft = true;
     zuweisenFehler = null;
-    const r = await anfrage('POST', `mandanten/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
+    const r = await anfrage('POST', `customers/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
     laeuft = false;
     if (r.status !== 200) {
       zuweisenFehler = r.fehler;
@@ -198,7 +201,7 @@
 </script>
 
 {#snippet zeile(k: Entry)}
-  <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+  <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2">
         <strong>{k.name}</strong>
@@ -215,7 +218,9 @@
       {#if k.id !== app.sitzung?.mandant.id && !k.archived_at}
         <Button variant="outline" size="sm" onclick={() => kundeWechseln(k.id)} aria-label="Zu {k.name} wechseln">Wechseln</Button>
       {/if}
-      {#if k.first}
+      {#if !admin}
+        <!-- creating, pausing and deleting stay with superadmins -->
+      {:else if k.first}
         <span class="self-center text-sm text-muted-foreground">Der erste Newsletter bleibt: Über ihn laufen Anmelde- und Einladungsmails.</span>
       {:else if k.archived_at}
         <Button variant="outline" size="sm" disabled={pausing === k.id} onclick={() => resume(k)} aria-label="{k.name} wieder einschalten">Wieder einschalten</Button>
@@ -228,10 +233,14 @@
   </li>
 {/snippet}
 
-<Kopf titel="Newsletter" text="Jeder Newsletter hat eigene Empfänger, Entwürfe, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.">
+<Kopf titel="Newsletter" text={admin
+  ? 'Jeder Newsletter hat eigene Empfänger, Entwürfe, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.'
+  : 'Hier ändern Sie die Namen Ihrer Newsletter. Anlegen, stilllegen und löschen kann nur eine Person, die alles verwalten darf.'}>
   {#snippet aktionen()}
-    <Button variant="outline" onclick={() => gruppeOeffnen(null)}>Neue Gruppe</Button>
-    <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Newsletter</Button>
+    {#if admin}
+      <Button variant="outline" onclick={() => gruppeOeffnen(null)}>Neue Gruppe</Button>
+      <Button onclick={() => oeffnen(null)}><Plus size={16} aria-hidden="true" />Neuer Newsletter</Button>
+    {/if}
   {/snippet}
 </Kopf>
 
@@ -304,7 +313,10 @@
         <Meldung art="warnung">
           {inGruppe(gruppe.id).length
             ? `Beim Löschen bleiben die Newsletter erhalten (${inGruppe(gruppe.id).map((k) => k.name).join(', ')}), sie sind danach ohne Gruppe.`
-            : 'Die Gruppe ist leer, beim Löschen geht nichts verloren.'}
+            : gruppe.people.length
+              ? 'Die Gruppe enthält keinen Newsletter.'
+              : 'Die Gruppe ist leer, beim Löschen geht nichts verloren.'}
+          {#if gruppe.people.length}Diese Personen verlieren ihre Rollen für die Gruppe: {gruppe.people.join(', ')}.{/if}
         </Meldung>
       {/if}
       <Dialog.Footer>

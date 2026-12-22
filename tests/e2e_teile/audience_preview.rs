@@ -18,7 +18,7 @@ fn reasons(v: &Value) -> std::collections::BTreeMap<String, u64> {
 }
 
 async fn addresses(app: &App, w: &Verwalter, query: &str) -> Vec<String> {
-    let (s, v) = app.v_get(w, &format!("empfaenger?{query}")).await;
+    let (s, v) = app.v_get(w, &format!("recipients?{query}")).await;
     assert_eq!(s, 200, "{v}");
     let mut list: Vec<String> = v["empfaenger"]
         .as_array()
@@ -57,7 +57,7 @@ async fn preview_number_is_the_number_of_mails_sent_and_each_reason_is_named() {
     let id = app.newsletter("Vorschau");
 
     // The draft: the number and one line per reason.
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["empfaenger_bei_freigabe"], 3, "{v}");
     let expected: std::collections::BTreeMap<String, u64> = [
@@ -83,7 +83,7 @@ async fn preview_number_is_the_number_of_mails_sent_and_each_reason_is_named() {
     let (s, v) = app
         .v_get(
             &w,
-            &format!("empfaenger?campaign={id}&campaign_part=included"),
+            &format!("recipients?campaign={id}&campaign_part=included"),
         )
         .await;
     assert_eq!(s, 200, "{v}");
@@ -92,7 +92,7 @@ async fn preview_number_is_the_number_of_mails_sent_and_each_reason_is_named() {
         "the sentence names the draft: {v}"
     );
     // Somebody else's or a missing draft names nobody.
-    let (s, _) = app.v_get(&w, "empfaenger?campaign=999999").await;
+    let (s, _) = app.v_get(&w, "recipients?campaign=999999").await;
     assert_eq!(s, 404);
 
     // The assistant: same number, same reasons, the same people in the list, and a small sample.
@@ -178,13 +178,13 @@ async fn preview_with_tags_names_whoever_only_has_the_tag() {
     let (s, v) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Kursinfo", "text": "Neue Termine.", "tags": [tag]}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
     let id = v["id"].to_string();
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["empfaenger_bei_freigabe"], 1, "{v}");
     let found = reasons(&v["excluded"]);
@@ -208,7 +208,7 @@ async fn preview_with_tags_names_whoever_only_has_the_tag() {
     let (s, v) = app
         .v_get(
             &w,
-            &format!("versaende/tags?ids={tag}&match=any&versand={id}"),
+            &format!("campaigns/tags?ids={tag}&match=any&versand={id}"),
         )
         .await;
     assert_eq!(s, 200, "{v}");
@@ -222,30 +222,31 @@ async fn nobody_reached_says_why_and_the_list_needs_the_right_to_read_people() {
     let w = app.verwalter(&["Verwaltung"]).await;
     app.kontakt(&unique("away"), "unsubscribed").await;
     let id = app.newsletter("Leer");
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["empfaenger_bei_freigabe"], 0, "{v}");
     assert_eq!(reasons(&v["excluded"]).get("unsubscribed"), Some(&1), "{v}");
 
     // Reading drafts without reading people: the number and the reasons, but no list.
-    newsletter::benutzer::gruppe_anlegen(
+    newsletter::benutzer::create_role(
         &app.store,
         "Nur Entwürfe",
         "",
         &["versand.lesen"],
+        "web",
         None,
         chrono::Utc::now(),
     )
     .await
     .unwrap();
     let reader = app.verwalter(&["Nur Entwürfe"]).await;
-    let (s, v) = app.v_get(&reader, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&reader, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(reasons(&v["excluded"]).get("unsubscribed"), Some(&1), "{v}");
     let (s, _) = app
         .v_get(
             &reader,
-            &format!("empfaenger?campaign={id}&campaign_part=excluded"),
+            &format!("recipients?campaign={id}&campaign_part=excluded"),
         )
         .await;
     assert_eq!(s, 403);

@@ -10,7 +10,7 @@ const MAILCHIMP: &str = include_str!("../fixtures/mail_convert/mailchimp-practic
 const NEW_BUILDER: &str = include_str!("../fixtures/mail_convert/mailchimp-new-builder.html");
 
 async fn html_of(app: &App, w: &Verwalter, id: u64) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"]["html"].clone()
 }
@@ -32,7 +32,7 @@ fn same_words_and_links(pasted: &str, sent: &str) {
 }
 
 async fn test_mail_html(app: &App, w: &Verwalter, id: u64, subject: &str) -> String {
-    app.ok_post(w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
     let m: Value = app
@@ -54,7 +54,7 @@ async fn administration_shows_before_and_after_and_saves_nothing() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Neuigkeiten Vergleich", "text": "Neuigkeiten", "html": MAILCHIMP}),
         )
         .await["id"]
@@ -102,7 +102,7 @@ async fn assistant_converts_with_a_dry_run_first() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": subject, "text": "Dezember in der Beispielpraxis", "html": NEW_BUILDER}),
         )
         .await["id"]
@@ -183,7 +183,7 @@ async fn a_picture_from_media_becomes_an_image_block() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Wartezimmer", "text": "Neues Wartezimmer", "html": pasted}),
         )
         .await["id"]
@@ -194,4 +194,54 @@ async fn a_picture_from_media_becomes_an_image_block() {
         .werkzeug("draft_convert_blocks", json!({"id": id}));
     assert!(!err, "{text}");
     assert_eq!(data["found"]["images"], 1, "{data}");
+}
+
+/// The dialog asks for both previews at once, so the database may pick one of them as a deadlock victim. The request
+/// still has to answer. The deadlock is forced here: another transaction holds the second row and then wants the first.
+#[tokio::test]
+async fn a_preview_survives_a_database_deadlock() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let ask = |html: &'static str| {
+        app.v_post(
+            &w,
+            "campaigns/preview",
+            json!({"id": null, "betreff": "", "text": "", "html": html}),
+        )
+    };
+    for html in ["<p>first</p>", "<p>second</p>"] {
+        let (status, body) = ask(html).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let pool = app.store.pool();
+    let rows: Vec<u64> = sqlx::query_scalar("SELECT folge FROM vorschauen ORDER BY folge")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let mut other = pool.begin().await.unwrap();
+    // The database gives up on the transaction that changed less: this one changes many rows.
+    for n in 0..200 {
+        sqlx::query("INSERT INTO vorschauen (token, user_id, html, expires_at) SELECT CONCAT('weight', ?), user_id, '', expires_at FROM vorschauen WHERE folge = ?")
+            .bind(n)
+            .bind(rows[1])
+            .execute(&mut *other)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE vorschauen SET html = 'held' WHERE folge = ?")
+        .bind(rows[1])
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let ((status, body), ()) = tokio::join!(ask("<p>third</p>"), async {
+        // By now the server holds the first row and waits for the second.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        sqlx::query("UPDATE vorschauen SET html = 'wanted' WHERE folge = ?")
+            .bind(rows[0])
+            .execute(&mut *other)
+            .await
+            .unwrap();
+        other.rollback().await.unwrap();
+    });
+    assert_eq!(status, 200, "{body}");
 }

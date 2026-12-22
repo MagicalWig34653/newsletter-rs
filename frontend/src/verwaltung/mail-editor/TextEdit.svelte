@@ -8,7 +8,7 @@
   import Meldung from '../Meldung.svelte';
 
   // "Text ändern": type right in the mail, for any HTML (also pasted from another program). The server marks the
-  // texts and links of the mail (`versaende/text-edit`) and serves it into a frame of the same origin without
+  // texts and links of the mail (`campaigns/text-edit`) and serves it into a frame of the same origin without
   // scripts; this page only reads what is typed there. Changes go back by number (`text-edit/apply`), the server
   // escapes them and leaves the rest of the HTML byte for byte. The result goes to `onchange` and is saved like
   // any other change of the draft. Meant for the `textEdit` place of the mail editor, which owns the mode switch,
@@ -85,7 +85,7 @@
     failure = null;
     linkPicked = null;
     baseHtml = html;
-    const r = await anfrage<Opened>('POST', 'versaende/text-edit', { html });
+    const r = await anfrage<Opened>('POST', 'campaigns/text-edit', { html });
     if (mine !== round) return;
     if (r.status === 200) {
       opened = r.daten;
@@ -139,7 +139,7 @@
   async function send() {
     if (!opened) return;
     const sync = texts.flatMap((value, index) => (value !== synced[index] ? [{ index, old: synced[index], new: value }] : []));
-    const r = await anfrage<Applied>('POST', 'versaende/text-edit/apply', {
+    const r = await anfrage<Applied>('POST', 'campaigns/text-edit/apply', {
       html: baseHtml,
       text,
       texts: textChanges,
