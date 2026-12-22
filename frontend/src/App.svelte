@@ -197,8 +197,8 @@
       const p = r.daten.protection as Schutz | undefined;
       if (p && typeof p.sitekey === 'string') schutz = p;
       rechtliches = [
-        { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
         { name: 'Impressum', adresse: r.daten.impressum_url },
+        { name: 'Datenschutz', adresse: r.daten.datenschutz_url },
       ].filter((l): l is { name: string; adresse: string } => typeof l.adresse === 'string' && l.adresse !== '');
       return r;
     });

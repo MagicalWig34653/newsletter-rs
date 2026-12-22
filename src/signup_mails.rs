@@ -396,8 +396,10 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 text_block(&if has_topic {
                     "Sie sind bereits angemeldet und erhalten jetzt zusätzlich Informationen zu {{topic}}."
                         .to_string()
-                } else {
+                } else if several {
                     format!("Sie sind bereits angemeldet. Für {what} müssen Sie nichts weiter tun.")
+                } else {
+                    "Sie sind bereits angemeldet. Sie müssen nichts weiter tun.".to_string()
                 }),
                 text_block("Nicht selbst eingetragen? Dann ignorieren Sie diese E-Mail einfach."),
             ],
@@ -694,11 +696,14 @@ impl Footer {
             .collect()
     }
 
-    /// The footer under a mail that brings its own HTML.
+    /// The footer under a mail that brings its own HTML. It brings its own background, light and dark: the
+    /// surface below it is the person's design and unknown here.
     fn html(&self) -> String {
         format!(
-            "<div style=\"max-width:600px;margin:0 auto;padding:24px 32px;font-family:{FONT};font-size:13px;\
-             line-height:1.6;color:#5f6670\">{}</div>",
+            "<style>@media (prefers-color-scheme: dark){{.nl-own-footer{{background:#1d242b!important;\
+             color:#b6bec8!important}}}}</style><div class=\"nl-own-footer\" style=\"max-width:600px;margin:0 auto;\
+             padding:24px 32px;background:#ffffff;color:#5f6670;font-family:{FONT};font-size:13px;line-height:1.6\">\
+             {}</div>",
             self.html_lines()
         )
     }
@@ -1526,7 +1531,7 @@ fn unsubscribe_link_footer(customer: &Mandant, sender: &str) -> Footer {
     };
     Footer {
         reason: format!(
-            "Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmelde-Link{at} angefordert wurde."
+            "Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmeldelink{at} angefordert wurde."
         ),
         ..Footer::for_customer(customer)
     }
@@ -1811,6 +1816,32 @@ mod tests {
         assert!(validate(Kind::Welcome, &t("Hallo {{topic}}", None)).is_ok());
         assert!(validate(Kind::Welcome, &t("{{confirm_link}}", None)).is_err());
         assert!(validate(Kind::Confirm, &t("{{topic}} {{confirm_link}}", None)).is_err());
+    }
+
+    #[test]
+    fn footer_under_own_html_brings_its_own_background_light_and_dark() {
+        let t = Template {
+            subject: "Hallo".into(),
+            text: "Text".into(),
+            html: Some("<html><body style=\"background:#12171c\">x</body></html>".into()),
+            blocks: None,
+        };
+        let footer = Footer {
+            reason: "Darum.".into(),
+            ..Footer::default()
+        };
+        let html = render(&t, &values(), &footer, "#0054a3", "a@example.test")
+            .html
+            .unwrap();
+        // Readable on any surface of the person's own design: never only a text colour.
+        assert!(html.contains("background:#ffffff;color:#5f6670"), "{html}");
+        assert!(
+            html.contains("prefers-color-scheme: dark")
+                && html.contains(
+                    ".nl-own-footer{background:#1d242b!important;color:#b6bec8!important}"
+                ),
+            "{html}"
+        );
     }
 
     #[test]

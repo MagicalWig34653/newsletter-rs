@@ -336,7 +336,7 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
         .replace("\r\n", "\n");
     assert!(mail.starts_with("Hier geht es raus:"), "{mail}");
     assert!(
-        mail.contains("Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmelde-Link"),
+        mail.contains("Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmeldelink"),
         "{mail}"
     );
     let unsubscribe = link(&mail, "/abmelden");

@@ -137,5 +137,18 @@ await reader.goto(`${BASE}/bestaetigen?token=abgelaufen`);
 await reader.locator('.reader-page').waitFor();
 await shootPage('link-expired', reader);
 
+if (VARIANT === 'filled') {
+  // A mail with its own HTML and its own dark design keeps both and gets the fixed footer below.
+  const welcomeKey = mails.find((x) => x.kind === 'welcome').key;
+  await post(`signup-mails/${welcomeKey}`, {
+    subject: 'Willkommen (eigenes HTML)',
+    text: 'Willkommen!',
+    text_manual: true,
+    blocks: null,
+    html: '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>@media (prefers-color-scheme: dark){body{background:#12171c!important}.card{background:#1d242b!important;color:#e9ecf0!important}}</style></head><body style="margin:0;padding:24px 12px;background:#e8eef5"><div class="card" style="max-width:600px;margin:0 auto;padding:32px;background:#ffffff;color:#1d2329;font:16px/1.6 Arial,sans-serif"><h1 style="margin:0 0 16px">Eigene Gestaltung</h1><p style="margin:0">Dieses HTML stammt von der Person selbst; das Programm setzt nur den Fuß darunter.</p></div></body></html>',
+  });
+  await post(`signup-mails/${welcomeKey}/test`);
+  await shootMail('own-html', await nextMail('chef@example.test'));
+}
 await browser.close();
 console.log(`images for ${VARIANT} in ${OUT}`);

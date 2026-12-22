@@ -2970,3 +2970,5 @@ erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML st
   (sonst „Newsletter von Newsletter“).
 - **Entscheidung:** Die Standardvorlagen sind aus Bausteinen gebaut (Überschrift, Satz, Knopf, Hinweis); die Textfassung
   folgt ihnen. Eigene, schon übernommene Fassungen bleiben unverändert; eigenes HTML bekommt nur den Fuß.
+- **Nach der Abnahme:** Der Fuß unter eigenem HTML bringt seinen eigenen Hintergrund mit (hell weiß, dunkel dunkel), weil
+  die Fläche darunter unbekannt ist. Kein Umbau an eigenem HTML selbst (Strich und Logo darin gehören der Person).
