@@ -136,6 +136,9 @@ async function nav(p, name) {
 
 /** Virtueller Authenticator für diese Seite (Plattform-Authenticator mit Benutzerprüfung). */
 async function geraet(p, schluessel = []) {
+  // The virtual authenticator picks an offered passkey at once, no real browser does. These steps use the button;
+  // the autofill offer has its own test in anmeldung.mjs.
+  await p.addInitScript(() => (window.PublicKeyCredential.isConditionalMediationAvailable = async () => false));
   const cdp = await p.context().newCDPSession(p);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -472,8 +475,8 @@ await p.locator('table').getByRole('link', { name: anna }).click();
 await h1(p, anna);
 await p.getByText('Anmeldung bestätigt').waitFor();
 await p.getByText(/Von Chef hinzugefügt/).waitFor();
-// Herkunft als Klartext, derselbe wie in der Liste; kein Rohwert, auch nicht im Verlauf.
-await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).waitFor();
+// Herkunft nur einmal und als Klartext: im Verlauf („Von Chef hinzugefügt“), kein eigenes Feld daneben, kein Rohwert.
+assert.equal(await p.locator('dd', { hasText: 'Von Mitarbeitern eingetragen' }).count(), 0, 'Herkunft doppelt');
 assert.ok(!/„mitarbeiter“|\bmitarbeiter\b/.test(await p.locator('main').innerText()), 'Rohwert der Herkunft sichtbar');
 // Pfad in der Kopfleiste nennt die Adresse.
 await p.getByRole('navigation', { name: 'Pfad' }).getByText(anna).waitFor();
@@ -555,7 +558,7 @@ assert.deepEqual(
     handyBuendig: zeileHandy.suche.x === zeileHandy.wahl.x && zeileHandy.suche.width === zeileHandy.wahl.width,
     lupeDaneben: [zeileBreit.lupeDaneben, zeileHandy.lupeDaneben],
     adresseGanz,
-    einzelDatum: einzeln.begriffe[1],
+    einzelDatum: einzeln.begriffe[0],
     einzelVerlauf: einzeln.verlauf,
   },
   {
@@ -1390,9 +1393,9 @@ await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen all
 // Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
 const gText = await gKarte.innerText();
 const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
-assert.ok(jeNewsletter.includes('Name eines Newsletters ändern'), 'Name ändern fehlt je Newsletter');
+assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern'), 'Name ändern fehlt je Newsletter');
 assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
-assert.ok(await gKarte.getByLabel('Name eines Newsletters ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
 assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
 await gKarte.getByLabel('Nur diese:').check();
 await gKarte.getByLabel('Rezepte und Tipps').check();

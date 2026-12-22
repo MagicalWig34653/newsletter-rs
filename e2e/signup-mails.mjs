@@ -32,7 +32,7 @@ const HINTS = {
   'reader-mail': 'Hier prüfen: Die echte Bestätigungs-Mail der nächsten Anmeldung, genau mit dem übernommenen Text.',
   'reset-ask': 'Hier prüfen: Vor „Zurück auf Standard“ fragt die Seite nach; der eigene Text bleibt unter „Frühere Fassungen“.',
   versions: 'Hier prüfen: Nach „Zurück auf Standard“ steht der eigene Text unter „Frühere Fassungen“, mit Datum, Name und Text.',
-  'restore-ask': 'Hier prüfen: Vor dem Zurückholen sagt die Seite, dass Leser die Fassung erst nach Test-Mail und Übernehmen bekommen.',
+  'restore-ask': 'Hier prüfen: Vor dem Wiederherstellen sagt die Seite, dass Leser die Fassung erst nach Test-Mail und Übernehmen bekommen.',
   restored: 'Hier prüfen: Die frühere Fassung steht wieder im Editor, als Änderung zum Testen und Übernehmen.',
   conflict: 'Hier prüfen: Hat jemand anderes inzwischen gespeichert, fragt die Seite: neu laden oder die eigene Fassung behalten.',
   'imprint-missing': 'Hier prüfen: Ohne Impressum und Datenschutzerklärung in den Einstellungen sagt der Editor, was im Fuß fehlt.',
@@ -146,7 +146,9 @@ await shoot(p, 'settings-link', { show: mailLink });
 await mailLink.click();
 await h1(p, 'Bestätigungs-Mail');
 assert.equal(await p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt' }).count(), 0, 'imprint hint after setting it');
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await p.getByText(/Noch keine\. Sobald Sie eine Änderung übernehmen/).waitFor();
+await p.keyboard.press('Escape');
 await p.goto(`${BASE}/verwaltung/`);
 await h1(p, 'Übersicht');
 
@@ -291,8 +293,11 @@ async function changePage(name, title, firstText, image) {
   await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
   assert.equal(await p.getByLabel('Titel der Seite', { exact: true }).inputValue(), title);
   // Right after the first publish there is no earlier version yet, and the box says why without "Noch keine".
-  const versionsBox = p.getByRole('region', { name: 'Frühere Fassungen' });
-  if (!(await versionsBox.getByRole('listitem').count())) assert.doesNotMatch(await versionsBox.innerText(), /Noch keine/);
+  await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+  const history = p.getByTestId('version-history');
+  if (!(await history.getByRole('listitem').count())) assert.doesNotMatch(await history.innerText(), /Noch keine/);
+  await p.keyboard.press('Escape');
+  await history.waitFor({ state: 'detached' });
 }
 
 await changePage('Bitte bestätigen', `Fast da ${run}`, 'Schauen Sie bitte in Ihr Postfach, ein Klick fehlt noch.', 'page-editor');
@@ -399,17 +404,21 @@ await h1(reader, 'Dieser Link ist nicht mehr gültig');
 
 // ---------------------------------------------------------------- earlier versions
 await open('Bestätigungs-Mail');
-const versions = p.getByRole('region', { name: 'Frühere Fassungen' });
-const version = versions.getByRole('listitem').filter({ hasText: subject });
-await version.getByText(/^Übernommen .* von .*, ersetzt /).waitFor();
-await version.getByRole('button', { name: 'Text ansehen' }).click();
+await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const versions = p.getByTestId('version-history');
+const version = versions.getByRole('button', { name: /^Fassung / }).filter({ hasText: subject });
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
-await shoot(p, 'versions', { show: version });
-await version.getByRole('button', { name: 'Zurückholen' }).click();
-await dialog(p).getByText(/erst nach Test-Mail und Übernehmen/).waitFor();
+assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
+await version.click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).getByText('Betreff', { exact: true }).waitFor();
+await shoot(p, 'versions');
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await versions.getByTestId('version-diff').locator('ins').first().waitFor();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await versions.getByText(/kommt als Änderung in den Editor/).waitFor();
 await shoot(p, 'restore-ask');
-await dialog(p).getByRole('button', { name: 'Zurückholen' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
 await p.getByText(/steht jetzt im Editor/).waitFor();
 assert.equal(await subjectField.inputValue(), subject);
 assert.equal(await publish.isDisabled(), true, 'a restored version can be published without a test mail');
@@ -432,6 +441,7 @@ await subjectField.fill(`Meine Fassung ${run}`);
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
 await dialog(p).getByText(/inzwischen geändert/).waitFor();
 await shoot(p, 'conflict');
+await p.getByTestId('save-state').filter({ hasText: /^Nicht gespeichert/ }).waitFor({ state: 'attached' });
 await dialog(p).getByRole('button', { name: 'Neu laden' }).click();
 await dialog(p).waitFor({ state: 'hidden' });
 assert.equal(await subjectField.inputValue(), `Von nebenan ${run}`, 'reload shows the other change');

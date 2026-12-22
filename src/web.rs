@@ -271,8 +271,9 @@ pub fn router(o: Options) -> Router {
             crate::link_address::CHECK_PATH,
             get(crate::host_routing::check_answer),
         )
-        .route("/", get(|| async { Redirect::to("/anmelden") }))
-        .route("/anmelden", get(spa))
+        // The sign-in of the administration; signed in, it opens the overview. Customer addresses: host_routing.
+        .route("/", get(|| async { Redirect::to("/verwaltung") }))
+        .route("/anmelden", get(first_signup_spa))
         .route("/anmelden/{newsletter}", get(newsletter_spa))
         .route("/bestaetigen", get(spa))
         .route(
@@ -293,7 +294,7 @@ pub fn router(o: Options) -> Router {
         .route("/fotos/{datei}", get(photo))
         .route("/thema.css", get(theme_css))
         // Die öffentlichen Seiten weiterer Kunden.
-        .route("/k/{kennung}/anmelden", get(kunden_spa))
+        .route("/k/{kennung}/anmelden", get(customer_signup_spa))
         .route(
             "/k/{kennung}/anmelden/{newsletter}",
             get(kunden_newsletter_spa),
@@ -552,6 +553,37 @@ async fn spa() -> Response {
     }
 }
 
+/// Where a switched-off signup page was: names no newsletter and offers nothing.
+fn no_signup_page() -> Response {
+    plain_page(
+        StatusCode::NOT_FOUND,
+        "Diese Seite gibt es nicht",
+        "Bitte prüfen Sie die Adresse.",
+        "",
+    )
+}
+
+async fn first_signup_spa(State(a): St) -> Response {
+    match a.kunde("").await {
+        Ok(m) if !m.signup_page => no_signup_page(),
+        Ok(_) => spa().await,
+        Err(r) => r,
+    }
+}
+
+async fn customer_signup_spa(
+    state: St,
+    uri: axum::http::Uri,
+    host: Option<Extension<CustomerHost>>,
+    Path(kennung): Path<String>,
+) -> Response {
+    match state.0.kunde(&kennung).await {
+        Ok(m) if !m.signup_page => no_signup_page(),
+        // Unknown ones are handled there.
+        _ => kunden_spa(state, uri, host, Path(kennung)).await,
+    }
+}
+
 /// Die Oberfläche mit Farbe des Kunden aus der Adresse.
 async fn kunden_spa(
     State(a): St,
@@ -641,7 +673,7 @@ pub(crate) fn gone_page() -> Response {
 /// Die Seite eines Newsletters; nicht öffentliche und unbekannte gibt es nicht.
 async fn newsletter_spa(State(a): St, uri: axum::http::Uri, Path(nl): Path<String>) -> Response {
     match oeffentlich(&a, crate::mailserver::MANDANT, &nl).await {
-        Ok(true) => spa().await,
+        Ok(true) => first_signup_spa(State(a)).await,
         Ok(false) => not_found(uri).await,
         Err(e) => failure("Newsletter lesen", e),
     }
@@ -660,7 +692,7 @@ async fn kunden_newsletter_spa(
         Err(r) => return r,
     };
     match oeffentlich(a, m.id, &nl).await {
-        Ok(true) => kunden_spa(state, uri, host, Path(kennung)).await,
+        Ok(true) => customer_signup_spa(state, uri, host, Path(kennung)).await,
         Ok(false) => not_found(uri).await,
         Err(e) => failure("Newsletter lesen", e),
     }
@@ -854,6 +886,10 @@ async fn settings(
             }
         }
         Err(r) => return r,
+    }
+    // Confirmation and unsubscribe pages use this too; they must not lead to a page that is switched off.
+    if !m.signup_page {
+        v["signup_page"] = json!(false);
     }
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {
@@ -1077,6 +1113,10 @@ async fn signup(
     if kunde.archived_at.is_some() {
         return paused();
     }
+    // Only the signup page posts here; opt-in forms and the website have their own endpoints.
+    if !kunde.signup_page {
+        return api(StatusCode::NOT_FOUND, json!({"fehler": "keine_seite"}));
+    }
     let wahl = match wahl(&a, &kunde, b.newsletters.as_deref()).await {
         Ok(w) => w,
         Err(r) => return r,
@@ -1142,9 +1182,17 @@ async fn protection_check(
 }
 
 async fn protection_script() -> Response {
+    // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
+    static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        format!(
+            "{}\n{} = window.turnstile;\n",
+            verification::WIDGET,
+            crate::signup_guard::SCRIPT_GLOBAL
+        )
+    });
     let mut r = (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        verification::WIDGET,
+        SCRIPT.as_str(),
     )
         .into_response();
     r.headers_mut().insert(
@@ -1802,22 +1850,25 @@ async fn store_interest(
     form_base: Option<&str>,
 ) -> Result<bool, StoreError> {
     let st = a.o.store.fuer(kunde.id);
-    let email = v.email.clone();
     match st.public_entry(tag, &v).await? {
-        crate::tags::Entry::Confirm(token) => {
-            if let Some(ms) = a
-                .standard_mailserver("Interest confirmation email", kunde.id)
-                .await
-            {
-                let links = links::preregistration_links(
-                    &kunde.confirm_basis(&a.o.public_url, form_base),
-                    &kunde.basis(&a.o.public_url),
-                    &token,
-                );
-                let mail =
-                    crate::signup_mails::tag_confirm(kunde, tag, &ms.absender_name, &email, links);
-                a.outbox.send("Interest confirmation email", ms, mail);
-            }
+        // Not a confirmed subscriber yet: the person signs up for the newsletter, which is the one confirmation
+        // mail for this address (none while one is out). The tag follows with the same click.
+        crate::tags::Entry::Newsletter => {
+            let choice = st
+                .newsletter_liste()
+                .await?
+                .into_iter()
+                .filter(|n| n.standard == 1)
+                .map(|n| (n, v.version.clone()))
+                .collect::<Vec<_>>();
+            let input = SignupInput {
+                email: v.email.clone(),
+                source: v.quelle.clone(),
+                consent_version: v.version.clone(),
+                ip: v.ip.clone(),
+                now: v.now,
+            };
+            signup_and_mail(a, kunde, choice, input, false, form_base).await?;
         }
         // A confirmed subscriber: the answer of the form stays the same, only this mail tells.
         crate::tags::Entry::Known {
@@ -1862,6 +1913,8 @@ struct WayBody {
     consent_text: String,
     /// Honeypot: people never fill it.
     website: String,
+    /// Answer of the check: `turnstile` from forms with Turnstile, `check` from forms with the signup protection.
+    #[serde(alias = "check")]
     turnstile: String,
 }
 
@@ -2667,23 +2720,28 @@ async fn unsubscribe(State(a): St, body: Bytes) -> Response {
     )
 }
 
-/// Back to the signup page of the same customer (on its own address without `/k/…`).
-fn signup_path(
+/// Back to the signup page of the same customer (on its own address without `/k/…`). `None`: it is switched off.
+async fn signup_path(
+    a: &App,
     uri: &axum::http::Uri,
     host: Option<&Extension<CustomerHost>>,
     page: &str,
-) -> String {
-    match host {
-        Some(_) => "/anmelden".to_string(),
-        None => format!(
-            "{}/anmelden",
-            uri.path().strip_suffix(page).unwrap_or_default()
-        ),
+) -> Option<String> {
+    let base = uri.path().strip_suffix(page).unwrap_or_default();
+    let key = base.strip_prefix("/k/").unwrap_or_default();
+    if a.kunde(key).await.is_ok_and(|m| !m.signup_page) {
+        return None;
     }
+    Some(match host {
+        Some(_) => "/anmelden".to_string(),
+        None => format!("{base}/anmelden"),
+    })
 }
 
-fn one_click_page(signup: &str, status: StatusCode, title: &str, text: &str) -> Response {
-    let more = format!("<p><a href=\"{signup}\">Zur Anmeldung</a></p>");
+fn one_click_page(signup: Option<&str>, status: StatusCode, title: &str, text: &str) -> Response {
+    let more = signup.map_or_else(String::new, |s| {
+        format!("<p><a href=\"{s}\">Zur Anmeldung</a></p>")
+    });
     plain_page(status, title, text, &more)
 }
 
@@ -2708,10 +2766,10 @@ async fn one_click_preregistration(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<TokenParam>,
 ) -> Response {
-    let signup = signup_path(&uri, host.as_ref(), "/vormerkung/abmelden");
+    let signup = signup_path(&a, &uri, host.as_ref(), "/vormerkung/abmelden").await;
     match a.o.store.austragen(&q.token, (a.o.clock)()).await {
         Ok(()) => one_click_page(
-            &signup,
+            signup.as_deref(),
             StatusCode::OK,
             "Sie sind ausgetragen",
             "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
@@ -2723,7 +2781,7 @@ async fn one_click_preregistration(
                 _ => StatusCode::SERVICE_UNAVAILABLE,
             };
             one_click_page(
-                &signup,
+                signup.as_deref(),
                 status,
                 "Das hat leider nicht geklappt",
                 "Wir konnten den Eintrag mit diesem Link nicht löschen.",
@@ -2740,8 +2798,8 @@ async fn one_click(
     host: Option<Extension<CustomerHost>>,
     Query(q): Query<TokenParam>,
 ) -> Response {
-    let signup = signup_path(&uri, host.as_ref(), "/abmelden");
-    let page = |status, title, text| one_click_page(&signup, status, title, text);
+    let signup = signup_path(&a, &uri, host.as_ref(), "/abmelden").await;
+    let page = |status, title, text| one_click_page(signup.as_deref(), status, title, text);
     match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
         Ok(r) => {
             let text = match benannt(&a, r.newsletter).await {

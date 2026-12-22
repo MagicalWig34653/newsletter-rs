@@ -54,6 +54,8 @@ mod reader_pages;
 mod removed_variables;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
+#[path = "e2e_teile/signup_page.rs"]
+mod signup_page;
 #[path = "e2e_teile/tag_buckets.rs"]
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
@@ -1723,7 +1725,12 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
     let mid = app
         .mail_id(&pruefer, &format!("[Test] {betreff} (Entwurf)"))
         .await;
-    let alter_code = code_aus(&app.mail_text(&mid).await);
+    let test_text = app.mail_text(&mid).await;
+    assert!(
+        test_text.contains("diesen Code im Chat nennen"),
+        "{test_text}"
+    );
+    let alter_code = code_aus(&test_text);
 
     // Änderung nach dem Test: der alte Code gilt nicht mehr.
     let (err, text, _) = mcp.werkzeug(
@@ -3727,9 +3734,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
 
     // Dasselbe über die Verwaltung des laufenden Programms.
     for (person, n, pfad, body, status) in [
-        (eins_id, n2, "name", json!({"name": "Gekapert"}), 404),
         (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
-        (eins_id, n1, "name", json!({"name": "Sprechstunde"}), 200),
         (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
     ] {
         let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
@@ -3760,7 +3765,7 @@ async fn y_remote_mcp_rechte_je_newsletter() {
     assert_eq!(
         namen,
         [
-            ("Sprechstunde", "newsletter-1"),
+            ("Praxisbrief", "newsletter-1"),
             ("Zweiter Newsletter", "kueche")
         ]
         .map(|(n, k)| (n.to_string(), k.to_string()))
@@ -4409,14 +4414,16 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         d["anzahl"].as_u64().unwrap()
     };
 
-    // Vormerken: eine Mail, noch kein Tag, kein Newsletter.
+    // Vormerken: eine Mail (die des Newsletters), noch kein Tag, noch nicht angemeldet.
     let neu = unique("vormerkung");
     let r = vormerken(&neu, "198.51.100.80").await;
     assert_eq!(r["ok"], true, "{r}");
     let answer_of_a_new_address = r.clone();
-    let mid = app.mail_id(&neu, "Bitte bestätigen: Kurs").await;
+    let mid = app
+        .mail_id(&neu, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+        .await;
     let mail = app.mail_text(&mid).await;
-    assert!(app.store.contact_by_email(&neu).await.is_err());
+    assert_ne!(app.contact(&neu).await.status, "subscribed");
     assert_eq!(anzahl(&mut mcp), 0);
 
     // Von Hand gesetzt, danach selbst über das Formular eingetragen: Die Adresse ist schon angemeldet, also keine
@@ -4446,18 +4453,14 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         .count();
     assert_eq!(infos, 1);
 
-    // Bestätigen wie auf der Seite hinter dem Link.
-    let l = link(&mail, "/vormerkung/bestaetigen");
+    // Bestätigen wie auf der Seite hinter dem Link: ein Klick für Newsletter und Tag.
+    let l = link(&mail, "/bestaetigen");
     assert!(l.starts_with(&app.base), "{l}");
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
-    assert_eq!(
-        r.json::<Value>().await.unwrap(),
-        json!({"ergebnis": "bestaetigt"})
-    );
 
     // Eine Eintragung über ein Formular mit Tag meldet beim Newsletter an.
     assert_eq!(app.contact(&neu).await.status, "subscribed");
@@ -4521,13 +4524,24 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     app.mail_id(&hand, &betreff).await;
     app.mail_id(&neu, &betreff).await;
     let an_neu = app.mails_an(&neu).await;
-    assert_eq!(an_neu.len(), 2, "Bestätigung und Newsletter: {an_neu:?}");
+    assert_eq!(
+        an_neu.len(),
+        3,
+        "Bestätigung, Willkommen und Newsletter: {an_neu:?}"
+    );
 
-    // Austragen über den Link derselben Mail.
-    let l = link(&mail, "/vormerkung/abmelden");
+    // Austragen über den Link zum Tag (er steht in Mails an den Tag; hier der gespeicherte Token des Eintrags).
+    let leave: String = sqlx::query_scalar(
+        "SELECT token FROM tag_anmeldungen WHERE email_norm = ? AND widerrufen_at IS NULL",
+    )
+    .bind(neu.to_lowercase())
+    .fetch_one(app.store.pool())
+    .await
+    .unwrap();
+    let l = format!("{}/vormerkung/abmelden?token={leave}", app.base);
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/interesse/abmelden", json!({"token": token(&l)}))
+        .post_json("/api/interesse/abmelden", json!({"token": leave}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(
@@ -6457,6 +6471,24 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
     );
 }
 
+/// Card CBE35A29: the test mail from the web UI points to the code field on the draft, there is no chat.
+#[tokio::test]
+async fn test_mail_from_the_web_ui_names_the_code_field() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let subject = format!("Code field {}", unique("n"));
+    let id = app.newsletter(&subject);
+    let (status, result) = app
+        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .await;
+    assert_eq!(status, 200, "{result}");
+    let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
+    let text = app.mail_text(&mid).await;
+    assert!(text.contains("„Code aus der Test-Mail“"), "{text}");
+    assert!(!text.contains("Chat"), "{text}");
+    assert_eq!(code_aus(&text).len(), 6, "{text}");
+}
+
 /// Card 56DAEE03: the history of a recipient never reports a confirmation mail that did not go out.
 #[tokio::test]
 async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
@@ -6716,12 +6748,12 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     );
     assert_eq!(r.json::<Value>().await.unwrap()["immediate"], false);
     let id = app
-        .mail_id(&email, "Bitte bestätigen: Shop-Eröffnung")
+        .mail_id(&email, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
         .await;
     let text = app.mail_text(&id).await;
-    let l = link(&text, "/vormerkung/bestaetigen");
+    let l = link(&text, "/bestaetigen");
     let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
@@ -6743,7 +6775,7 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
     assert_eq!(r.status(), 422);
     let r = send(json!({"email": zweite, "consent": true, "turnstile": "gut"})).await;
     assert_eq!(r.status(), 200);
-    app.mail_id(&zweite, "Bitte bestätigen: Shop-Eröffnung")
+    app.mail_id(&zweite, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
         .await;
 
     // An apostrophe is escaped in the code the operator copies.
@@ -6894,11 +6926,16 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
             app.mail_id(email, "Sie sind bereits angemeldet").await;
             continue;
         }
-        let subject = format!("Bitte bestätigen: {}", ["Shop", "Kurs"][tag]);
-        let mail = app.mail_text(&app.mail_id(email, &subject).await).await;
-        let l = link(&mail, "/vormerkung/bestaetigen");
+        // A tag has no confirmation of its own: the one mail is the newsletter's.
+        let mail = app
+            .mail_text(
+                &app.mail_id(email, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
+                    .await,
+            )
+            .await;
+        let l = link(&mail, "/bestaetigen");
         let r = app
-            .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
+            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
     }
@@ -7034,25 +7071,22 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
     assert!(!err, "{text}");
     assert_eq!(d["assigned"], 1, "{d}");
     assert_eq!(d["skipped"]["unsubscribed"], 1, "{d}");
-    // With confirmation: the number first, the mail only after the yes, the tag only after the click.
-    let args = json!({"email": asked, "tag": tag, "aktiv": true});
-    let (err, text, d) = mcp.werkzeug("tag_setzen", args.clone());
+    // A tag never has a mail of its own: asking for one is refused, the default sets it at once.
+    let (err, text, _) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": asked, "tag": tag, "aktiv": true, "confirmation": "email"}),
+    );
+    assert!(err, "{text}");
+    let (err, text, d) = mcp.werkzeug(
+        "tag_setzen",
+        json!({"email": asked, "tag": tag, "aktiv": true}),
+    );
     assert!(!err, "{text}");
     assert_eq!(
         (d["mails"].as_u64(), d["executed"].as_bool()),
-        (Some(1), Some(false)),
+        (Some(0), Some(true)),
         "{d}"
     );
-    let mut yes = args;
-    yes["confirm"] = json!(true);
-    let (err, text, _) = mcp.werkzeug("tag_setzen", yes);
-    assert!(!err, "{text}");
-    let confirm = app
-        .mail_text(
-            &app.mail_id(&asked, &format!("Bitte bestätigen: {tag}"))
-                .await,
-        )
-        .await;
 
     let send = async |mcp: &mut Mcp, subject: &str| {
         let draft = json!({"betreff": subject, "text": "Guten Tag,\n\nNeues.\n", "tags": [tag]});
@@ -7072,25 +7106,18 @@ async fn z_assigned_tags_reach_exactly_the_permitted_addresses() {
         app.warte_auf_bericht(&id.to_string(), |b| b["status"] == "done")
             .await;
     };
-    let before = format!("Before the click {}", &tester[..8]);
+    let before = format!("To the tag {}", &tester[..8]);
     send(&mut mcp, &before).await;
     app.mail_id(&direct, &before).await;
-    for person in [&asked, &left] {
-        assert!(
-            !format!("{:?}", app.mails_an(person).await).contains(&before),
-            "{person}"
-        );
-    }
-
-    let l = link(&confirm, "/vormerkung/bestaetigen");
-    let r = app
-        .post_json("/api/interesse/bestaetigen", json!({"token": token(&l)}))
-        .await;
-    assert_eq!(r.status(), 200);
-    let after = format!("After the click {}", &tester[..8]);
-    send(&mut mcp, &after).await;
-    app.mail_id(&direct, &after).await;
-    app.mail_id(&asked, &after).await;
+    app.mail_id(&asked, &before).await;
+    assert!(
+        !format!("{:?}", app.mails_an(&left).await).contains(&before),
+        "{left}"
+    );
+    assert!(
+        !format!("{:?}", app.mails_an(&asked).await).contains("Bitte bestätigen"),
+        "no confirmation for a tag"
+    );
     assert!(
         app.mails_an(&left).await.is_empty(),
         "nobody writes to someone who left"

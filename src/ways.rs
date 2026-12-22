@@ -460,13 +460,17 @@ fn consent_text(way: &Way) -> &'static str {
 }
 const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
 const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
+/// Room for three lines under the button, so a message never pushes the page (the second value where `lh` is known).
+/// The box of the protection's widget shows nothing, from the first moment on: nothing moves when it starts.
+const HIDDEN_STYLE: &str = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+const LINE_STYLE: &str = "min-height:4.5em;min-height:3lh";
 const RETRY_TEXT: &str = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
 
 fn form_fields(widget: &str, consent_text: &str) -> String {
     // The e-mail field has no visible label text: a placeholder shows it and `aria-label` names it for screen readers.
     // The consent text stays visible next to its box; the script reads it through the label around the box.
     format!(
-        r#"  <input class="nl-email" type="email" name="email" placeholder="E-Mail-Adresse" aria-label="E-Mail-Adresse" required autocomplete="email">
+        r#"  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
   <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>
   <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">{widget}
   <button class="nl-submit" type="submit">Eintragen</button>"#
@@ -479,11 +483,11 @@ fn form_fields(widget: &str, consent_text: &str) -> String {
 const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= new Promise((resolve, reject) => {
     let tries = 0;
     const done = () => {
-      if (window.turnstile) return resolve(window.turnstile);
+      if (__GLOBAL__) return resolve(__GLOBAL__);
       if (++tries > 200) { window.nlCheck = null; return reject(new Error("check")); }
       setTimeout(done, 50);
     };
-    if (window.turnstile || [...document.scripts].some((s) => s.src.startsWith(__SRC_BASE__))) return done();
+    if (__GLOBAL__ || [...document.scripts].some((s) => s.src.startsWith(__SRC_BASE__))) return done();
     const script = document.createElement("script");
     script.src = __SRC__;
     if (__API_BASE__) script.dataset.apiBase = __API_BASE__;
@@ -517,15 +521,45 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
     token = "";
     if (widget) { const { ts, id } = await widget; ts.reset(id); }
   };
+  // The own check shows nothing while all is well (screen readers hear it). Its errors go into the one message line
+  // under the button, so the page has a single place for messages and the form keeps its height.
+  // Screen readers hear one thing from the check: that it is done. Its own live region is silenced (it also says
+  // "not sent yet" and "please send again", though the form sends by itself), a region of ours announces the success.
+  const checkLine = form.querySelector(".nl-status");
+  const checkDone = document.createElement("span");
+  checkDone.setAttribute("role", "status");
+  box.append(checkDone);
+  let mirrored = "";
+  new MutationObserver(() => {
+    const note = box.querySelector(".torwache-status");
+    if (!note || !checkLine) return;
+    const failed = ["retry", "unavailable"].includes(note.dataset.state);
+    if (note.getAttribute("aria-live") !== "off") note.setAttribute("aria-live", "off");
+    const done = note.dataset.state === "done" ? note.textContent : "";
+    if (checkDone.textContent !== done) checkDone.textContent = done;
+    if (failed && checkLine.textContent !== note.textContent) {
+      mirrored = note.textContent;
+      checkLine.setAttribute("role", "alert");
+      checkLine.textContent = mirrored;
+    } else if (!failed && mirrored && checkLine.textContent === mirrored) {
+      checkLine.textContent = "";
+      mirrored = "";
+    }
+  }).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
 "#;
 
-/// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation
-/// (it speaks the same `turnstile` interface).
+/// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation.
+/// The protection speaks Turnstile's interface; its script also offers it as `window.nlProtection`, so the embed code
+/// with the protection names nothing after Turnstile (card 58A2A8A5).
 struct CheckScript {
     src: String,
     api_base: Option<String>,
     /// Class of the box the widget renders into.
     class: &'static str,
+    /// Global object of the loaded script.
+    global: &'static str,
+    /// Name of the answer: key in the JSON of the HTML form, form field of the PHP page.
+    field: &'static str,
 }
 
 fn js_string(value: &str) -> String {
@@ -546,6 +580,7 @@ impl CheckScript {
                 &self.api_base.as_deref().map_or("null".into(), js_string),
             )
             .replace("__BOX__", &js_string(&format!(".{}", self.class)))
+            .replace("__GLOBAL__", self.global)
     }
 }
 
@@ -560,6 +595,8 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
                 src: format!("{base}{}?render=explicit", crate::signup_guard::SCRIPT_PATH),
                 api_base: Some(format!("{base}{}", crate::signup_guard::API_PATH)),
                 class: "nl-check",
+                global: crate::signup_guard::SCRIPT_GLOBAL,
+                field: "check",
             },
         )),
         (Check::Turnstile, _) => way.turnstile_site_key.as_deref().map(|key| {
@@ -571,15 +608,26 @@ pub fn snippet(public_url: &str, way: &Way, protection: Option<&str>) -> String 
                         .into(),
                     api_base: None,
                     class: "nl-turnstile",
+                    global: "window.turnstile",
+                    field: "cf-turnstile-response",
                 },
             )
         }),
         _ => None,
     };
     let widget = check.as_ref().map(|(key, action, script)| {
-        let action = action.map_or(String::new(), |a| format!(" data-action=\"{a}\""));
+        // The protection's widget shows nothing but errors (its status option); Turnstile has its own look.
+        let action = action.map_or(String::new(), |a| {
+            format!(" data-action=\"{a}\" data-status=\"screen-reader\" style=\"{HIDDEN_STYLE}\"")
+        });
+        // Turnstile's widget adds its own hidden field to the form; the protection's answer goes in a field of ours.
+        let field = if way.integration == Integration::Php && script.field == "check" {
+            "\n  <input type=\"hidden\" name=\"check\">"
+        } else {
+            ""
+        };
         format!(
-            "\n  <div class=\"{}\" data-sitekey=\"{}\"{action}></div>",
+            "\n  <div class=\"{}\" data-sitekey=\"{}\"{action}></div>{field}",
             script.class,
             html_escape(key)
         )
@@ -605,30 +653,43 @@ fn domain_snippet(
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
     let fields = form_fields(widget.unwrap_or_default(), consent_text(way));
-    // The answer of the check goes in the field `turnstile` (the API's name for it); without a check there is none.
+    // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
+    // without a check there is none.
     let (loader, token, reset) = match check {
         Some(check) => (
             check.loader(),
-            "\n        turnstile: await getToken(),",
+            format!(
+                "\n        {}: await getToken(),",
+                if check.field == "check" {
+                    "check"
+                } else {
+                    "turnstile"
+                }
+            ),
             "\n      await resetToken().catch(() => {});",
         ),
-        None => (String::new(), "", ""),
+        None => (String::new(), String::new(), ""),
     };
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
 {fields}
-  <p class="nl-status" role="status" aria-live="polite"></p>
+  <div class="nl-status" role="status" style="{LINE_STYLE}"></div>
 </form>
 <script>
 (() => {{
   const form = document.getElementById("{id}");
-  const status = form.querySelector("[role=status]");
+  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {{
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  }};
   const submit = form.querySelector("button");
 {loader}  form.addEventListener("submit", async (event) => {{
     event.preventDefault();
     const data = new FormData(form);
     const consent = form.querySelector("[name=consent]");
-    status.textContent = "Einen Moment …";
+    say("Einen Moment …", false);
     submit.disabled = true;
     try {{
       const entry = {{
@@ -643,12 +704,12 @@ fn domain_snippet(
         body: JSON.stringify(entry),
       }});
       const result = await response.json();
-      status.textContent = response.ok
+      say(response.ok
         ? (result.immediate ? "{IMMEDIATE_TEXT}" : "{PENDING_TEXT}")
-        : (result.message || "{RETRY_TEXT}");
+        : (result.message || "{RETRY_TEXT}"), !response.ok);
       if (response.ok) form.reset();
     }} catch {{
-      status.textContent = "{RETRY_TEXT}";
+      say("{RETRY_TEXT}", true);
     }} finally {{{reset}
       submit.disabled = false;
     }}
@@ -671,15 +732,15 @@ fn php_snippet(
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
     );
     let consent = consent_text(way);
-    // The widget hands its answer on in the field `cf-turnstile-response` (Turnstile, and the protection speaks the
-    // same interface); without a check the form sends none.
-    let answer = if check.is_some() {
-        "$field('cf-turnstile-response')"
-    } else {
-        "''"
-    };
+    // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
+    // without a check the form sends none.
+    let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
     // The form posts as usual; with a check a short script waits for the answer before it sends.
     let script = match check {
+        Some(check) if check.field == "check" => format!(
+            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n  const answer = form.querySelector(\"[name=check]\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) {{ answer.value = token; return; }}\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    answer.value = token;\n    form.submit();\n  }});\n}})();\n</script>",
+            check.loader()
+        ),
         Some(check) => format!(
             "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>",
             check.loader()
@@ -699,6 +760,7 @@ require __DIR__ . '/../newsletter-sdk/src/autoload.php';
 
 const CONSENT_TEXT = '{consent}';
 $message = '';
+$failed = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
     $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
@@ -712,10 +774,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
             {answer},
             $field('website'),
         );
+        $failed = !$result['ok'];
         $message = $result['ok']
             ? ($result['immediate'] ? '{IMMEDIATE_TEXT}' : '{PENDING_TEXT}')
             : $result['message'];
     }} catch (RuntimeException) {{
+        $failed = true;
         $message = '{RETRY_TEXT}';
     }}
 }}
@@ -731,7 +795,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <h1>{title}</h1>
 <form class="nl-form" id="nl-{form_id}" method="post">
 {fields}
-  <p class="nl-status" role="status" aria-live="polite"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></p>
+  <div class="nl-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
 </form>{script}
 </body>
 </html>"#
@@ -791,7 +855,7 @@ mod protection_tests {
             php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
             "{php}"
         );
-        assert!(php.contains("$field('cf-turnstile-response')"), "{php}");
+        assert!(php.contains("$field('check')"), "{php}");
     }
 
     /// Card 58A2A8A5: the embed code and its instructions carry only the parts of the check that is on.
@@ -826,9 +890,11 @@ mod protection_tests {
                 "{code}"
             );
             assert!(!code.contains("/protection/") && !code.contains("nl-check"));
+            assert!(!code.contains("data-status"), "{code}");
             assert!(install_instructions(&on, false).contains("nl-turnstile (Sicherheitsprüfung)"));
 
-            // Signup protection: only its parts, no Cloudflare script, class or site key.
+            // Signup protection: only its parts, nothing named after Turnstile or Cloudflare (Lino: "mit Torwache nur
+            // Torwache-Teile"), no Cloudflare site key.
             for turnstile in [false, true] {
                 let w = way(integration, turnstile);
                 let code = snippet(url, &w, Some("c1-forms"));
@@ -837,11 +903,28 @@ mod protection_tests {
                     code.contains(r#"<div class="nl-check" data-sitekey="c1-forms""#),
                     "{code}"
                 );
+                // The check shows nothing but errors; those and every message come into the one line under the button.
+                assert!(code.contains(r#"data-status="screen-reader""#), "{code}");
+                assert!(code.contains(r#"<div class="nl-status""#), "{code}");
+                assert!(!code.contains("<p class=\"nl-status\""), "{code}");
+                assert!(code.contains("min-height:"), "{code}");
                 assert!(code.contains("/protection/api.js"), "{code}");
+                assert!(code.contains("window.nlProtection"), "{code}");
+                match integration {
+                    Integration::Domain => {
+                        assert!(code.contains("check: await getToken()"), "{code}")
+                    }
+                    Integration::Php => assert!(
+                        code.contains(r#"<input type="hidden" name="check">"#)
+                            && code.contains("$field('check')"),
+                        "{code}"
+                    ),
+                }
                 for part in [code.as_str(), text] {
+                    let lower = part.to_lowercase();
                     assert!(
-                        !part.contains("nl-turnstile")
-                            && !part.to_lowercase().contains("cloudflare")
+                        !lower.contains("turnstile")
+                            && !lower.contains("cloudflare")
                             && !part.contains("cf-key"),
                         "{integration:?} protection: {part}"
                     );

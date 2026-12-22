@@ -28,6 +28,8 @@ function prototype() {
     const moved = !lastPath || lastPath !== location.pathname;
     if (!nav.dataset.grouped) {
       nav.dataset.grouped = variant;
+      // The old dividers and headings of the strip are replaced by the group dividers.
+      document.head.insertAdjacentHTML('beforeend', '<style>nav[data-grouped] > div:not([data-group]) { display: none !important }</style>');
       const links = new Map([...nav.querySelectorAll('a')].map((a) => [a.textContent.trim(), a]));
       for (const el of [...nav.children]) if (el.tagName !== 'A') el.style.display = 'none';
       for (const [title, names] of GROUPS) {
@@ -80,6 +82,7 @@ function prototype() {
       const here = !open && !!box.querySelector('a[aria-current="page"]');
       head.classList.toggle('bg-secondary', here);
       head.classList.toggle('text-foreground', here);
+      head.classList.toggle('text-muted-foreground', !here);
       head.classList.toggle('font-semibold', here);
       // In the strip a heading is only a dividing line (its name stays for screen readers).
       head.classList.toggle('sr-only', strip);
@@ -224,21 +227,27 @@ const sheet = async (file, title, hint, figures, width, columns = figures.length
   rmSync(png);
   await page.close();
 };
-for (const [device, label, width] of [['desktop', 'Rechner', 256], ['phone', 'Handy', 256]]) {
+// Two pictures per device and colour scheme with two columns each, so that the menu text stays readable in the PDF.
+for (const [device, label] of [['desktop', 'Rechner'], ['phone', 'Handy']]) {
   for (const [scheme, mode] of [['light', 'hell'], ['dark', 'dunkel']]) {
-    await sheet(`${device}-${mode}`, `Menü ${label}, ${mode}`, 'feste Überschriften (A) oder Gruppen zum Zuklappen (B)?',
-      VARIANTS.map(([id, caption]) => [caption, shots[`${device}-${id}-${scheme}`]]), width);
+    for (const [part, ids, hint] of [
+      ['1', ['today', 'fixed'], 'Welche Überschriften ordnen das Menü besser: wie heute oder mit den drei festen Gruppen (A)?'],
+      ['2', ['open', 'closed'], 'Würdest du die Gruppen zum Zuklappen (B) nutzen? Rechts sind „Adressen“ und „Verwaltung“ zu.'],
+    ]) {
+      await sheet(`${device}-${mode}-${part}`, `Menü ${label}, ${mode}`, hint,
+        ids.map((id) => [VARIANTS.find((v) => v[0] === id)[1], shots[`${device}-${id}-${scheme}`]]), 256);
+    }
   }
 }
 for (const [scheme, mode] of [['light', 'hell'], ['dark', 'dunkel']]) {
   await sheet(`window-${mode}`, `So sähe Variante B im ganzen Fenster aus (Seite „Entwürfe“, Rechner, ${mode})`,
     'Reicht dir das Menü so, mit „Adressen“ und „Verwaltung“ zugeklappt und „E-Mails“ offen?', [['', shots[`window-${scheme}`]]], 1000);
   await sheet(`strip-${mode}`, `Seitenleiste als schmaler Streifen (Rechner, ${mode})`,
-    'Zugeklappte Gruppen ändern am Streifen nichts: links wie heute, rechts mit Gruppen (Trennstriche statt Überschriften), alle 16 Symbole da (hier auf einem höheren Fenster, damit nichts abgeschnitten ist).',
+    'Findest du rechts, mit zugeklappten Gruppen, alle 16 Symbole wie links heute wieder? (Höheres Fenster, damit nichts abgeschnitten ist.)',
     [['Heute', shots[`strip-today-${scheme}`]], ['B, zwei Gruppen zugeklappt', shots[`strip-closed-${scheme}`]]], 90, 4);
 }
 await sheet('current-group', 'B: Was passiert, wenn man die Gruppe der gerade offenen Seite zuklappt (Seite „Entwürfe“)',
-  'Die zugeklappte Gruppe „E-Mails“ ist hervorgehoben wie sonst die offene Seite: so weißt du, wo du bist.',
+  'Erkennst du an der hervorgehobenen Gruppe „E-Mails“, wo du gerade bist, obwohl sie zu ist?',
   [['Rechner, hell', shots['desktop-current-light']], ['Rechner, dunkel', shots['desktop-current-dark']], ['Handy, hell', shots['phone-current-light']], ['Handy, dunkel', shots['phone-current-dark']]], 256);
 await browser.close();
 console.log('pictures written');

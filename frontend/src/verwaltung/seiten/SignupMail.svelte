@@ -4,7 +4,7 @@
   // Readers get a change only after "Übernehmen". Pages have no HTML: they run on the newsletter's address.
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
-  import { ArrowLeft, Copy, History, Send } from '@lucide/svelte';
+  import { ArrowLeft, Copy, Send } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -16,7 +16,8 @@
   import Alert from '../Meldung.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
-  import MailEditor from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import type { Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
@@ -39,10 +40,9 @@
   let version = $state(0);
   /** Someone else saved since this page loaded: their sentence, then „Neu laden“ or „Meine Fassung behalten“. */
   let conflict = $state<string | null>(null);
-  /** The earlier version to bring back, once asked. */
-  let restoring = $state<Version | null>(null);
-  /** Earlier versions opened to read. */
-  let opened = $state<Record<number, boolean>>({});
+  let historyOpen = $state(false);
+  // Kept here: the editor is built anew after every save.
+  let full = $state(false);
 
   const isPage = $derived(!!mail?.is_page);
   /** The version the fields start from: the open change, otherwise what readers get now. */
@@ -139,17 +139,32 @@
     await load();
   }
 
-  async function restore() {
-    const v = restoring;
-    if (!v) return;
+  async function restore(id: number): Promise<string | null> {
+    const v = mail?.versions.find((x) => x.id === id);
     notice = null;
-    const m = await act(`signup-mails/${mailKey}/restore`, { version: v.id });
-    restoring = null;
-    if (!m) return;
+    const m = await act(`signup-mails/${mailKey}/restore`, { version: id });
+    if (!m) return 'Die Fassung ließ sich nicht wiederherstellen.';
     fill(m);
-    notice = { kind: 'ok', text: `Die Fassung „${v.subject}“ steht jetzt im Editor. ${isPage ? 'Prüfen Sie die Vorschau' : 'Schicken Sie eine Test-Mail'}; danach können Sie übernehmen.` };
+    notice = { kind: 'ok', text: `Die Fassung „${v?.subject}“ steht jetzt im Editor. ${isPage ? 'Prüfen Sie die Vorschau' : 'Schicken Sie eine Test-Mail'}; danach können Sie übernehmen.` };
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    return null;
   }
+
+  async function versionContent(id: number): Promise<VersionContent | string> {
+    const v = mail?.versions.find((x) => x.id === id);
+    return v ? { subject: v.subject, text: v.text, html: v.html, blocks: v.blocks } : 'Diese frühere Fassung gibt es nicht (mehr).';
+  }
+
+  // A refused save is explained beside the editor, so it must leave fullscreen.
+  const refused = $derived(notice?.kind === 'fehler' || !!conflict || Object.keys(fieldErrors).length > 0);
+  const editorSave = $derived<EditorSave>({
+    label: dirty ? 'Speichern' : 'Gespeichert',
+    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty ? 'Noch nicht gespeichert' : '',
+    disabled: busy || !dirty,
+    done: !dirty,
+    problem: refused,
+    onsave: () => void save(),
+  });
 
   /** When a version was in use, in words. */
   function versionWhen(v: Version): string {
@@ -352,7 +367,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
@@ -374,10 +389,6 @@
               </li>
             {/each}
           </ul>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="outline" disabled={busy || !dirty}>Speichern</Button>
-          {#if dirty}<span class="text-sm text-muted-foreground">Nicht gespeicherte Änderungen</span>{/if}
         </div>
       </form>
 
@@ -407,34 +418,6 @@
           <div><Button type="button" variant="ghost" class="px-0 underline underline-offset-2" disabled={busy} onclick={() => (resetOpen = true)}>Zurück auf Standard</Button></div>
         {/if}
       </section>
-
-      <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="versions-title">
-        <h2 id="versions-title" class="m-0 flex items-center gap-2 text-base"><History size={16} aria-hidden="true" />Frühere Fassungen</h2>
-        {#if mail!.versions.length === 0 && mail!.state === 'own'}
-          <p class="m-0 text-sm text-muted-foreground">Ihr übernommener Text ist die erste eigene Fassung. Ändern Sie ihn noch einmal oder setzen Sie ihn zurück, steht er danach hier und lässt sich zurückholen.</p>
-        {:else if mail!.versions.length === 0}
-          <p class="m-0 text-sm text-muted-foreground">Noch keine. Sobald Sie eine Änderung übernehmen oder auf Standard zurücksetzen, steht die vorige Fassung hier und lässt sich zurückholen.</p>
-        {:else}
-          <p class="m-0 text-sm text-muted-foreground">Zurückholen setzt eine Fassung wieder in den Editor. Leser bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}.</p>
-          <ul class="m-0 flex list-none flex-col gap-2 p-0">
-            {#each mail!.versions as v (v.id)}
-              <li class="flex flex-col gap-2 rounded-lg border p-3">
-                <div class="flex flex-col gap-0.5">
-                  <span class="text-sm font-medium break-words">{v.subject}</span>
-                  <span class="text-xs text-muted-foreground">{versionWhen(v)}</span>
-                </div>
-                {#if opened[v.id]}
-                  <pre class="m-0 max-h-60 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap" aria-label="Text der Fassung">{v.text}</pre>
-                {/if}
-                <div class="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" aria-expanded={!!opened[v.id]} onclick={() => (opened = { ...opened, [v.id]: !opened[v.id] })}>{opened[v.id] ? 'Text ausblenden' : 'Text ansehen'}</Button>
-                  <Button type="button" variant="outline" disabled={busy} onclick={() => (restoring = v)}>Zurückholen</Button>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
     </div>
   </div>
 
@@ -451,20 +434,27 @@
     </Dialog.Content>
   </Dialog.Root>
 
-  <Dialog.Root open={restoring !== null} onOpenChange={(o) => { if (!o) restoring = null; }}>
-    <Dialog.Content>
-      <Dialog.Header>
-        <Dialog.Title>Fassung zurückholen?</Dialog.Title>
-        <Dialog.Description>
-          „{restoring?.subject}“ kommt als Änderung in den Editor. Leser bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}.{mail.state === 'draft' ? ' Ihre offene Änderung bleibt unter „Frühere Fassungen“.' : ''}{dirty ? ' Nicht gespeicherte Eingaben gehen verloren.' : ''}
-        </Dialog.Description>
-      </Dialog.Header>
-      <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => (restoring = null)}>Abbrechen</Button>
-        <Button type="button" disabled={busy} onclick={restore}>Zurückholen</Button>
-      </Dialog.Footer>
-    </Dialog.Content>
-  </Dialog.Root>
+  {#snippet versionFrame(c: VersionContent)}
+    {#if isPage}
+      <PagePreview pfad="signup-mails/{mailKey}/preview" title={c.subject} blocks={(c.blocks ?? null) as Block[] | null} {width} />
+    {:else}
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={c.subject} text={c.text} html={c.html ?? ''} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="" bare />
+    {/if}
+  {/snippet}
+  <VersionHistory
+    bind:open={historyOpen}
+    versions={mail.versions.map((v) => ({ id: v.id, subject: v.subject, when: versionWhen(v), excerpt: v.text.slice(0, 120) }))}
+    content={versionContent}
+    current={{ subject, text, html, blocks }}
+    frame={versionFrame}
+    intro="Wiederherstellen setzt eine Fassung wieder in den Editor. Leser bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}."
+    empty={mail.state === 'own'
+      ? 'Ihr übernommener Text ist die erste eigene Fassung. Ändern Sie ihn noch einmal oder setzen Sie ihn zurück, steht er danach hier und lässt sich wiederherstellen.'
+      : 'Noch keine. Sobald Sie eine Änderung übernehmen oder auf Standard zurücksetzen, steht die vorige Fassung hier und lässt sich wiederherstellen.'}
+    canRestore={true}
+    restoreNote="Sie kommt als Änderung in den Editor.{mail.state === 'draft' ? ' Ihre offene Änderung bleibt unter „Frühere Fassungen“.' : ''}{dirty ? ' Nicht gespeicherte Eingaben gehen verloren.' : ''}"
+    {restore}
+  />
 
   <Dialog.Root open={conflict !== null} onOpenChange={(o) => { if (!o) conflict = null; }}>
     <Dialog.Content>

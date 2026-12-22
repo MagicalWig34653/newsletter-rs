@@ -127,7 +127,7 @@
           </thead>
           <tbody>
             {#each tags as t (t.id)}
-              <tr class="border-t hover:bg-muted/40">
+              <tr class="list-row border-t">
                 <td class="px-4 py-2.5 font-medium [overflow-wrap:anywhere]">{t.name}{#if !t.bestaetigungsmail}<span class="block text-xs font-normal text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}</td>
                 <td class="px-4 py-2.5">{@render people(t, '')}</td>
                 {#if darf}
@@ -195,8 +195,8 @@
           <MailSchalter
             id="tag-mail"
             bind:an={mailAn}
-            wenn_an="Wer sich über die Website einträgt, bekommt eine kurze Bestätigungs-Mail mit festem Text; der Tag gilt erst nach dem Klick darin."
-            wenn_aus="Wer sich über die Website einträgt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher ausgetragen hat, bekommt weiterhin die Bestätigungs-Mail."
+            wenn_an="Wer sich über die Website einträgt, bestätigt die Anmeldung zum Newsletter in einer kurzen Mail mit festem Text; der Tag gilt danach. Der Tag hat keine eigene Bestätigung. Wer schon Abonnent ist, bekommt ihn sofort."
+            wenn_aus="Wer sich über die Website einträgt, hat den Tag sofort. Es geht keine Mail raus, also auch kein Link zum Austragen. Zeitpunkt, IP-Adresse und Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail."
           />
         {/if}
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}

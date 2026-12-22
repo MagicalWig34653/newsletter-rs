@@ -44,6 +44,23 @@
     // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
     const box = frame.parentElement;
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
+    // A pasted mail with fixed columns is wider than a phone: show it whole, scaled down, not cut off on the right.
+    // The computer width stays as it is and scrolls sideways.
+    if (width === 'phone' && box) {
+      const room = Math.min(375, box.clientWidth - 16);
+      frame.style.zoom = '';
+      frame.style.width = `${room}px`;
+      const need = root.scrollWidth;
+      if (need > room) {
+        frame.style.width = `${need}px`;
+        frame.style.zoom = `${room / need}`;
+      }
+      frame.style.maxWidth = 'none';
+    } else {
+      frame.style.zoom = '';
+      frame.style.width = '640px';
+      frame.style.maxWidth = 'none';
+    }
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
@@ -279,7 +296,6 @@
         {#if linkError}<p id="text-edit-link-error" class="m-0 text-sm text-destructive" role="alert">{linkError}</p>{/if}
       </div>
     {/if}
-    <p class="m-0 min-h-5 text-sm" role="status" data-testid="text-edit-blocked">{blocked ?? ''}</p>
     <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
       <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
       <iframe
@@ -295,6 +311,12 @@
         style:max-width={width === 'phone' ? '100%' : 'none'}
       ></iframe>
     </div>
+    <!-- Below the mail and stuck to the bottom of the window: in view wherever one types, also far down a long mail. -->
+    <p
+      class="sticky bottom-3 z-10 m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}"
+      role="status"
+      data-testid="text-edit-blocked"
+    >{blocked ?? ''}</p>
 
     {#if summary}
       <div class="flex flex-col gap-2" data-testid="text-edit-changes">

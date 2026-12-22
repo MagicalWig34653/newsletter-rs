@@ -25,12 +25,22 @@ pub struct Version {
     pub excerpt: String,
 }
 
+/// The content of one earlier version, for the preview and the comparison.
+#[derive(Debug, serde::Serialize)]
+pub struct VersionContent {
+    pub subject: String,
+    pub text: String,
+    pub html: String,
+}
+
 /// Why a version is kept now, besides the time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     /// An ordinary save: kept when the last version is older than [`EVERY`], somebody else saved last, or the
     /// mail is made of blocks before and not after the save or the other way round (`has_blocks`: after).
     Save { by: Option<u64>, has_blocks: bool },
+    /// The person pressed "Speichern" (or Ctrl/Cmd+S): what was there before is kept, whatever the time.
+    Pressed,
     /// Before an earlier version is brought back: always.
     Restore,
     /// Before a pasted mail is replaced by blocks (`draft_convert_blocks`): always.
@@ -92,7 +102,7 @@ impl Store {
             return Ok(false);
         }
         let due = match reason {
-            Reason::Restore | Reason::Convert => true,
+            Reason::Pressed | Reason::Restore | Reason::Convert => true,
             Reason::Save { by, has_blocks } => {
                 has_blocks != blocks.is_some()
                     || (edited_by.is_some() && edited_by != by)
@@ -181,6 +191,26 @@ impl Store {
             .collect())
     }
 
+    /// What one earlier version holds; `NotFound` for a version of another draft.
+    pub async fn draft_version(&self, id: u64, version: u64) -> Result<VersionContent, StoreError> {
+        // nl-frei: callers check the draft first (`versand_gate`, `versand_pruefen`); the join keeps the customer
+        let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT v.subject, v.body_text, v.body_html FROM campaign_versions v \
+             JOIN campaigns c ON c.id = v.campaign_id WHERE v.id = ? AND v.campaign_id = ? AND c.mandant_id = ?",
+        )
+        .bind(version)
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        let (subject, text, html) = row.ok_or(StoreError::NotFound)?;
+        Ok(VersionContent {
+            subject,
+            text,
+            html: html.unwrap_or_default(),
+        })
+    }
+
     /// Brings an earlier version back as the draft's content; what is there now becomes a version itself, so this
     /// can be undone the same way. `NotFound` for a version of another draft.
     pub async fn restore_version(
@@ -240,6 +270,33 @@ mod tests {
             .await
             .unwrap()
             .last_insert_id()
+    }
+
+    #[tokio::test]
+    async fn pressing_save_keeps_the_earlier_state_at_once() {
+        let st = testdb::fresh().await;
+        let anna = person(&st, "Anna").await;
+        let id = st
+            .create_campaign("Betreff", "erste Fassung", None, at(0))
+            .await
+            .unwrap();
+        save(&st, id, "zweite", anna, 1).await;
+        assert_eq!(st.draft_versions(id).await.unwrap().len(), 1);
+        // 1 minute later an ordinary save keeps nothing; the button keeps the state before it all the same.
+        let ordinary = Reason::Save {
+            by: Some(anna),
+            has_blocks: false,
+        };
+        assert!(!st.keep_version(id, ordinary, at(2)).await.unwrap());
+        assert!(st.keep_version(id, Reason::Pressed, at(2)).await.unwrap());
+        let texts: Vec<String> = st
+            .draft_versions(id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|v| v.excerpt)
+            .collect();
+        assert_eq!(texts, ["zweite", "erste Fassung"]);
     }
 
     #[tokio::test]

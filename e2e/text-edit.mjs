@@ -51,7 +51,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const editRegion = p.getByRole('region', { name: 'Text ändern' });
 const frame = p.frameLocator('iframe[title="Mail zum Ändern"]');
 const place = (text) => frame.locator('[data-edit-text]').filter({ hasText: text });
@@ -128,7 +128,7 @@ if (IMAGES) await place('ab Dienstag gelten').click();
 // Typing again clears the reason for the blocked key.
 await p.keyboard.type(' ');
 await p.keyboard.press('Backspace');
-await blocked.filter({ hasText: /^$/ }).waitFor();
+await p.waitForFunction(() => document.querySelector('[data-testid="text-edit-blocked"]')?.textContent === '');
 // The hint leads to the field it names.
 assert.equal(await editRegion.getByText('Feld „Text“').count(), 0, 'the field is called "Textfassung"');
 await editRegion.getByRole('button', { name: 'Zur Textfassung' }).click();
@@ -201,6 +201,59 @@ for (let i = 0; i < 20 && inner > 1; i++) inner = (await warte(100), await scrol
 assert.ok(inner <= 1, `the mail scrolls inside its frame by ${inner} px`);
 const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 assert.ok(overflow <= 0, `the page is wider than the phone by ${overflow} px`);
+
+// ---------------------------------------------------------------- A mail longer than the screen: the reason stays in view
+// Typing far down in the mail: the reason for a blocked key shows where one looks, not above the mail out of sight.
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Jahresrückblick der Beispielpraxis');
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Unser Jahr in vielen Absätzen.');
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await mode('HTML').click();
+const paragraphs = Array.from({ length: 24 }, (_, i) => `<p style="margin:0 0 16px">Absatz ${i + 1}: Neues aus der Praxis, Sprechzeiten, Team und Termine im Überblick.</p>`).join('\n');
+await p.getByLabel('HTML der Mail').fill(`<html><body><table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Georgia,serif">\n<h1>Unser Jahr</h1>\n${paragraphs}\n</td></tr></table></body></html>`);
+await saved();
+await mode('Text ändern').click();
+const lastParagraph = place('Absatz 24:');
+await lastParagraph.waitFor();
+for (const [device, size] of [['handy', PHONE], ['rechner', DESKTOP]]) {
+  await p.setViewportSize(size);
+  await p.getByTestId('mail-editor').getByRole('button', { name: device === 'handy' ? 'Handy' : 'Rechner' }).click();
+  const reason = p.getByTestId('text-edit-blocked').filter({ hasText: 'Ein Text bleibt ein Absatz' });
+  // In the middle of the mail the line below it is far out of view: the reason stays at the bottom of the window.
+  const middle = place('Absatz 12:');
+  await middle.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await middle.click();
+  await p.keyboard.press('Enter');
+  await reason.waitFor();
+  const inMiddle = await reason.boundingBox();
+  assert.ok(inMiddle && inMiddle.y >= 0 && inMiddle.y + inMiddle.height <= size.height, `${device}: the reason is in view mid-mail (${JSON.stringify(inMiddle)})`);
+  await p.keyboard.type('x');
+  await p.keyboard.press('Backspace');
+  await lastParagraph.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await lastParagraph.click();
+  await p.keyboard.press('Enter');
+  await reason.waitFor();
+  const box = await reason.boundingBox();
+  const frameTop = await p.locator('iframe[title="Mail zum Ändern"]').evaluate((f) => f.getBoundingClientRect().top);
+  assert.ok(frameTop < 0, `${device}: the mail is longer than the screen and scrolled (frame top ${frameTop})`);
+  assert.ok(box && box.y >= 0 && box.y + box.height <= size.height, `${device}: the reason is in view (${JSON.stringify(box)})`);
+  if (IMAGES) {
+    for (const scheme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: scheme });
+      await warte(300);
+      // Desktop: only the column with the mail, so the picture stays small (the sidebar adds nothing here).
+      const column = device === 'rechner' ? await editRegion.boundingBox() : null;
+      const clip = column ? { x: Math.max(0, column.x - 16), y: 0, width: column.width + 32, height: size.height } : undefined;
+      await p.screenshot({ path: `${IMAGES}/text-aendern-gesperrt-lang-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, clip });
+    }
+    await p.emulateMedia({ colorScheme: 'light' });
+  }
+  // Typing again clears it.
+  await p.keyboard.type('x');
+  await p.waitForFunction(() => document.querySelector('[data-testid="text-edit-blocked"]')?.textContent === '');
+  await p.keyboard.press('Backspace');
+}
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();

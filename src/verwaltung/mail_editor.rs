@@ -136,7 +136,7 @@ pub(super) async fn convert(State(a): St, h: HeaderMap, body: Bytes) -> Response
     let s = tor!(a, h, false, Some("versand.lesen"));
     let b: ConvertBody = koerper!(body);
     let st = a.o.store.fuer(s.mandant);
-    let ctx = match st.convert_context().await {
+    let ctx = match st.convert_context(&b.html, &a.o.public_url).await {
         Ok(c) => c,
         Err(e) => return store_fehler("Newsletter lesen", e),
     };

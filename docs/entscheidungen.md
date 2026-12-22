@@ -57,6 +57,10 @@ Grund: Ein Assistent kann die Bytes eines Chat-Bildes nicht verlässlich als Wer
   einmal, an Zweck und Person bzw. Link gebunden; zurückfallender Zähler wird abgelehnt; nach außen gleiche
   Antwort für jeden Fehler, der Grund steht nur im Log. Grund: übliche Mindestanforderungen; die gleiche
   Antwort verrät nicht, ob es eine Adresse oder einen Schlüssel gibt.
+- **Passkey im Autofill (21.12.2026):** Die Anmeldeseite bietet den Passkey zusätzlich im E-Mail-Feld an
+  (Conditional UI); der Knopf bleibt. Das Angebot holt seine Challenge mit eigener Mengenbegrenzung
+  (`passkey/optionen?autofill=true`) und erneuert sie kurz vor Ablauf. Grund: Es läuft bei jedem Seitenaufruf und
+  darf die Versuche des Knopfs nicht aufbrauchen.
 - **Domain und Ursprung** kommen aus `NEWSLETTER_PUBLIC_URL` (überschreibbar mit `NEWSLETTER_PASSKEY_RP_ID` und
   `NEWSLETTER_PASSKEY_ORIGIN`). Ohne `https://` und Namen (außer `localhost`) sind Passkeys aus, das Programm
   warnt beim Start. Grund: Browser lassen Passkeys nur so zu; Tests laufen deshalb unter `http://localhost`.
@@ -2696,8 +2700,8 @@ Lino 20.12. 20:10, vier Wünsche. Nur Hinzufügen (Migrationen 0060–0062), nic
   Info-Mail „Sie sind bereits angemeldet“, siehe die Entscheidung zu Formularen mit Tag am 21.12.). Läuft schon eine Bestätigung
   (offene Tag-Anfrage oder wartende Newsletter-Anmeldung), wird die neue Anfrage still gespeichert und mit demselben Klick
   bestätigt. Das Wiederholen für denselben Tag nach 15 Minuten bleibt, ebenso die Schutz-Mail nach Zurücknehmen eines Tags.
-  **Bekannte Ecke:** Meldet sich jemand zum Newsletter an, während nur eine Tag-Bestätigung offen ist, geht die Newsletter-Mail
-  trotzdem raus. **Grund:** Die Tag-Bestätigung gilt dem Tag, nicht dem Newsletter.
+  **Überholt** durch die Entscheidung „Tags haben nie eine eigene Bestätigung“ (21.12., Nachforderung der Abnahme): Es gibt
+  keine Tag-Bestätigung mehr, also auch keine „Ecke“ mit zwei Mails.
 - **Notizen:** `contacts.note` (höchstens 2000 Zeichen), in der Oberfläche auf der Seite der Adresse, im Assistenten über
   `contact` (lesen) und `contact_note_save` (Recht „Kontakte ändern“); jede Änderung steht im Protokoll. Die Person sieht die
   Notiz nie.
@@ -2730,7 +2734,7 @@ Lino 20.12.: „wäre schön wenn man den aufwändigen Formulartest überspringe
 Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 
 - **Freischalten ohne Test:** `way_publish` verlangt den Testeintrag nicht mehr. Der Knopf „Freischalten“ am Formular
-  fragt kurz („Ohne Test freischalten? Eintragungen gehen sofort an alle.“); der Test bleibt ein freiwilliger Weg davor
+  fragt kurz („Sie haben dieses Formular noch nicht getestet. Nach dem Freischalten kann sich jeder über das Formular eintragen …“); der Test bleibt ein freiwilliger Weg davor
   („Erst testen“). Beim Anlegen ist „Sofort für alle freischalten“ vorgewählt (Oberfläche); im Assistenten und in der
   Schnittstelle bleibt der Standard der Test, außer `publish` ist gesetzt. **Grund:** Der Test ist ein Angebot, keine Pflicht.
 - **Schnipsel:** E-Mail-Feld mit Platzhalter und `aria-label` statt sichtbarem Label; die Einwilligung bleibt sichtbarer
@@ -2740,8 +2744,8 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Turnstile laden:** `api.js?render=explicit` wird nur einmal je Seite nachgeladen, und erst beim ersten Fokus im
   Formular; das Widget erscheint nur bei Bedarf (`interaction-only`). **Grund:** Drei Formulare auf einer Seite luden
   dreimal das Skript und drei Widgets, bevor jemand etwas tat.
-- **Mails an die Bestätigten:** Fragt das Personal beim Zuordnen eines Tags ausdrücklich die Bestätigung per Mail an, geht
-  sie immer raus. Die Regel „eine Bestätigung je Newsletter“ gilt für Eintragungen von Besuchern.
+- **Mails an die Bestätigten:** *Überholt* (21.12.): Ein Tag hat nie eine eigene Bestätigung, auch nicht bei der Zuordnung
+  durch das Personal (siehe unten).
 
 ## 2026-12-21 – Eintragung über ein Formular mit Tag meldet beim Newsletter an (HITL 20.12. 21:42, Fehler am Vorhandenen)
 - **Entscheidung:** Wer sich über ein Formular mit Tag einträgt und bestätigt (oder mit abgeschalteter Bestätigungs-Mail
@@ -2775,6 +2779,31 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Entscheidung:** Dependabot-Warnungen und Sicherheitsupdates sind zusätzlich in GitHub aktiv. **Grund:**
   Verwundbare Abhängigkeiten sollen auch zwischen Pull Requests auffallen und automatisch einen Fix-PR bekommen.
 
+## 2026-12-21 – Lists: whole entry grey on hover, short sideways page transitions (card FCE7E435)
+
+- **Decision:** Every list entry carries the shared class `list-row` (`verwaltung.css`): the whole entry, tick area and
+  rounded corners included, turns grey (`--muted`) under the pointer, with a 150 ms fade. Only on devices that can hover.
+  The link inside an entry has no background of its own any more (that was the grey box that left out the tick area).
+  Used by: Entwürfe, Versände, Empfänger (table row and phone card), Tags, Mails an Leser, Medien.
+- **Decision:** Page changes use View Transitions (`navigation-transition.ts`, called from `geheZu` and `popstate`):
+  only the content slides, 28 px sideways, old page out in 120 ms, new page in in 200 ms. Redirects (`ersetzen`) and
+  query-only changes do not animate. With `prefers-reduced-motion` or without browser support the page just changes.
+  A browser swipe-back (`hasUAVisualTransition`) is left to the browser.
+- **Why the name is set only while sliding:** `view-transition-name` makes a stacking context; permanently on `.app-main`
+  it would trap the fullscreen draft and the selection bar below the top bar.
+- **Overview of the transitions:**
+
+  | Where | Direction |
+  | --- | --- |
+  | Open an entry of any list (draft, mailing, recipient, image, mail to readers) | from the right |
+  | Back (button or browser) to the list | from the left |
+  | Menu entry further down than the current one | from the right |
+  | Menu entry further up | from the left |
+  | Same page, other filter or tab with only a query change | none |
+  | Redirects, saving into the new address | none |
+  | Reduced motion | none |
+- **Test:** `e2e/draft-selection.mjs` (hover on text and tick area, directions, reduced motion).
+
 ## 2026-12-21 – Baukasten nach der Abnahme: „Zwei Spalten“, „Text ändern“ in Baustein-Mails als Folgekarte (Karte 7B5355B7)
 
 - **Entscheidung:** Der Baustein „Zwei Spalten (Bild und Text)“ aus dem Konzept kommt dazu (`columns`: Bild aus
@@ -2804,6 +2833,41 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
 
+## 2026-12-21 – Tags haben nie eine eigene Bestätigung (Nachforderung der Abnahme f-52a053f2, Karte 2C527233)
+
+Nachforderung der Abnahme: Linos Wunsch 3 („Eine Adresse soll pro Newsletter nur eine Bestätigung bekommen. Also keine
+Bestätigung für ein Tag, auch wenn das durch ein zweites Formular kommt“) und die Entscheidung vom 20.12. 19:18 („Tags
+werden ohne eigene Bestätigung zugewiesen, auch über Formular/SDK“) gelten ohne Ausnahme. Meine frühere Fassung ließ
+Tag-Formulare und die Zuordnung durch das Personal weiter eigene Bestätigungs-Mails schicken; das ist behoben.
+
+- **Formular oder Schnittstelle mit Tag:** Ist die Adresse schon angemeldet (bestätigt), gilt der Tag sofort, und die Info-Mail
+  „Sie sind bereits angemeldet“ sagt es (höchstens eine in 24 Stunden). Alle anderen (unbekannt, noch unbestätigt, früher
+  abgemeldet, bereinigt) werden zum Newsletter angemeldet: **eine** Mail „Bitte bestätigen Sie Ihre Newsletter-Anmeldung“.
+  Der Tag liegt bis dahin still als offene Anfrage (`tag_anmeldungen.offen`) und wird mit demselben Klick gesetzt. Läuft schon
+  eine Bestätigung (auch über ein zweites Formular), geht keine zweite raus (Mindestabstand je Adresse und Newsletter).
+- **Schalter „Bestätigungs-Mail“ am Tag aus:** Die Person wird sofort angemeldet und bekommt den Tag; wer sich früher
+  abgemeldet hat, bestätigt weiterhin per Mail.
+- **Zurückgenommener Tag:** Wer den Tag selbst zurückgenommen hat (Link in einer Mail), bekommt ihn über ein Formular nicht
+  wieder und keine Mail; nur die Verwaltung setzt ihn wieder. **Grund:** Jeder könnte die Adresse in ein Formular tippen, und
+  ein Klick wird für Tags nicht mehr verlangt.
+- **Zuordnung durch das Personal (Oberfläche, Assistent):** Ein Tag gilt immer sofort und schickt nie eine Mail. „Mit
+  Bestätigungs-Mail“ gibt es nur noch beim Newsletter als Ziel; für einen Tag antwortet die Schnittstelle mit 422 und dem
+  Satz, dass ein Tag keine Bestätigung braucht. Der Dialog zeigt für Tags keine Wahl mehr, nur den Hinweis, was protokolliert wird.
+  Für den Assistenten ist der Standard beim Tag „ohne Mail“, beim Newsletter „mit Mail“.
+- **Altbestand:** Bestätigungs-Mails zu Tags, die vor dem Umbau in der Warteschlange standen, werden beim erneuten Senden nur
+  verworfen. Alte Links `/vormerkung/bestaetigen` funktionieren weiter.
+- **Test:** `an_address_gets_one_confirmation_mail_across_forms_and_tags` deckt Wunsch 3 über alle Wege ab: Abonnent mit Tag,
+  wartende Newsletter-Bestätigung, unbekannte Adresse über ein Tag-Formular, zwei Formulare, offene Tag-Anfrage plus
+  Newsletter-Anmeldung, Zuordnung durch das Personal. Dazu `assigning_a_tag_never_sends_a_mail_and_never_waits_for_a_click`.
+- **Wortwahl:** Der Satz „Eintragungen gehen sofort an alle.“ (Freischalten ohne Test) ist ersetzt: „Der Testeintrag war
+  erfolgreich. Nach dem Freischalten kann sich jeder über das Formular eintragen, überall, wo der Code eingebaut ist.“
+- **Adressseite:** Die Herkunft steht nur noch im „Verlauf“ der Adresse; die Karte „Einwilligung“ nennt sie nicht mehr, die
+  Vormerkungen zeigen nur „Eingetragen am …“. Der Verlauf des Objekts heißt „Im Protokoll ansehen“, damit nicht zwei Dinge
+  „Verlauf“ heißen.
+- **Code auf Englisch:** Route `/note`, JSON-Feld `note`, Protokoll-Schlüssel `contact.note`, Bezeichner im Frontend.
+- **Offen:** Keine Migration; alte Tag-Anmeldungen mit offener Bestätigung (`offen = 1`) werden beim Newsletter-Klick der
+  Adresse mitbestätigt, sonst laufen sie nach 7 Tagen ab.
+
 ## 2026-12-21 – Formular-Code nur mit der Prüfung, die an ist (Karte 58A2A8A5)
 
 Lino (HITL 12:45): „Bei den Opt-in-Formularen im Code steht noch was mit Turnstile, obwohl ich Turnstile bei dem deaktiviert
@@ -2816,6 +2880,46 @@ habe.“
   automatischen Anmeldungen“; Code und Hinweis folgen ihr (Verwaltung, MCP, PHP-Beispiel). Ohne Prüfung steht nichts davon
   im Code. Mit dem Schutz heißt das Feld `nl-check` (Hinweis nennt es so), kein Cloudflare-Skript, keine Cloudflare-Klasse,
   kein Site Key. Die Ladefunktion heißt neutral (`window.nlCheck`). **Grund:** Turnstile-Teile nur bei „an“ (Karte).
+- **Nachtrag aus der Abnahme (Befund B1):** Mit dem Schutz steht im Code gar nichts mehr, das nach Turnstile heißt
+  (Linos Wortlaut „mit Torwache nur Torwache-Teile“). Das ausgelieferte Skript des Schutzes bietet seine Schnittstelle
+  zusätzlich als `window.nlProtection` an; das HTML-Formular schickt die Antwort als `check` (die Schnittstelle nimmt
+  `check` und `turnstile`), die PHP-Seite trägt sie in ein eigenes Feld `check` ein. Der Kern (Torwache) bleibt
+  unverändert. **Grund:** Die Karte verlangt es wörtlich; ohne Eingriff in den Kern möglich. Mit Turnstile bleiben
+  `nl-turnstile`, `window.turnstile` und `cf-turnstile-response` (gestaltete Seiten bleiben gültig).
+
+## 2026-12-21 – Torwache-Zeile nur bei Fehlern, ein Fehlerelement unter dem Button (Karte 762A1AFE)
+
+Lino (HITL 19:51): Die Meldung „Sicherheitsprüfung abgeschlossen“ abschalten und nur bei Fehlern zeigen; bei den
+Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bleibt; wenn möglich nur ein Element.
+
+- **Entscheidung:** Das Newsletter-Formular und der Einbau-Code stellen das Torwache-Widget auf `status: "screen-reader"`
+  (Option gibt es seit torwache #35, Pin auf `657ea25`). Erfolg bleibt als `aria-live` für Screenreader, nichts ist sichtbar.
+  Das Widget selbst wird nicht verändert; die Newsletter-Seite spiegelt seine Fehler (`retry`, `unavailable`, `blocked`,
+  `resubmit`) per MutationObserver in ihre eigene Meldungszeile und schaltet dabei dessen Live-Region ab (keine doppelte
+  Ansage). **Grund:** Karte verlangt es; ein Schalter im Widget existierte schon, eine zweite Lösung dort war unnötig.
+- **Ein Element:** Anmeldeseite und Einbau-Code haben genau eine Meldungszeile unter dem Absenden-Button (`role="alert"`)
+  für Feldfehler, Serverantworten und Torwache-Fehler. Der Platz ist fest reserviert (Seite: `min-h-28` am Handy,
+  `sm:min-h-20`; Einbau-Code: drei Zeilen), die Formularhöhe ändert sich nicht. Im Einbau-Code ist die Zeile bei Erfolg
+  `role="status"`, bei Fehlern `role="alert"`.
+- **Nicht umgesetzt:** Der Schalter für die Darstellung auf der Torwache-Seite (Karte 93BCF6BA). Der Standard ist „nur bei Fehlern“.
+- **Cloudflare Turnstile:** unverändert; sein eigenes Widget bringt keine Statuszeile mit.
+- **Nachforderung der Abnahme (21.12.):** Die Meldungszeile im Einbau-Code ist ein `<div class="nl-status">` und das Feld
+  trägt `placeholder="Ihre E-Mail"` (Linos Nachträge 20:32 und 20:34; `aria-label` bleibt). Die Meldungen „Noch nicht
+  gesendet …“ und „bitte noch einmal absenden“ sind keine Fehler und erscheinen nicht rot; nur `retry` und `unavailable`
+  kommen in die Zeile. Das Feld der Prüfung ist von Anfang an unsichtbar (Inline-Stil im Code), damit sich beim ersten Klick nichts
+  verschiebt; die reservierte Höhe der Anmeldeseite deckt den längsten Text bei 320 px ab.
+
+## 2026-12-21 – Test-Mail: Hinweis zum Freigabe-Code je nach Weg (CBE35A29)
+
+- **Entscheidung:** Aus der Verwaltung verweist die Test-Mail auf das Feld „Code aus der Test-Mail“ (am Entwurf bzw.
+  beim angehaltenen Newsletter), über den Assistenten und die Befehlszeile bleibt „im Chat nennen“. **Grund:** In der
+  Verwaltung gibt es keinen Chat.
+- **Abnahme Runde 2 (Screenreader):** Die eigene Live-Region der Torwache ist ganz abgeschaltet (`aria-live="off"`); sie sagte
+  auch „Noch nicht gesendet“ und „Bitte noch einmal senden“, obwohl das Formular von selbst sendet. Eine eigene unsichtbare
+  Region der Seite (Anmeldeseite und Einbau-Code) sagt nur „Sicherheitsprüfung abgeschlossen.“ an. Der Test liest alle
+  nicht abgeschalteten Live-Regionen mit.
+
+
 - **Bleibt:** Mit dem Schutz stehen im Code noch `window.turnstile` und im PHP-Beispiel `cf-turnstile-response`: das Skript
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
@@ -2825,3 +2929,83 @@ habe.“
 - **Vorschlag:** Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ (`docs/konzept/menu-groups.md`). Ob die
   Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
 - **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
+
+## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
+
+- **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
+  Zeile (`SELECT … FOR UPDATE`) und speichern Bytes, Angaben und das Verwerfen der Test-Mail gemeinsam; das Aufräumen
+  der früheren Fassungen sperrt, was es löscht. Eine Ablage außerhalb der Datenbank kann nicht zurückrollen und muss
+  alte Dateien bis zum Abschluss behalten.
+- **Grund:** Mit der Speicherschicht (PR #211) waren daraus einzelne Schreibvorgänge geworden; ein Abbruch oder ein
+  zweiter Aufruf konnte eine Fassung zerstören.
+- **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
+  schreibt sie nicht).
+
+## 21.12.2026 – Editor: Vollbild, Speichern-Knopf, Versionsverlauf (Karte 8F14B715)
+
+- **Vollbild gehört dem Editor, nicht der Seite:** Der Knopf „Vollbild“ sitzt in der Werkzeugleiste des Mail-Editors (Esc beendet). Er gilt damit für Entwürfe, Mails und Seiten an Leser; das frühere Vollbild der Entwurfsansicht entfällt (kein zweiter Weg). **Grund:** Karte verlangt Vollbild nur für den Editor.
+- **Ein Speichern-Knopf in der Werkzeugleiste** (Primär, „Speichern“/„Gespeichert“, Strg/⌘+S, am Handy fest unten rechts). Entwürfe speichern weiter von selbst (Entscheidung vom 18.12. bleibt); der Knopf speichert sofort. Neuer Entwurf: „Entwurf anlegen“, angehaltener Versand: nur per Knopf. Die Systemmail-Seite nutzt denselben Knopf.
+- **HTML-Feld nutzt die volle Breite;** die Vorschau steht darunter, im Vollbild daneben. Seiten mit Editor haben keine Breitenbegrenzung.
+- **Ein Versionsverlauf für alles:** `VersionHistory.svelte` (Liste, Vorschau, Vergleich Text + Ansicht, „Wiederherstellen“) für Entwürfe und Systemmails/Seiten; die eigene Liste auf der Systemmail-Seite entfällt. Neu: `GET versaende/{id}/versions/{version}` und `draft_versions` mit `version` für den Assistenten.
+
+## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
+
+- **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in
+  den Einstellungen und `POST …/newsletter/{id}/name` entfallen (kein toter Pfad). `mandanten::umbenennen` zieht die
+  einzige Liste darin mit. Der Assistent behält `newsletter_aendern`; die Seite „Newsletter“ ist Superadmin-Sache, wer
+  nur `newsletter.bearbeiten` hat, benennt jetzt nur noch im Chat um (Recht entsprechend beschriftet).
+- **Entscheidung:** Schalter `mandanten.signup_page` (Standard an), in Einstellungen und per `newsletter_settings_save`
+  (mit Ja der Person). Aus = neutrale 404-Seite ohne Namen; `/api/anmelden` 404; Opt-in-Formulare, Website-Endpunkte,
+  Bestätigen und Abmelden bleiben. Leserseiten und Ein-Klick-Seiten lassen Verweise auf die Anmeldeseite weg. Nichts
+  live umgestellt: Standard ist „an“.
+- **Entscheidung:** `/` führt auf `/verwaltung` (Login bzw. Übersicht); auf der Adresse eines Kunden bleibt es bei
+  `/anmelden`, weil dort keine Verwaltung liegt.
+- **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
+  je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
+  ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
+
+## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
+
+- **Entscheidung:** „Wieder anmelden“ (Liste einzeln und mehrfach, Seite einer Adresse, Assistent `contact_resubscribe`) hat
+  eine Stelle: `Store::resubscribe` (`src/assignments.rs`). Standard ist die Bestätigungs-Mail über dieselbe Warteschlange
+  wie beim Zuordnen; bis zum Klick ändert sich nichts (ADR 15.12. bleibt). **Grund:** kein zweiter Weg neben dem
+  Zuordnen.
+- **Entscheidung:** „Ohne Bestätigung“ gibt es nur mit dem eigenen Recht `contacts.resubscribe_unconfirmed` (Migration 0068:
+  an die Gruppen, die Gruppen verwalten). Der Dialog nennt die Einwilligung und das Protokoll
+  (`kontakt.wieder_anmelden_ohne_bestaetigung`). Wer die Adresse nie selbst bestätigt hat, wird dabei übersprungen.
+- **Ändert die Entscheidung vom 19.12.** („aufheben kann eine Abmeldung nur die Person selbst“, Tags): Linos Wunsch vom
+  21.12. (HITL, Punkt 11) erlaubt es für den Newsletter ausdrücklich, mit Recht und Protokoll. Tags heben eine
+  Abmeldung weiterhin nie auf.
+- **Nie:** unzustellbare („dauerhaft ausgeschlossen“) Adressen; gelöschte stehen nicht in der Liste, Assistent und
+  Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
+- **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
+  offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
+- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
+  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+
+## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
+
+Entscheidung: Der Dialog unterscheidet: Bilder aus „Medien“ werden „Bild“-Bausteine, andere Bilder bleiben im
+HTML-Stück.
+Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach der Zeile „Erkannt: … Bild“ darunter.
+Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
+erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
+
+## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
+
+- **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und
+  die Leiste nennt den Grund; das gilt für neue Entwürfe, angehaltenen Versand und „Mails an Leser“.
+- **Entscheidung:** Der Vergleich liest HTML-Mails wie der Empfänger (Wörter des HTML, Textfassung nur, wenn sie etwas
+  Eigenes sagt). Sind die Wörter gleich und nur das HTML anders, sagt er das.
+- **Entscheidung:** „Speichern“ (Knopf, Strg/Cmd+S) hält den Stand davor immer als Fassung fest (`pressed`); nur das
+  automatische Speichern bleibt bei höchstens einer Fassung je zwei Minuten. Fassungen sind nummeriert.
+- **Entscheidung:** „Frühere Fassungen“ und „Vollbild“ tragen immer Text. Dafür steht der Satz „Zuletzt gespeichert …“ unter
+  1536 px nur für Screenreader da (Knopf zeigt Speichern/Gespeichert); Probleme bleiben sichtbar.
+- **Entscheidung:** Die Werkzeugleiste klebt am Handy und in kleinen Fenstern unter der Kopfleiste (60 px), auf dem Laptop
+  an ihrer eigenen Spalte. **Offen für Lino:** Soll die Vorschau im Vollbild neben dem HTML stehen (Feld dort schmaler)?
+
+## 2026-12-22 – Eingefügte Mails am Handy (Karte C67540B4)
+
+Entscheidung: Der Editor startet auf schmalen Bildschirmen in „Handy“-Breite. In „Text ändern“ wird eine Mail, die
+auch dann noch breiter ist (feste Spalten), als Ganzes verkleinert, wie im Vergleich des Umwandelns.
+Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert nichts an ihrem HTML.

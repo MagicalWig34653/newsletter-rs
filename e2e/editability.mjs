@@ -22,8 +22,7 @@ const CAPTIONS = {
   'group-rename': 'Gruppe ändern · Hier prüfen: Name und Beschreibung stehen im Fenster; „Mitglieder und Rechte bleiben wie sie sind“.',
   'group-renamed': 'Rechtegruppe · Hier prüfen: Die Meldung „Gruppe … gespeichert“ und die Karte mit neuem Namen und neuer Beschreibung.',
   'group-no-rights': 'Rechtegruppe ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Gruppe nicht geändert werden darf.',
-  'newsletter-name': 'Einstellungen · Hier prüfen: Der neue Name ist eingetippt, „Umbenennen“ ist jetzt aktiv.',
-  'newsletter-renamed': 'Einstellungen · Hier prüfen: Die Meldung „Der Newsletter heißt jetzt …“ und der neue Name im Feld.',
+  'signup-page-off': 'Einstellungen · Hier prüfen: Die Anmeldeseite ist ausgeschaltet, der Text darunter sagt, was weiter geht.',
   'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
   'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
@@ -65,7 +64,7 @@ async function images(name, at, page = p) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await page.getByRole('dialog').count()) > 0;
     // Overview pages fit a laptop window (card CF59EC27); "Einstellungen" is a long form and scrolls.
-    if (device === 'desktop' && !open && !name.startsWith('newsletter-'))
+    if (device === 'desktop' && !open && !name.startsWith('signup-page-'))
       await page.waitForFunction(() => document.documentElement.scrollHeight <= window.innerHeight, null, { timeout: 5000 })
         .catch(() => assert.fail(`${name} needs vertical scrolling at 1280x800`));
     // Nothing is still loading; a preview that stays on its placeholder fails here.
@@ -114,26 +113,36 @@ await p.reload();
 await rename('Aushilfen Herbst').waitFor();
 await message('Für das Herbstprogramm');
 
-// ---------------------------------------------------------------- Newsletter name
+// ---------------------------------------------------------------- Signup page on and off, name only on „Newsletter“
 await p.goto(`${BASE}/verwaltung/einstellungen`);
 await h1('Einstellungen');
-const nameCard = p.getByRole('region', { name: 'Name des Newsletters' });
-await nameCard.waitFor();
-assert.ok(await button('Umbenennen', nameCard).isDisabled(), 'save without a change');
-// Before: the name the newsletter has now (the image shows it), then the typed one.
-const nameBefore = await nameCard.getByLabel('Name').inputValue();
-assert.notEqual(nameBefore, 'Beispielpost');
-CAPTIONS['newsletter-name-before'] = `Einstellungen · Hier prüfen: So heißt der Newsletter jetzt („${nameBefore}“); gleich wird er in „Beispielpost“ geändert.`;
-await p.waitForTimeout(700); // the page fades in; the shot must not catch it half grey
-await images('newsletter-name-before', nameCard);
-await nameCard.getByLabel('Name').fill('Beispielpost');
-await images('newsletter-name', nameCard);
-await button('Umbenennen', nameCard).click();
-await message('Der Newsletter heißt jetzt „Beispielpost“.');
-await images('newsletter-renamed', nameCard);
+const signup = p.getByRole('switch', { name: 'Anmeldeseite' });
+await signup.waitFor();
+assert.equal(await signup.getAttribute('aria-checked'), 'true');
+assert.equal(await p.getByRole('button', { name: 'Umbenennen' }).count(), 0, 'no name field in the settings');
+// A visitor of its own: the 404 of the switched-off page is expected, not an error of the administration.
+const visitor = await browser.newPage();
+await signup.click();
+await button('Speichern').click();
+await message('Gespeichert.');
 await p.reload();
-await nameCard.waitFor();
-assert.equal(await nameCard.getByLabel('Name').inputValue(), 'Beispielpost');
+await signup.waitFor();
+assert.equal(await signup.getAttribute('aria-checked'), 'false');
+await images('signup-page-off', p.getByRole('region', { name: 'Anmeldeseite ändern' }));
+assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 404);
+await visitor.getByRole('heading', { name: 'Diese Seite gibt es nicht' }).waitFor();
+assert.equal(await visitor.locator('form, a').count(), 0);
+await signup.click();
+await button('Speichern').click();
+await message('Gespeichert.');
+assert.equal((await visitor.goto(`${BASE}/anmelden`)).status(), 200);
+// „/“ leads to the administration: signed in the overview, otherwise the sign-in.
+await p.goto(`${BASE}/`);
+await h1('Übersicht');
+await visitor.goto(`${BASE}/`);
+assert.equal(new URL(visitor.url()).pathname, '/verwaltung');
+await visitor.getByRole('button', { name: /Anmelden|Passkey/ }).first().waitFor();
+await visitor.close();
 
 // ---------------------------------------------------------------- Paused campaign: correct, test, resume
 sql('UPDATE mailserver SET pro_minute = 1');
@@ -243,7 +252,7 @@ assert.match(new URL(p.url()).pathname, /\/drafts\/\d+$/);
 assert.equal(await p.getByLabel('Betreff').inputValue(), 'Sommerpause');
 // The copy is a draft like any other: it saves by itself.
 await p.getByLabel('Betreff').fill('Winterpause');
-await p.getByTestId('save-state').filter({ hasText: /^Gespeichert/ }).waitFor();
+await p.getByTestId('save-state').filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await images('copied-draft');
 assert.equal((await get(`versaende/${sent}`)).versand.betreff, 'Sommerpause');
 

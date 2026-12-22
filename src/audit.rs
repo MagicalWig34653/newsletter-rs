@@ -93,7 +93,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Sperre einer gelöschten Adresse aufgehoben",
     ),
     (
-        "kontakt.notiz",
+        "contact.note",
         Area::Recipients,
         "Notiz zu einem Empfänger gespeichert",
     ),
@@ -116,6 +116,16 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "kontakt.tag_bestaetigung_angefordert",
         Area::Recipients,
         "Bestätigungs-Mail für Zuordnung angefordert",
+    ),
+    (
+        "kontakt.wieder_anmelden_bestaetigung",
+        Area::Recipients,
+        "Bestätigungs-Mail zum Wiederanmelden angefordert",
+    ),
+    (
+        "kontakt.wieder_anmelden_ohne_bestaetigung",
+        Area::Recipients,
+        "Ohne Bestätigung wieder angemeldet",
     ),
     ("import.ausfuehren", Area::Recipients, "Import ausgeführt"),
     ("tag.anlegen", Area::Tags, "Tag angelegt"),

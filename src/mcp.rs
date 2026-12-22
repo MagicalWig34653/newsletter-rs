@@ -66,6 +66,8 @@ keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den 
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
+contact_resubscribe meldet Adressen wieder an, die sich abgemeldet haben, nur auf ausdrücklichen Wunsch: standardmäßig mit \
+Bestätigungs-Mail (erst der Klick meldet an); ohne Bestätigung nur, wenn die Einwilligung der Person vorliegt. \
 contact_delete löscht Empfänger endgültig samt Verlauf und Einwilligungsnachweis, nur auf ausdrücklichen Wunsch: \
 erst ohne confirm aufrufen, der Person die Adressen nennen und fragen, ob sie gesperrt werden sollen. Wer nur keine \
 Mails mehr bekommen soll, wird besser abgemeldet (Verwaltung oder Abmelde-Link): dann bleibt der Nachweis. \
@@ -246,6 +248,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "template_delete"
         | "draft_create_from_template"
         | "contact_delete"
+        | "contact_resubscribe"
         | "mail_server_default"
         | "mail_server_test"
         | "mail_server_assign"
@@ -295,9 +298,12 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
-        "tag_setzen" | "contact_note_save" | "group_save" | "group_members" | "group_delete" => {
-            Some("kontakte.aendern")
-        }
+        "tag_setzen"
+        | "contact_resubscribe"
+        | "contact_note_save"
+        | "group_save"
+        | "group_members"
+        | "group_delete" => Some("kontakte.aendern"),
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
@@ -791,6 +797,7 @@ impl Server {
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
+            "contact_resubscribe" => s.contact_resubscribe(args, &z, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -1196,15 +1203,22 @@ impl Server {
                 self.pruefadressen.join(", ")
             ));
         }
-        let (c, n) = versand::send_test(&self.store, &*self.mailer, &self.settings, id, adresse)
-            .await
-            .map_err(|e| {
-                if e == "nicht gefunden" {
-                    nicht_da(id)
-                } else {
-                    e
-                }
-            })?;
+        let (c, n) = versand::send_test(
+            versand::CodeEntry::Chat,
+            &self.store,
+            &*self.mailer,
+            &self.settings,
+            id,
+            adresse,
+        )
+        .await
+        .map_err(|e| {
+            if e == "nicht gefunden" {
+                nicht_da(id)
+            } else {
+                e
+            }
+        })?;
         let folge = match (n, c.tag_id) {
             (0, None) => "Achtung: Es gibt noch keine angemeldeten Kontakte; freigeben geht erst, wenn es welche gibt."
                 .to_string(),
@@ -1237,6 +1251,21 @@ impl Server {
     async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
+        if a.get("version").is_some_and(|v| !v.is_null()) {
+            let version = nummer(a, "version")?;
+            let v = self
+                .store
+                .draft_version(id, version)
+                .await
+                .map_err(|e| match e {
+                    crate::store::StoreError::NotFound => format!(
+                        "Fassung {version} gehört nicht zu Entwurf {id} oder ist nicht mehr da (draft_versions nennt die vorhandenen)."
+                    ),
+                    e => meldung(e, id),
+                })?;
+            let text = format!("Fassung {version}: {}\n\n{}", v.subject, v.text);
+            return Ok((text, json!({"version": v})));
+        }
         let v = self
             .store
             .draft_versions(id)
@@ -1715,8 +1744,9 @@ fn werkzeuge() -> Value {
             "name": "draft_versions",
             "title": "Frühere Fassungen",
             "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
-                            Betreff und Textanfang. Ändert nichts. Zurückholen mit draft_version_restore.",
-            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+                            Betreff und Textanfang. Mit version zusätzlich Betreff, Text und HTML dieser Fassung. Ändert \
+                            nichts. Zurückholen mit draft_version_restore.",
+            "inputSchema": {"type": "object", "properties": {"id": id, "version": {"type": "integer", "description": "Nummer der Fassung, deren Inhalt gelesen wird"}}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
@@ -1888,6 +1918,7 @@ fn werkzeuge() -> Value {
         l.push(overview::tool());
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
+        l.push(contacts::resubscribe_tool());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());

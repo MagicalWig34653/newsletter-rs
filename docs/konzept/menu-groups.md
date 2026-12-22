@@ -53,15 +53,40 @@ scrollen (754 px in 609 px).
 
 Echte Oberfläche mit erfundenen Daten; das neue Menü ist darin ein Prototyp im Browser, kein Produktcode.
 
-| | hell | dunkel |
-|---|---|---|
-| Rechner: Heute, A, B | ![](../bilder/menu-groups-concept/desktop-hell.webp) | ![](../bilder/menu-groups-concept/desktop-dunkel.webp) |
-| Handy: Heute, A, B | ![](../bilder/menu-groups-concept/phone-hell.webp) | ![](../bilder/menu-groups-concept/phone-dunkel.webp) |
-| Ganzes Fenster mit B | ![](../bilder/menu-groups-concept/window-hell.webp) | ![](../bilder/menu-groups-concept/window-dunkel.webp) |
-| Symbolstreifen (Rechner) | ![](../bilder/menu-groups-concept/strip-hell.webp) | ![](../bilder/menu-groups-concept/strip-dunkel.webp) |
+### Rechner
 
-Gruppe der offenen Seite zugeklappt (Rechner und Handy, hell und dunkel):
-![](../bilder/menu-groups-concept/current-group.webp)
+![Rechner hell: Heute und A](../bilder/menu-groups-concept/desktop-hell-1.webp)
+
+![Rechner hell: B offen und B zugeklappt](../bilder/menu-groups-concept/desktop-hell-2.webp)
+
+![Rechner dunkel: Heute und A](../bilder/menu-groups-concept/desktop-dunkel-1.webp)
+
+![Rechner dunkel: B offen und B zugeklappt](../bilder/menu-groups-concept/desktop-dunkel-2.webp)
+
+### Handy
+
+![Handy hell: Heute und A](../bilder/menu-groups-concept/phone-hell-1.webp)
+
+![Handy hell: B offen und B zugeklappt](../bilder/menu-groups-concept/phone-hell-2.webp)
+
+![Handy dunkel: Heute und A](../bilder/menu-groups-concept/phone-dunkel-1.webp)
+
+![Handy dunkel: B offen und B zugeklappt](../bilder/menu-groups-concept/phone-dunkel-2.webp)
+
+### Ganzes Fenster mit B
+
+![Fenster hell](../bilder/menu-groups-concept/window-hell.webp)
+
+![Fenster dunkel](../bilder/menu-groups-concept/window-dunkel.webp)
+
+### Symbolstreifen
+
+![Streifen hell](../bilder/menu-groups-concept/strip-hell.webp)
+![Streifen dunkel](../bilder/menu-groups-concept/strip-dunkel.webp)
+
+### Gruppe der offenen Seite zugeklappt
+
+![Rechner und Handy, hell und dunkel](../bilder/menu-groups-concept/current-group.webp)
 
 Neu erzeugen: `npm run build` in `frontend/`, dann `docs/konzept/menu-groups-mockups.sh`. Das Skript klickt B vorher
 durch (zuklappen, neu laden, Tastatur, Gruppe der offenen Seite, Symbolstreifen, Seite in zugeklappter Gruppe öffnen) und bricht bei Abweichungen ab.

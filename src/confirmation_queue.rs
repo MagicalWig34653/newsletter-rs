@@ -238,8 +238,10 @@ async fn build(
     let Some((email, confirm_token, status)) = found else {
         return Ok(None);
     };
-    // Unsubscribed or undeliverable since it was queued: no mail, and the open request goes with it.
-    if status == "unsubscribed" || status == "cleaned" {
+    // Unsubscribed or undeliverable since it was queued: no mail, and the open request goes with it. For the
+    // newsletter itself the open token tells: unsubscribing clears it, a resubscribe request sets it on someone
+    // who is unsubscribed on purpose.
+    if status == "cleaned" || (row.tag_id != 0 && status == "unsubscribed") {
         // nl-frei: Systemlauf (send loop, no person asks)
         sqlx::query("DELETE FROM tag_anmeldungen WHERE token = ? AND offen = 1")
             .bind(&row.token)

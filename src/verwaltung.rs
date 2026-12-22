@@ -146,6 +146,14 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
         .route("/verwaltung/api/tag-assignments", post(assignments::assign))
         .route(
+            "/verwaltung/api/resubscribe",
+            post(assignments::resubscribe),
+        )
+        .route(
+            "/verwaltung/api/resubscribe/preview",
+            post(assignments::resubscribe_preview),
+        )
+        .route(
             "/verwaltung/api/tag-assignments/preview",
             post(assignments::preview),
         )
@@ -224,10 +232,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/verwaltung/api/empfaenger/{id}/adresse",
             post(empfaenger_adresse),
         )
-        .route(
-            "/verwaltung/api/empfaenger/{id}/notiz",
-            post(empfaenger_notiz),
-        )
+        .route("/verwaltung/api/empfaenger/{id}/note", post(recipient_note))
         .route(
             "/verwaltung/api/versaende",
             get(versand_liste).post(versand_anlegen),
@@ -239,6 +244,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route(
             "/verwaltung/api/versaende/{id}/versions",
             get(draft_versions_list),
+        )
+        .route(
+            "/verwaltung/api/versaende/{id}/versions/{version}",
+            get(draft_version_read),
         )
         .route(
             "/verwaltung/api/versaende/{id}/versions/restore",
@@ -351,10 +360,6 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/verwaltung/api/gruppen/{id}", post(group_edit))
         .route("/verwaltung/api/gruppen/{id}/rechte", post(gruppe_rechte))
-        .route(
-            "/verwaltung/api/newsletter/{id}/name",
-            post(newsletter_name),
-        )
         .route(
             "/verwaltung/api/newsletter/{id}/kennung",
             post(newsletter_kennung),
@@ -1022,9 +1027,15 @@ fn anmeldetor(a: &App, peer: SocketAddr, h: &HeaderMap, wofuer: &str) -> Result<
     json_vom_eigenen_ursprung(a, h)?;
     let now = (a.o.clock)();
     let ip = client_ip(h, peer, &a.o.installation.proxys());
+    // The passkey offer runs on every page load, shared by everyone behind one connection.
+    let limit = if wofuer == "anmelden-autofill" {
+        60
+    } else {
+        10
+    };
     if !a.allow_n(
         &format!("{wofuer}:{}", limit_key(&ip)),
-        10,
+        limit,
         chrono::Duration::minutes(1),
         now,
     ) {
@@ -1083,13 +1094,26 @@ async fn mit_sitzung(a: &App, uid: u64, ip: &str, h: &HeaderMap) -> Response {
     r
 }
 
+#[derive(serde::Deserialize)]
+struct PasskeyOptionsQuery {
+    #[serde(default)]
+    autofill: bool,
+}
+
 async fn passkey_optionen(
     State(a): St,
+    Query(query): Query<PasskeyOptionsQuery>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     h: HeaderMap,
 ) -> Response {
     let rp = rp!(a);
-    let ip = anmeldetor!(a, peer, h, "anmelden-optionen");
+    // Its own budget: the offer is requested on every page load and must not use up the button's attempts.
+    let bucket = if query.autofill {
+        "anmelden-autofill"
+    } else {
+        "anmelden-optionen"
+    };
+    let ip = anmeldetor!(a, peer, h, bucket);
     if let Some(bis) = a
         .sperren
         .gesperrt_bis(&adress_schluessel(&ip), (a.o.clock)())
@@ -2402,6 +2426,10 @@ async fn empfaenger_daten(
                 "eine Bestätigungs-Mail für einen Tag angefordert"
             }
             "kontakt.tag_entfernen" => "ein Tag entfernt",
+            "kontakt.wieder_anmelden_bestaetigung" => {
+                "eine Bestätigungs-Mail zum Wiederanmelden angefordert"
+            }
+            "kontakt.wieder_anmelden_ohne_bestaetigung" => "ohne Bestätigung wieder angemeldet",
             _ => "geändert",
         };
         // Tag entries say which tag and how; the address at the end of the details is this page anyway.
@@ -2481,7 +2509,7 @@ async fn empfaenger_daten(
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
             "ohne_bestaetigung": r.get::<bool, _>(14),
-            "notiz": r.get::<String, _>(15),
+            "note": r.get::<String, _>(15),
             "angelegt": r.get::<NaiveDateTime, _>(11),
             "unzustellbar": unzustellbar > 0,
             "neue_adresse_abgelaufen": neue_adresse.is_some()
@@ -2936,32 +2964,27 @@ async fn empfaenger_adresse(
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct NotizBody {
-    notiz: String,
+struct NoteBody {
+    note: String,
 }
 
 /// Saves the note of an address; an empty note removes it.
-async fn empfaenger_notiz(
-    State(a): St,
-    h: HeaderMap,
-    Path(id): Path<u64>,
-    body: Bytes,
-) -> Response {
+async fn recipient_note(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
     let s = tor!(a, h, true, Some("kontakte.aendern"));
     if let Err(r) = kontakt_gate(&a, &s, id, &s.zugriff.umfang("kontakte.aendern")).await {
         return r;
     }
-    let b: NotizBody = koerper!(body);
-    if b.notiz.chars().count() > crate::entries::NOTE_MAX_CHARS {
+    let b: NoteBody = koerper!(body);
+    if b.note.chars().count() > crate::entries::NOTE_MAX_CHARS {
         return fehler(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Die Notiz ist zu lang (höchstens 2000 Zeichen).",
         );
     }
-    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.notiz).await {
-        return store_fehler("Notiz speichern", e);
+    if let Err(e) = a.o.store.fuer(s.mandant).set_note(id, &b.note).await {
+        return store_fehler("Save note", e);
     }
-    log(&a, &s, "kontakt.notiz", ("contact", Some(id)), "").await;
+    log(&a, &s, "contact.note", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "gespeichert"}))
 }
 
@@ -3532,6 +3555,9 @@ struct Entwurf {
     blocks: Option<Value>,
     /// The text version is the person's own (with blocks); otherwise it follows the blocks.
     text_manual: bool,
+    /// Saved with the button or Ctrl/Cmd+S, not by itself: the earlier state is always kept as a version.
+    #[serde(default)]
+    pressed: bool,
 }
 
 /// Checks the chosen tags of a draft: right, customer and the buckets. `None` = leave the audience.
@@ -3807,9 +3833,13 @@ async fn versand_aendern(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: 
     if let Err(e) = st
         .keep_version(
             id,
-            crate::draft_versions::Reason::Save {
-                by: Some(s.benutzer.id),
-                has_blocks: blocks.is_some(),
+            if b.pressed {
+                crate::draft_versions::Reason::Pressed
+            } else {
+                crate::draft_versions::Reason::Save {
+                    by: Some(s.benutzer.id),
+                    has_blocks: blocks.is_some(),
+                }
             },
             (a.o.clock)(),
         )
@@ -3858,6 +3888,26 @@ async fn draft_versions_list(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     match a.o.store.fuer(s.mandant).draft_versions(id).await {
         Ok(v) => ok(json!({"versions": v})),
         Err(e) => store_fehler("Frühere Fassungen lesen", e),
+    }
+}
+
+/// One earlier version with its content.
+async fn draft_version_read(
+    State(a): St,
+    h: HeaderMap,
+    Path((id, version)): Path<(u64, u64)>,
+) -> Response {
+    let s = tor!(a, h, false, Some("versand.lesen"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.umfang("versand.lesen")).await {
+        return r;
+    }
+    match a.o.store.fuer(s.mandant).draft_version(id, version).await {
+        Ok(v) => ok(json!(v)),
+        Err(StoreError::NotFound) => fehler(
+            StatusCode::NOT_FOUND,
+            "Diese frühere Fassung gibt es nicht (mehr).",
+        ),
+        Err(e) => store_fehler("Frühere Fassung lesen", e),
     }
 }
 
@@ -4023,7 +4073,15 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
             }
         ));
     }
-    match versand::send_test(&st, a.o.mailer.as_ref(), &a.o.versand, id, &an).await {
+    let sent = versand::send_test(
+        versand::CodeEntry::DraftField,
+        &st,
+        a.o.mailer.as_ref(),
+        &a.o.versand,
+        id,
+        &an,
+    );
+    match sent.await {
         Ok((_, empfaenger)) => {
             if let Some(k) = klick {
                 k.fertig();
@@ -4931,24 +4989,8 @@ async fn group_edit(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct Name {
-    name: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
 struct Kennung {
     kennung: String,
-}
-
-async fn newsletter_name(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("newsletter.bearbeiten"));
-    // Ein Newsletter außerhalb des Umfangs gibt es für die Person nicht.
-    if !s.zugriff.umfang("newsletter.bearbeiten").enthaelt(id) {
-        return fehler(StatusCode::NOT_FOUND, "Nicht gefunden.");
-    }
-    let b: Name = koerper!(body);
-    newsletter_aendern(&a, &s, id, Some(&b.name), None).await
 }
 
 async fn newsletter_kennung(
@@ -4960,20 +5002,9 @@ async fn newsletter_kennung(
     // Kundenrecht: gilt für alle Newsletter des Kunden.
     let s = tor!(a, h, true, Some("newsletter.verwalten"));
     let b: Kennung = koerper!(body);
-    newsletter_aendern(&a, &s, id, None, Some(&b.kennung)).await
-}
-
-async fn newsletter_aendern(
-    a: &App,
-    s: &Sitzung,
-    id: u64,
-    name: Option<&str>,
-    kennung: Option<&str>,
-) -> Response {
     let st = a.o.store.fuer(s.mandant);
-    let von = Some(s.benutzer.id);
-    match crate::newsletter::aendern(&st, id, name, kennung, None, von, "web", (a.o.clock)()).await
-    {
+    let (von, now) = (Some(s.benutzer.id), (a.o.clock)());
+    match crate::newsletter::aendern(&st, id, None, Some(&b.kennung), None, von, "web", now).await {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
         Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         Err(e) => store_fehler("Newsletter ändern", e),
@@ -5028,6 +5059,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "kunde": {
             "name": k.name,
             "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
@@ -5037,17 +5069,6 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     match link_address::state(&a, &k).await {
         Ok(l) => v["link_address"] = l,
         Err(e) => return failure("Adresse in E-Mails lesen", e),
-    }
-    // The newsletters this person may rename.
-    let own = s.zugriff.umfang("newsletter.bearbeiten");
-    match crate::rechte::newsletter_im_umfang(&o.store.fuer(s.mandant), &own).await {
-        Ok(n) => {
-            v["newsletters"] = n
-                .iter()
-                .map(|(id, _, name)| json!({"id": id, "name": name}))
-                .collect();
-        }
-        Err(e) => return failure("Newsletter lesen", e),
     }
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
@@ -5156,6 +5177,7 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
                 "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}))
         }

@@ -136,7 +136,7 @@ impl Server {
     }
 
     /// Plain tags need the right for all newsletters, the newsletter tag the right for that newsletter.
-    async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
+    pub(super) async fn target_allowed(&self, target: Target, u: &Umfang) -> Result<(), String> {
         let allowed = match target {
             Target::Tag(_) => *u == Umfang::Alle,
             Target::Newsletter => self
@@ -203,9 +203,13 @@ impl Server {
             return Ok((lines.join("\n"), data));
         }
 
+        let is_tag = matches!(target, Target::Tag(_));
         let confirmation = match a["confirmation"].as_str() {
-            None | Some("email") => Confirmation::Email,
+            // A tag is never confirmed by mail: it applies at once. Only the newsletter asks the person.
+            None if is_tag => Confirmation::None,
+            None | Some("email") if !is_tag => Confirmation::Email,
             Some("none") => Confirmation::None,
+            Some("email") => return Err(crate::assignments::TAG_WITHOUT_MAIL.into()),
             _ => return Err("confirmation ist email oder none".into()),
         };
         // Mails leave the house only after the person has seen how many.
@@ -702,17 +706,18 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": lesend}),
         json!({"name": "tag_setzen", "title": "Tag zuordnen oder entfernen",
             "description": "Ordnet vorhandenen Adressen einen Tag oder den Newsletter zu (aktiv=true) oder entfernt ihn. \
-                            Legt nie Adressen an. Mit confirmation=email bekommt jede Person eine Bestätigungs-Mail; \
-                            ohne confirm=true nennt die Antwort nur die Zahl der Mails. confirmation=none verschickt \
-                            nichts, gilt sofort und wird protokolliert: nur auf ausdrücklichen Wunsch, wenn die Zustimmung \
-                            schon vorliegt. Abgemeldete bleiben immer außen vor.",
+                            Legt nie Adressen an. Ein Tag gilt sofort und löst nie eine Mail aus. Nur der \
+                            Newsletter selbst (newsletter_tag) wird bestätigt: mit confirmation=email bekommt jede Person \
+                            eine Bestätigungs-Mail; ohne confirm=true nennt die Antwort nur die Zahl der Mails. \
+                            confirmation=none verschickt nichts, gilt sofort und wird protokolliert: nur auf ausdrücklichen \
+                            Wunsch, wenn die Zustimmung schon vorliegt. Abgemeldete bleiben immer außen vor.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Eine Adresse, die schon in der Liste steht"},
                 "addresses": {"type": "array", "items": {"type": "string"}, "description": "Mehrere Adressen statt email"},
                 "tag": tag,
                 "newsletter_tag": {"type": "boolean", "description": "true statt tag: der Newsletter selbst"},
                 "aktiv": {"type": "boolean", "description": "true zuordnen, false entfernen"},
-                "confirmation": {"type": "string", "enum": ["email", "none"], "description": "Vorgabe email"},
+                "confirmation": {"type": "string", "enum": ["email", "none"], "description": "Vorgabe email für den Newsletter, none für einen Tag (ein Tag hat keine Bestätigungs-Mail)"},
                 "confirm": {"type": "boolean", "description": "Erst nach Zustimmung der Person: Mails wirklich senden"},
                 "reason": {"type": "string", "enum": ["wrong", "unwanted"], "description": "Beim Entfernen des Newsletters: wrong = falsch gesetzt, unwanted = will ihn nicht mehr (Abmeldung)"},
                 "all": {"type": "boolean", "description": "Bei unwanted: auch alle anderen Tags entfernen"}

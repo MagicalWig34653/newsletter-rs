@@ -65,6 +65,19 @@ async fn run() -> Result<(), Fehler> {
         println!("newsletter {} ({rev})", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    // Dry run of the conversion to roles: reads the database of the previous version, changes nothing.
+    if args.iter().map(String::as_str).eq(["access", "preflight"]) {
+        let pool = sqlx::mysql::MySqlPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url()?)
+            .await?;
+        let preflight = newsletter::access_preflight::run(&pool).await?;
+        println!("{}", preflight.report());
+        if preflight.passes() {
+            return Ok(());
+        }
+        return Err("Die Vorprüfung ist nicht bestanden.".into());
+    }
     if args.first().map(String::as_str) == Some("migrate") {
         // Einmal-Job im Swarm: braucht nur die Datenbank; die benannte Sperre verhindert Doppelläufe.
         let store = Store::connect_ohne_migration(&database_url()?).await?;
@@ -192,6 +205,7 @@ async fn run() -> Result<(), Fehler> {
 }
 
 const HILFE: &str = "Aufruf:
+  newsletter access preflight            Vorprüfung der Umstellung auf Rollen, ändert nichts
   newsletter campaign create --subject BETREFF --text DATEI [--html DATEI]   Entwurf anlegen, gibt die ID aus
   newsletter campaign update ID --subject BETREFF --text DATEI [--html DATEI] Entwurf ändern
   newsletter campaign test ID ADRESSE    Test-Mail an genau diese Adresse; oben darin steht der Freigabe-Code
@@ -251,7 +265,15 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
         Some("test") => {
             let to = args.get(2).ok_or(format!("Adresse fehlt\n{HILFE}"))?;
             let mailer = SmtpMailer::new(cfg.schluessel.clone(), installation.clone());
-            versand::send_test(&store, &mailer, &versand_settings(cfg), id(1)?, to).await?;
+            versand::send_test(
+                versand::CodeEntry::Chat,
+                &store,
+                &mailer,
+                &versand_settings(cfg),
+                id(1)?,
+                to,
+            )
+            .await?;
             eprintln!("Test-Mail verschickt; der Freigabe-Code steht oben in der Test-Mail.");
         }
         Some("approve") => {

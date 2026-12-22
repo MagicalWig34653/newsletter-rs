@@ -131,7 +131,10 @@ final class Client
         return new self($baseUrl, Key::fromText($websiteKey));
     }
 
-    /** @return array{ok: bool, immediate: bool, message: string} */
+    /**
+     * @param string $turnstile answer of the form's check (Turnstile or the signup protection); empty without one
+     * @return array{ok: bool, immediate: bool, message: string}
+     */
     public function submitForm(
         string $formId,
         string $email,

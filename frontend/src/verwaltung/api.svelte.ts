@@ -1,4 +1,6 @@
 // Schnittstelle zur Verwaltungs-API: Sitzung, CSRF-Token, einfache Navigation.
+import { tick } from 'svelte';
+import { withSlide } from './navigation-transition';
 
 export type Benutzer = {
   id: number;
@@ -293,10 +295,15 @@ export function geheZu(p: string, ersetzen = false) {
   if (ersetzen) history.replaceState(null, '', ziel);
   else history.pushState(null, '', ziel);
   const u = new URL(ziel, location.origin);
-  if (u.pathname !== app.pfad) app.detail = null;
-  app.pfad = u.pathname;
-  app.suche = u.search;
-  window.scrollTo({ top: 0 });
+  const swap = async () => {
+    if (u.pathname !== app.pfad) app.detail = null;
+    app.pfad = u.pathname;
+    app.suche = u.search;
+    window.scrollTo({ top: 0 });
+    await tick();
+  };
+  if (ersetzen) void swap();
+  else withSlide(app.pfad, u.pathname, swap);
 }
 
 /** Klicks auf eigene Verweise ohne Neuladen behandeln. */
@@ -311,10 +318,16 @@ export function verweiseAbfangen(event: MouseEvent) {
   geheZu(u.pathname + u.search);
 }
 
-window.addEventListener('popstate', () => {
-  if (location.pathname !== app.pfad) app.detail = null;
-  app.pfad = location.pathname;
-  app.suche = location.search;
+window.addEventListener('popstate', (event) => {
+  const swap = async () => {
+    if (location.pathname !== app.pfad) app.detail = null;
+    app.pfad = location.pathname;
+    app.suche = location.search;
+    await tick();
+  };
+  // A swipe back in the browser already animates itself.
+  if ((event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) void swap();
+  else withSlide(app.pfad, location.pathname, swap);
 });
 
 // Darstellung: System, Hell oder Dunkel, nur in diesem Browser gespeichert.
@@ -381,6 +394,7 @@ const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'A
 export function fassung(f: string | null | undefined): string {
   if (!f?.trim()) return '–';
   if (f.trim() === 'mailchimp-import') return 'aus Mailchimp übernommen';
+  if (f.trim().startsWith('weg-')) return 'Text des Formulars';
   const m = f.trim().match(/^(\d{4})-(\d{2})$/);
   return m && +m[2] >= 1 && +m[2] <= 12 ? `Stand ${MONATE[+m[2] - 1]} ${m[1]}` : `Stand ${f.trim()}`;
 }

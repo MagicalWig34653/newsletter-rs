@@ -1,0 +1,229 @@
+<script lang="ts" module>
+  export type VersionItem = { id: number; subject: string; when: string; excerpt?: string };
+  export type VersionContent = { subject: string; text: string; html: string | null; blocks?: unknown };
+</script>
+
+<script lang="ts">
+  // Version history of one mail or page: pick an earlier version, look at it, compare it with what is there now and
+  // bring it back. The same dialog for drafts and for the mails and pages readers get.
+  import { untrack, type Snippet } from 'svelte';
+  import { ArrowLeft } from '@lucide/svelte';
+  import { Button } from '$lib/components/ui/button';
+  import * as Dialog from '$lib/components/ui/dialog';
+  import Laden from '../Laden.svelte';
+  import Meldung from '../Meldung.svelte';
+
+  let {
+    open = $bindable(false),
+    versions,
+    failed = null,
+    reload,
+    content,
+    current,
+    frame,
+    intro,
+    empty,
+    canRestore,
+    restoreNote,
+    restore,
+  }: {
+    open: boolean;
+    versions: VersionItem[] | null;
+    failed?: string | null;
+    reload?: () => void;
+    /** What a version holds; a string says why it cannot be shown. */
+    content: (id: number) => Promise<VersionContent | string>;
+    current: VersionContent;
+    /** Shows one content the way readers get it. */
+    frame: Snippet<[VersionContent]>;
+    intro: string;
+    empty: string;
+    canRestore: boolean;
+    /** Said before restoring: what happens to the content of now. */
+    restoreNote: string;
+    /** Null when restored, otherwise why not. */
+    restore: (id: number) => Promise<string | null>;
+  } = $props();
+
+  let picked = $state<number | null>(null);
+  let shown = $state<VersionContent | null>(null);
+  let problem = $state<string | null>(null);
+  let view = $state<'preview' | 'compare'>('preview');
+  let asking = $state(false);
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let request = 0;
+
+  const item = $derived(versions?.find((v) => v.id === picked) ?? null);
+
+  async function pick(id: number) {
+    const mine = ++request;
+    picked = id;
+    shown = null;
+    problem = null;
+    asking = false;
+    error = null;
+    const c = await content(id);
+    if (mine !== request) return;
+    if (typeof c === 'string') problem = c;
+    else shown = c;
+  }
+
+  $effect(() => {
+    if (open)
+      untrack(() => {
+        request++;
+        picked = null;
+        shown = null;
+        problem = null;
+        asking = false;
+        error = null;
+        view = 'preview';
+      });
+  });
+  // With room for both, the newest version is open right away; on a phone the list comes first.
+  $effect(() => {
+    if (open && versions?.length && window.matchMedia('(min-width: 768px)').matches) untrack(() => picked === null && void pick(versions[0].id));
+  });
+
+  async function bringBack() {
+    if (picked === null) return;
+    busy = true;
+    error = await restore(picked);
+    busy = false;
+    if (error === null) open = false;
+  }
+
+  // Line by line: which lines only the version has ("ins": they come back) and which only today's mail ("del").
+  /** The words a reader sees in an HTML mail (no styles, no tags). */
+  function visibleText(html: string): string {
+    const doc = new DOMParser().parseFromString(
+      html.replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, '').replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>|<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' '),
+      'text/html',
+    );
+    return doc.body.textContent ?? '';
+  }
+  type Line = { kind: 'same' | 'ins' | 'del'; text: string };
+  function compare(then: VersionContent, now: VersionContent): Line[] {
+    // A mail with HTML is read as the person sees it: the words of the HTML, then the separate plain-text version.
+    const clean = (t: string) => t.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const lines = (c: VersionContent) => {
+      const seen = c.html?.trim() ? clean(visibleText(c.html)) : [];
+      // The plain-text version only where it says something the HTML does not.
+      const extra = c.html?.trim() ? clean(c.text).filter((l) => !seen.some((h) => h.includes(l) || l.includes(h))).map((l) => `Textfassung: ${l}`) : clean(c.text);
+      return [`Betreff: ${c.subject}`, ...(c.html?.trim() ? seen : []), ...extra];
+    };
+    const a = lines(now).slice(0, 600);
+    const b = lines(then).slice(0, 600);
+    // Longest common subsequence.
+    const rest = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+    for (let i = a.length - 1; i >= 0; i--)
+      for (let j = b.length - 1; j >= 0; j--) rest[i][j] = a[i] === b[j] ? rest[i + 1][j + 1] + 1 : Math.max(rest[i + 1][j], rest[i][j + 1]);
+    const out: Line[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < a.length || j < b.length) {
+      if (i < a.length && j < b.length && a[i] === b[j]) {
+        out.push({ kind: 'same', text: a[i] });
+        i++;
+        j++;
+      } else if (j >= b.length || (i < a.length && rest[i + 1][j] >= rest[i][j + 1])) out.push({ kind: 'del', text: a[i++] });
+      else out.push({ kind: 'ins', text: b[j++] });
+    }
+    return out;
+  }
+  const diff = $derived(shown ? compare(shown, current) : []);
+  const changed = $derived(diff.some((l) => l.kind !== 'same'));
+  // Same words, but the HTML itself differs: only colours, spacing or layout changed.
+  const onlyLayout = $derived(!changed && !!shown && (shown.html ?? '') !== (current.html ?? ''));
+  const tab = 'inline-flex h-9 cursor-pointer items-center rounded-md border-0 bg-transparent px-3 text-sm font-medium aria-pressed:bg-background aria-pressed:shadow-sm';
+</script>
+
+<Dialog.Root bind:open>
+  <Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(80rem,calc(100%-2rem))]" data-testid="version-history">
+    <Dialog.Header>
+      <Dialog.Title>Frühere Fassungen</Dialog.Title>
+      <Dialog.Description>{intro}</Dialog.Description>
+    </Dialog.Header>
+    {#if failed}
+      <Meldung>{failed} {#if reload}<button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={reload}>Erneut versuchen</button>{/if}</Meldung>
+    {:else if !versions}
+      <Laden text="Frühere Fassungen werden geladen …" />
+    {:else if !versions.length}
+      <p class="m-0 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{empty}</p>
+    {:else}
+      <div class="grid min-w-0 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
+        <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
+          {#each versions as v, n (v.id)}
+            <li>
+              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}" onclick={() => void pick(v.id)}>
+                <span class="text-xs text-muted-foreground"><span class="font-semibold text-foreground">Fassung {versions.length - n}</span> · {v.when}</span>
+                <span class="w-full truncate text-sm font-medium">{v.subject}</span>
+                {#if v.excerpt}<span class="line-clamp-2 text-xs text-muted-foreground">{v.excerpt}</span>{/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+        <div class="flex min-w-0 flex-col gap-3 {picked === null ? 'max-md:hidden' : ''}">
+          {#if !item}
+            <p class="m-0 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Wählen Sie links eine Fassung, um sie anzusehen.</p>
+          {:else}
+            <div class="md:hidden"><Button type="button" variant="ghost" size="sm" onclick={() => (picked = null)}><ArrowLeft size={16} aria-hidden="true" />Alle Fassungen</Button></div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Ansicht">
+                <button type="button" class={tab} aria-pressed={view === 'preview'} onclick={() => (view = 'preview')}>Vorschau</button>
+                <button type="button" class={tab} aria-pressed={view === 'compare'} onclick={() => (view = 'compare')}>Vergleich</button>
+              </div>
+              {#if canRestore && !asking}<Button type="button" disabled={!shown} onclick={() => (asking = true)}>Wiederherstellen …</Button>{/if}
+            </div>
+            {#if asking}
+              <div class="flex flex-wrap items-center gap-2 rounded-md bg-muted p-3">
+                <span class="text-sm">Die Fassung {item.when} wiederherstellen? {restoreNote}</span>
+                <Button type="button" disabled={busy} onclick={() => void bringBack()}>{busy ? 'Wird wiederhergestellt …' : 'Wiederherstellen'}</Button>
+                <Button type="button" variant="outline" disabled={busy} onclick={() => (asking = false)}>Abbrechen</Button>
+              </div>
+            {/if}
+            {#if error}<Meldung>{error}</Meldung>{/if}
+            {#if problem}
+              <Meldung>{problem} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => picked !== null && void pick(picked)}>Erneut versuchen</button></Meldung>
+            {:else if !shown}
+              <Laden text="Fassung wird geladen …" />
+            {:else if view === 'preview'}
+              <section class="min-w-0" aria-label="Diese Fassung">{@render frame(shown)}</section>
+            {:else}
+              <div class="flex flex-col gap-2 rounded-lg border p-3" data-testid="version-diff">
+                <h3 class="m-0 text-sm font-semibold">Unterschiede im Text</h3>
+                {#if changed}
+                  <p class="m-0 text-xs text-muted-foreground"><ins class="version-ins">Grün</ins> kommt beim Wiederherstellen zurück, <del class="version-del">rot</del> fällt weg.</p>
+                  <div class="max-h-60 overflow-auto text-sm break-words">
+                    {#each diff as l, i (i)}
+                      {#if l.kind === 'ins'}<ins class="version-ins block">{l.text}</ins>
+                      {:else if l.kind === 'del'}<del class="version-del block">{l.text}</del>
+                      {:else}<span class="block text-muted-foreground">{l.text}</span>{/if}
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="m-0 text-sm text-muted-foreground">{onlyLayout ? 'Betreff und Wortlaut sind gleich. Nur die Gestaltung unterscheidet sich, siehe die beiden Ansichten darunter.' : 'Diese Fassung und der jetzige Stand sind gleich.'}</p>
+                {/if}
+              </div>
+              <div class="grid min-w-0 gap-3 lg:grid-cols-2">
+                <section class="flex min-w-0 flex-col gap-2" aria-label="Diese Fassung"><h3 class="m-0 text-sm font-semibold">Diese Fassung</h3>{@render frame(shown)}</section>
+                <section class="flex min-w-0 flex-col gap-2" aria-label="Jetzt"><h3 class="m-0 text-sm font-semibold">Jetzt</h3>{@render frame(current)}</section>
+              </div>
+            {/if}
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<style>
+  .version-ins {
+    background: color-mix(in oklab, #16a34a 22%, transparent);
+    text-decoration: none;
+  }
+  .version-del {
+    background: color-mix(in oklab, #dc2626 22%, transparent);
+  }
+</style>
