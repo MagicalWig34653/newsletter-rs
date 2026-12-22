@@ -56,6 +56,8 @@ const HINTS = {
   'system-mail': 'Hier prüfen: Die echte Mail mit dem neuen Abmelde-Link, mit dem übernommenen Text.',
   'reader-unsubscribed': 'Hier prüfen: Die geänderte Seite „Abgemeldet“.',
   'reader-expired': 'Hier prüfen: Die geänderte Seite „Link abgelaufen“ mit dem Knopf zur Anmeldung.',
+  'settings-signup-page': 'Hier prüfen: Einstellungen. Unter „Einwilligungstext“ steht der Satz neben dem Häkchen (nur zum Lesen); die Einleitung fasst bis zu 1.000 Zeichen.',
+  'signup-page': 'Hier prüfen: Öffentliche Anmeldeseite mit der langen Einleitung in zwei Absätzen; darunter der Satz neben dem Häkchen.',
   'no-right': 'Hier prüfen: Ohne das Recht fehlt der Punkt in der Leiste, die Adresse erklärt das.',
 };
 
@@ -544,6 +546,25 @@ await h1(p, 'Einstellungen');
 await p.getByRole('switch', { name: 'Bestätigungs-Mail' }).click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
+
+// ---------------------------------------------------------------- signup page: long introduction, consent sentence
+const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis neu ist: Sprechzeiten, neue Angebote und Hinweise zur Vorsorge.\n\n'
+  + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter. Sie können sich jederzeit mit einem Klick abmelden.';
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await p.getByLabel('Einleitung').fill(INTRO);
+await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+await p.getByText('Gespeichert.').waitFor();
+const consent = p.getByTestId('consent-text');
+await consent.filter({ hasText: 'Ich möchte' }).waitFor();
+await shoot(p, 'settings-signup-page', { show: consent });
+const signup = await newPage();
+await signup.goto(`${BASE}/subscribe`);
+await signup.getByTestId('einleitung').filter({ hasText: 'Einmal im Monat' }).waitFor();
+assert.equal(await signup.getByTestId('einleitung').innerText(), INTRO, 'paragraphs of the introduction');
+// The page writes the sentence itself; the administration must show exactly it.
+assert.equal((await signup.locator('label[for=einwilligung]').innerText()).replace(/\s+/g, ' ').trim(), (await consent.innerText()).trim());
+await shoot(signup, 'signup-page');
 
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();
