@@ -38,6 +38,7 @@ export type Version = {
   subject: string;
   text: string;
   html: string | null;
+  blocks: Block[] | null;
   published_at: string | null;
   published_by: string | null;
   replaced_at: string;

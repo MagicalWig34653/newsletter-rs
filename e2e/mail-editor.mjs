@@ -102,7 +102,7 @@ const kind = (label) => palette.getByRole('button', { name: new RegExp(`^${label
 const mode = (name) => editor.getByRole('group', { name: 'Art' }).getByRole('button', { name, exact: true });
 const settings = p.getByTestId('block-settings');
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
@@ -366,22 +366,23 @@ await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Earlier versions: the draft as it was created comes back
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
-const versions = p.getByTestId('draft-versions');
-await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
+const versions = p.getByTestId('version-history');
+await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
 await image('fruehere-fassungen', null);
-const count = await versions.getByRole('button', { name: 'Zurückholen …' }).count();
+const count = await versions.getByRole('button', { name: /^Fassung / }).count();
 assert.ok(count >= 1, 'at least the draft as created');
-await versions.getByRole('button', { name: 'Zurückholen …' }).nth(count - 1).click();
+await versions.getByRole('button', { name: /^Fassung / }).nth(count - 1).click();
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
 await image('fruehere-fassung-fragen', null);
-await versions.getByRole('button', { name: 'Zurückholen', exact: true }).click();
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
 await versions.waitFor({ state: 'detached' });
 await p.waitForFunction(() => document.querySelectorAll('[data-testid="mail-block"]').length === 4);
 stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
 assert.deepEqual(stored.map((b) => b.type), ['heading', 'text', 'button', 'image'], 'the draft as created, without the divider');
 // What was there before the restore is an earlier version now.
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
-await versions.getByRole('button', { name: 'Zurückholen …' }).first().waitFor();
-assert.ok((await versions.getByRole('button', { name: 'Zurückholen …' }).count()) > count);
+await versions.getByRole('button', { name: /^Fassung / }).first().waitFor();
+assert.ok((await versions.getByRole('button', { name: /^Fassung / }).count()) > count);
 await p.keyboard.press('Escape');
 await versions.waitFor({ state: 'detached' });
 
@@ -426,6 +427,109 @@ await saved();
 stored = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`) || '[]');
 assert.equal(stored[4].type, 'columns');
 assert.equal(stored[4].image_right, true);
+
+// ---------------------------------------------------------------- Workspace (card 8F14B715): save button, width, fullscreen, versions
+const saveButton = editor.getByRole('button', { name: 'Speichern', exact: true });
+const savedButton = editor.getByRole('button', { name: 'Gespeichert', exact: true });
+const saveState = p.getByTestId('save-state');
+const storedSubject = () => sql(`SELECT subject FROM campaigns WHERE id = ${id}`);
+const isStored = async (subject) => {
+  for (let i = 0; i < 100 && storedSubject() !== subject; i++) await new Promise((d) => setTimeout(d, 100));
+  assert.equal(storedSubject(), subject);
+};
+const subjectField = p.getByRole('textbox', { name: 'Betreff' });
+await mode('Gestalten').click();
+await savedButton.waitFor();
+assert.ok(await savedButton.isDisabled(), 'nothing to save');
+// Ctrl/Cmd+S saves at once, without waiting for the pause after typing.
+// The picture of the unsaved state has to be taken before the pause after typing is over: one shot, not all four.
+if (IMAGES) {
+  await subjectField.fill('Sprechzeiten im Januar');
+  await p.waitForTimeout(250); // the button's colour fades in
+  await p.screenshot({ path: `${IMAGES}/speichern-offen-rechner-hell.png` });
+  await savedButton.waitFor();
+}
+await subjectField.fill('Sprechzeiten ab Januar');
+await saveButton.waitFor();
+await saveState.filter({ hasText: 'Noch nicht gespeichert' }).waitFor();
+await Promise.all([
+  p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }),
+  p.keyboard.press('ControlOrMeta+s'),
+]);
+await isStored('Sprechzeiten ab Januar');
+await savedButton.waitFor();
+await image('speichern-gespeichert', null);
+await subjectField.fill('Sprechzeiten ab Februar');
+await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${id}`), { timeout: 600 }), saveButton.click()]);
+await isStored('Sprechzeiten ab Februar');
+
+// The HTML field takes the whole width of the editor.
+await mode('HTML').click();
+const htmlField = p.locator('#mail-html');
+await htmlField.waitFor();
+const widths = async () => ({ field: (await htmlField.boundingBox()).width, editor: (await editor.boundingBox()).width });
+let w = await widths();
+assert.ok(w.field > w.editor * 0.9, `HTML field uses ${w.field} of ${w.editor} px`);
+await image('html-breite', null);
+
+// Fullscreen: only the editor, over the whole window, Escape leads back.
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+let box = await editor.boundingBox();
+assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, DESKTOP.width, DESKTOP.height], 'the editor fills the window');
+assert.ok(await p.locator('#leiste').evaluate((el) => el.closest('[inert]') !== null), 'navigation behind the editor is inert');
+assert.ok(await subjectField.evaluate((el) => el.closest('[inert]') !== null), 'the page behind the editor is inert');
+w = await widths();
+const shown = await editor.getByRole('region', { name: 'Vorschau' }).boundingBox();
+assert.ok(w.field > DESKTOP.width * 0.4 && shown.x > (await htmlField.boundingBox()).x + w.field, 'code and preview side by side');
+await image('vollbild-html', null);
+await p.keyboard.press('Escape');
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+assert.equal(await p.locator('[inert] #betreff').count(), 0);
+await mode('Gestalten').click();
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await image('vollbild-gestalten', null);
+await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
+assert.ok((await editor.boundingBox()).width < DESKTOP.width);
+
+// Version history: preview of an older version, comparison with what is there now, restore.
+await blocks.first().click();
+await p.getByLabel('Überschrift', { exact: true }).fill('Neue Sprechzeiten');
+await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).last().click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await image('fassung-vorschau', null);
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await versions.getByRole('region', { name: 'Jetzt' }).locator('iframe').waitFor();
+const diff = versions.getByTestId('version-diff');
+await diff.locator('del').filter({ hasText: 'Neue Sprechzeiten' }).waitFor();
+assert.ok((await diff.locator('ins').count()) > 0, 'what comes back is marked');
+await image('fassung-vergleich', null);
+const before = JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`));
+await versions.getByRole('button', { name: 'Wiederherstellen …' }).click();
+await image('fassung-wiederherstellen-fragen', null);
+await versions.getByRole('button', { name: 'Wiederherstellen', exact: true }).click();
+await versions.waitFor({ state: 'detached' });
+await p.waitForFunction(() => !document.querySelector('[data-testid="mail-canvas"]')?.textContent.includes('Neue Sprechzeiten'));
+assert.notDeepEqual(JSON.parse(sql(`SELECT blocks FROM campaigns WHERE id = ${id}`)), before);
+
+// Phone: save button and fullscreen are there too, nothing is wider than the screen.
+await p.setViewportSize(PHONE);
+await savedButton.waitFor();
+const floating = await savedButton.boundingBox();
+assert.ok(floating.y + floating.height <= PHONE.height && floating.y > PHONE.height - 80, 'the save button is at the bottom of the phone screen');
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+box = await editor.boundingBox();
+assert.deepEqual([box.x, box.y, box.width], [0, 0, PHONE.width]);
+await image('vollbild-handy', null);
+await editor.getByRole('button', { name: 'Vollbild beenden' }).click();
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+await versions.getByRole('button', { name: /^Fassung / }).first().click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).waitFor();
+assert.ok(await versions.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the history fits the phone');
+await p.keyboard.press('Escape');
+await p.setViewportSize(DESKTOP);
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();

@@ -25,6 +25,14 @@ pub struct Version {
     pub excerpt: String,
 }
 
+/// The content of one earlier version, for the preview and the comparison.
+#[derive(Debug, serde::Serialize)]
+pub struct VersionContent {
+    pub subject: String,
+    pub text: String,
+    pub html: String,
+}
+
 /// Why a version is kept now, besides the time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
@@ -179,6 +187,26 @@ impl Store {
                 }
             })
             .collect())
+    }
+
+    /// What one earlier version holds; `NotFound` for a version of another draft.
+    pub async fn draft_version(&self, id: u64, version: u64) -> Result<VersionContent, StoreError> {
+        // nl-frei: callers check the draft first (`versand_gate`, `versand_pruefen`); the join keeps the customer
+        let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT v.subject, v.body_text, v.body_html FROM campaign_versions v \
+             JOIN campaigns c ON c.id = v.campaign_id WHERE v.id = ? AND v.campaign_id = ? AND c.mandant_id = ?",
+        )
+        .bind(version)
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(self.pool())
+        .await?;
+        let (subject, text, html) = row.ok_or(StoreError::NotFound)?;
+        Ok(VersionContent {
+            subject,
+            text,
+            html: html.unwrap_or_default(),
+        })
     }
 
     /// Brings an earlier version back as the draft's content; what is there now becomes a version itself, so this

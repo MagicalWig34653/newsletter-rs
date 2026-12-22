@@ -1253,6 +1253,21 @@ impl Server {
     async fn draft_versions(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
+        if a.get("version").is_some_and(|v| !v.is_null()) {
+            let version = nummer(a, "version")?;
+            let v = self
+                .store
+                .draft_version(id, version)
+                .await
+                .map_err(|e| match e {
+                    crate::store::StoreError::NotFound => format!(
+                        "Fassung {version} gehört nicht zu Entwurf {id} oder ist nicht mehr da (draft_versions nennt die vorhandenen)."
+                    ),
+                    e => meldung(e, id),
+                })?;
+            let text = format!("Fassung {version}: {}\n\n{}", v.subject, v.text);
+            return Ok((text, json!({"version": v})));
+        }
         let v = self
             .store
             .draft_versions(id)
@@ -1731,8 +1746,9 @@ fn werkzeuge() -> Value {
             "name": "draft_versions",
             "title": "Frühere Fassungen",
             "description": "Listet frühere Fassungen eines Entwurfs (neueste zuerst): Nummer, Zeit, wer gespeichert hat, \
-                            Betreff und Textanfang. Ändert nichts. Zurückholen mit draft_version_restore.",
-            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+                            Betreff und Textanfang. Mit version zusätzlich Betreff, Text und HTML dieser Fassung. Ändert \
+                            nichts. Zurückholen mit draft_version_restore.",
+            "inputSchema": {"type": "object", "properties": {"id": id, "version": {"type": "integer", "description": "Nummer der Fassung, deren Inhalt gelesen wird"}}, "required": ["id"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {

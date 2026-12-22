@@ -2908,6 +2908,13 @@ habe.“
 - **Rückweg:** Beim Start werden `bytes`/`previous_bytes` aus den vorhandenen Bytes neu gesetzt (ein älteres Abbild
   schreibt sie nicht).
 
+## 21.12.2026 – Editor: Vollbild, Speichern-Knopf, Versionsverlauf (Karte 8F14B715)
+
+- **Vollbild gehört dem Editor, nicht der Seite:** Der Knopf „Vollbild“ sitzt in der Werkzeugleiste des Mail-Editors (Esc beendet). Er gilt damit für Entwürfe, Mails und Seiten an Leser; das frühere Vollbild der Entwurfsansicht entfällt (kein zweiter Weg). **Grund:** Karte verlangt Vollbild nur für den Editor.
+- **Ein Speichern-Knopf in der Werkzeugleiste** (Primär, „Speichern“/„Gespeichert“, Strg/⌘+S, am Handy fest unten rechts). Entwürfe speichern weiter von selbst (Entscheidung vom 18.12. bleibt); der Knopf speichert sofort. Neuer Entwurf: „Entwurf anlegen“, angehaltener Versand: nur per Knopf. Die Systemmail-Seite nutzt denselben Knopf.
+- **HTML-Feld nutzt die volle Breite;** die Vorschau steht darunter, im Vollbild daneben. Seiten mit Editor haben keine Breitenbegrenzung.
+- **Ein Versionsverlauf für alles:** `VersionHistory.svelte` (Liste, Vorschau, Vergleich Text + Ansicht, „Wiederherstellen“) für Entwürfe und Systemmails/Seiten; die eigene Liste auf der Systemmail-Seite entfällt. Neu: `GET versaende/{id}/versions/{version}` und `draft_versions` mit `version` für den Assistenten.
+
 ## 2026-12-21 – Anmeldeseite je Newsletter schaltbar, Name an einer Stelle (Karte AB3A585F)
 
 - **Entscheidung:** Der Name eines Newsletters wird nur auf der Seite „Newsletter“ (Umbenennen) gepflegt; das Feld in

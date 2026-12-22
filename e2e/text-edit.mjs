@@ -51,7 +51,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 const state = p.getByTestId('save-state');
-const saved = () => state.filter({ hasText: /^Gespeichert/ }).waitFor();
+const saved = () => state.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const editRegion = p.getByRole('region', { name: 'Text ändern' });
 const frame = p.frameLocator('iframe[title="Mail zum Ändern"]');
 const place = (text) => frame.locator('[data-edit-text]').filter({ hasText: text });
