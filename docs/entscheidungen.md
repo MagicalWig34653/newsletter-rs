@@ -3146,7 +3146,7 @@ Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. 
   meint nur noch die Newsletter-Gruppe.
 - **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
   Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
-  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0072 übernimmt den Wert des Tags in Formulare ohne eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0073 übernimmt den Wert des Tags in Formulare ohne eigene
   Einstellung; die Spalte bleibt für den Rückweg.
 - **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
   **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
