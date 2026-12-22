@@ -1578,11 +1578,11 @@ await vereinKarte.getByText('Noch kein Absender').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).isDisabled(), 'Test-Mail ohne Absender');
 await vereinKarte.getByText('Eine Test-Mail geht, sobald unter „Absender“ ein Absender diesen Mailserver nutzt.', { exact: false }).waitFor();
 await senderAnlegen('Verein am Beispielweg', 'verein@example.test', 'Verein');
-// Der Hinweis zur echten Mail steht auf der Seite des Absenders.
+// Die Probe an einer echten Mail steht auf der Seite des Absenders.
 {
-  const echteMail = p.getByRole('complementary', { name: 'An einer echten Mail prüfen' });
-  for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) await echteMail.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
-  await echteMail.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
+  const probe = p.getByTestId('signature-probe');
+  await probe.getByRole('button', { name: 'Test-Mail an mich senden' }).waitFor({ timeout: 5000 });
+  await probe.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
   // Die Einträge der Domain stehen mit Typ, Name und Wert zum Kopieren da.
   for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await p.getByTestId(`dns-record-${id}`).waitFor({ timeout: 20000 });
 }

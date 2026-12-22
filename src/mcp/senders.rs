@@ -32,6 +32,23 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         }),
         json!({
+            "name": "sender_test",
+            "title": "Send a test mail of a sender",
+            "description": "Sends a test mail as this sender to the registered test address (or the person). Its \
+                            original, as it arrived, goes to sender_signature_check. Only on explicit request.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter, "id": id, "address": address}},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
+        }),
+        json!({
+            "name": "sender_signature_check",
+            "title": "Check the signature of an arrived test mail",
+            "description": "Says whether the own DKIM signature of the sender arrived intact. mail: the original of \
+                            the arrived test mail with all header lines, unchanged. Nothing is stored.",
+            "inputSchema": {"type": "object", "required": ["mail"], "properties": {"newsletter": newsletter,
+                "id": id, "address": address, "mail": {"type": "string"}}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
             "name": "sender_assign",
             "title": "Choose the sender of a newsletter",
             "description": "The newsletter's campaigns and automatic mails go out with this sender. With default: \
@@ -203,6 +220,46 @@ impl Server {
             format!("{head}\n{}", domain.text()),
             json!({"domain": domain.domain, "records": domain.records, "status": now.status_json()}),
         ))
+    }
+
+    pub(super) async fn sender_test(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let s = self.pick_sender(a).await?;
+        let server = self
+            .store
+            .installation_server(s.mail_server_id)
+            .await
+            .map_err(message)?;
+        let server = crate::senders::outgoing(server, &s);
+        let to = self.test_address(user).await?;
+        crate::mailserver::ziel_pruefen(
+            &server.host,
+            server.port.into(),
+            self.installation.interne_ziele(),
+        )
+        .await
+        .map_err(message)?;
+        self.mailer
+            .send(&server, crate::senders::probe_mail(&s, &to))
+            .await
+            .map_err(|e| crate::mailserver::fehler_einfach(&e.to_string()))?;
+        self.record_sender(user, self.store.mandant(), "sender.test", s.id)
+            .await;
+        Ok((
+            format!("Test-Mail an {to} verschickt. Ihr Original prüft sender_signature_check."),
+            json!({"to": to}),
+        ))
+    }
+
+    pub(super) async fn sender_signature_check(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let s = self.pick_sender(a).await?;
+        let mail = a["mail"]
+            .as_str()
+            .ok_or("Bitte die angekommene Test-Mail als mail angeben.")?;
+        let verdict =
+            crate::signature_check::check(self.installation.check_dns_server(), &s, mail).await;
+        self.record_sender(user, self.store.mandant(), "sender.signature_check", s.id)
+            .await;
+        Ok((verdict.message.clone(), json!(verdict)))
     }
 
     pub(super) async fn sender_assign(&self, a: &Value, user: Option<u64>) -> Ergebnis {

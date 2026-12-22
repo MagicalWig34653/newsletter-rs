@@ -6,6 +6,10 @@ use super::*;
 #[path = "../gemeinsam/dkim_check.rs"]
 mod dkim_check;
 
+#[path = "../fake_net/mod.rs"]
+#[allow(dead_code)]
+mod fake_net;
+
 /// Creates a sender on the Mailpit server over the administration and lets this newsletter send as it.
 async fn sender_on_mailpit(
     app: &App,
@@ -182,9 +186,20 @@ async fn sd_own_key_signature_passes_a_foreign_verifier_after_smtp() {
 
 /// The probe of the page „Absender“ (card F3B00450): a test mail really goes out over this sender, and the mail
 /// that arrived, handed back, gets a plain verdict on its signature.
-#[tokio::test]
+// Several threads: the MCP client blocks its thread while the fake DNS has to answer.
+#[tokio::test(flavor = "multi_thread")]
 async fn sd_probe_mail_says_whether_the_own_signature_arrives_valid() {
-    let app = start().await;
+    let table = fake_net::Table::default();
+    let dns = fake_net::dns_from(table.clone()).await.to_string();
+    let app = start_with(
+        None,
+        None,
+        &[
+            ("NEWSLETTER_DNS_SERVER", &dns),
+            ("NEWSLETTER_MCP_TEST_ADDRESSES", "pruefung@example.test"),
+        ],
+    )
+    .await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let id = sender_on_mailpit(&app, &chef, "probe@example.test", "own", "").await;
     let (s, r) = app
@@ -202,7 +217,7 @@ async fn sd_probe_mail_says_whether_the_own_signature_arrives_valid() {
     assert!(raw.contains("probe@example.test"), "{raw}");
     assert!(raw.contains(&format!("s=nl{id}")), "{raw}");
 
-    // The test server has no DNS for the domain: the published key is missing, said in plain words.
+    // Nothing is published at the domain yet, said in plain words.
     let path = format!("senders/{id}/signature");
     let check = |mail: String| app.v_post(&chef, &path, json!({"mail": mail}));
     let (s, r) = check(raw.clone()).await;
@@ -215,4 +230,70 @@ async fn sd_probe_mail_says_whether_the_own_signature_arrives_valid() {
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["valid"], false, "{r}");
     assert!(r["message"].as_str().unwrap().contains("Original"), "{r}");
+
+    // The entry the page asks for is published: the arrived mail passes, as a foreign verifier agrees.
+    let (s, r) = app
+        .v_post(&chef, &format!("senders/{id}/check"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    let record = r["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == "dkim")
+        .and_then(|x| x["entry"]["value"].as_str())
+        .unwrap()
+        .to_string();
+    let publish = |value: &str| {
+        table.lock().unwrap().insert(
+            format!("TXT nl{id}._domainkey.example.test"),
+            vec![value.to_string()],
+        );
+    };
+    publish(&record);
+    assert_eq!(dkim_check::verify(raw.as_bytes(), &record).await, Ok(()));
+    let (s, r) = check(raw.clone()).await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["valid"], true, "{r}");
+    // Pasted text loses its CR; that must not matter.
+    let (_, r) = check(format!("\n{}", raw.replace("\r\n", "\n"))).await;
+    assert_eq!(r["valid"], true, "{r}");
+
+    // Changed on the way.
+    let (_, r) = check(format!("{raw}Angehängte Werbung\r\n")).await;
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("Inhalt"), "{r}");
+    let (_, r) = check(raw.replacen("Subject: ", "Subject: [Extern] ", 1)).await;
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("Betreff"), "{r}");
+
+    // A mail of somebody else, and another key at the domain.
+    let other = raw.replace(&format!("s=nl{id};"), "s=andere;");
+    let (_, r) = check(other).await;
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(
+        r["message"]
+            .as_str()
+            .unwrap()
+            .contains("keine Unterschrift"),
+        "{r}"
+    );
+    publish("v=DKIM1; k=rsa; p=MIIBIjANBg");
+    let (_, r) = check(raw.clone()).await;
+    assert_eq!(r["valid"], false, "{r}");
+    assert!(
+        r["message"].as_str().unwrap().contains("anderer Schlüssel"),
+        "{r}"
+    );
+
+    // The assistant has the same two steps.
+    let mut mcp = app.mcp(&[("NEWSLETTER_DNS_SERVER", &dns)]);
+    publish(&record);
+    let (err, text, data) = mcp.werkzeug("sender_test", json!({"id": id}));
+    assert!(!err, "{text}");
+    assert_eq!(data["to"], "pruefung@example.test", "{data}");
+    app.mail_id("pruefung@example.test", "Test-Mail von").await;
+    let (err, text, data) = mcp.werkzeug("sender_signature_check", json!({"id": id, "mail": raw}));
+    assert!(!err, "{text}");
+    assert_eq!(data["valid"], true, "{data}");
 }

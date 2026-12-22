@@ -227,3 +227,98 @@ pub(super) async fn check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
         Err(e) => store_fehler("DNS prüfen", e),
     }
 }
+
+/// A test mail as this sender to the signed-in person, to check its signature afterwards (card F3B00450).
+pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let sender = match a.o.store.sender(id).await {
+        Ok(x) => x,
+        Err(e) => return store_fehler("Absender lesen", e),
+    };
+    let server = match a.o.store.installation_server(sender.mail_server_id).await {
+        Ok(m) => crate::senders::outgoing(m, &sender),
+        Err(e) => return store_fehler("Mailserver lesen", e),
+    };
+    let an = s.benutzer.email.clone();
+    let mail = crate::senders::probe_mail(&sender, &an);
+    let klick = mail_frage!(
+        a,
+        s,
+        h,
+        "sender-test",
+        format!("{id}:{}:{}", server.host, sender.address),
+        MailFrage {
+            was: "Test-Mail",
+            inhalt: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
+            an: an.clone(),
+            betreff: mail.subject.clone(),
+            absender: MailFrage::absender_von(&server),
+            gueltig: None,
+            hinweis: None,
+            knopf: "Test-Mail senden",
+        }
+    );
+    if let Err(e) = a.o.ziel_pruefen(&server.host, server.port.into()).await {
+        return mailserver_fehler("Test-Mail", e);
+    }
+    match a.o.mailer.send(&server, mail).await {
+        Ok(()) => {
+            klick.fertig();
+            log(&a, &s, "sender.test", ("sender", Some(id)), "").await;
+            ok(json!({"ergebnis": "verschickt", "an": an}))
+        }
+        Err(e) => {
+            tracing::warn!("Test mail of sender {id}: {e}");
+            log(
+                &a,
+                &s,
+                "sender.test",
+                ("sender", Some(id)),
+                "fehlgeschlagen",
+            )
+            .await;
+            fehler(
+                StatusCode::BAD_GATEWAY,
+                &crate::mailserver::fehler_einfach(&e.to_string()),
+            )
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct SignatureInput {
+    /// The arrived test mail with all its header lines.
+    mail: String,
+}
+
+/// Whether the own signature of the sender in the handed back mail is valid.
+pub(super) async fn signature(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    let b: SignatureInput = koerper!(body);
+    let sender = match a.o.store.sender(id).await {
+        Ok(x) => x,
+        Err(e) => return store_fehler("Absender lesen", e),
+    };
+    let verdict =
+        crate::signature_check::check(a.o.installation.check_dns_server(), &sender, &b.mail).await;
+    let result = if verdict.valid {
+        "gültig"
+    } else {
+        "nicht gültig"
+    };
+    log(
+        &a,
+        &s,
+        "sender.signature_check",
+        ("sender", Some(id)),
+        result,
+    )
+    .await;
+    ok(json!(verdict))
+}

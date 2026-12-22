@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Prüfen, ob die eigene Unterschrift ankommt
+- **Test-Mail und Probe unter „Absender“:** Bei Absendern, für die das Newslettersystem selbst unterschreibt, schickt die
+  Seite eine Test-Mail an Sie. Geben Sie die angekommene Mail („Original anzeigen“) zurück, und Sie sehen in einfachen
+  Worten, ob die Unterschrift gültig ist. Für den Assistenten: `sender_test` und `sender_signature_check`.
+
 ### Unterschrift mit eigenem DKIM-Schlüssel
 - Behoben: Mails mit eigenem DKIM-Schlüssel hatten beim Empfänger eine ungültige Unterschrift („body hash did not
   verify“), sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).

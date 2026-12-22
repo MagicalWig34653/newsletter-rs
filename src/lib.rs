@@ -48,6 +48,7 @@ pub mod rechte;
 pub mod removal;
 pub mod schluessel;
 pub mod senders;
+pub mod signature_check;
 pub mod signup_guard;
 pub mod signup_mails;
 pub mod spam_check;

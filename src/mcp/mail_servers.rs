@@ -203,7 +203,7 @@ impl Server {
             .map_err(message)
     }
 
-    async fn test_address(&self, user: Option<u64>) -> Result<String, String> {
+    pub(super) async fn test_address(&self, user: Option<u64>) -> Result<String, String> {
         Ok(match user {
             Some(u) => {
                 crate::benutzer::benutzer(&self.store, u)

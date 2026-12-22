@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
-assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
+const { DNS_PORT, BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+assert.ok(DNS_PORT && BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 const NORTH = 'Beispielverein Nord';
@@ -19,6 +19,10 @@ const SOUTH = 'Beispielwerkstatt Süd';
 const DEFAULT = 'Versand-Postfach';
 const OTHER = 'Vereins-Postfach';
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+// The domains have no entries until the test publishes one.
+const records = {};
+const dns = await fakeDns(DNS_PORT, records);
 
 const browser = await chromium.launch();
 mailJa(browser);
@@ -196,6 +200,55 @@ await card(p, 'Beispielpraxis').locator('span').getByText('Standard', { exact: t
 // One sender: nothing to choose yet.
 assert.equal(await p.getByLabel('Dieser Newsletter versendet als').count(), 0, 'choice with a single sender');
 await images(p, '06-operator-first-sender');
+
+// ---------------------------------------------------------------- Does the own signature arrive intact? (card F3B00450)
+await p.getByRole('link', { name: /DNS-Einträge von example\.test \(Beispielpraxis\)/ }).click();
+const probe = p.getByTestId('signature-probe');
+const verdict = p.getByTestId('signature-verdict');
+await p.getByTestId('dns-record-dkim').waitFor();
+const ownValue = await p.getByTestId('dns-record-dkim').locator('code').nth(1).textContent();
+/** The section on screen, under the name of the sender (the head of the page does not scroll). */
+async function probeImages(name) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await probe.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+await probeImages('14-probe-empty');
+await button(probe, 'Unterschrift prüfen').click();
+await verdict.getByText('Bitte zuerst die angekommene Mail', { exact: false }).waitFor();
+
+await button(probe, 'Test-Mail an mich senden').click();
+await probe.getByText('Die Test-Mail ist unterwegs an chef@example.test.', { exact: false }).waitFor();
+await mail('chef@example.test', 'Test-Mail von');
+const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('to:"chef@example.test" subject:"Test-Mail von"')}`)).json();
+const raw = await (await fetch(`${API}/api/v1/message/${found.messages[0].ID}/raw`)).text();
+const upload = () => probe.locator('input[type="file"]').setInputFiles({ name: 'test-mail.eml', mimeType: 'message/rfc822', buffer: Buffer.from(raw) });
+
+// Nothing published yet: said in plain words, with what to do.
+await upload();
+await verdict.getByText('Der Schlüssel steht noch nicht bei example.test.', { exact: false }).waitFor();
+await probeImages('15-probe-key-missing');
+
+records[`TXT ${ownName}`] = [ownValue];
+await upload();
+await verdict.getByText('Die Unterschrift ist gültig.', { exact: false }).waitFor();
+await probeImages('16-probe-valid');
+
+// Pasted and changed on the way.
+await p.locator('#probe-mail').fill(`${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`);
+assert.equal(await verdict.getByText('gültig', { exact: false }).count(), 0, 'old verdict stays next to changed text');
+await button(probe, 'Unterschrift prüfen').click();
+await verdict.getByText('Der Inhalt der Mail wurde unterwegs verändert', { exact: false }).waitFor();
+await probeImages('17-probe-changed');
 
 // ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
 await addServer(OTHER);
@@ -375,4 +428,5 @@ await images(p, '18-operator-old-default-deleted');
 
 assert.deepEqual(errors, []);
 await browser.close();
+dns.close();
 console.log('Browser E2E mail servers and senders green.');

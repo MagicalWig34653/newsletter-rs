@@ -159,7 +159,8 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
 steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
-und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender zeigt die
+und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Beim eigenen Schlüssel prüft die
+Seite auch eine angekommene Test-Mail auf gültige Unterschrift. Je Absender zeigt die
 Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
 passt, warnen Test-Mail und Freigabe.
 
@@ -171,7 +172,7 @@ keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in
 (`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
 mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
 Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
-`senders`, `sender_dns`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
+`senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
 Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
 ## Leser-IP hinter Proxys
