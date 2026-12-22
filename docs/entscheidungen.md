@@ -3102,3 +3102,16 @@ Für torwache, thermoctl-fleet, turaco, weather-backend, form-backend, lab-hub, 
   gemergt, von keinem Skript genutzt). Vor der Übernahme in andere Projekte muss eine der beiden Quellen weichen.
 - **Offen:** Die Abweichungs-Prüfung (Vergleich der Kopie mit dieser Quelle in der CI der anderen Projekte) kommt
   mit der Übernahme dort.
+
+## 2026-12-22 – Vorabprüfungen einer Version laufen im Updateskript (Karte C8FE5D64)
+
+- **Entscheidung:** `update.sh` (Compose und Swarm, auch `--dry-run`) führt die Prüfung selbst mit dem neuen Abbild aus,
+  vor Bestätigung, Sicherung und Umschalten. Bei Fehler ändert sich nichts. **Grund:** Lino 22.12. 09:18: „Das soll das
+  Update Skript machen“.
+- **Ob ein Abbild etwas zu prüfen hat,** liest das Skript am Programm ab (wie bei der Kundentrennung). **Grund:** Das gilt
+  auch für das schon veröffentlichte 0.23.0; ältere Abbilder würden bei unbekanntem Befehl den Server starten.
+- **Keine Prüfung** bei Erstinstallation, gleichem Stand und beim Rückschritt auf den gemerkten Vorgänger. **Grund:** Ein
+  Stand, der hier schon lief, hat sie hinter sich; 0.23.0 prüft auch schon umgestellte Daten.
+- **`access preflight` meldet nach der Umstellung „nichts zu klären“.** **Grund:** „Nur vorgemerkt“ ist danach normal und
+  hätte jedes spätere Update blockiert.
+- **Trockenlauf:** lädt das neue Abbild und startet einen kurzlebigen Prüf-Container bzw. -Dienst, sonst ändert er nichts.

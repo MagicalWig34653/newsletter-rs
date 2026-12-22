@@ -323,9 +323,14 @@ außerhalb des Servers aufbewahren. Der Schlüssel `NEWSLETTER_ENCRYPTION_KEY` s
 Erst sichern (Schritt 9), dann:
 
 ```sh
-deploy/compose/update.sh --dry-run                # was sich ändern würde
-deploy/compose/update.sh                          # holt die Betriebsdateien, sichert, fragt einmal, rollt aus
+deploy/compose/update.sh --dry-run                # was sich ändern würde, mit Vorabprüfung
+deploy/compose/update.sh                          # holt die Betriebsdateien, prüft, fragt einmal, sichert, rollt aus
 ```
+
+**Vorabprüfung:** Braucht eine Version vor der Umstellung einen bestimmten Bestand, prüft `update.sh` das selbst mit dem
+neuen Abbild, bevor es etwas umschaltet. Von Hand ist nichts auszuführen. Besteht die Prüfung nicht, ändert sich nichts,
+die bisherige Version läuft weiter, und die Meldung nennt den Grund und den nächsten Schritt. `--dry-run` prüft ebenso
+(er lädt dafür das neue Abbild) und ändert nichts.
 
 Zu den Betriebsdateien und zum Git-Ordner: [Betriebsdateien und Git-Ordner](#betriebsdateien-und-git-ordner).
 
@@ -558,9 +563,12 @@ gefunden wurde. In einem Ordner mit Quellcode oder ohne `.env` passiert das nie.
 
 ```sh
 cd /srv/newsletter
-deploy/swarm/update.sh --dry-run                    # Änderungsliste, Schritte
-deploy/swarm/update.sh                              # Betriebsdateien holen -> Backup -> Migration -> rollierend (start-first) -> /ready
+deploy/swarm/update.sh --dry-run                    # Änderungsliste, Vorabprüfung, Schritte
+deploy/swarm/update.sh                              # Betriebsdateien holen -> Vorabprüfung -> Backup -> Migration -> rollierend (start-first) -> /ready
 ```
+
+Die Vorabprüfung läuft wie bei Compose ([Schritt 10](#10-späteres-update)) von selbst, hier als kurzer Einmal-Dienst
+`<STACK>_preflight` mit dem neuen Abbild.
 
 Scheitert der Healthcheck des neuen Stands, rollt Swarm von selbst zurück (`failure_action: rollback`) und
 `update.sh` bricht mit Fehler ab.

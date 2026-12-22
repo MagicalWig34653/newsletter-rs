@@ -90,8 +90,8 @@ klein und behält lokale Änderungen, die dem neuen Stand nicht widersprechen
   zurück) beginnen diese Zähler neu**; die Grenze für die ganze Installation setzt das Ratelimit am Proxy
   (`deploy/proxy/nginx.conf.example`). Versand und Migration sind per Datenbank-Sperre geschützt.
 
-Vor der Umstellung auf Rollen lässt sich prüfen, ob der Bestand passt: `newsletter access preflight` (mit dem neuen
-Abbild, nur `DATABASE_URL` nötig) liest die Datenbank, ändert nichts und nennt je Newsletter, was vorher zu klären ist.
+Ob der Bestand zur Umstellung auf Rollen passt, prüft `update.sh` selbst mit dem neuen Abbild, bevor es umschaltet
+(auch mit `--dry-run`). Passt er nicht, ändert sich nichts, und die Meldung nennt je Newsletter, was vorher zu klären ist.
 
 ## Deploy-Sperre (Swarm)
 
