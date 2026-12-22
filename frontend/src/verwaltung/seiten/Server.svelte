@@ -29,10 +29,11 @@
   // A number input binds a number once typed in, so compare as text.
   let claudeLimit = $state<string | number>('');
   let askRemove = $state(false);
-  const shortModel: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-opus-5-5': 'Opus 5.5' };
+  const shortModel: Record<string, string> = { 'claude-sonnet-5-6': 'Sonnet 5.6', 'claude-opus-5-6': 'Opus 5.6', 'claude-haiku-5-5': 'Haiku 5.5' };
   const modelNames: Record<string, string> = {
-    'claude-sonnet-5-5': 'Claude Sonnet 5.5 (schnell und günstig)',
-    'claude-opus-5-5': 'Claude Opus 5.5 (gründlicher, teurer)',
+    'claude-sonnet-5-6': 'Claude Sonnet 5.6 (Standard, ausgewogen)',
+    'claude-opus-5-6': 'Claude Opus 5.6 (gründlicher, teurer)',
+    'claude-haiku-5-5': 'Claude Haiku 5.5 (am schnellsten und günstigsten)',
   };
 
   const installChanged = $derived(!!d && (assistent !== d.assistent_http || internRelay !== d.interne_mailserver || quellen.trim() !== d.foto_quellen || proxys.trim() !== d.proxys));
@@ -185,7 +186,7 @@
         <Feld id="claude-key" titel={d.claude.key_set ? 'Neuer Schlüssel (ersetzt den gespeicherten)' : 'Schlüssel von Claude'} hinweis="Aus der Claude-Konsole kopieren (Bereich „API keys“). Er wird verschlüsselt abgelegt und nirgends wieder angezeigt.">
           <Input id="claude-key" type="password" autocomplete="off" spellcheck={false} bind:value={claudeKey} />
         </Feld>
-        <Feld id="claude-model" titel="Modell" hinweis="Sonnet ist schneller und günstiger, Opus arbeitet gründlicher.">
+        <Feld id="claude-model" titel="Modell" hinweis="Sonnet passt für die meisten Mails, Opus arbeitet gründlicher, Haiku reicht für kurze Texte.">
           <select id="claude-model" class="feld-auswahl h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={claudeModel}>
             {#each d.claude.models as m (m)}<option value={m}>{modelNames[m] ?? m}</option>{/each}
           </select>

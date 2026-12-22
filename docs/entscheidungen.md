@@ -3394,3 +3394,13 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-22 – KI-Hilfe: Modelle 5.6 und Haiku (Karten 7A49BD4F, B839C706)
+
+- **Entscheidung:** Zur Wahl stehen `claude-sonnet-5-6` (Standard), `claude-opus-5-6` und `claude-haiku-5-5`; das ersetzt
+  die 5.5-Auswahl vom 21.12. **Grund:** Lino (22.12. 22:23); ein Haiku 5.6 gibt es nicht.
+- **Gespeicherte 5.5-Werte** werden beim Lesen auf den Nachfolger abgebildet, ohne Migration. **Grund:** Beim Rückweg
+  auf das vorige Abbild bleibt der Wert dort gültig.
+- **Haiku 5.5 ohne `fallbacks`** und ohne den Beta-Kopf dazu; eine Ablehnung wird wie sonst gemeldet. **Grund:** Für
+  Haiku gibt es keinen serverseitigen Fallback (Skill claude-api). `effort` (`low`/`medium`) gilt für alle drei,
+  `thinking` und Sampling-Parameter werden bei keinem gesendet.

@@ -32,6 +32,8 @@ struct Fake {
     replies: Arc<Mutex<VecDeque<Reply>>>,
     /// Every request as (x-api-key, anthropic-version, body).
     seen: Arc<Mutex<Vec<(String, String, Value)>>>,
+    /// The `anthropic-beta` header of every request.
+    betas: Arc<Mutex<Vec<String>>>,
 }
 
 impl Fake {
@@ -54,7 +56,7 @@ impl Fake {
 
 fn message(text: &str, stop: &str) -> Value {
     json!({
-        "id": "msg_test", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5",
+        "id": "msg_test", "type": "message", "role": "assistant", "model": "claude-sonnet-5-6",
         "content": [{"type": "text", "text": text}],
         "stop_reason": stop, "stop_details": null,
         "usage": {"input_tokens": 10, "output_tokens": 10}
@@ -76,6 +78,7 @@ async fn messages(
         .lock()
         .unwrap()
         .push((header("x-api-key"), header("anthropic-version"), body));
+    f.betas.lock().unwrap().push(header("anthropic-beta"));
     let reply = f.replies.lock().unwrap().pop_front();
     match reply {
         None => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "no reply scripted").into_response(),
@@ -157,7 +160,7 @@ async fn without_a_key_the_help_is_locked_and_nothing_is_sent() {
         v["can_configure"], true,
         "first person is the operator: {v}"
     );
-    assert_eq!(v["model"], "claude-sonnet-5-5", "{v}");
+    assert_eq!(v["model"], "claude-sonnet-5-6", "{v}");
 
     let (s, v) = suggest(&app, &w, generate("Ein Brief")).await;
     assert_eq!(s, 409, "{v}");
@@ -199,10 +202,10 @@ async fn the_key_is_stored_encrypted_by_the_operator_only_and_never_shown() {
     assert_eq!(s, 200, "{v}");
     assert!(!v.to_string().contains(KEY), "{v}");
     assert_eq!(v["claude"]["key_set"], true, "{v}");
-    assert_eq!(v["claude"]["model"], "claude-sonnet-5-5", "{v}");
+    assert_eq!(v["claude"]["model"], "claude-sonnet-5-6", "{v}");
     assert_eq!(
         v["claude"]["models"],
-        json!(["claude-sonnet-5-5", "claude-opus-5-5"]),
+        json!(["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"]),
         "{v}"
     );
     assert!(v["claude"]["daily_limit"].as_u64().unwrap() >= 1, "{v}");
@@ -263,14 +266,14 @@ async fn generate_gives_a_proposal_and_changes_nothing_by_itself() {
     assert_eq!(v["kind"], "blocks", "{v}");
     assert_eq!(v["blocks"][0]["type"], "heading", "{v}");
     assert_eq!(v["blocks"][2]["url"], "https://example.test/buchen", "{v}");
-    assert_eq!(v["model"], "claude-sonnet-5-5", "{v}");
+    assert_eq!(v["model"], "claude-sonnet-5-6", "{v}");
     assert_eq!(v["used"], 1, "{v}");
 
     // What went to the API: our key, the chosen model, the description, no recipient data.
     let (key, version, body) = fake.seen.lock().unwrap()[0].clone();
     assert_eq!(key, KEY);
     assert!(!version.is_empty());
-    assert_eq!(body["model"], "claude-sonnet-5-5", "{body}");
+    assert_eq!(body["model"], "claude-sonnet-5-6", "{body}");
     let sent = body.to_string();
     assert!(
         sent.contains("Ein Brief über neue Termine im Januar"),
@@ -451,7 +454,7 @@ async fn the_daily_limit_holds_per_person_and_the_model_is_a_setting() {
         .v_post(
             &w,
             "installation",
-            json!({"claude_daily_limit": 2, "claude_model": "claude-opus-5-5"}),
+            json!({"claude_daily_limit": 2, "claude_model": "claude-opus-5-6"}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
@@ -460,7 +463,7 @@ async fn the_daily_limit_holds_per_person_and_the_model_is_a_setting() {
             v["claude"]["daily_limit"].as_u64(),
             v["claude"]["model"].as_str()
         ),
-        (Some(2), Some("claude-opus-5-5")),
+        (Some(2), Some("claude-opus-5-6")),
         "{v}"
     );
 
@@ -471,7 +474,7 @@ async fn the_daily_limit_holds_per_person_and_the_model_is_a_setting() {
         assert_eq!(v["used"], i, "{v}");
         assert_eq!(v["limit"], 2, "{v}");
     }
-    assert_eq!(fake.last_body()["model"], "claude-opus-5-5");
+    assert_eq!(fake.last_body()["model"], "claude-opus-5-6");
     let (s, v) = suggest(&app, &w, generate("Brief")).await;
     assert_eq!((s, v["fehler"].as_str()), (429, Some("daily_limit")), "{v}");
     assert!(v["text"].as_str().unwrap().contains("Tageslimit"), "{v}");
@@ -593,4 +596,60 @@ async fn the_assistant_has_the_same_functions_and_keeps_the_same_rules() {
 
 fn generate_args(text: &str) -> Value {
     json!({"action": "generate", "instruction": text})
+}
+
+#[tokio::test]
+async fn every_offered_model_answers_with_the_parameters_it_accepts() {
+    let (app, fake) = start_ai().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    set_key(&app, &w).await;
+    // Haiku has no server-side fallback: `fallbacks` and its beta header must not be sent there.
+    for (model, fallback) in [
+        ("claude-sonnet-5-6", true),
+        ("claude-opus-5-6", true),
+        ("claude-haiku-5-5", false),
+    ] {
+        let (s, v) = app
+            .v_post(&w, "installation", json!({"claude_model": model}))
+            .await;
+        assert_eq!(s, 200, "{v}");
+        fake.push(Reply::Text(blocks_reply()));
+        let (s, v) = suggest(&app, &w, generate("Brief")).await;
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v["model"], model, "{v}");
+        let body = fake.last_body();
+        assert_eq!(body["model"], model, "{body}");
+        assert_eq!(body["output_config"]["effort"], "medium", "{body}");
+        for absent in ["thinking", "temperature", "top_p", "top_k"] {
+            assert!(body.get(absent).is_none(), "{model} {absent}: {body}");
+        }
+        assert_eq!(body.get("fallbacks").is_some(), fallback, "{model}: {body}");
+        let beta = fake.betas.lock().unwrap().last().unwrap().clone();
+        assert_eq!(!beta.is_empty(), fallback, "{model}: {beta}");
+    }
+}
+
+#[tokio::test]
+async fn a_stored_predecessor_model_moves_on_to_its_successor() {
+    let (app, fake) = start_ai().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    set_key(&app, &w).await;
+    for (old, new) in [
+        ("claude-sonnet-5-5", "claude-sonnet-5-6"),
+        ("claude-opus-5-5", "claude-opus-5-6"),
+    ] {
+        sqlx::query(
+            "REPLACE INTO einstellungen (name, wert, geaendert_am) VALUES ('claude_model', ?, NOW())",
+        )
+        .bind(old)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+        let (_, v) = app.v_get(&w, "installation").await;
+        assert_eq!(v["claude"]["model"], new, "{v}");
+        fake.push(Reply::Text(blocks_reply()));
+        let (s, v) = suggest(&app, &w, generate("Brief")).await;
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(fake.last_body()["model"], new);
+    }
 }
