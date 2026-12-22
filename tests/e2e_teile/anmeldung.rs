@@ -75,7 +75,7 @@ impl Browser<'_> {
         let b = self
             .app
             .http
-            .post(format!("{}/verwaltung/api/{pfad}", self.app.base))
+            .post(format!("{}/admin/api/{pfad}", self.app.base))
             .header("x-csrf-token", &self.csrf)
             .header("x-mail-bestaetigt", "ja")
             .json(&koerper);
@@ -87,21 +87,21 @@ impl Browser<'_> {
         let b = self
             .app
             .http
-            .get(format!("{}/verwaltung/api/{pfad}", self.app.base));
+            .get(format!("{}/admin/api/{pfad}", self.app.base));
         let r = self.kopf(b).send().await.unwrap();
         self.antwort(r).await
     }
 
     pub(super) async fn anmelden(&mut self, email: &str, passwort: &str) -> Antwort {
         self.post(
-            "anmelden/passwort",
+            "sign-in/password",
             json!({"email": email, "passwort": passwort}),
         )
         .await
     }
 
     async fn angemeldet(&mut self) -> bool {
-        self.get("sitzung").await.status == 200
+        self.get("session").await.status == 200
     }
 }
 
@@ -133,10 +133,7 @@ async fn mitarbeiterin(app: &App) -> String {
     let email = unique("kim");
     let t = einladen(app, &email, "Kim Beispiel");
     let r = browser(app, "10.9.0.1")
-        .post(
-            "einrichten/passwort",
-            json!({"token": t, "passwort": PASSWORT}),
-        )
+        .post("setup/password", json!({"token": t, "passwort": PASSWORT}))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     email
@@ -197,7 +194,7 @@ fn jetzt_schritt() -> i64 {
 
 /// Schaltet für die angemeldete Person die zweite Stufe ein; liefert Geheimnis und Wiederherstellungscodes.
 async fn zweite_stufe_an(b: &mut Browser<'_>) -> (String, Vec<String>) {
-    let r = b.post("konto/zweistufig/beginnen", json!({})).await;
+    let r = b.post("account/two-factor/begin", json!({})).await;
     assert_eq!(r.status, 200, "{}", r.v);
     let geheimnis = r.v["geheimnis"].as_str().unwrap().to_string();
     assert!(r.v["qr"].as_str().unwrap().contains("<svg"), "{}", r.v);
@@ -208,7 +205,7 @@ async fn zweite_stufe_an(b: &mut Browser<'_>) -> (String, Vec<String>) {
     );
     let r = b
         .post(
-            "konto/zweistufig/aktivieren",
+            "account/two-factor/activate",
             json!({"code": totp(&geheimnis, jetzt_schritt())}),
         )
         .await;
@@ -226,7 +223,7 @@ async fn anmelden_mit_code(app: &App, b: &mut Browser<'_>, email: &str, merken: 
     let code = mail_code(app, email, vorher + 1).await;
     let r = b
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": r.v["vorgang"], "code": code, "merken": merken}),
         )
         .await;
@@ -253,29 +250,23 @@ async fn x_passwort_regeln_und_vorschlag() {
     {
         b.ip = format!("10.1.1.{nr}");
         let r = b
-            .post(
-                "einrichten/passwort",
-                json!({"token": t, "passwort": schwach}),
-            )
+            .post("setup/password", json!({"token": t, "passwort": schwach}))
             .await;
         assert_eq!(r.status, 422, "{schwach}: {}", r.v);
         assert!(!r.v["fehler"].as_str().unwrap().is_empty());
     }
-    let v = b.get("passwort-vorschlag").await;
+    let v = b.get("password-suggestion").await;
     let vorschlag = v.v["passwort"].as_str().unwrap().to_string();
     assert_eq!(vorschlag.split('-').count(), 4, "{vorschlag}");
     let r = b
-        .post(
-            "einrichten/passwort",
-            json!({"token": t, "passwort": vorschlag}),
-        )
+        .post("setup/password", json!({"token": t, "passwort": vorschlag}))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     assert!(b.angemeldet().await);
     // Der Link ist verbraucht.
     let r = browser(&app, "10.1.0.2")
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": t, "passwort": NEUES_PASSWORT}),
         )
         .await;
@@ -298,22 +289,19 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     // Falscher Code, und der Code gilt nur für diese Anmeldung.
     let r = b
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": vorgang, "code": falsch(&code)}),
         )
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
     let r = b
-        .post(
-            "anmelden/code",
-            json!({"vorgang": "erfunden", "code": code}),
-        )
+        .post("sign-in/code", json!({"vorgang": "erfunden", "code": code}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
     let r = b
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": vorgang, "code": code, "merken": true}),
         )
         .await;
@@ -331,12 +319,12 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     app.mail_id(&email, "Neue Anmeldung").await;
     // Einmalig.
     let r = browser(&app, "10.2.0.2")
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": code}))
+        .post("sign-in/code", json!({"vorgang": vorgang, "code": code}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
     // Abmelden, wieder anmelden: kein Code mehr.
-    assert_eq!(b.post("abmelden", json!({})).await.status, 200);
+    assert_eq!(b.post("sign-out", json!({})).await.status, 200);
     let mails = app.mail_count(&email).await;
     let r = b.anmelden(&email, PASSWORT).await;
     assert_eq!(r.status, 200, "{}", r.v);
@@ -345,18 +333,18 @@ async fn x_neues_geraet_mail_code_dann_gemerktes_geraet() {
     assert_eq!(app.mail_count(&email).await, mails, "keine neue Mail");
 
     // In der Liste und wieder entfernbar; danach wieder ein Code.
-    let k = b.get("konto/anmeldung").await;
+    let k = b.get("account/sign-in").await;
     let geraete = k.v["geraete"].as_array().unwrap();
     assert_eq!(geraete.len(), 1, "{}", k.v);
     assert_eq!(geraete[0]["dieses"], true);
     let r = b
         .post(
-            &format!("konto/geraete/{}/entfernen", geraete[0]["id"]),
+            &format!("account/devices/{}/remove", geraete[0]["id"]),
             json!({}),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
-    b.post("abmelden", json!({})).await;
+    b.post("sign-out", json!({})).await;
     let r = b.anmelden(&email, PASSWORT).await;
     assert_eq!(r.v["schritt"], "code", "{}", r.v);
 }
@@ -373,7 +361,7 @@ async fn x_code_ist_nach_fuenf_versuchen_und_zehn_minuten_tot() {
         b.ip = format!("10.3.1.{i}");
         let r = b
             .post(
-                "anmelden/code",
+                "sign-in/code",
                 json!({"vorgang": vorgang, "code": falsch(&code)}),
             )
             .await;
@@ -381,7 +369,7 @@ async fn x_code_ist_nach_fuenf_versuchen_und_zehn_minuten_tot() {
     }
     b.ip = "10.3.2.1".into();
     let r = b
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": code}))
+        .post("sign-in/code", json!({"vorgang": vorgang, "code": code}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
@@ -394,7 +382,7 @@ async fn x_code_ist_nach_fuenf_versuchen_und_zehn_minuten_tot() {
         .await
         .unwrap();
     let r = b
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": code}))
+        .post("sign-in/code", json!({"vorgang": vorgang, "code": code}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 }
@@ -406,7 +394,7 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     let mut b = browser(&app, "10.4.0.1");
     anmelden_mit_code(&app, &mut b, &email, true).await;
     let (geheimnis, codes) = zweite_stufe_an(&mut b).await;
-    b.post("abmelden", json!({})).await;
+    b.post("sign-out", json!({})).await;
     let mails = app.mail_count(&email).await;
 
     // Auch auf dem gemerkten Gerät wird der Code der App verlangt, und es kommt keine Mail.
@@ -415,14 +403,14 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     let vorgang = r.v["vorgang"].clone();
     let r = b
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": vorgang, "code": "000000x"}),
         )
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
     let jetzt = totp(&geheimnis, jetzt_schritt() + 1);
     let r = b
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": jetzt}))
+        .post("sign-in/code", json!({"vorgang": vorgang, "code": jetzt}))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     assert_eq!(app.mail_count(&email).await, mails);
@@ -432,13 +420,13 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     let r = c.anmelden(&email, PASSWORT).await;
     let vorgang = r.v["vorgang"].clone();
     let r = c
-        .post("anmelden/code", json!({"vorgang": vorgang, "code": jetzt}))
+        .post("sign-in/code", json!({"vorgang": vorgang, "code": jetzt}))
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
     // Ein Wiederherstellungscode gilt genau einmal.
     let r = c
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": vorgang, "code": codes[0]}),
         )
         .await;
@@ -448,14 +436,14 @@ async fn x_zweite_stufe_ersetzt_den_mail_code() {
     let r = d.anmelden(&email, PASSWORT).await;
     let r = d
         .post(
-            "anmelden/code",
+            "sign-in/code",
             json!({"vorgang": r.v["vorgang"], "code": codes[0]}),
         )
         .await;
     assert_eq!(r.status, 401, "{}", r.v);
 
     // Ausschalten: wieder Mail-Code auf neuen Geräten.
-    let r = c.post("konto/zweistufig/aus", json!({})).await;
+    let r = c.post("account/two-factor/disable", json!({})).await;
     assert_eq!(r.status, 200, "{}", r.v);
     let r = browser(&app, "10.4.0.4").anmelden(&email, PASSWORT).await;
     assert_eq!(r.v["schritt"], "code", "{}", r.v);
@@ -470,7 +458,7 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
     let (geheimnis, _) = zweite_stufe_an(&mut alt).await;
 
     let mut neu = browser(&app, "10.5.0.2");
-    let r = neu.post("link-anfordern", json!({"email": email})).await;
+    let r = neu.post("request-link", json!({"email": email})).await;
     assert_eq!(r.status, 200);
     let mail = app
         .mail_text(
@@ -478,13 +466,13 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
                 .await,
         )
         .await;
-    let t = token(&link(&mail, "/verwaltung/einrichten"));
-    let p = neu.get(&format!("einrichten?token={t}")).await;
+    let t = token(&link(&mail, "/admin/setup"));
+    let p = neu.get(&format!("setup?token={t}")).await;
     assert_eq!(p.v["zweistufig"], true, "{}", p.v);
     // Die zweite Stufe bleibt nötig: das Postfach allein reicht nicht.
     let r = neu
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": t, "passwort": NEUES_PASSWORT}),
         )
         .await;
@@ -493,7 +481,7 @@ async fn x_passwort_vergessen_beendet_sitzungen_und_vergisst_geraete() {
     assert_eq!(r.v["feld"], "code", "{}", r.v);
     let r = neu
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": t, "passwort": NEUES_PASSWORT, "code": totp(&geheimnis, jetzt_schritt() + 1)}),
         )
         .await;
@@ -632,10 +620,7 @@ async fn x_betreiber_nur_mit_zweiter_stufe_und_bestaetigen_mit_passwort() {
     let chef = unique("betrieb");
     let t = einladen(&app, &chef, "Betrieb");
     let r = browser(&app, "10.9.1.1")
-        .post(
-            "einrichten/passwort",
-            json!({"token": t, "passwort": PASSWORT}),
-        )
+        .post("setup/password", json!({"token": t, "passwort": PASSWORT}))
         .await;
     assert_eq!(r.status, 422, "{}", r.v);
 
@@ -644,26 +629,23 @@ async fn x_betreiber_nur_mit_zweiter_stufe_und_bestaetigen_mit_passwort() {
     let t = einladen(&app, &email, "Kim Beispiel");
     let mut b = browser(&app, "10.9.1.2");
     let r = b
-        .post(
-            "einrichten/passwort",
-            json!({"token": t, "passwort": PASSWORT}),
-        )
+        .post("setup/password", json!({"token": t, "passwort": PASSWORT}))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
     sqlx::query("UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE")
         .execute(app.store.pool())
         .await
         .unwrap();
-    let r = b.post("konto/zweistufig/beginnen", json!({})).await;
+    let r = b.post("account/two-factor/begin", json!({})).await;
     assert_eq!(r.v["fehler"], "bestaetigung", "{}", r.v);
     let r = b
-        .post("bestaetigung", json!({"passwort": NEUES_PASSWORT}))
+        .post("confirmation", json!({"passwort": NEUES_PASSWORT}))
         .await;
     assert_eq!(r.status, 422, "{}", r.v);
-    let r = b.post("bestaetigung", json!({"passwort": PASSWORT})).await;
+    let r = b.post("confirmation", json!({"passwort": PASSWORT})).await;
     assert_eq!(r.status, 200, "{}", r.v);
     assert_eq!(
-        b.post("konto/zweistufig/beginnen", json!({})).await.status,
+        b.post("account/two-factor/begin", json!({})).await.status,
         200
     );
     // Wird die Person zur Betreiberin, geht das Passwort allein nicht mehr.
@@ -699,7 +681,7 @@ async fn x_mailserver_gestoert_notweg_am_server() {
     let mut b = browser(&app, "10.10.0.2");
     let r = b
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": token(&ausgabe), "passwort": NEUES_PASSWORT}),
         )
         .await;
@@ -875,7 +857,7 @@ async fn x_gleichzeitige_versuche_kommen_nicht_an_der_sperre_vorbei() {
     for _ in 0..10 {
         versuche.spawn(
             app.http
-                .post(format!("{}/verwaltung/api/anmelden/passwort", app.base))
+                .post(format!("{}/admin/api/sign-in/password", app.base))
                 .header("x-forwarded-for", "10.12.0.1")
                 .json(&json!({"email": email, "passwort": "falsch-aber-lang-genug"}))
                 .send(),
@@ -900,7 +882,7 @@ async fn x_zuruecksetzen_beendet_adresswechsel_und_alte_links() {
     let fremd = unique("fremd");
     let mut b = browser(&app, "10.13.0.1");
     anmelden_mit_code(&app, &mut b, &email, false).await;
-    let r = b.post("konto/adresse", json!({"email": fremd})).await;
+    let r = b.post("account/address", json!({"email": fremd})).await;
     assert_eq!(r.status, 200, "{}", r.v);
     let wechsel = mail_token(&app, &fremd, "Bitte bestätigen", 1).await;
     let (ok, alt) = cli(&app, &["link", "--email", &email]);
@@ -910,19 +892,19 @@ async fn x_zuruecksetzen_beendet_adresswechsel_und_alte_links() {
 
     let r = browser(&app, "10.13.0.2")
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": token(&neu), "passwort": NEUES_PASSWORT}),
         )
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
 
     let r = browser(&app, "10.13.0.3")
-        .post("adresse", json!({"token": wechsel}))
+        .post("address", json!({"token": wechsel}))
         .await;
     assert_eq!(r.status, 404, "Adresswechsel gilt nicht mehr: {}", r.v);
     let r = browser(&app, "10.13.0.4")
         .post(
-            "einrichten/passwort",
+            "setup/password",
             json!({"token": token(&alt), "passwort": PASSWORT}),
         )
         .await;
@@ -940,14 +922,11 @@ async fn x_administration_cannot_lock_out_the_superadmin() {
     let t = einladen(&app, &email, "Kim Beispiel");
     let mut b = browser(&app, "10.14.0.1");
     let r = b
-        .post(
-            "einrichten/passwort",
-            json!({"token": t, "passwort": PASSWORT}),
-        )
+        .post("setup/password", json!({"token": t, "passwort": PASSWORT}))
         .await;
     assert_eq!(r.status, 200, "{}", r.v);
 
-    let list = b.get("benutzer").await;
+    let list = b.get("users").await;
     let entry = list.v["benutzer"]
         .as_array()
         .unwrap_or_else(|| panic!("{}", list.v))
@@ -956,8 +935,8 @@ async fn x_administration_cannot_lock_out_the_superadmin() {
         .unwrap();
     assert_eq!(entry["changeable"], false, "{entry}");
     let id = entry["id"].as_u64().unwrap();
-    for action in ["sperren", "remove"] {
-        let r = b.post(&format!("benutzer/{id}/{action}"), json!({})).await;
+    for action in ["block", "remove"] {
+        let r = b.post(&format!("users/{id}/{action}"), json!({})).await;
         assert_eq!(r.status, 403, "{action}: {}", r.v);
     }
     assert!(b.angemeldet().await);

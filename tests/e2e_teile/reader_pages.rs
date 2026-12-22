@@ -70,7 +70,7 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
     let email = unique("pages-default");
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true}),
         )
         .await;
@@ -81,7 +81,7 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
         "{v}"
     );
     // An unknown confirmation link: the page "Link abgelaufen" with the way back to the signup page.
-    let r = app.get("/api/bestaetigen?token=gibtsnicht").await;
+    let r = app.get("/api/confirm?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
     let v: Value = r.json().await.unwrap();
     assert_eq!(
@@ -89,7 +89,7 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
         "{v}"
     );
     assert!(
-        v["page"]["html"].as_str().unwrap().contains("/anmelden\""),
+        v["page"]["html"].as_str().unwrap().contains("/subscribe\""),
         "{v}"
     );
 }
@@ -138,7 +138,7 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
         .await;
     assert_eq!(status, 200, "{v}");
     let url = v["url"].as_str().unwrap();
-    assert!(url.starts_with("/verwaltung/page-preview/"), "{v}");
+    assert!(url.starts_with("/admin/page-preview/"), "{v}");
     assert_eq!(app.get(url).await.status(), 401, "preview without session");
     // The admin shows it in a frame next to the editor: the page may be framed by its own site only.
     let r = app
@@ -174,7 +174,7 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
     let reader = unique("pages-reader");
     let l = app.signup_link(&reader).await;
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     let v: Value = r.json().await.unwrap();
@@ -219,7 +219,7 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
     let other = unique("pages-other");
     let v: Value = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": other, "einwilligung": true}),
         )
         .await
@@ -228,7 +228,7 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
         .unwrap();
     assert_eq!(v["page"]["title"], "Fast fertig", "{v}");
     let v: Value = app
-        .get("/api/bestaetigen?token=gibtsnicht")
+        .get("/api/confirm?token=gibtsnicht")
         .await
         .json()
         .await
@@ -238,15 +238,15 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
         v["page"]["html"]
             .as_str()
             .unwrap()
-            .contains("/anmelden\">Neu eintragen</a>"),
+            .contains("/subscribe\">Neu eintragen</a>"),
         "{v}"
     );
     let welcome = app
         .mail_text(&app.mail_id(&reader, "Willkommen").await)
         .await;
-    let unsubscribe = link(&welcome, "/abmelden");
+    let unsubscribe = link(&welcome, "/unsubscribe");
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&unsubscribe)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&unsubscribe)}))
         .await;
     assert_eq!(r.status(), 200);
     let v: Value = r.json().await.unwrap();
@@ -267,7 +267,7 @@ async fn reader_pages_changed_in_the_editor_are_what_the_next_reader_sees() {
     assert_eq!(v["state"], "default", "{v}");
     let l = app.signup_link(&unique("pages-after-reset")).await;
     let v: Value = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await
         .json()
         .await
@@ -324,10 +324,10 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
     // A subscribed reader asks for a new link and gets exactly this mail, with a working link.
     let reader = unique("unsub-reader");
     let l = app.signup_link(&reader).await;
-    app.post_json("/api/bestaetigen", json!({"token": token(&l)}))
+    app.post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     let r = app
-        .post_json("/api/abmeldelink", json!({"email": reader}))
+        .post_json("/api/unsubscribe-link", json!({"email": reader}))
         .await;
     assert_eq!(r.status(), 200);
     let mail = app
@@ -339,9 +339,9 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
         mail.contains("Sie erhalten diese E-Mail, weil für diese Adresse ein neuer Abmeldelink"),
         "{mail}"
     );
-    let unsubscribe = link(&mail, "/abmelden");
+    let unsubscribe = link(&mail, "/unsubscribe");
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&unsubscribe)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&unsubscribe)}))
         .await;
     assert_eq!(r.status(), 200);
 }
@@ -376,7 +376,7 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     assert!(!err, "{text}");
     let l = app.signup_link(&unique("mcp-pages")).await;
     let v: Value = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await
         .json()
         .await

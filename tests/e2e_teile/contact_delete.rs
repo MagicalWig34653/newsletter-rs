@@ -43,7 +43,7 @@ async fn contact_delete_over_http_one_and_several_with_block() {
     assert_eq!(v["deleted"], 1, "{v}");
     assert_eq!(v["blocked"], 0, "{v}");
     assert!(gone(&app, &one).await);
-    assert_eq!(app.v_get(&w, &format!("empfaenger/{i1}")).await.0, 404);
+    assert_eq!(app.v_get(&w, &format!("recipients/{i1}")).await.0, 404);
 
     // Several ticked in the list, with block.
     let v = app
@@ -72,7 +72,7 @@ async fn contact_delete_over_http_one_and_several_with_block() {
     let before = app.mail_anzahl(&two).await;
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": two, "einwilligung": true, "quelle": "e2e"}),
         )
         .await;
@@ -84,14 +84,14 @@ async fn contact_delete_over_http_one_and_several_with_block() {
         "no mail to a blocked address"
     );
     assert!(gone(&app, &two).await);
-    let (s, v) = app.v_post(&w, "empfaenger", json!({"email": two})).await;
+    let (s, v) = app.v_post(&w, "recipients", json!({"email": two})).await;
     assert_eq!(s, 409, "{v}");
     assert_eq!(v["gesperrt"], true, "{v}");
     assert_eq!(v["darf_aufheben"], true, "{v}");
     assert!(gone(&app, &two).await);
     // Lifting the block on purpose adds the address with the normal confirmation mail.
     let (s, v) = app
-        .v_post(&w, "empfaenger", json!({"email": two, "unblock": true}))
+        .v_post(&w, "recipients", json!({"email": two, "unblock": true}))
         .await;
     assert_eq!(s, 200, "{v}");
     assert!(!gone(&app, &two).await);
@@ -117,7 +117,7 @@ async fn contact_delete_needs_its_own_right() {
         .await;
     assert_eq!(s, 403, "{v}");
     assert!(!gone(&app, &email).await);
-    let (_, me) = app.v_get(&w, "sitzung").await;
+    let (_, me) = app.v_get(&w, "session").await;
     assert!(
         !me["rechte"]
             .as_array()
@@ -182,7 +182,7 @@ async fn a_blocked_address_does_not_come_back_by_changing_an_address() {
     .await;
 
     // Giving another recipient the blocked address: a notice, no mail, nothing changes.
-    let path = format!("empfaenger/{other_id}/adresse");
+    let path = format!("recipients/{other_id}/address");
     let (s, v) = app.v_post(&w, &path, json!({"email": blocked})).await;
     assert_eq!(s, 409, "{v}");
     assert_eq!(v["gesperrt"], true, "{v}");
@@ -193,7 +193,7 @@ async fn a_blocked_address_does_not_come_back_by_changing_an_address() {
         0,
         "no mail to a blocked address"
     );
-    let (_, detail) = app.v_get(&w, &format!("empfaenger/{other_id}")).await;
+    let (_, detail) = app.v_get(&w, &format!("recipients/{other_id}")).await;
     assert!(!detail.to_string().contains(&blocked), "{detail}");
 
     // Someone who may change addresses but not delete cannot lift the block.

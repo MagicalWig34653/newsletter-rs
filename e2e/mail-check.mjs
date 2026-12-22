@@ -121,7 +121,7 @@ async function images(name, { tall = true } = {}) {
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-await p.goto(`${BASE}/verwaltung/mailserver`);
+await p.goto(`${BASE}/admin/mail-servers`);
 await p.getByTestId('platzhalter').waitFor({ state: 'detached' });
 
 const NAME = 'Praxis-Postfach';
@@ -140,7 +140,7 @@ await dialog.waitFor({ state: 'detached' });
 // Hold the request while observing the loading state, then run the real SMTP and DNS checks.
 let releaseCheck;
 const checkGate = new Promise((resolve) => { releaseCheck = resolve; });
-await p.route(/\/mailserver\/\d+\/check$/, async (route) => {
+await p.route(/\/mail-servers\/\d+\/check$/, async (route) => {
   await checkGate;
   await route.continue();
 }, { times: 1 });

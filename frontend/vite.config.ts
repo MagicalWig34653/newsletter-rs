@@ -13,7 +13,7 @@ export default defineConfig({
   server: {
     // Entwicklung: API und Farben kommen vom lokal laufenden Programm.
     proxy: Object.fromEntries(
-      ['/api', '/thema.css', '/verwaltung/api'].map((p) => [p, { target: process.env.NEWSLETTER_DEV_BACKEND ?? 'http://127.0.0.1:8080' }]),
+      ['/api', '/theme.css', '/admin/api'].map((p) => [p, { target: process.env.NEWSLETTER_DEV_BACKEND ?? 'http://127.0.0.1:8080' }]),
     ),
   },
   build: {

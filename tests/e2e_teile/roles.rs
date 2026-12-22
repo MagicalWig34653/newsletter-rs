@@ -23,7 +23,7 @@ async fn sign_in(app: &App, user: u64) -> Session {
 async fn session_of(app: &App, s: &Session, newsletter: Option<u64>) -> (u16, Value) {
     let mut request = app
         .http
-        .get(format!("{}/verwaltung/api/sitzung", app.base))
+        .get(format!("{}/admin/api/session", app.base))
         .header("cookie", format!("nl_verwaltung={}", s.token));
     if let Some(n) = newsletter {
         request = request.header("x-mandant", n.to_string());
@@ -173,7 +173,7 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
     let group = ok(&chef, "newsletter-groups", json!({"name": "Vereine"})).await["id"]
         .as_u64()
         .unwrap();
-    let north = ok(&chef, "mandanten", json!({"name": "Verein Nord"})).await["id"]
+    let north = ok(&chef, "customers", json!({"name": "Verein Nord"})).await["id"]
         .as_u64()
         .unwrap();
     sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")
@@ -189,7 +189,7 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
         .await
         .unwrap();
     let names = async || -> Vec<String> {
-        let (status, v) = app.v_get(&person, "sitzung").await;
+        let (status, v) = app.v_get(&person, "session").await;
         assert_eq!(status, 200, "{v}");
         v["mandanten"]
             .as_array()
@@ -218,7 +218,7 @@ async fn y_a_group_role_covers_every_newsletter_of_the_group() {
     assert_eq!(page["activity"][0]["customer"], Value::Null, "{page}");
 
     // A newsletter added to the group later is covered.
-    let south = ok(&chef, "mandanten", json!({"name": "Verein Süd"})).await["id"]
+    let south = ok(&chef, "customers", json!({"name": "Verein Süd"})).await["id"]
         .as_u64()
         .unwrap();
     sqlx::query("UPDATE mandanten SET newsletter_group_id = ? WHERE id = ?")

@@ -26,7 +26,7 @@ Hinweis von thermoctl.
 
 ## 2. Aufbau und Navigation
 
-Adresse: `/verwaltung/…` (eigene Einstiegsseite `verwaltung.html`, die Leser-Seiten bleiben unverändert).
+Adresse: `/admin/…` (eigene Einstiegsseite `verwaltung.html`, die Leser-Seiten bleiben unverändert).
 
 ```
 ┌──────────────┬──────────────────────────────────────────────┐
@@ -56,7 +56,7 @@ Einträge erscheinen nur, wenn der Benutzer das Recht dafür hat. Ein Direktaufr
 | Seite | Inhalt | Recht |
 |---|---|---|
 | **Anmelden** | „Mit Passkey anmelden“; „Kein Passkey zur Hand?“ fordert per Adresse einen Link an (immer gleiche Antwort) | – |
-| **Passkey einrichten** (`/verwaltung/einrichten?token=…`) | Begrüßung, Gerätename, „Passkey einrichten“; Einladung 48 h, Link vom Server oder für neuen Passkey 60 min, einmal; danach angemeldet | – |
+| **Passkey einrichten** (`/admin/setup?token=…`) | Begrüßung, Gerätename, „Passkey einrichten“; Einladung 48 h, Link vom Server oder für neuen Passkey 60 min, einmal; danach angemeldet | – |
 | **Übersicht** | Kacheln: Angemeldete, Unbestätigte, letzter Versand (Betreff, Datum), Zustellquote und Abmeldequote des letzten Versands; Warnungen (Versand angehalten, Fehlschläge, Grenze des Mail-Anbieters erreicht, kein Verwalter mit Passkey) | `kontakte.lesen` |
 | **Empfänger** | Suche (Teil der Adresse), Filter: angemeldet, unbestätigt, abgemeldet, bereinigt, unzustellbar; Liste seitenweise; „Empfänger hinzufügen“ (Bestätigungs-Mail, nie direkt aktiv) | `kontakte.lesen`, Anlegen `kontakte.anlegen` |
 | **Empfänger – Einzelansicht** | Status, Herkunft, Einwilligungsnachweis (Zeit, IP, Textfassung), Verlauf (Anmeldung, Bestätigung, Sendungen, Abmeldung, Änderungen durch Mitarbeiter); „Abmelden“ mit Rückfrage; „Adresse ändern“ (unten) | `kontakte.lesen`, Abmelden `kontakte.abmelden`, Ändern `kontakte.aendern` |
@@ -100,7 +100,7 @@ angemeldet, bis der Empfänger bereinigt wird). „Bereinigt“ ist der Status `
   3. Der Link gilt 60 Minuten (entschieden für den Passwort-Link; seit der Umstellung auf Passkeys, Karte
      37B8D811, gilt das für den Link vom Server und den Link für einen neuen Passkey).
 - **Sitzung:** Cookie `nl_verwaltung` (`HttpOnly`, `SameSite=Strict`, `Secure` bei https, Pfad
-  `/verwaltung`), nur der Hash liegt in der Datenbank; Ende nach 8 h ohne Nutzung, spätestens nach 24 h; das Cookie hat dieselbe Höchstdauer (Max-Age), die Anmeldung übersteht also das Schließen des Browsers.
+  `/admin`), nur der Hash liegt in der Datenbank; Ende nach 8 h ohne Nutzung, spätestens nach 24 h; das Cookie hat dieselbe Höchstdauer (Max-Age), die Anmeldung übersteht also das Schließen des Browsers.
 - **CSRF:** Jede ändernde Anfrage ist JSON, kommt vom eigenen Ursprung und trägt das Sitzungs-Token
   `X-CSRF-Token`; sonst `403` ohne Änderung.
 - **Anmeldung:** nur Passkey (WebAuthn, auffindbare Schlüssel, Benutzerprüfung Pflicht), gleiche Antwort für
@@ -142,7 +142,7 @@ wo eine Anrede nötig ist, „Sie“ wie auf den Leser-Seiten.
   falscher Ursprung, kein JSON), Sitzungsablauf, letzter Verwalter, Empfänger anlegen schickt
   Bestätigungs-Mail und bleibt unbestätigt.
 - Browser (`e2e/verwaltung.mjs`, Playwright) gegen MariaDB und Mailpit: Anmeldung, Einladung über den Link aus
-  Mailpit, Empfänger suchen/filtern/abmelden, Entwurf → Test-Mail → Freigabe mit Code → Bericht, Import mit
+  Mailpit, Empfänger suchen/filtern/unsubscribe, Entwurf → Test-Mail → Freigabe mit Code → Bericht, Import mit
   Probelauf, Benutzer anlegen und sperren. Nur Adressen unter `example.test`; kein Test klickt `mailto:`,
   `tel:` oder `sms:` (die Seiten enthalten solche Links nicht, ein Test prüft das).
 - Bilder aller Seiten und der wichtigen Zustände (nach der Test-Mail, falscher Code, Versand läuft und

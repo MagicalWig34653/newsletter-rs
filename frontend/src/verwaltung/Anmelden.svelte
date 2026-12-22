@@ -57,7 +57,7 @@
   async function offerPasskey() {
     const controller = (autofill = new AbortController());
     if (!(await autofillAvailable()) || controller.signal.aborted) return;
-    const o = await anfrage<Record<string, unknown>>('POST', 'passkey/optionen?autofill=true');
+    const o = await anfrage<Record<string, unknown>>('POST', 'passkey/options?autofill=true');
     if (o.status !== 200 || controller.signal.aborted) return;
     // The server's challenge expires, so renew the pending request shortly before.
     autofillRenewal = setTimeout(() => {
@@ -80,7 +80,7 @@
 
   /** Sends the device's answer; after a refusal the autofill offer is renewed. */
   async function signInWithPasskey(credential: Record<string, unknown>) {
-    const r = await anfrage<Sitzung>('POST', 'anmelden', { credential });
+    const r = await anfrage<Sitzung>('POST', 'sign-in', { credential });
     if (r.status === 200) return angemeldet(r.daten);
     if (!gesperrt(r.daten, 'passkey')) fehler = r.fehler;
     stopOffer();
@@ -109,7 +109,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage<Record<string, unknown>>('POST', 'anmelden/passwort', { email: email.trim(), passwort });
+    const r = await anfrage<Record<string, unknown>>('POST', 'sign-in/password', { email: email.trim(), passwort });
     laeuft = false;
     if (r.status !== 200) {
       if (!gesperrt(r.daten, 'passwort')) fehler = r.fehler;
@@ -129,7 +129,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage<Sitzung>('POST', 'anmelden/code', { vorgang: schritt.vorgang, code: code.trim(), merken });
+    const r = await anfrage<Sitzung>('POST', 'sign-in/code', { vorgang: schritt.vorgang, code: code.trim(), merken });
     laeuft = false;
     if (r.status === 200) angemeldet(r.daten);
     else if (gesperrt(r.daten, 'passwort')) schritt = null;
@@ -147,7 +147,7 @@
     laeuft = true;
     fehler = null;
     try {
-      const o = await anfrage<Record<string, unknown>>('POST', 'passkey/optionen');
+      const o = await anfrage<Record<string, unknown>>('POST', 'passkey/options');
       if (o.status !== 200) {
         if (!gesperrt(o.daten, 'passkey')) fehler = o.fehler;
         offerPasskey();
@@ -177,7 +177,7 @@
     }
     laeuft = true;
     fehler = null;
-    const r = await anfrage('POST', 'link-anfordern', { email: email.trim() });
+    const r = await anfrage('POST', 'request-link', { email: email.trim() });
     laeuft = false;
     if (r.status === 200) gesendet = true;
     else fehler = r.fehler;

@@ -36,7 +36,7 @@
 
   async function laden() {
     ladeFehler = null;
-    const r = await anfrage<{ passkeys: Passkey[] }>('GET', 'konto/passkeys');
+    const r = await anfrage<{ passkeys: Passkey[] }>('GET', 'account/passkeys');
     if (r.status === 200) passkeys = r.daten.passkeys;
     else ladeFehler = r.fehler;
   }
@@ -65,7 +65,7 @@
     eingabeFehler = null;
     const wert = eingabe.trim();
     const name = aendern === 'name';
-    const r = await anfrage('POST', name ? 'konto/name' : 'konto/adresse', name ? { name: wert } : { email: wert });
+    const r = await anfrage('POST', name ? 'account/name' : 'account/address', name ? { name: wert } : { email: wert });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status !== 200) {
@@ -89,7 +89,7 @@
 
   async function geraeteLaden() {
     geraeteFehler = null;
-    const r = await anfrage<{ sitzungen: Angemeldet[] }>('GET', 'konto/sitzungen');
+    const r = await anfrage<{ sitzungen: Angemeldet[] }>('GET', 'account/sessions');
     if (r.status === 200) geraete = r.daten.sitzungen;
     else geraeteFehler = r.fehler;
   }
@@ -97,7 +97,7 @@
   async function geraetAbmelden(pfad: string, ok: string) {
     laeuft = true;
     geraeteMeldung = null;
-    const r = await anfrage('POST', `konto/sitzungen/${pfad}`);
+    const r = await anfrage('POST', `account/sessions/${pfad}`);
     laeuft = false;
     geraeteMeldung = r.status === 200 ? { art: 'ok', text: ok } : { art: 'fehler', text: r.fehler ?? '' };
     await geraeteLaden();
@@ -109,7 +109,7 @@
     laeuft = true;
     neuFehler = null;
     try {
-      const o = await anfrage<Record<string, unknown>>('POST', 'konto/passkeys/optionen');
+      const o = await anfrage<Record<string, unknown>>('POST', 'account/passkeys/options');
       if (o.status !== 200) {
         neuFehler = o.fehler;
         return;
@@ -121,7 +121,7 @@
         neuFehler = passkeyFehler(err);
         return;
       }
-      const r = await anfrage('POST', 'konto/passkeys', { name: neuName, credential: antwort });
+      const r = await anfrage('POST', 'account/passkeys', { name: neuName, credential: antwort });
       if (r.status === 200) {
         neu = false;
         meldung = { art: 'ok', text: `Passkey „${neuName.trim() || 'Passkey'}“ ist angelegt.` };
@@ -138,7 +138,7 @@
     if (!umbenennen || laeuft) return;
     laeuft = true;
     umFehler = null;
-    const r = await anfrage('POST', `konto/passkeys/${umbenennen.id}/name`, { name: umName });
+    const r = await anfrage('POST', `account/passkeys/${umbenennen.id}/name`, { name: umName });
     laeuft = false;
     if (r.status === 200) {
       umbenennen = null;
@@ -149,7 +149,7 @@
 
   async function entfernen(p: Passkey) {
     laeuft = true;
-    const r = await anfrage('POST', `konto/passkeys/${p.id}/entfernen`);
+    const r = await anfrage('POST', `account/passkeys/${p.id}/remove`);
     laeuft = false;
     entfernenFrage = null;
     meldung = r.status === 200 ? { art: 'ok', text: `Passkey „${p.name}“ ist entfernt.` } : { art: 'fehler', text: r.fehler ?? '' };
@@ -250,13 +250,13 @@
               </div>
             </div>
             {#if !g.aktuell}
-              <Button variant="outline" size="sm" disabled={laeuft} aria-label="{g.geraet} abmelden" onclick={() => geraetAbmelden(`${g.id}/abmelden`, `${g.geraet} ist abgemeldet.`)}>Abmelden</Button>
+              <Button variant="outline" size="sm" disabled={laeuft} aria-label="{g.geraet} abmelden" onclick={() => geraetAbmelden(`${g.id}/sign-out`, `${g.geraet} ist abgemeldet.`)}>Abmelden</Button>
             {/if}
           </li>
         {/each}
       </ul>
       {#if geraete.length > 1}
-        <Button class="mt-3" variant="outline" disabled={laeuft} onclick={() => geraetAbmelden('andere-abmelden', 'Alle anderen Geräte sind abgemeldet.')}>Überall außer hier abmelden</Button>
+        <Button class="mt-3" variant="outline" disabled={laeuft} onclick={() => geraetAbmelden('sign-out-others', 'Alle anderen Geräte sind abgemeldet.')}>Überall außer hier abmelden</Button>
       {:else}
         <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie sind nur auf diesem Gerät angemeldet.</p>
       {/if}

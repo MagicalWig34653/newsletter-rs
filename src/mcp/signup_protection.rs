@@ -22,8 +22,9 @@ fn state_label(state: &str) -> &'static str {
 
 /// One line per way: state and numbers of the last 30 days.
 fn summary(v: &Value) -> String {
+    let status_line = status_line_summary(&v["status_line"]);
     if v["enabled"] != true {
-        return "Der Anmeldeschutz ist aus.".into();
+        return format!("Der Anmeldeschutz ist aus.\n{status_line}");
     }
     let lines: Vec<String> = v["ways"]
         .as_array()
@@ -39,7 +40,30 @@ fn summary(v: &Value) -> String {
             )
         })
         .collect();
-    format!("Der Anmeldeschutz ist an.\n{}", lines.join("\n"))
+    format!(
+        "Der Anmeldeschutz ist an.\n{}\n{status_line}",
+        lines.join("\n")
+    )
+}
+
+/// Where the line "Sicherheitsprüfung abgeschlossen." shows.
+fn status_line_summary(v: &Value) -> String {
+    let word = |value: &Value| {
+        if value == "visible" {
+            "sichtbar"
+        } else {
+            "versteckt"
+        }
+    };
+    let mut parts = vec![
+        format!("Statuszeile: {}", word(&v["value"])),
+        format!("Anmeldeseite {}", word(&v["signup_page"]["effective"])),
+    ];
+    for form in v["forms"].as_array().into_iter().flatten() {
+        let name = form["name"].as_str().unwrap_or_default();
+        parts.push(format!("Formular „{name}“ {}", word(&form["effective"])));
+    }
+    format!("{}. Fehler werden immer gezeigt.", parts.join(", "))
 }
 
 impl Server {
@@ -85,6 +109,24 @@ impl Server {
             .map_err(|e| e.to_string())?;
         Ok((format!("Gespeichert. {}", summary(&v)), v))
     }
+
+    pub(super) async fn status_line_save(&self, args: &Value, user: Option<u64>) -> Ergebnis {
+        let text = |key: &str| args[key].as_str().map(str::to_string);
+        let change = crate::status_line::Change {
+            embed: text("embed"),
+            value: text("value").unwrap_or_default(),
+        };
+        let now = chrono::Utc::now();
+        match crate::status_line::save(&self.store, &change, (user, "mcp"), now).await {
+            Ok(()) => {}
+            Err(SaveError::Invalid(t)) => return Err(t),
+            Err(SaveError::Store(e)) => return Err(e.to_string()),
+        }
+        let v = crate::status_line::overview(&self.store)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok((format!("Gespeichert. {}", status_line_summary(&v)), v))
+    }
 }
 
 pub(super) fn tools() -> Vec<Value> {
@@ -94,7 +136,8 @@ pub(super) fn tools() -> Vec<Value> {
         json!({"name": "signup_protection", "title": "Anmeldeschutz ansehen",
             "description": "Ob der Schutz vor automatischen Anmeldungen an ist, je Weg (Anmeldeseite unter der \
                             Systemadresse, unter der eigenen Domain, Formulare auf der Website) und wie viele \
-                            Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden.",
+                            Anmeldungen in den letzten 30 Tagen angenommen und abgewiesen wurden. Außerdem, wo die Statuszeile \
+                            „Sicherheitsprüfung abgeschlossen.“ sichtbar ist (status_line).",
             "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}}),
         json!({"name": "signup_protection_save", "title": "Anmeldeschutz ändern",
@@ -110,6 +153,16 @@ pub(super) fn tools() -> Vec<Value> {
                 "form_hosts": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen der Website mit den Formularen, z. B. www.example.org"}
             }},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),
+        json!({"name": "status_line_save", "title": "Statuszeile der Sicherheitsprüfung ein- oder ausblenden",
+            "description": "Blendet die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ein oder aus, für den ganzen \
+                            Newsletter oder für eine Einbindung (Anmeldeseite oder ein Formular). Eingebaute \
+                            Formulare folgen ohne neuen Code. Fehler werden immer gezeigt. Stand: signup_protection.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": newsletter,
+                "embed": {"type": "string", "description": "signup_page (Anmeldeseite) oder Name bzw. Nummer eines Formulars (siehe optin_ways); ohne Angabe gilt der Wert für den Newsletter"},
+                "value": {"type": "string", "enum": ["visible", "hidden", "default"], "description": "visible: sichtbar, hidden: versteckt, default: wie beim Newsletter (nur mit embed)"}
+            }, "required": ["value"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}}),
     ]
 }

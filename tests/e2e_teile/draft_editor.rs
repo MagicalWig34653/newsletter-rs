@@ -5,14 +5,14 @@ use super::*;
 
 /// Sends the test mail to `w` and returns the release code of the newest one with `subject`.
 async fn test_code(app: &App, w: &Verwalter, id: &str, subject: &str) -> String {
-    app.ok_post(w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
     code_aus(&app.mail_text(&mail).await)
 }
 
 async fn view(app: &App, w: &Verwalter, id: &str) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"].clone()
 }
@@ -33,7 +33,7 @@ async fn draft_saved_on_the_version_it_was_read_from() {
     let saved = app
         .ok_post(
             &w,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": "Herbstzeit", "text": "Neuer Absatz.", "base": base}),
         )
         .await;
@@ -48,7 +48,7 @@ async fn draft_saved_on_the_version_it_was_read_from() {
     let (s, v) = app
         .v_post(
             &w,
-            &format!("versaende/{id}/freigeben"),
+            &format!("campaigns/{id}/release"),
             json!({"code": code}),
         )
         .await;
@@ -62,7 +62,7 @@ async fn draft_saved_on_the_version_it_was_read_from() {
     let (s, v) = app
         .v_post(
             &other,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": "Herbstzeit", "text": "Alter Stand.", "base": base}),
         )
         .await;
@@ -76,14 +76,14 @@ async fn draft_saved_on_the_version_it_was_read_from() {
     let again = app
         .ok_post(
             &w,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": "Herbstzeit", "text": "Neuer Absatz.", "base": next}),
         )
         .await;
     assert_eq!(again["revision"], next.as_str(), "{again}");
     app.ok_post(
         &w,
-        &format!("versaende/{id}/freigeben"),
+        &format!("campaigns/{id}/release"),
         json!({"code": code}),
     )
     .await;
@@ -110,7 +110,7 @@ async fn draft_saved_by_the_assistant_is_not_overwritten_and_names_the_person() 
     let (s, v) = app
         .v_post(
             &w,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": "Sommerfest", "text": "Noch vom alten Stand.", "base": base}),
         )
         .await;
@@ -127,7 +127,7 @@ async fn draft_changes_in_a_row_are_logged_once() {
     for text in ["a", "ab", "abc"] {
         app.ok_post(
             &w,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": "Protokoll", "text": text}),
         )
         .await;

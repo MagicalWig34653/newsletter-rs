@@ -72,7 +72,7 @@ async fn removed_variables_create_nothing() {
         0
     );
     let page: Value = http
-        .get(format!("{base}/api/einstellungen"))
+        .get(format!("{base}/api/settings"))
         .send()
         .await
         .unwrap()
