@@ -24,7 +24,9 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Neu: Schalter „Anmeldeseite“ je Newsletter (Einstellungen; Assistent: `newsletter_settings_save` mit `signup_page`,
   erst nach dem Ja der Person). Aus: `/anmelden` und `/api/anmelden` antworten mit einer neutralen Seite bzw. 404;
   Formulare, Website-Anbindung sowie Bestätigungs- und Abmelde-Links in Mails gehen weiter, ihre Seiten bieten die
-  Anmeldung nicht mehr an. Migration 0067.
+  Anmeldung nicht mehr an. Migration 0067. Die neutrale Seite sieht aus wie die übrigen Leserseiten (hell und dunkel).
+  Ein umgelegter, noch nicht gespeicherter Schalter zeigt „Noch nicht gespeichert“ mit eigenem Knopf „Übernehmen“;
+  beim Verlassen der Seite fragt die Verwaltung nach.
 - Trägt sich eine Adresse über ein Formular ein, die den Newsletter schon abonniert hat (gleiches oder anderes
   Formular), gibt es keine Bestätigungs-Mail mehr, sondern eine kurze Info-Mail „Sie sind bereits angemeldet“ (bei einem
   neuen Tag: „… und erhalten jetzt zusätzlich Informationen zu <Tag>“). Der Tag gilt sofort. Die Info-Mail ist unter

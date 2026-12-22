@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
-  import { anfrage, app, fassung, href, oderStrich, sitzungLaden } from '../api.svelte';
+  import { anfrage, app, fassung, href, leave, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Assign from '../Assign.svelte';
@@ -117,6 +117,16 @@
   }
   onMount(() => void laden());
 
+  // The two switches take effect only after saving; say so right below them and ask before leaving with a changed one.
+  const switchesChanged = $derived(!!d && (signupPage !== d.kunde.signup_page || mailAn !== d.bestaetigungsmail));
+  const leaveQuestion = () => !switchesChanged || confirm('Die Änderung an den Schaltern ist noch nicht gespeichert. Trotzdem verlassen?');
+  onMount(() => {
+    leave.ask = leaveQuestion;
+  });
+  onDestroy(() => {
+    if (leave.ask === leaveQuestion) leave.ask = null;
+  });
+
   async function senden(inhalt: Record<string, string | boolean>, ok: string) {
     laeuft = true;
     meldung = null;
@@ -201,7 +211,7 @@
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
           <MailSchalter
-            id="anmeldeseite"
+            id="signup-page"
             title="Anmeldeseite"
             bind:an={signupPage}
             wenn_an="Unter der Adresse oben kann man sich anmelden."
@@ -213,6 +223,12 @@
             wenn_an="Wer sich anmeldet, bekommt eine E-Mail und ist erst nach dem Klick darin angemeldet. Gilt für die Anmeldeseite und das Formular der Website."
             wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
           />
+          {#if switchesChanged}
+            <div id="switches-unsaved" class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm" role="status">
+              <span class="min-w-0 flex-1">Noch nicht gespeichert: Die Änderung gilt erst, wenn Sie sie übernehmen oder unten auf „Speichern“ drücken.</span>
+              <Button type="submit" size="sm" disabled={laeuft}>Übernehmen</Button>
+            </div>
+          {/if}
           {#if mailLink(d)}<a class="-mt-2 self-start text-sm underline underline-offset-2" href={mailLink(d)}>Text der Bestätigungs-Mail bearbeiten</a>{/if}
           {#if !mailAn}
             <Meldung art="warnung">
