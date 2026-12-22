@@ -2535,6 +2535,7 @@ mod tests {
             assert!(text.contains("„Adresse ändern“"), "{text}");
             assert!(!text.contains("nicht von Hand"), "{text}");
             assert!(!text.contains("Person kann keine Adressen"), "{text}");
+            assert!(text.contains("Anmeldung auf der Website"), "{text}");
         }
     }
 
