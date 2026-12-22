@@ -328,6 +328,14 @@ impl Store {
             if dry_run {
                 continue;
             }
+            // The unsubscribe date is cleared on subscribing again; the log keeps it.
+            let left: Option<NaiveDateTime> = sqlx::query_scalar(
+                // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
+                "SELECT unsubscribed_at FROM contacts WHERE id = ?",
+            )
+            .bind(person.id)
+            .fetch_one(&mut *tx)
+            .await?;
             let (action, how) = match confirmation {
                 Confirmation::None => {
                     self.assign_now(&mut tx, &person, None, actor, now).await?;
@@ -354,7 +362,12 @@ impl Store {
                 actor.channel,
                 action,
                 ("contact", Some(person.id)),
-                &format!("{how}: Newsletter „{name}“, {}", person.email),
+                &format!(
+                    "{how}: Newsletter „{name}“{}, {}",
+                    left.map(|d| format!(" (abgemeldet seit {})", d.format("%d.%m.%Y")))
+                        .unwrap_or_default(),
+                    person.email
+                ),
                 now,
             )
             .await?;
@@ -453,8 +466,9 @@ impl Store {
         let Some(tag) = tag else {
             // nl-frei: the caller filtered the ids by its scope (`Umfang::kontakte`)
             sqlx::query(
-                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = 1, source = ?, \
-                 signup_at = ?, confirmed_at = NULL, confirm_ip = NULL, unsubscribed_at = NULL, \
+                "UPDATE contacts SET status = 'subscribed', ohne_bestaetigung = IF(confirmed_at IS NULL, 1, ohne_bestaetigung), \
+                 source = IF(confirmed_at IS NULL, ?, source), \
+                 signup_at = COALESCE(signup_at, ?), unsubscribed_at = NULL, \
                  confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, request_ip = NULL, \
                  request_source = NULL, request_consent_version = NULL, \
                  unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
@@ -743,6 +757,8 @@ impl Store {
             for p in rows {
                 let state = match p.status.as_str() {
                     "subscribed" => "active",
+                    // A mail asking to subscribe again is on its way: show that instead of the old state.
+                    "unsubscribed" if p.waiting(now) => "waiting",
                     "unsubscribed" => "unsubscribed",
                     "cleaned" => continue,
                     _ if p.waiting(now) => "waiting",

@@ -89,7 +89,7 @@
     <div class="page-scroll">
       <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3">
         {#each list as t (t.id)}
-          <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4" data-testid="template-card">
+          <li class="list-row flex min-w-0 flex-col gap-3 rounded-xl border p-4" data-testid="template-card">
             <TemplateThumb id={t.id} name={t.name} />
             <div class="min-w-0">
               <h2 class="m-0 truncate text-base">{t.name}</h2>

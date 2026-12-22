@@ -62,12 +62,12 @@ await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 // ---------------------------------------------------------------- dry run without the right to create tags
 const admin = await verwaltungsApi(context, BASE);
-await admin.post('gruppen', {
+await admin.post('roles', {
   name: 'Adresspflege mit Import',
-  beschreibung: 'Adressen pflegen und importieren, keine Tags anlegen',
-  rechte: ['kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'import.ausfuehren'],
+  description: 'Adressen pflegen und importieren, keine Tags anlegen',
+  rights: ['kontakte.lesen', 'kontakte.anlegen', 'kontakte.aendern', 'kontakte.abmelden', 'import.ausfuehren'],
 });
-await admin.post('benutzer', { email: 'paul@example.test', name: 'Paul Pflege', gruppen: ['Adresspflege mit Import'] });
+await admin.post('benutzer', { email: 'paul@example.test', name: 'Paul Pflege', roles: ['Adresspflege mit Import'] });
 const limited = await (await browser.newContext({ locale: 'de-DE', viewport: { width: 1280, height: 800 } })).newPage();
 limited.on('pageerror', (e) => errors.push(e.message));
 await passkeyEinrichten(limited, link(await postfach(MAILPIT_API).mail('paul@example.test', 'Zugang'), '/verwaltung/einrichten'));

@@ -92,7 +92,7 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 const north = (await post('mandanten', { name: NORTH })).id;
 await post('mandanten', { name: SOUTH });
 const member = (await get('benutzer')).benutzer.find((b) => b.email === 'mia.muster@example.test');
-await post(`people/${member.id}/customers`, { action: 'add', customer: north, groups: ['Verwaltung'] });
+await post(`people/${member.id}/customers`, { action: 'add', customer: north, roles: ['Verwaltung'] });
 
 // ---------------------------------------------------------------- The first server becomes the default of all
 await mailServers(p);

@@ -145,7 +145,7 @@
       </div>
       <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
         {#each tags as t (t.id)}
-          <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+          <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">
               <span class="block font-medium [overflow-wrap:anywhere]">{t.name}</span>
               {#if !t.bestaetigungsmail}<span class="block text-xs text-muted-foreground">ohne Bestätigungs-Mail</span>{/if}

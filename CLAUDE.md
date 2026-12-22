@@ -54,6 +54,8 @@
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
+- `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and
+  dark, with filled, tall, long and empty logo/contact data (`target/system-mail-images/`)
 - `scripts/bewegtbilder-laden.sh` – kurze Bewegtbilder (animiertes WebP) der Platzhalter beim Laden nach
   `target/bewegtbilder-laden/` (braucht img2webp; nicht im Repo)
   Mit `FRAMES=<Ordner>` bleiben die Einzelbilder erhalten; `scripts/bewegtbilder-vergleich.mjs` setzt zwei Aufnahmen (alter
@@ -63,6 +65,8 @@
 - `make bilder-mandanten` – Bilder der Kunden-Oberfläche, hell und dunkel (`docs/bilder/mandanten/`)
 - `make bilder-node` – Masken zum bevorzugten Node (settings.sh-Auswahl, setup.sh-Übersicht, Trockenlauf) hell und dunkel
   nach `docs/bilder/deploy/swarm-node-*.png`
+- `make access-images` – access by role (without a role, granting, taking away, roles page), 390 px and desktop, light
+  and dark (`target/access-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
   die Karte hängen, nicht committen
 - `make update-probe` – Update und Rückweg vom ältesten unterstützten Stand v0.12.0 (veröffentlichtes altes Abbild,

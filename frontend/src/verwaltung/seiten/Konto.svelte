@@ -178,9 +178,9 @@
         <Button variant="outline" size="sm" aria-label="Anmelde-Adresse ändern" onclick={() => bearbeiten('adresse')}>Ändern</Button>
       </div>
       <div>
-        <dt class="text-muted-foreground">Gruppen</dt>
+        <dt class="text-muted-foreground">Rollen</dt>
         <dd class="m-0 mt-1 flex flex-wrap gap-1.5">
-          {#each s.benutzer.gruppen as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
+          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
         </dd>
       </div>
       <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>
@@ -265,7 +265,7 @@
   <section class="rounded-xl border p-5" aria-labelledby="rechte">
     <h2 id="rechte" class="text-base">Rechte</h2>
     {#if s.rechte.length === 0}
-      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Gruppe zuweisen.</p>
+      <p class="text-sm text-muted-foreground">Keine. Eine Person mit Zugang zu „Personen & Rechte“ kann Ihnen eine Rolle geben.</p>
     {:else}
       {#each nachBereich(s.rechte_namen) as [bereich, liste] (bereich)}
         <h3 class="mt-4 mb-1 text-sm first-of-type:mt-0">{bereich}</h3>
