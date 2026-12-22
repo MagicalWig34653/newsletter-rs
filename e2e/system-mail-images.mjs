@@ -39,7 +39,7 @@ async function logo(width, height, text) {
   await p.close();
   return data;
 }
-const SHAPES = { filled: [320, 128, 'Beispiel'], tall: [200, 300, 'Praxis'], long: [900, 128, 'Beispielpraxis am Markt'] };
+const SHAPES = { filled: [320, 128, 'Beispiel'], empty: [320, 128, 'Beispiel'], tall: [200, 300, 'Praxis'], long: [900, 128, 'Beispielpraxis am Markt'] };
 if (process.env.WITH_LOGO === '1' && SHAPES[VARIANT]) {
   const [w, h, text] = SHAPES[VARIANT];
   const medium = await post('media', { filename: `logo-${VARIANT}.png`, data: await logo(w, h, text), alt_text: 'Logo Beispielpraxis' });

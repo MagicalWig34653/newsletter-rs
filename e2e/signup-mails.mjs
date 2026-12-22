@@ -206,15 +206,18 @@ assert.match(await textField.inputValue(), /\{\{confirm_link\}\}/);
 await p.getByTestId('mail-editor').waitFor();
 assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'HTML', exact: true }).count(), 1, 'mails keep their HTML mode');
 const preview = p.getByRole('region', { name: 'Vorschau' }).last();
-await preview.getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
+await preview.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByText(/Sie erhalten diese E-Mail, weil diese Adresse/).waitFor();
 await p.getByRole('button', { name: /Bestätigungslink/ }).waitFor();
 // The text version says what really happens to this mail: no "attached automatically" for the confirmation mail.
 assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
-await p.locator('#text-version-hinweis').getByText(/Bestätigungslink muss darin stehen/).waitFor();
+await p.locator('#text-version-hinweis').getByText(/Entsteht automatisch aus der Mail/).waitFor();
+/** The default mail is built from blocks and its text version follows them; one's own text needs the switch. */
+const writeOwnText = () => p.getByTestId('text-version').getByLabel('Selbst schreiben').check();
 await shoot(p, 'editor');
 
 const sendTest = p.getByRole('button', { name: 'Test-Mail an mich' });
 const publish = p.getByRole('button', { name: 'Übernehmen' });
+await writeOwnText();
 await textField.fill('Hallo, bitte bestätigen.');
 await p.getByText(/Der Bestätigungslink fehlt/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the confirmation link');
@@ -323,12 +326,12 @@ await open('Neuer Abmelde-Link');
 await h1(p, 'Neuer Abmelde-Link');
 assert.match(await textField.inputValue(), /\{\{unsubscribe_link\}\}/);
 const systemText = await textField.inputValue();
+await writeOwnText();
 await textField.fill(systemText.replaceAll('{{unsubscribe_link}}', ''));
 await p.getByText(/Der Abmeldelink fehlt/).waitFor();
 await p.getByText(/kann sich niemand abmelden/).waitFor();
 assert.doesNotMatch(await p.getByText(/kann sich niemand abmelden/).innerText(), /\{\{/, 'lock notice shows a code');
-await p.locator('#text-version-hinweis').getByText(/Der Abmeldelink muss darin stehen/).waitFor();
-assert.doesNotMatch(await p.locator('#text-version-hinweis').innerText(), /automatisch angehängt/);
+await p.locator('#text-version-hinweis').getByText(/Ihr eigener Text/).waitFor();
 assert.equal(await sendTest.isDisabled(), true, 'test mail possible without the unsubscribe link');
 assert.equal(await publish.isDisabled(), true, 'publish possible without the unsubscribe link');
 await shoot(p, 'system-lock');
@@ -448,7 +451,6 @@ await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Neue Anmeldungen bekommen den Standardtext/).waitFor();
 // Converting blocks to HTML names only the ways this page offers ("Text ändern" is not one of them here).
 const editor = p.getByTestId('mail-editor');
-await editor.getByRole('button', { name: 'Überschrift und Text' }).click();
 await editor.getByRole('button', { name: 'HTML', exact: true }).click();
 await editor.getByRole('button', { name: 'HTML bearbeiten …' }).click();
 assert.doesNotMatch(await dialog(p).innerText(), /Text ändern/);

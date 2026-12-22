@@ -393,7 +393,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                     "Sie sind bereits angemeldet und erhalten jetzt zusätzlich Informationen zu {{topic}}."
                         .to_string()
                 } else {
-                    format!("Ihre Adresse ist für {what} eingetragen. Sie müssen nichts tun.")
+                    format!("Sie sind bereits angemeldet. Für {what} müssen Sie nichts weiter tun.")
                 }),
                 text_block("Nicht selbst eingetragen? Dann ignorieren Sie diese E-Mail einfach."),
             ],
