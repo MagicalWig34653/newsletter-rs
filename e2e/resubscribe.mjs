@@ -113,6 +113,7 @@ assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.
 await p.goto(`${BASE}/verwaltung/empfaenger`);
 await p.getByRole('link', { name: new RegExp(`^${bernd.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
 await h1(p, bernd);
+await p.getByText('· wartet', { exact: false }).first().waitFor();
 await images('person-unsubscribed');
 await button('Wieder anmelden').click();
 await dialog().getByRole('heading', { name: `Wieder anmelden: ${bernd}` }).waitFor();
@@ -124,6 +125,7 @@ await dialog().waitFor({ state: 'detached' });
 await p.getByText(`${bernd} ist wieder angemeldet, ohne Mail. Das steht im Protokoll.`, { exact: true }).waitFor();
 assert.equal(status(bernd), 'subscribed');
 assert.equal(sql(`SELECT ohne_bestaetigung FROM contacts WHERE email_norm = '${bernd}'`), '1');
+assert.equal(sql(`SELECT confirmed_at IS NOT NULL AND unsubscribed_at IS NULL FROM contacts WHERE email_norm = '${bernd}'`), '1', 'the earlier confirmation stays');
 assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%'")), 1);
 await images('person-after');
 

@@ -173,6 +173,17 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             "Ohne Bestätigung dürfen nur Personen mit dem Recht „Abgemeldete Adressen ohne Bestätigung wieder anmelden“. Bitte mit Bestätigungs-Mail anmelden.",
         );
     }
+    // Several newsletters per customer are not supported yet; say so instead of claiming a missing right.
+    match a.o.store.fuer(s.mandant).newsletter_target().await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return fehler(
+                StatusCode::CONFLICT,
+                "Wieder anmelden geht noch nicht, weil es mehrere Newsletter gibt. Die Person kann sich über das Formular selbst wieder anmelden.",
+            );
+        }
+        Err(e) => return store_fehler("Newsletter lesen", e),
+    }
     if let Err(r) = target_gate(&a, &s, Target::Newsletter, RIGHT).await {
         return r;
     }

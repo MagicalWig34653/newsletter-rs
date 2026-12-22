@@ -470,7 +470,7 @@ await htmlField.waitFor();
 const widths = async () => ({ field: (await htmlField.boundingBox()).width, editor: (await editor.boundingBox()).width });
 let w = await widths();
 assert.ok(w.field > w.editor * 0.9, `HTML field uses ${w.field} of ${w.editor} px`);
-await image('html-breite', null);
+await image('html-breite', htmlField);
 
 // Fullscreen: only the editor, over the whole window, Escape leads back.
 await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
@@ -481,7 +481,6 @@ assert.ok(await subjectField.evaluate((el) => el.closest('[inert]') !== null), '
 w = await widths();
 const shown = await editor.getByRole('region', { name: 'Vorschau' }).boundingBox();
 assert.ok(w.field > DESKTOP.width * 0.4 && shown.x > (await htmlField.boundingBox()).x + w.field, 'code and preview side by side');
-await image('vollbild-html', null);
 await p.keyboard.press('Escape');
 await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
 assert.equal(await p.locator('[inert] #betreff').count(), 0);
@@ -498,7 +497,6 @@ await saveState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await versions.getByRole('button', { name: /^Fassung / }).last().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
-await image('fassung-vorschau', null);
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
 await versions.getByRole('region', { name: 'Jetzt' }).locator('iframe').waitFor();
@@ -529,6 +527,78 @@ await versions.getByRole('button', { name: /^Fassung / }).first().click();
 await versions.getByRole('region', { name: 'Diese Fassung' }).waitFor();
 assert.ok(await versions.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the history fits the phone');
 await p.keyboard.press('Escape');
+await p.setViewportSize(DESKTOP);
+
+// ---------------------------------------------------------------- Acceptance findings (f-14abd82c): refused save in fullscreen,
+// comparison of HTML mails, toolbar below the page bar on the phone, texts on the buttons, saves that are pressed
+await p.setViewportSize({ width: 1280, height: 800 });
+await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await subjectField.fill('Wortlaut im HTML');
+await mode('HTML').click();
+await p.locator('#mail-html').fill('<p>Erster Wortlaut</p>');
+// Texts stay on the buttons at laptop width, not only icons.
+for (const name of ['Vollbild', 'Speichern', 'Entwurf anlegen']) {
+  const named = editor.getByRole('button', { name, exact: true });
+  if (await named.count()) assert.match(await named.innerText(), new RegExp(name), `${name} has its text at 1280 px`);
+}
+// Refused in fullscreen (no text version yet): fullscreen ends, the reason is on the page.
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await editor.getByRole('button', { name: 'Vollbild beenden' }).waitFor();
+await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'Vollbild beenden' }).count(), 0, 'fullscreen is left when the draft is not created');
+await p.getByText('Bitte einen Text eingeben.').first().waitFor();
+assert.equal(await p.locator('[inert] #betreff, [inert] #leiste, #leiste[inert]').count(), 0, 'nothing stays locked behind the editor');
+await image('vollbild-anlegen-fehler', null);
+await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Erster Wortlaut');
+await editor.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+const htmlId = p.url().match(/drafts\/(\d+)$/)[1];
+await mode('HTML').click();
+// Saving with the button keeps the state before it as a version, also within two minutes.
+const pressSave = async (text) => {
+  await p.locator('#mail-html').fill(text);
+  await Promise.all([p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/versaende/${htmlId}`), { timeout: 3000 }), editor.getByRole('button', { name: 'Speichern', exact: true }).click()]);
+  for (let i = 0; i < 100 && !sql(`SELECT body_html FROM campaigns WHERE id = ${htmlId}`).includes(text); i++) await new Promise((d) => setTimeout(d, 100));
+};
+await editor.getByRole('button', { name: 'Vollbild', exact: true }).click();
+await editor.getByRole('region', { name: 'Vorschau' }).locator('iframe').waitFor();
+await image('vollbild-html', null);
+await p.keyboard.press('Escape');
+await pressSave('<p>Zweiter Wortlaut</p>');
+await pressSave('<p>Dritter Wortlaut</p>');
+assert.equal(Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${htmlId}`)), 2, 'both pressed saves keep the state before');
+await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
+const first = versions.getByRole('button', { name: /^Fassung / }).last();
+await first.waitFor();
+assert.match(await versions.getByRole('list', { name: 'Fassungen' }).innerText(), /Fassung 1[\s\S]*Fassung 2|Fassung 2[\s\S]*Fassung 1/, 'versions are numbered');
+await first.click();
+await versions.getByRole('region', { name: 'Diese Fassung' }).locator('iframe').waitFor();
+await image('fassung-vorschau', null);
+await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
+const htmlDiff = versions.getByTestId('version-diff');
+await htmlDiff.locator('ins').filter({ hasText: 'Erster Wortlaut' }).first().waitFor();
+await htmlDiff.locator('del').filter({ hasText: 'Dritter Wortlaut' }).first().waitFor();
+assert.equal(await htmlDiff.getByText(/sind gleich/).count(), 0, 'different words are not called equal');
+await image('fassung-vergleich-html', null);
+await p.keyboard.press('Escape');
+await versions.waitFor({ state: 'detached' });
+// Phone: scrolled down, the toolbar stays right under the bar at the top, never behind it.
+await p.setViewportSize(PHONE);
+await editor.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 250));
+await p.waitForTimeout(300);
+const bar = await p.locator('.app-topbar').boundingBox();
+const tabs = await mode('HTML').boundingBox();
+assert.ok(tabs.y <= bar.y + bar.height + 16, `the switch between design and HTML sticks under the bar (${tabs.y})`);
+assert.ok(tabs.y >= bar.y + bar.height - 1, `the switch between design and HTML is below the bar (${tabs.y} vs ${bar.y + bar.height})`);
+if (IMAGES) {
+  for (const scheme of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, scheme);
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `${IMAGES}/handy-leiste-gescrollt-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png` });
+  }
+  await setScreenshotColorScheme(p, 'light');
+}
 await p.setViewportSize(DESKTOP);
 
 assert.deepEqual(errors, [], 'no errors in the browser console');

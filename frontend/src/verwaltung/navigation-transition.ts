@@ -24,7 +24,8 @@ export function slideDirection(from: string, to: string): Slide {
 
 /**
  * Runs `update` (which swaps the page) inside a View Transition that slides the content sideways.
- * Without browser support, or with reduced motion, `update` just runs.
+ * Without browser support, or with reduced motion, `update` just runs. The browser may give up a transition
+ * (for example "aborted because of timeout in DOM update"): then `update` still runs once and nothing is thrown.
  */
 export function withSlide(from: string, to: string, update: () => void | Promise<void>): void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -32,9 +33,23 @@ export function withSlide(from: string, to: string, update: () => void | Promise
     void update();
     return;
   }
+  let ran = false;
+  const once = () => {
+    if (ran) return;
+    ran = true;
+    return update();
+  };
   const root = document.documentElement;
   root.dataset.slide = slideDirection(from, to);
-  const transition = document.startViewTransition(update);
-  const done = () => delete root.dataset.slide;
-  transition.finished.then(done, done);
+  const transition = document.startViewTransition(once);
+  // All three promises can reject when the browser aborts the transition; none of that is an error for the person.
+  transition.ready.catch(() => {});
+  transition.updateCallbackDone.catch(() => {});
+  transition.finished.then(
+    () => delete root.dataset.slide,
+    () => {
+      delete root.dataset.slide;
+      void once();
+    },
+  );
 }

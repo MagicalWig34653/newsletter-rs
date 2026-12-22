@@ -32,7 +32,8 @@
     html = $bindable(),
     text = $bindable(),
     textManual = $bindable(),
-    width = $bindable('desktop'),
+    // A phone starts at phone width: the computer width would cut the mail off on the right.
+    width = $bindable(window.matchMedia('(max-width: 639px)').matches ? 'phone' : 'desktop'),
     editable = true,
     allowHtml = true,
     target = 'mail',
@@ -375,12 +376,12 @@
       </div>
     {/if}
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-      {#if save}<span class="text-sm {save.problem ? 'font-medium text-destructive' : 'text-muted-foreground'}" role="status" data-testid="save-state">{save.status}</span>{/if}
+      {#if save}<span class="text-sm {save.problem ? 'font-medium text-destructive' : 'text-muted-foreground max-2xl:sr-only'}" role="status" data-testid="save-state">{save.status}</span>{/if}
       {#if onhistory}
-        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Frühere Fassungen</span></Button>
+        <Button type="button" variant="outline" size="sm" title="Frühere Fassungen" onclick={onhistory}><History size={16} aria-hidden="true" /><span>Frühere Fassungen</span></Button>
       {/if}
       <Button type="button" variant="outline" size="sm" title={full ? 'Vollbild beenden' : 'Vollbild'} onclick={() => (full = !full)}>
-        {#if full}<Minimize2 size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span class="max-2xl:sr-only">Vollbild</span>{/if}
+        {#if full}<Minimize2 size={16} aria-hidden="true" /><span>Vollbild beenden</span>{:else}<Maximize2 size={16} aria-hidden="true" /><span>Vollbild</span>{/if}
       </Button>
       {#if save}
         <Button type="button" variant={save.disabled ? 'outline' : 'default'} class="mail-save min-w-32 {save.done ? 'disabled:text-foreground disabled:opacity-100' : ''}" disabled={save.disabled} title="{save.label} (⌘S oder Strg+S)" onclick={save.onsave}>
@@ -551,7 +552,8 @@
   /* The toolbar with the save button stays in view while the mail scrolls. */
   .mail-toolbar {
     position: sticky;
-    top: 0;
+    /* Below the bar at the top of the page (60 px), never behind it. */
+    top: 60px;
     z-index: 3;
     background: var(--background);
     padding-block: 0.25rem;
@@ -578,6 +580,7 @@
     }
   }
   .editor-fullscreen .mail-toolbar {
+    top: 0;
     padding-block: 0.75rem 0.5rem;
   }
   /* The preview beside the code is as high as the window, not as high as its column on the page. */
