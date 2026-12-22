@@ -5,15 +5,23 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
-### Unterschrift mit eigenem DKIM-Schlüssel
-- Behoben: Mails mit eigenem DKIM-Schlüssel hatten beim Empfänger eine ungültige Unterschrift („body hash did not
-  verify“), sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+## [0.26.1] – 2026-12-22
 
-### „Text ändern“ auch in Mails aus Bausteinen
-- **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
-  Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
-  bleiben.
-- Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
+### Neu
+- **Tippfehler direkt in der Mail verbessern,** auch in Mails aus Bausteinen: Überschrift, Text, Knopf-Beschriftung und
+  Link-Adressen lassen sich in Entwürfen und „Mails an Leser“ in der Mail ändern. Fett, kursiv, Links und Listen bleiben.
+
+### Verbessert
+- Verwaltung und Assistent zeigen Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
+- `update.sh` sagt dazu: „git pull ist nicht nötig, update.sh holt alles selbst.“
+
+### Behoben
+- **Eigener DKIM-Schlüssel:** Mails hatten beim Empfänger eine ungültige Unterschrift („body hash did not verify“),
+  sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+- **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
+- Die Vorschau der Anmelde-Mails zeigt im Reiter „Text“ die selbst geschriebene Textfassung.
+- „Frühere Fassungen“ beim Assistenten und „abgemeldet seit“ standen in UTC (eine Stunde zu früh).
+- Beim Ändern von Text: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
 
 ## [0.26.0] – 2026-12-22
 

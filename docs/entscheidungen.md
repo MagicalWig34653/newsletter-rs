@@ -3429,3 +3429,12 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-22 – `git pull` im Release-Stand holt den eigenen Tag (Karte CA9FF6D9)
+
+- **Entscheidung:** Steht der Ordner auf `deploy-<Version>`, zeigt `remote.origin.fetch` auf genau diesen Tag, sonst auf
+  den Branch `deploy` (`scripts/pull-deploy.sh`). `git pull` meldet dort „Already up to date“.
+- **Grund:** Der Release-Commit liegt neben dem Branch. Ihn in die Linie von `deploy` zu nehmen hilft nicht: Die
+  Server-Klone sind ohne Geschichte (`--depth 1`), Git kennt die Abstammung dort nicht (im Test nachgestellt).
+- **Grenze:** Ein Server, der noch mit den Skripten bis 0.26.0 auf einem Release steht, meldet es bis zum nächsten
+  `update.sh` weiter; das ändert kein neues Release nachträglich.
