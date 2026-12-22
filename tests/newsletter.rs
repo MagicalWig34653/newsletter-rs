@@ -357,14 +357,6 @@ async fn neuer_kunde_bekommt_newsletter_1() {
         (n.as_str(), kennung.as_str(), standard),
         ("Newsletter 1", "newsletter-1", Some(1))
     );
-    let gruppen: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM user_groups WHERE mandant_id = ? AND alle_newsletter = 1",
-    )
-    .bind(id)
-    .fetch_one(st.pool())
-    .await
-    .unwrap();
-    assert!(gruppen >= 1);
 }
 
 #[tokio::test]

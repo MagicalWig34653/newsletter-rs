@@ -3001,6 +3001,24 @@ Grund: Der frühere Satz („Bilder … bleiben als HTML-Stück“) widersprach 
 Dabei gefunden: Der Kontext zum Umwandeln lud keine Bilder, in der laufenden App wurde deshalb nie ein „Bild“-Baustein
 erkannt. Jetzt lädt er die Bilder aus „Medien“, deren Schlüssel im HTML steht.
 
+## 2026-12-22 – Rollen und Zugriff je Newsletter, Umstellung der Rechtegruppen (Karte D3818C8E)
+
+Umsetzung von `docs/konzept/newsletter-list.md`, Abschnitte „Rechte“ und „Umstellung des Bestands“.
+
+- **Rollen sind global**, ein Zugang ist Person + Rolle + ein Newsletter oder eine Newsletter-Gruppe
+  (`access_grants`). Eine Rolle ändern darf nur, wer ihre Rechte überall hat, wo sie vergeben ist (Superadmin immer),
+  sonst würde eine Änderung an einem Newsletter Rechte an einem fremden vergeben.
+- Löschen lässt sich nur eine Rolle, die niemand hat.
+- **Die Auswahl einzelner Listen je Rechtegruppe entfällt**: Es gibt nur noch eine Liste je Newsletter. Eine Gruppe, die
+  die Liste nicht abdeckte, verliert bei der Umstellung nur die Rechte an der Liste.
+- **Wer gar kein Recht hatte, sieht den Newsletter nicht mehr** (Konzept: ohne Recht unsichtbar).
+- Die Umstellung ist rein additiv. Die alten Tabellen bleiben für den Rückweg; nach einem Rückweg und erneutem Update wird
+  nicht noch einmal umgestellt, Änderungen aus der alten Version bleiben also aus.
+- **Spätere Migrationen, die ein neues Recht verteilen, schreiben nach `role_rights`**, nicht nach `user_group_rights`.
+- Bereit meldet die Anwendung erst, wenn die Umstellung gelaufen ist, nicht schon mit den Tabellen.
+- `deploy/compose/update.sh` ruft `newsletter migrate` auf, solange die alte App noch läuft. So bleibt die Installation
+  bei gescheiterter Vorprüfung auf dem alten Stand (Swarm macht das schon mit dem Migrationsjob).
+
 ## 22.12.2026 – Editor: Nachbesserungen nach der Abnahme (Karte 8F14B715, f-14abd82c)
 
 - **Entscheidung:** Scheitert Anlegen oder Speichern im Vollbild (Pflichtfeld, Konflikt, Verbindung), endet das Vollbild und

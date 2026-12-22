@@ -375,41 +375,42 @@ impl Server {
         ))
     }
 
-    pub(super) async fn rights_groups(&self) -> Ergebnis {
-        let groups = benutzer::gruppen(&self.store).await.map_err(message)?;
-        let lines: Vec<String> = groups
+    pub(super) async fn roles(&self) -> Ergebnis {
+        let roles = benutzer::roles(&self.store).await.map_err(message)?;
+        let lines: Vec<String> = roles
             .iter()
-            .map(|g| {
+            .map(|r| {
                 format!(
-                    "{}: {} ({} Mitglieder; Rechte: {})",
-                    g.name,
-                    g.beschreibung,
-                    g.mitglieder,
-                    g.rechte.join(", ")
+                    "{}: {} ({} Personen; Rechte: {})",
+                    r.name,
+                    r.description,
+                    r.members,
+                    r.rights.join(", ")
                 )
             })
             .collect();
         let all: Vec<&str> = crate::benutzer::RECHTE.iter().map(|r| r.0).collect();
-        let groups: Vec<Value> = groups
+        let data: Vec<Value> = roles
             .iter()
-            .map(|g| {
-                json!({"name": g.name, "description": g.beschreibung, "rights": g.rechte,
-                       "members": g.mitglieder})
+            .map(|r| {
+                json!({"name": r.name, "description": r.description, "rights": r.rights,
+                       "people": r.members})
             })
             .collect();
-        Ok((lines.join("\n"), json!({"groups": groups, "rights": all})))
+        Ok((lines.join("\n"), json!({"roles": data, "rights": all})))
     }
 
-    pub(super) async fn rights_group_edit(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        let wanted = text(a, "group")?.trim().to_lowercase();
-        let group = benutzer::gruppen(&self.store)
+    async fn role_named(&self, name: &str) -> Result<benutzer::Role, String> {
+        let wanted = name.trim().to_lowercase();
+        benutzer::roles(&self.store)
             .await
             .map_err(message)?
             .into_iter()
-            .find(|g| g.name.to_lowercase() == wanted)
-            .ok_or("Diese Gruppe gibt es nicht (siehe rights_groups).")?;
-        let name = a["name"].as_str().unwrap_or(&group.name);
-        let description = a["description"].as_str().unwrap_or(&group.beschreibung);
+            .find(|r| r.name.to_lowercase() == wanted)
+            .ok_or_else(|| "Diese Rolle gibt es nicht (siehe roles).".to_string())
+    }
+
+    pub(super) async fn role_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         let rights = match a.get("rights").filter(|v| !v.is_null()) {
             None => None,
             Some(list) => {
@@ -418,44 +419,64 @@ impl Server {
                 Some(rights.ok_or("rights muss eine Liste von Namen sein")?)
             }
         };
+        let now = chrono::Utc::now();
+        let Some(wanted) = a["role"].as_str() else {
+            let name = text(a, "name")?.trim();
+            let rights = rights.ok_or("rights fehlt")?;
+            let changes = format!("Neue Rolle „{name}“ – Rechte: {}", rights.join(", "));
+            if let Some(answer) = ask(changes.clone(), &changes, a) {
+                return answer;
+            }
+            let description = a["description"].as_str().unwrap_or_default();
+            benutzer::create_role(&self.store, name, description, &rights, "mcp", user, now)
+                .await
+                .map_err(message)?;
+            return Ok((
+                format!("Rolle „{name}“ angelegt."),
+                json!({"changed": true}),
+            ));
+        };
+        let role = self.role_named(wanted).await?;
+        let name = a["name"].as_str().unwrap_or(&role.name);
+        let description = a["description"].as_str().unwrap_or(&role.description);
         if let Some(rights) = &rights {
             let changes = format!(
-                "Gruppe „{}“ – Rechte: {} → {}",
-                group.name,
-                group.rechte.join(", "),
+                "Rolle „{}“ – Rechte: {} → {}. Gilt sofort überall, wo die Rolle vergeben ist.",
+                role.name,
+                role.rights.join(", "),
                 rights.join(", ")
             );
-            let wish = format!("{}\n{changes}", group.id);
+            let wish = format!("{}\n{changes}", role.id);
             if let Some(answer) = ask(changes, &wish, a) {
                 return answer;
             }
-            benutzer::gruppe_setzen(
-                &self.store,
-                group.id,
-                rights,
-                None,
-                "mcp",
-                user,
-                chrono::Utc::now(),
-            )
-            .await
-            .map_err(message)?;
+            benutzer::set_role_rights(&self.store, role.id, rights, "mcp", user, now)
+                .await
+                .map_err(message)?;
         }
-        if name != group.name || description != group.beschreibung {
-            benutzer::edit_group(
-                &self.store,
-                group.id,
-                name,
-                description,
-                "mcp",
-                user,
-                chrono::Utc::now(),
-            )
-            .await
-            .map_err(message)?;
+        if name != role.name || description != role.description {
+            benutzer::edit_role(&self.store, role.id, name, description, "mcp", user, now)
+                .await
+                .map_err(message)?;
         }
         Ok((
-            format!("Gruppe „{}“ gespeichert.", name.trim()),
+            format!("Rolle „{}“ gespeichert.", name.trim()),
+            json!({"changed": true}),
+        ))
+    }
+
+    pub(super) async fn role_delete(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let role = self.role_named(text(a, "role")?).await?;
+        let changes = format!("Rolle „{}“ löschen.", role.name);
+        let wish = format!("delete {}", role.id);
+        if let Some(answer) = ask(changes, &wish, a) {
+            return answer;
+        }
+        benutzer::delete_role(&self.store, role.id, "mcp", user, chrono::Utc::now())
+            .await
+            .map_err(message)?;
+        Ok((
+            format!("Rolle „{}“ gelöscht.", role.name),
             json!({"changed": true}),
         ))
     }
@@ -626,21 +647,28 @@ pub(super) fn tools() -> Vec<Value> {
                 "confirmation_code": code
             }},
             "annotations": writes(false)}),
-        json!({"name": "rights_groups", "title": "Gruppen und Rechte ansehen",
-            "description": "Die Gruppen, die Personen Rechte geben (nicht die Adressgruppen, siehe groups).",
-            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
+        json!({"name": "roles", "title": "Rollen ansehen",
+            "description": "Die Rollen mit ihren Rechten. Eine Person bekommt eine Rolle je Newsletter (nicht die \
+                            Adressgruppen, siehe groups).",
+            "inputSchema": {"type": "object", "properties": {}},
             "annotations": reads}),
-        json!({"name": "rights_group_edit", "title": "Rechtegruppe ändern",
-            "description": "Name, Beschreibung oder Rechte einer Gruppe. Rechte erst nach dem Ja der Person \
-                            (confirmation_code); niemand vergibt mehr, als er selbst hat.",
+        json!({"name": "role_save", "title": "Rolle anlegen oder ändern",
+            "description": "Ohne role entsteht eine neue Rolle (name und rights). Neue Rolle und Rechte erst nach dem \
+                            Ja der Person (confirmation_code); niemand vergibt mehr, als er selbst hat.",
             "inputSchema": {"type": "object", "properties": {
-                "newsletter": newsletter,
-                "group": string("Name der Gruppe (siehe rights_groups)"),
-                "name": string("Neuer Name"),
-                "description": string("Neue Beschreibung"),
-                "rights": {"type": "array", "items": {"type": "string"}, "description": "Alle Rechte, die die Gruppe danach hat"},
+                "role": string("Name der bestehenden Rolle (siehe roles)"),
+                "name": string("Name (neu oder neuer Name)"),
+                "description": string("Beschreibung"),
+                "rights": {"type": "array", "items": {"type": "string"}, "description": "Alle Rechte, die die Rolle danach hat"},
                 "confirmation_code": code
-            }, "required": ["group"]},
+            }},
+            "annotations": writes(true)}),
+        json!({"name": "role_delete", "title": "Rolle löschen",
+            "description": "Löscht eine Rolle, die niemand hat. Erst nach dem Ja der Person (confirmation_code).",
+            "inputSchema": {"type": "object", "properties": {
+                "role": string("Name der Rolle (siehe roles)"),
+                "confirmation_code": code
+            }, "required": ["role"]},
             "annotations": writes(true)}),
         json!({"name": "draft_copy", "title": "Versand als neuen Entwurf übernehmen",
             "description": "Übernimmt Betreff, Text, HTML und Empfänger eines Versands in einen neuen Entwurf; \

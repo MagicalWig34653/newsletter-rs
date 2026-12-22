@@ -898,7 +898,7 @@ await ohneKontaktLinks(p);
     ['/drafts', 'versaende', 'Entwürfe', 'liste'],
     [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
     ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
-    ['/personen/gruppen', 'gruppen', 'Personen & Rechte', 'liste'],
+    ['/personen/rollen', 'roles', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
     ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
     ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
@@ -1033,7 +1033,7 @@ await ohneKontaktLinks(p);
   // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
   for (const [pfad, api, name] of [
     ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Personen'],
-    ['/personen/gruppen', /\/verwaltung\/api\/gruppen(\?|$)/, 'Gruppen'],
+    ['/personen/rollen', /\/verwaltung\/api\/roles(\?|$)/, 'Rollen'],
   ]) {
     let frei;
     const tor = new Promise((ok) => (frei = ok));
@@ -1108,7 +1108,7 @@ await ohneKontaktLinks(p);
   await erneut(`/campaigns/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
   await erneut('/personen', 'benutzer');
-  await erneut('/personen/gruppen', 'gruppen');
+  await erneut('/personen/rollen', 'roles');
   await erneut('/audit-log', 'audit-log');
   await erneut('/einstellungen', 'einstellungen');
   await erneut('/mailserver', 'mailserver');
@@ -1374,73 +1374,52 @@ await pp.goto(`${BASE}/verwaltung/empfaenger`);
 await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();
 
-// Gruppen und Protokoll.
-await p.getByRole('link', { name: 'Gruppen und Rechte' }).click();
+// Roles and audit log.
+await p.getByRole('link', { name: 'Rollen' }).click();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 // Rechte in Alltagssprache, nach Bereich gegliedert, ohne Kennungen.
 await p.getByText('Empfänger und Übersicht ansehen').first().waitFor();
 await p.locator('legend', { hasText: 'Newsletter' }).first().waitFor();
 assert.ok(!/kontakte\.|versand\.|benutzer\./.test(await p.locator('main').innerText()), 'technische Kennungen sichtbar');
-// Rechte je Newsletter (Stufe E): Mit einem Newsletter gibt es keine Auswahl, mit zweien eine je Gruppe. Der zweite
-// Newsletter besteht nur in diesem Block (Empfänger und Freigabe hängen sonst von der Zahl der Newsletter ab).
-assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl trotz nur einem Newsletter');
-sqlAusfuehren("INSERT INTO newsletters (mandant_id, kennung, name) VALUES (1, 'zweiter-e2e', 'Rezepte und Tipps')");
-await p.reload();
+// A role applies to every newsletter alike: no newsletter choice on the card.
+assert.equal(await p.getByText('Nur diese:').count(), 0, 'role card still offers a newsletter choice');
 const gKarte = p.locator('section').filter({ has: p.getByRole('heading', { name: 'Adresspflege', level: 3 }) });
-await gKarte.getByText('Rechte für alles (nicht auf die Auswahl begrenzt)').waitFor();
-await gKarte.getByText('Rechte, die nur für die gewählten Newsletter gelten').waitFor();
-await gKarte.getByText('Mitglieder sehen unter „Empfänger“ die Personen aller Newsletter').waitFor();
-// Die zwei Rechte zum Newsletter selbst: der Name je Newsletter, die Kennung für den ganzen Kunden.
-const gText = await gKarte.innerText();
-const [jeNewsletter, ganzerKunde] = gText.split('Rechte für alles');
-assert.ok(jeNewsletter.includes('Name eines Newsletters im Chat ändern'), 'Name ändern fehlt je Newsletter');
-assert.ok(ganzerKunde.includes('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)'), 'Kennung ändern fehlt beim ganzen Kunden');
-assert.ok(await gKarte.getByLabel('Name eines Newsletters im Chat ändern').isChecked(), 'Adresspflege ohne „Name ändern“');
-assert.ok(!(await gKarte.getByLabel('Kennung (Kurzname) eines Newsletters im Chat ändern (braucht auch das Chat-Recht zum Schreiben)').isChecked()), 'Adresspflege darf die Kennung ändern');
-await gKarte.getByLabel('Nur diese:').check();
-await gKarte.getByLabel('Rezepte und Tipps').check();
-await gKarte.getByText('nur Personen, die bei Rezepte und Tipps angemeldet sind').waitFor();
-await gKarte.getByLabel('Rezepte und Tipps').uncheck();
-await gKarte.getByText('Bitte mindestens einen Newsletter wählen.').first().waitFor();
-assert.ok(await gKarte.getByRole('button', { name: 'Rechte speichern' }).isDisabled(), 'Speichern ohne Newsletter möglich');
-await gKarte.getByLabel('Rezepte und Tipps').check();
-// Rights and newsletters: one confirmation, one save. Cancelling saves nothing and keeps the selection.
+const renameRight = gKarte.getByLabel('Name eines Newsletters im Chat ändern');
+const saveRights = gKarte.getByRole('button', { name: 'Rechte speichern' });
+assert.ok(await renameRight.isChecked(), 'Adresspflege ohne „Name ändern“');
+assert.ok(await saveRights.isDisabled(), 'Speichern ohne Änderung möglich');
+await renameRight.uncheck();
+// One confirmation, one save. Cancelling saves nothing and keeps the selection.
 bestaetigungAltern();
-await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await saveRights.click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message');
-await shootConfirmation(p, 'cancelled-group');
-assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked(), 'selection lost after cancelling');
-const groupDesktop = p.viewportSize();
+await shootConfirmation(p, 'cancelled-role');
+assert.ok(!(await renameRight.isChecked()), 'selection lost after cancelling');
+const roleDesktop = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
-await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
+await saveRights.click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await confirmDialog(p).waitFor({ state: 'hidden' });
 await assertOnScreen(p, gKarte.getByText('Nicht gespeichert, weil Sie nicht bestätigt haben.'), 'cancel message (phone)');
-await shootConfirmation(p, 'cancelled-group-phone');
-await p.setViewportSize(groupDesktop);
-await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await confirmWithPasskey('Sie ändern die Rechte einer Gruppe.', 'confirm-group');
-await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message');
-await shootConfirmation(p, 'saved-group');
+await shootConfirmation(p, 'cancelled-role-phone');
+await p.setViewportSize(roleDesktop);
+await saveRights.click();
+await confirmWithPasskey('Sie ändern die Rechte einer Rolle.', 'confirm-role');
+await assertOnScreen(p, gKarte.getByText('Rechte der Rolle „Adresspflege“ gespeichert.'), 'saved message');
+await shootConfirmation(p, 'saved-role');
 await p.reload();
 await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
-assert.ok(await gKarte.getByLabel('Nur diese:').isChecked(), 'Auswahl nach dem Laden nicht gespeichert');
-assert.ok(await gKarte.getByLabel('Rezepte und Tipps').isChecked());
-assert.ok(!(await gKarte.getByLabel('Newsletter 1').isChecked()));
-// Zurück: alle Newsletter, zweiten Newsletter entfernen.
+assert.ok(!(await renameRight.isChecked()), 'change not saved');
+// Back to the old rights, on the phone.
 await p.setViewportSize({ width: 390, height: 844 });
-await gKarte.getByLabel('Alle Newsletter').check();
+await renameRight.check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
-await gKarte.getByRole('button', { name: 'Rechte speichern' }).click();
-await assertOnScreen(p, gKarte.getByText('Rechte der Gruppe „Adresspflege“ gespeichert.'), 'saved message (phone)');
-await shootConfirmation(p, 'saved-group-phone');
-await p.setViewportSize(groupDesktop);
+await saveRights.click();
+await assertOnScreen(p, gKarte.getByText('Rechte der Rolle „Adresspflege“ gespeichert.'), 'saved message (phone)');
+await shootConfirmation(p, 'saved-role-phone');
+await p.setViewportSize(roleDesktop);
 await p.waitForTimeout(600);
-sqlAusfuehren("DELETE FROM newsletters WHERE kennung = 'zweiter-e2e'");
-await p.reload();
-await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
-assert.equal(await p.locator('[data-testid^="gruppe-newsletter-"]').count(), 0, 'Auswahl nach dem Entfernen noch da');
 await p.getByRole('link', { name: 'Protokoll' }).click();
 await p.locator('li').filter({ hasText: 'Person gesperrt' }).first().waitFor();
 await p.locator('li').filter({ hasText: 'Versand freigegeben' }).first().waitFor();
@@ -1448,11 +1427,11 @@ const logText = await p.locator('main').innerText();
 assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Person nicht');
 assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
 assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
-// Konto zeigt dieselben Namen der Rechte wie „Gruppen und Rechte“.
+// Konto zeigt dieselben Namen der Rechte wie „Rollen“.
 await p.locator('a[href="/verwaltung/konto"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
-await p.getByText('Personen einladen, sperren, entfernen und Gruppen zuweisen').waitFor();
+await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').waitFor();
 
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');

@@ -12,9 +12,9 @@
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
-  type ObjectType = 'person' | 'group' | 'recipient' | 'newsletter' | 'tag' | 'form' | 'campaign' | 'domain' | 'website_connection';
+  type ObjectType = 'person' | 'recipient' | 'newsletter' | 'tag' | 'form' | 'campaign' | 'domain' | 'website_connection';
   type Choice = { id: number; name: string };
-  type Target = { id: number; name: string; groups: Choice[]; newsletters: Choice[] };
+  type Target = { id: number; name: string; roles: Choice[]; newsletters: Choice[] };
   type Preview = {
     source: string;
     target: string;
@@ -54,8 +54,7 @@
   let targets = $state<Target[] | null>(null);
   let loadError = $state<string | null>(null);
   let target = $state(0);
-  let groups = $state<number[]>([]);
-  let includeMembers = $state(false);
+  let roles = $state<number[]>([]);
   let newsletter = $state(0);
   let consent = $state(false);
   let typedName = $state('');
@@ -83,8 +82,7 @@
       : type === 'newsletter' ? (targets ?? []).find((t) => t.id === from)?.newsletters.slice(0, 1).map((n) => n.id) ?? []
       : ids,
     target_customer: target,
-    ...(type === 'person' ? { source_customer: from, group_ids: groups } : {}),
-    ...(type === 'group' ? { include_members: includeMembers } : {}),
+    ...(type === 'person' ? { source_customer: from, role_ids: roles } : {}),
     ...((type === 'recipient' || type === 'newsletter') && newsletter ? { target_newsletter: newsletter } : {}),
     consent_confirmed: consent,
     confirm_name: typedName.trim(),
@@ -101,8 +99,8 @@
     open = true;
     targets = preview = done = null;
     target = newsletter = 0;
-    groups = [];
-    includeMembers = consent = changed = false;
+    roles = [];
+    consent = changed = false;
     typedName = '';
     error = null;
     void loadTargets();
@@ -124,8 +122,8 @@
 
   function chooseTarget(id: number) {
     target = id;
-    // Every customer has its own groups and newsletters.
-    groups = [];
+    // Roles are chosen for the target; newsletters inside belong to it.
+    roles = [];
     newsletter = 0;
     consent = false;
     void check();
@@ -207,21 +205,15 @@
             </label>
             {#if chosen && type === 'person'}
               <fieldset class="m-0 border-0 p-0">
-                <legend class="mb-1 text-sm font-medium">Gruppen bei {chosen.name}</legend>
+                <legend class="mb-1 text-sm font-medium">Rollen bei {chosen.name}</legend>
                 <div class="flex flex-wrap gap-x-5">
-                  {#each chosen.groups as g (g.id)}
+                  {#each chosen.roles as g (g.id)}
                     <label class="flex min-h-9 items-center gap-2.5 text-sm">
-                      <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={groups.includes(g.id)} onchange={(e) => { groups = e.currentTarget.checked ? [...groups, g.id] : groups.filter((x) => x !== g.id); void check(); }} />{g.name}
+                      <input type="checkbox" class="size-4 accent-[var(--color-brand)]" checked={roles.includes(g.id)} onchange={(e) => { roles = e.currentTarget.checked ? [...roles, g.id] : roles.filter((x) => x !== g.id); void check(); }} />{g.name}
                     </label>
                   {/each}
                 </div>
               </fieldset>
-            {/if}
-            {#if chosen && type === 'group'}
-              <label class="flex items-start gap-2.5 text-sm">
-                <input type="checkbox" class="mt-1 size-4 shrink-0 accent-[var(--color-brand)]" bind:checked={includeMembers} onchange={check} />
-                <span>Die Mitglieder gehören dann auch zu {chosen.name}</span>
-              </label>
             {/if}
             {#if chosen && (type === 'recipient' || type === 'newsletter') && chosen.newsletters.length > 1}
               <label class="grid gap-1.5 text-sm font-medium">

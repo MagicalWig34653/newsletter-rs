@@ -64,7 +64,7 @@ const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
 await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
 const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/gruppen`, { gruppen: ['Adresspflege'] });
+await post(`benutzer/${mia.id}/roles`, { roles: ['Adresspflege'] });
 
 // Three unsubscribed, one subscribed, one undeliverable.
 const [anna, bernd, carla, david, emma] = ['anna.berger', 'bernd.krause', 'carla.schmidt', 'david.yilmaz', 'emma.wagner'].map((n) => `${n}@example.test`);

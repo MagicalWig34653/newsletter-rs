@@ -4,9 +4,9 @@
 
 use crate::assign::superadmin_gate;
 use crate::benutzer::{
-    self, Benutzer, LETZTER, SCHON_DA, SELBST, Sitzungen, entsperren_als, gruppen_setzen_als,
-    konto_pruefen, mit_verwalter, mitgliedschaft, name_ok, protokollieren, require_person, riegel,
-    sitzungen_loeschen, sperren_als, verwalter_ids, verwalter_zahl,
+    self, Benutzer, LETZTER, SCHON_DA, SELBST, Sitzungen, entsperren_als, konto_pruefen,
+    membership, mit_verwalter, name_ok, protokollieren, require_no_group_access, require_person,
+    riegel, set_person_roles_as, sitzungen_loeschen, sperren_als, verwalter_ids, verwalter_zahl,
 };
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -19,11 +19,13 @@ pub struct CustomerAccess {
     pub id: u64,
     pub name: String,
     pub member: bool,
-    /// All groups of the customer, by name.
-    pub groups: Vec<String>,
-    /// The person's groups there.
+    /// All roles, by name.
+    pub roles: Vec<String>,
+    /// The person's roles for this newsletter itself.
     pub selected: Vec<String>,
-    /// Groups the acting person cannot give or take, each with the reason; only in [`page`].
+    /// Roles the person has through the newsletter's group, as „Rolle (Gruppe Name)“.
+    pub via_group: Vec<String>,
+    /// Roles the acting person cannot give or take, each with the reason; only in [`page`].
     pub locked: BTreeMap<String, String>,
 }
 
@@ -77,15 +79,17 @@ async fn customer_access(
     member: bool,
 ) -> Result<CustomerAccess, StoreError> {
     let s = st.fuer(customer.id);
+    let person = benutzer::benutzer(&s, id).await?;
     Ok(CustomerAccess {
         id: customer.id,
         member,
-        groups: benutzer::gruppen(&s)
+        roles: benutzer::roles(&s)
             .await?
             .into_iter()
-            .map(|g| g.name)
+            .map(|r| r.name)
             .collect(),
-        selected: benutzer::benutzer(&s, id).await?.gruppen,
+        selected: person.roles,
+        via_group: person.group_roles,
         name: customer.name,
         locked: BTreeMap::new(),
     })
@@ -237,12 +241,12 @@ pub async fn page(
         let member = member_of.contains(&m.id);
         let mut access = customer_access(st, id, m, member).await?;
         if let Some(a) = actor {
-            let groups = benutzer::gruppen(&s).await?;
-            let ids: Vec<u64> = groups.iter().map(|g| g.id).collect();
+            let roles = benutzer::roles(&s).await?;
+            let ids: Vec<u64> = roles.iter().map(|r| r.id).collect();
             let reach = benutzer::reach(&s, a, &[], &ids).await?;
-            access.locked = groups
+            access.locked = roles
                 .into_iter()
-                .filter_map(|g| Some((g.name, reach.locked.get(&g.id)?.clone())))
+                .filter_map(|r| Some((r.name, reach.locked.get(&r.id)?.clone())))
                 .collect();
         }
         customers.push(access);
@@ -636,11 +640,11 @@ pub async fn set_manages_all(
 pub enum Action {
     Add {
         customer: u64,
-        groups: Vec<String>,
+        roles: Vec<String>,
     },
-    Groups {
+    Roles {
         customer: u64,
-        groups: Vec<String>,
+        roles: Vec<String>,
     },
     /// The last customer stays assigned: removing it blocks the access, only with `block`.
     Remove {
@@ -661,7 +665,7 @@ pub enum Outcome {
 /// Customer ids of the person, ascending.
 pub(crate) async fn memberships(st: &Store, user_id: u64) -> Result<Vec<u64>, StoreError> {
     Ok(sqlx::query_scalar(
-        "SELECT mandant_id FROM mandant_mitglieder WHERE user_id = ? ORDER BY mandant_id",
+        "SELECT newsletter_id FROM newsletter_members WHERE user_id = ? ORDER BY newsletter_id",
     )
     .bind(user_id)
     .fetch_all(st.pool())
@@ -678,7 +682,7 @@ async fn is_member(
     customer: u64,
 ) -> Result<bool, StoreError> {
     let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?",
+        "SELECT COUNT(*) FROM newsletter_members WHERE user_id = ? AND newsletter_id = ?",
     )
     .bind(user_id)
     .bind(customer)
@@ -705,21 +709,17 @@ pub async fn change(
             let first = member_of.first().ok_or(StoreError::NotFound)?;
             entsperren_als(&st.fuer(*first), id, by, way, now).await?;
         }
-        Action::Groups { customer, groups } => {
+        Action::Roles { customer, roles } => {
             let name = customer_name(st, *customer).await?;
             if !member_of.contains(customer) {
                 return Err(StoreError::State(no_access(&name)));
             }
-            if groups.is_empty() {
-                return Err(StoreError::State(
-                    "Bitte mindestens eine Gruppe wählen oder den Newsletter entfernen.".into(),
-                ));
-            }
-            let g: Vec<&str> = groups.iter().map(String::as_str).collect();
-            gruppen_setzen_als(&st.fuer(*customer), id, &g, by, way, now).await?;
+            let r: Vec<&str> = roles.iter().map(String::as_str).collect();
+            set_person_roles_as(&st.fuer(*customer), id, &r, by, way, now).await?;
         }
         Action::Remove { customer, block } if member_of == [*customer] => {
             let name = customer_name(st, *customer).await?;
+            require_no_group_access(st, id, *customer).await?;
             if person.gesperrt {
                 return Err(StoreError::State("Der Zugang ist schon gesperrt.".into()));
             }
@@ -740,7 +740,7 @@ pub async fn change(
             }
             remove(st, *customer, &name, id, by, way, now).await?;
         }
-        Action::Add { customer, groups } => {
+        Action::Add { customer, roles } => {
             let name = customer_name(st, *customer).await?;
             let mut tx = st.pool().begin().await?;
             riegel(&mut tx).await?;
@@ -750,11 +750,11 @@ pub async fn change(
                     person.name
                 )));
             }
-            let g: Vec<&str> = groups.iter().map(String::as_str).collect();
-            mitgliedschaft(&mut tx, *customer, id, &g).await?;
+            let r: Vec<&str> = roles.iter().map(String::as_str).collect();
+            membership(&mut tx, *customer, id, &r).await?;
             let mut details = format!("Newsletter: {name}");
-            if !g.is_empty() {
-                details.push_str(&format!("; Gruppen: {}", g.join(", ")));
+            if !r.is_empty() {
+                details.push_str(&format!("; Rollen: {}", r.join(", ")));
             }
             protokollieren(
                 &mut *tx,
@@ -774,6 +774,7 @@ pub async fn change(
             if !member_of.contains(customer) {
                 return Err(StoreError::State(no_access(&name)));
             }
+            require_no_group_access(st, id, *customer).await?;
             remove(st, *customer, &name, id, by, way, now).await?;
         }
     }
@@ -794,8 +795,8 @@ pub(crate) async fn remove(
     riegel(&mut tx).await?;
     require_person(&mut tx, customer, by, user_id).await?;
     let managers = verwalter_zahl(&mut tx, customer).await?;
-    // Groups there first, then the membership.
-    mitgliedschaft(&mut tx, customer, user_id, &[]).await?;
+    // Roles there first, then the membership.
+    membership(&mut tx, customer, user_id, &[]).await?;
     sqlx::query("DELETE FROM mandant_mitglieder WHERE user_id = ? AND mandant_id = ?")
         .bind(user_id)
         .bind(customer)

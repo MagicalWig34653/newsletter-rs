@@ -21,7 +21,6 @@ mod person;
 #[serde(rename_all = "snake_case")]
 pub enum ObjectType {
     Person,
-    Group,
     Recipient,
     Newsletter,
     Tag,
@@ -36,7 +35,6 @@ impl ObjectType {
     pub fn key(self) -> &'static str {
         match self {
             Self::Person => "person",
-            Self::Group => "group",
             Self::Recipient => "recipient",
             Self::Newsletter => "newsletter",
             Self::Tag => "tag",
@@ -51,7 +49,6 @@ impl ObjectType {
     fn labels(self) -> (&'static str, &'static str) {
         match self {
             Self::Person => ("Person", "Personen"),
-            Self::Group => ("Gruppe", "Gruppen"),
             Self::Recipient => ("Empfänger", "Empfänger"),
             Self::Newsletter => ("Newsletter", "Newsletter"),
             Self::Tag => ("Tag", "Tags"),
@@ -72,11 +69,9 @@ pub struct Request {
     /// Persons only: from which customer the person leaves.
     #[serde(default)]
     pub source_customer: Option<u64>,
+    /// Persons only: roles at the target.
     #[serde(default)]
-    pub group_ids: Vec<u64>,
-    /// Groups only: the members then belong to the target customer too.
-    #[serde(default)]
-    pub include_members: bool,
+    pub role_ids: Vec<u64>,
     /// Recipients and newsletter: into which newsletter of the target; default is its first one.
     #[serde(default)]
     pub target_newsletter: Option<u64>,
@@ -288,7 +283,6 @@ async fn join_link_groups(c: &mut MySqlConnection, a: u64, b: u64) -> Result<(),
 async fn dispatch(c: &mut MySqlConnection, r: &mut Run, q: &Request) -> Result<(), StoreError> {
     match q.object_type {
         ObjectType::Person => person::person(c, r, q).await,
-        ObjectType::Group => person::group(c, r, q).await,
         ObjectType::Recipient => contacts::recipients(c, r, q).await,
         ObjectType::Newsletter => objects::newsletter(c, r, q).await,
         ObjectType::Tag => objects::tags(c, r, &q.ids).await,
@@ -303,7 +297,6 @@ async fn dispatch(c: &mut MySqlConnection, r: &mut Run, q: &Request) -> Result<(
 async fn source_of(c: &mut MySqlConnection, q: &Request) -> Result<u64, StoreError> {
     let table = match q.object_type {
         ObjectType::Person => return person::source(c, q).await,
-        ObjectType::Group => "user_groups",
         ObjectType::Recipient => "contacts",
         ObjectType::Newsletter => "newsletters",
         ObjectType::Tag => "tags",
@@ -322,8 +315,8 @@ async fn run(c: &mut MySqlConnection, q: &Request, now: DateTime<Utc>) -> Result
     if q.ids.len() > 1000 {
         return Err(state("Bitte höchstens 1000 Einträge auf einmal wählen."));
     }
-    // One change of memberships, groups or ownership at a time (same lock as the user administration).
-    sqlx::query("SELECT id FROM user_groups ORDER BY id LIMIT 1 FOR UPDATE")
+    // One change of memberships, roles or ownership at a time (same lock as the user administration).
+    sqlx::query("SELECT id FROM access_conversion FOR UPDATE")
         .execute(&mut *c)
         .await?;
     let target_name = customer_name(c, q.target_customer).await?;
@@ -355,14 +348,13 @@ async fn run(c: &mut MySqlConnection, q: &Request, now: DateTime<Utc>) -> Result
     dispatch(c, &mut r, q).await?;
     let mut ids = q.ids.clone();
     ids.sort_unstable();
-    let mut group_ids = q.group_ids.clone();
-    group_ids.sort_unstable();
+    let mut role_ids = q.role_ids.clone();
+    role_ids.sort_unstable();
     let p = &r.preview;
     let fingerprint = format!(
-        "{}|{ids:?}|{}|{source}|{group_ids:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        "{}|{ids:?}|{}|{source}|{role_ids:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
         q.object_type.key(),
         q.target_customer,
-        q.include_members,
         q.target_newsletter,
         p.moves,
         p.changes,
@@ -499,7 +491,8 @@ async fn audit(c: &mut MySqlConnection, r: &Run, q: &Request, by: Actor) -> Resu
 pub struct Target {
     pub id: u64,
     pub name: String,
-    pub groups: Vec<Choice>,
+    /// Roles to choose from (the same for every newsletter).
+    pub roles: Vec<Choice>,
     pub newsletters: Vec<Choice>,
 }
 
@@ -512,11 +505,9 @@ pub struct Choice {
 pub async fn targets(st: &Store) -> Result<Vec<Target>, StoreError> {
     let mut out = Vec::new();
     for m in crate::mandanten::active(st).await? {
-        let groups =
-            sqlx::query_as("SELECT id, name FROM user_groups WHERE mandant_id = ? ORDER BY name")
-                .bind(m.id)
-                .fetch_all(st.pool())
-                .await?;
+        let roles = sqlx::query_as("SELECT id, name FROM roles ORDER BY name")
+            .fetch_all(st.pool())
+            .await?;
         let newsletters = sqlx::query_as(
             "SELECT id, name FROM newsletters WHERE mandant_id = ? ORDER BY standard IS NULL, name",
         )
@@ -526,7 +517,7 @@ pub async fn targets(st: &Store) -> Result<Vec<Target>, StoreError> {
         out.push(Target {
             id: m.id,
             name: m.name,
-            groups,
+            roles,
             newsletters,
         });
     }

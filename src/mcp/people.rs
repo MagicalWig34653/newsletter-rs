@@ -49,9 +49,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "email": {"type": "string", "description": "Sign-in address of the new person"},
                 "name": {"type": "string"},
                 "newsletter": {"type": "string", "description": "Name of the newsletter"},
-                "groups": {"type": "array", "items": {"type": "string"}, "description": "Group names at the newsletter"},
+                "roles": {"type": "array", "items": {"type": "string"}, "description": "Role names at the newsletter (see roles)"},
                 "send_invitation": {"type": "boolean", "description": "Mail the invitation (default true)"}
-            }, "required": ["email", "name", "newsletter", "groups"]},
+            }, "required": ["email", "name", "newsletter", "roles"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": true}
         }),
         json!({
@@ -219,10 +219,10 @@ impl Server {
             .map_err(message)?;
         let customer = find(&customers, wanted)?;
         let (customer, customer_name) = (customer.id, customer.name.clone());
-        let groups = strings(a, "groups");
-        let groups: Vec<&str> = groups.iter().map(String::as_str).collect();
-        if groups.is_empty() {
-            return Err("Bitte mindestens eine Gruppe angeben.".into());
+        let roles = strings(a, "roles");
+        let roles: Vec<&str> = roles.iter().map(String::as_str).collect();
+        if roles.is_empty() {
+            return Err("Bitte mindestens eine Rolle angeben.".into());
         }
         let invite = a["send_invitation"] != json!(false);
         let ms = if invite {
@@ -238,12 +238,12 @@ impl Server {
         };
         let st = self.store.fuer(customer);
         if let Some(user) = user {
-            benutzer::check_grant(&st, user, &groups)
+            benutzer::check_grant(&st, user, &roles)
                 .await
                 .map_err(message)?;
         }
         let now = chrono::Utc::now();
-        let (_, token) = benutzer::anlegen(&st, email, name, &groups, user, einladung_ttl(), now)
+        let (_, token) = benutzer::anlegen(&st, email, name, &roles, user, einladung_ttl(), now)
             .await
             .map_err(message)?;
         let known = token.is_none();

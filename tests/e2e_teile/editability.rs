@@ -225,14 +225,14 @@ async fn editability_sent_campaign_becomes_a_new_draft_through_the_assistant() {
 }
 
 #[tokio::test]
-async fn editability_rights_group_with_members_is_renamed() {
+async fn editability_role_with_members_is_renamed() {
     let app = start().await;
     let chef = app.chef().await;
     let v = app
         .ok_post(
             &chef,
-            "gruppen",
-            json!({"name": "Aushilfen", "beschreibung": "Im Sommer", "rechte": ["kontakte.lesen"]}),
+            "roles",
+            json!({"name": "Aushilfen", "description": "Im Sommer", "rights": ["kontakte.lesen"]}),
         )
         .await;
     let id = v["id"].as_u64().unwrap_or_else(|| panic!("{v}"));
@@ -251,50 +251,50 @@ async fn editability_rights_group_with_members_is_renamed() {
 
     app.ok_post(
         &chef,
-        &format!("gruppen/{id}"),
-        json!({"name": "Vertretung", "beschreibung": "Das ganze Jahr"}),
+        &format!("roles/{id}"),
+        json!({"name": "Vertretung", "description": "Das ganze Jahr"}),
     )
     .await;
-    let (_, v) = app.v_get(&chef, "gruppen").await;
-    let group = v["gruppen"]
+    let (_, v) = app.v_get(&chef, "roles").await;
+    let role = v["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == id)
+        .find(|r| r["id"] == id)
         .unwrap_or_else(|| panic!("{v}"));
-    assert_eq!(group["name"], "Vertretung", "{group}");
-    assert_eq!(group["beschreibung"], "Das ganze Jahr", "{group}");
-    assert_eq!(group["mitglieder"], 1, "{group}");
+    assert_eq!(role["name"], "Vertretung", "{role}");
+    assert_eq!(role["description"], "Das ganze Jahr", "{role}");
+    assert_eq!(role["members"], 1, "{role}");
     // A name another group has is refused.
     let (s, v) = app
         .v_post(
             &chef,
-            &format!("gruppen/{id}"),
-            json!({"name": "Verwaltung", "beschreibung": ""}),
+            &format!("roles/{id}"),
+            json!({"name": "Verwaltung", "description": ""}),
         )
         .await;
     assert_eq!(s, 409, "{v}");
 
     // The same through the assistant, rights only after the person's yes.
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("rights_groups", json!({}));
+    let (err, text, d) = mcp.werkzeug("roles", json!({}));
     assert!(!err && d.to_string().contains("Vertretung"), "{text}");
-    let mut args = json!({"group": "Vertretung", "name": "Springer", "rights": ["versand.lesen"]});
-    let (err, text, d) = mcp.werkzeug("rights_group_edit", args.clone());
+    let mut args = json!({"role": "Vertretung", "name": "Springer", "rights": ["versand.lesen"]});
+    let (err, text, d) = mcp.werkzeug("role_save", args.clone());
     assert!(!err && d["changed"] == false, "{text}");
     args["confirmation_code"] = d["confirmation_code"].clone();
-    let (err, text, d) = mcp.werkzeug("rights_group_edit", args);
+    let (err, text, d) = mcp.werkzeug("role_save", args);
     assert!(!err && d["changed"] == true, "{text}");
-    let (_, v) = app.v_get(&chef, "gruppen").await;
-    let group = v["gruppen"]
+    let (_, v) = app.v_get(&chef, "roles").await;
+    let role = v["roles"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|g| g["id"] == id)
+        .find(|r| r["id"] == id)
         .unwrap();
-    assert_eq!(group["name"], "Springer", "{group}");
-    assert_eq!(group["rechte"], json!(["versand.lesen"]), "{group}");
-    assert_eq!(group["beschreibung"], "Das ganze Jahr", "{group}");
+    assert_eq!(role["name"], "Springer", "{role}");
+    assert_eq!(role["rights"], json!(["versand.lesen"]), "{role}");
+    assert_eq!(role["description"], "Das ganze Jahr", "{role}");
 }
 
 #[tokio::test]
