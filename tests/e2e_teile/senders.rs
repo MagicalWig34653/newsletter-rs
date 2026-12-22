@@ -260,4 +260,18 @@ async fn sd_own_key_without_selector_sends_nothing() {
             .unwrap_or_default()
             .contains("Ohne Unterschrift")
     }));
+
+    // What the message asks for works: saving the sender brings the signature back.
+    let detail = app.v_get(&chef, &format!("senders/{id}")).await.1;
+    let (s, r) = app
+        .v_post(
+            &chef,
+            &format!("senders/{id}"),
+            json!({"name": "Beispielpraxis", "address": "unvollstaendig@example.test",
+                "mail_server": detail["mail_server"]["id"], "dkim_mode": "own"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    app.ok_post(&chef, &format!("campaigns/{campaign}/test"), json!({}))
+        .await;
 }
