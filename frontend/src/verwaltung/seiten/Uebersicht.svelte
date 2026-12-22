@@ -23,11 +23,11 @@
     abmeldequote: number | null;
   };
   const setupTasks = {
-    mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mailserver', label: 'Mailserver einrichten' },
-    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Standard-Mailserver und prüfen Sie Ihr Postfach.', path: '/mailserver', label: 'Mailserver für Test-Mail öffnen' },
-    assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/einstellungen', label: 'Adresse für Test-Mails eintragen' },
-    report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/einstellungen', label: 'Adresse für Versandberichte eintragen' },
-    backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/konto', label: 'Zweiten Passkey hinzufügen' },
+    mail_server: { text: 'Richten Sie den Postausgang ein, damit der Newsletter Mails senden kann.', path: '/mail-servers', label: 'Mailserver einrichten' },
+    test_email: { text: 'Schicken Sie sich eine Test-Mail über den Mailserver des Standard-Absenders und prüfen Sie Ihr Postfach.', path: '/mail-servers', label: 'Mailserver für Test-Mail öffnen' },
+    assistant_test_address: { text: 'Hinterlegen Sie, an wen der Assistent Test-Mails schicken darf.', path: '/settings', label: 'Adresse für Test-Mails eintragen' },
+    report_address: { text: 'Legen Sie fest, wer den Bericht nach dem Versand per E-Mail erhält.', path: '/settings', label: 'Adresse für Versandberichte eintragen' },
+    backup_passkey: { text: 'Legen Sie einen Passkey auf einem zweiten Gerät an, damit Sie sich auch bei einem Geräteverlust anmelden können.', path: '/account', label: 'Zweiten Passkey hinzufügen' },
   };
   type SetupTask = keyof typeof setupTasks;
   type Daten = {
@@ -47,7 +47,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<Daten>('GET', 'uebersicht');
+    const r = await anfrage<Daten>('GET', 'overview');
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;
   }
@@ -170,7 +170,7 @@
           <Meldung art="warnung">
             {w.text}
             {#if w.art === 'absendername' && app.darf('mailserver.verwalten')}
-              <a class="ml-1 font-medium underline underline-offset-4" href={href('/mailserver')}>Zu den Mailservern</a>
+              <a class="ml-1 font-medium underline underline-offset-4" href={href('/senders')}>Zu den Absendern</a>
             {/if}
             {#if w.versand && app.darf('versand.lesen')}
               <a class="ml-1 font-medium underline underline-offset-4" href={href(`/campaigns/${w.versand}`)}>Zum Versand</a>
@@ -187,22 +187,22 @@
   {@const zahlfarbe = d.angemeldet + d.unbestaetigt + d.abgemeldet + d.bereinigt === 0 ? 'text-muted-foreground' : ''}
   <h2 class="sr-only">Auf einen Blick</h2>
   <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=angemeldet')}>
+    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=angemeldet')}>
       <div class="text-sm text-muted-foreground">Angemeldet</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}" data-testid="zahl-angemeldet"><span class="laden-wert">{zahl(d.angemeldet)}</span></div>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.angemeldet === 1 ? 'bekommt' : 'bekommen'} den Newsletter</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unbestaetigt')}>
+    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=unbestaetigt')}>
       <div class="text-sm text-muted-foreground">Unbestätigt</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unbestaetigt)}</span></div>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.unbestaetigt === 1 ? 'wartet' : 'warten'} auf die Bestätigung</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=abgemeldet')}>
+    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=abgemeldet')}>
       <div class="text-sm text-muted-foreground">Abgemeldet</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.abgemeldet)}</span></div>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">{d.abgemeldet === 1 ? 'bekommt' : 'bekommen'} nichts mehr</div>
     </a>
-    <a class="{kachel} hover:bg-muted" href={href('/empfaenger?status=unzustellbar')}>
+    <a class="{kachel} hover:bg-muted" href={href('/recipients?status=unzustellbar')}>
       <div class="text-sm text-muted-foreground">Unzustellbar</div>
       <div class="mt-1 text-3xl font-semibold tracking-tight {zahlfarbe}"><span class="laden-wert">{zahl(d.unzustellbar)}</span></div>
       <div class="mt-1 text-sm text-muted-foreground sm:text-xs">letzte Sendung gescheitert</div>
@@ -245,7 +245,7 @@
           {/if}
         </div>
         {#if !mailServerMissing && app.darf('versand.bearbeiten')}
-          <Button href={href('/drafts/neu')}>Ersten Entwurf schreiben</Button>
+          <Button href={href('/drafts/new')}>Ersten Entwurf schreiben</Button>
         {/if}
       </div>
     {:else}

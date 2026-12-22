@@ -35,7 +35,7 @@ fn without_code_box(html: &str) -> String {
 }
 
 async fn draft(app: &App, w: &Verwalter, id: u64) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"].clone()
 }
@@ -62,13 +62,13 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     let original = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Monatsbrief", "blocks": sample_blocks()}),
         )
         .await["id"]
         .as_u64()
         .expect("id");
-    app.ok_post(&w, &format!("versaende/{original}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{original}/test"), json!({}))
         .await;
     let first = mail_html(&app, &app.mail_id(&w.email, "[Test] Monatsbrief").await).await;
     assert!(first.contains(">Termin buchen</a>"), "{first}");
@@ -110,10 +110,7 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     // The small picture of the list is the template's mail.
     let r = app
         .http
-        .get(format!(
-            "{}/verwaltung/api/templates/{id}/preview",
-            app.base
-        ))
+        .get(format!("{}/admin/api/templates/{id}/preview", app.base))
         .header("cookie", format!("nl_verwaltung={}", w.token))
         .send()
         .await
@@ -147,7 +144,7 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     assert_eq!(a["text"], b["text"]);
     assert_eq!(b["text_manual"], false);
     assert_eq!(b["tags"], json!([]));
-    app.ok_post(&other, &format!("versaende/{copy}/test"), json!({}))
+    app.ok_post(&other, &format!("campaigns/{copy}/test"), json!({}))
         .await;
     let second = mail_html(&app, &app.mail_id(&other.email, "[Test] Monatsbrief").await).await;
     assert_eq!(without_code_box(&first), without_code_box(&second));
@@ -157,7 +154,7 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     changed[0]["text"] = json!("Neue Überschrift");
     app.ok_post(
         &w,
-        &format!("versaende/{copy}"),
+        &format!("campaigns/{copy}"),
         json!({"betreff": "Anderer Betreff", "blocks": changed}),
     )
     .await;
@@ -200,7 +197,7 @@ async fn template_from_a_draft_gives_new_drafts_with_the_same_mail() {
     app.ok_post(&w, &format!("templates/{id}/delete"), json!({}))
         .await;
     assert_eq!(templates(&app, &w).await.len(), 1);
-    assert_eq!(app.v_get(&w, &format!("versaende/{copy}")).await.0, 200);
+    assert_eq!(app.v_get(&w, &format!("campaigns/{copy}")).await.0, 200);
     let (s, _) = app
         .v_post(&w, &format!("templates/{id}/draft"), json!({}))
         .await;
@@ -227,7 +224,7 @@ async fn template_of_pasted_html_keeps_html_and_text() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Eingefügt", "text": "Nur Text zum Lesen.", "html": "<p>Eingefügt</p>"}),
         )
         .await["id"]
@@ -261,7 +258,7 @@ async fn templates_need_the_right_to_edit_drafts() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Vorlage", "blocks": sample_blocks()}),
         )
         .await["id"]

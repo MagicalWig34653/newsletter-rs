@@ -18,7 +18,7 @@
 
   async function load() {
     failed = false;
-    const r = await anfrage<Report>('GET', `versaende/${encodeURIComponent(id)}/spam-check`);
+    const r = await anfrage<Report>('GET', `campaigns/${encodeURIComponent(id)}/spam-check`);
     if (r.status === 200) report = r.daten;
     else failed = true;
   }

@@ -15,12 +15,12 @@ direkt im Mail-Programm.
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“,
   direkt über das PHP-SDK angestoßene Vormerkungen unter „Tags“ und eingebundene Formulare unter „Formulare“.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.
-- **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/anmelden` eine Auswahl mit Haken je Newsletter;
-  `/anmelden/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
+- **Mehrere Newsletter je Kunde:** Sind mehrere öffentlich, zeigt `/subscribe` eine Auswahl mit Haken je Newsletter;
+  `/subscribe/<kennung>` ist die Seite eines Newsletters (nicht öffentliche: `404`). Jeder gewählte Newsletter wird mit
   einer eigenen Mail bestätigt, hat seinen eigenen Abmelde-Link und lässt sich einzeln abmelden; die Abmeldeseite
   bietet danach „Auch von allen anderen Newslettern abmelden“. Mit nur einem Newsletter sieht alles aus wie unten
   beschrieben. Ein zweiter Newsletter lässt sich noch nicht in der Verwaltung anlegen (Stufe D).
-- **Anmeldung** unter `/anmelden`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
+- **Anmeldung** unter `/subscribe`: E-Mail-Adresse, Pflicht-Häkchen zur Einwilligung, verstecktes Feld gegen
   Spam-Programme, optionale Herkunft über `?quelle=…`. Gespeichert werden Status `pending`, Zeitpunkt der
   Anmeldung, IP-Adresse, Herkunft und Version des Einwilligungstexts (siehe [Einwilligungsnachweis](#einwilligungsnachweis)). Neue, wartende und bereits angemeldete Adressen
   bekommen dieselbe Antwort. Höchstens 5 Anmeldungen je IP und Minute (IPv6 je /64). Je Empfänger geht
@@ -32,22 +32,22 @@ direkt im Mail-Programm.
   Wer die Grenze erreicht, erhält einen Hinweis. Die Antwort verrät dabei nie, ob die Adresse bekannt ist.
   Ohne Bestätigungs-Mail braucht die gehostete Anmeldeseite eine bestandene Torwache-Prüfung. Das gilt auch
   für eingebettete HTML-Formulare. Bei der PHP-Anbindung kann Cloudflare Turnstile die Prüfung übernehmen.
-- **Bestätigung** über den Link aus der Mail (`/bestaetigen?token=…`, 7 Tage gültig). Erst der Klick auf den
+- **Bestätigung** über den Link aus der Mail (`/confirm?token=…`, 7 Tage gültig). Erst der Klick auf den
   Knopf bestätigt; das bloße Öffnen des Links (z. B. durch Link-Scanner) ändert nichts. Danach kommt eine
   Willkommens-Mail mit Abmelde-Link und den Kopfzeilen `List-Unsubscribe` und
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click`.
-- **Abmeldung** unter `/abmelden?token=…` mit Knopf, beliebig oft wiederholbar. Mail-Programme melden nach
+- **Abmeldung** unter `/unsubscribe?token=…` mit Knopf, beliebig oft wiederholbar. Mail-Programme melden nach
   RFC 8058 mit einem `POST` auf genau diesen Link ab (Body `List-Unsubscribe=One-Click`); das erledigt das
   Programm selbst, ohne JavaScript. `newsletter::links::unsubscribe` liefert Link und Kopfzeilen für jede
   künftige Mail.
-- **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/abmelden` ohne Link aufgerufen, kann man
+- **Neuer Abmelde-Link**: Ist ein Abmelde-Link ungültig oder wird `/unsubscribe` ohne Link aufgerufen, kann man
   seine E-Mail-Adresse eingeben und bekommt einen neuen Link per Mail („Vom Newsletter abmelden“, mit
   `List-Unsubscribe`). Mail nur an angemeldete Adressen; die Antwort ist für jede gültige Adresse gleich, damit
   niemand erfährt, ob eine Adresse bekannt ist. Verstecktes Feld gegen Spam-Programme, höchstens 5 Anfragen je
   IP und Minute (IPv6 je /64); je Empfänger dieselbe Grenze wie bei der Bestätigungs-Mail.
 - **Schutz der Schnittstelle**: `POST /api/*` nimmt nur `Content-Type: application/json` an (sonst `415`) und,
   wenn der Browser einen `Origin` mitschickt, nur den Ursprung von `NEWSLETTER_PUBLIC_URL` (sonst `403`). So
-  können fremde Webseiten über ihre Besucher keine Anmeldungen oder Link-Mails auslösen. `POST /abmelden`
+  können fremde Webseiten über ihre Besucher keine Anmeldungen oder Link-Mails auslösen. `POST /unsubscribe`
   (Ein-Klick-Abmeldung) ist davon ausgenommen. Bestätigungs- und Link-Mails gehen über eine begrenzte
   Warteschlange im Hintergrund raus; die Antwort wartet nicht auf den Mailserver, und ein Versandfehler wird
   nur protokolliert. So verraten weder Antwortzeit noch Status, ob eine Adresse angemeldet ist.
@@ -62,10 +62,10 @@ direkt im Mail-Programm.
 ## Mehrere Newsletter
 
 Eine Instanz verwaltet beliebig viele Newsletter. Jeder hat eigene Empfänger, Newsletter, Mailserver, Personen und
-Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/k/<kennung>/anmelden` und eine eigene
+Gruppen, eigene Texte und Akzentfarbe, eine eigene Anmeldeseite unter `/c/<kennung>/subscribe` und eine eigene
 Website-Anbindung. Wer alle Newsletter verwaltet (die erste Person aus der Einrichtung), legt Newsletter unter „Newsletter“ an,
 wechselt in der Leiste zwischen ihnen und lädt je Newsletter die Verwalter ein. Der erste Newsletter ist der bisherige: seine
-Seiten bleiben unter `/anmelden`.
+Seiten bleiben unter `/subscribe`.
 Der Assistent nimmt bei jedem Werkzeug den Newsletter (`newsletter`) und nennt mit `newsletters` die erlaubten.
 Die früheren Namen (`kunde`, `customer`, `kunden`, `customer_*`, `person_customers`, `newsletter_liste`) gelten noch eine
 Version lang; `newsletter_liste` heißt jetzt `campaign_list`.
@@ -97,17 +97,17 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/anmelden`, `/anmelden/{kennung}`, `/bestaetigen`, `/abmelden` | Oberfläche |
-| POST | `/abmelden?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
-| GET | `/thema.css` | Farben aus der Konfiguration |
-| GET | `/k/{kennung}/anmelden`, `…/bestaetigen`, `…/abmelden`, `…/thema.css` | dasselbe für weitere Newsletter |
-| GET | `/api/einstellungen` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
-| POST | `/api/anmelden` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
+| GET | `/subscribe`, `/subscribe/{kennung}`, `/confirm`, `/unsubscribe` | Oberfläche |
+| POST | `/unsubscribe?token=…` | Ein-Klick-Abmeldung (RFC 8058), auch ohne JavaScript |
+| GET | `/theme.css` | Farben aus der Konfiguration |
+| GET | `/c/{kennung}/subscribe`, `…/confirm`, `…/unsubscribe`, `…/theme.css` | dasselbe für weitere Newsletter |
+| GET | `/api/settings` | Absendername, Akzentfarbe, Texte der Anmeldeseite, öffentliche Newsletter, Links zu Datenschutz und Impressum |
+| POST | `/api/subscribe` | Anmeldung (JSON); mit eingeschaltetem Anmeldeschutz zusätzlich `protection` (Antwort des Widgets) |
 | GET | `/protection/api.js` | Widget des Anmeldeschutzes (Torwache-Kern), auch unter der Domain eines Kunden |
 | POST | `/protection/v1/challenge`, `/protection/v1/solve` | Aufgabe holen und Lösung abgeben (vom Widget, CORS für eingetragene Websites) |
-| GET/POST | `/api/bestaetigen` | Link prüfen / bestätigen |
-| GET/POST | `/api/abmelden` | Link prüfen / abmelden |
-| POST | `/api/abmeldelink` | Neuen Abmelde-Link per Mail anfordern (JSON) |
+| GET/POST | `/api/confirm` | Link prüfen / bestätigen |
+| GET/POST | `/api/unsubscribe` | Link prüfen / abmelden |
+| POST | `/api/unsubscribe-link` | Neuen Abmelde-Link per Mail anfordern (JSON) |
 | POST | `/api/website/subscribe` | Anmeldung über den Server der Website (signiert, mit Turnstile; [unten](#anmeldung-über-den-server-der-website-php-bibliothek)) |
 | GET | `/health` | Prozess lebt (ohne Abhängigkeiten) |
 | GET | `/ready` | Bereit: Datenbank erreichbar, alle Migrationen eingespielt (`/healthz` ist ein Alias) |
@@ -117,9 +117,16 @@ noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 
 **Schutz vor automatischen Anmeldungen** (Karte C613767C): unter „Einstellungen“ je Kunde einschaltbar und je Weg
 (Anmeldeseite unter der Systemadresse, unter der eigenen Domain, Formulare auf der Website). Die Seite lädt dann das
-Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/anmelden` mit `422`
+Widget; der Browser löst eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
 (`feld: "protection"`). Ein ausgeschalteter Weg verlangt nichts und zählt die Anmeldung als angenommen. Die Karte zeigt
 angenommene und abgewiesene Anmeldungen der letzten 30 Tage; per MCP `signup_protection` und `signup_protection_save`.
+
+Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
+Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
+(`value`: `visible`, `hidden`, `default`) oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
+folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
+eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
+Abschlussmeldung aus, `always` oder `visible` zeigt sie.
 Bilder und Browser-Test: `make protection-images`.
 
 ## Konfiguration
@@ -150,18 +157,22 @@ Die Datenbanktabellen legt das Programm beim Start selbst an (`migrations/`).
 
 ### Mailserver und Absender
 
-Postausgang, Absender und Versandgrenzen stehen nicht mehr in der Umgebung, sondern je Mailserver in der Datenbank
-und werden in der Verwaltung unter „Mailserver“ gepflegt. Die Mailserver gehören der ganzen Installation: Anlegen,
-Ändern, Löschen und den Standard wählen darf nur, wer alle Newsletter verwaltet. Genau einer ist der Standard für alle
-Newsletter; einem Newsletter lässt sich ein anderer zuweisen (Recht `mailserver.verwalten`), ohne Zuweisung gilt der
-Standard. Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails eines Newsletters gehen über seinen Mailserver;
-ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht Name, Absender und
-Grenzen, aber keine Zugangsdaten. Das Passwort steht nur verschlüsselt in der Datenbank
-(`NEWSLETTER_ENCRYPTION_KEY`) und kommt nie zurück an die Oberfläche. „Test-Mail an mich“ prüft einen Mailserver
-mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung, Anmeldung und die Einträge der
-Absender-Domain, ohne etwas zu senden. Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`,
-`mail_server_assign`, `mail_server_default`, `mail_server_save`, `mail_server_delete` (Passwörter nur in der
-Verwaltung). Konzept: [docs/konzept/mandanten.md](docs/konzept/mandanten.md).
+Postausgang, Versandgrenzen und Absender stehen nicht in der Umgebung, sondern in der Datenbank. Unter „Mailserver“
+steht nur der Zugang (Server, Anmeldung, Grenzen), unter „Absender“ Name, Adresse, Antwort-Adresse, der Mailserver
+und der DKIM-Weg („Newslettersystem signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender zeigt die
+Verwaltung die DNS-Einträge (SPF, DKIM, DMARC, MX) zum Kopieren mit Live-Prüfung je Eintrag; solange sie nicht
+passt, warnen Test-Mail und Freigabe.
+
+Mailserver und Absender gehören der ganzen Installation: Anlegen, Ändern, Löschen und den Standard wählen darf nur,
+wer alle Newsletter verwaltet. Genau ein Absender ist der Standard; einem Newsletter lässt sich ein anderer zuweisen
+(Recht `mailserver.verwalten`). Newsletter, Bestätigungs-, Willkommens- und Abmelde-Mails gehen über Mailserver und
+Absender des Newsletters; ein freigegebener Versand behält den geprüften. Wer nicht alle Newsletter verwaltet, sieht
+keine Zugangsdaten. Passwörter und DKIM-Schlüssel stehen nur verschlüsselt in der Datenbank
+(`NEWSLETTER_ENCRYPTION_KEY`) und kommen nie an die Oberfläche zurück. „Test-Mail an mich“ prüft einen Mailserver
+mit einer Mail an die angemeldete Person, „Verbindung testen“ prüft Verbindung und Anmeldung, ohne etwas zu senden.
+Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_server_save`, `mail_server_delete`,
+`senders`, `sender_dns`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
+Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
 ## Leser-IP hinter Proxys
 
@@ -197,7 +208,7 @@ und reicht es mit der PHP-Bibliothek [`sdk/php`](sdk/php/README.md) an `POST /ap
   Das Programm prüft sie mit dem Secret Key des Formulars (Feld `form` im Aufruf, Seite „Formulare“) und der Leser-IP bei
   Cloudflare; ohne `form` mit dem früheren Turnstile-Geheimnis des Kunden. Nicht bestanden:
   `422` mit `field: "turnstile"`; Turnstile nicht erreichbar: `503`, nichts gespeichert.
-- Danach wie `/api/anmelden`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
+- Danach wie `/api/subscribe`: Honeypot `website`, Prüfung von Adresse und Einwilligung, Double-Opt-in-Mail (abschaltbar, dann `"immediate": true` in der Antwort). Die früheren Namen (`/api/website/anmelden`, `interesse`, Kopfzeilen
   `X-Newsletter-Zeit`/`-Signatur`) gelten für schon eingebaute Bibliotheken weiter, mit den früheren Antworten.
 
 Beleg: Rust-Tests `website_anmeldung_*` (`tests/api.rs`), PHP-Tests `sdk/php/tests/client_test.php` und E2E-Test
@@ -404,7 +415,7 @@ einem Newsletter, fragt das Programm nach. Mail-Programme dürfen ein Bild einen
 
 Schickt die Person im Chat ein Foto, gibt der Assistent `media_upload` den Download-Link des Anhangs. Das Programm
 lädt nur von den erlaubten Quellen („Server“, „Erlaubte Quellen“) (ohne Umleitungen, höchstens 15 MB, 20 s). Fotos aus der Zeit
-vor den Medien (Tabelle `fotos`, Links `/fotos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
+vor den Medien (Tabelle `fotos`, Links `/photos/<zufall>.jpg`) übernimmt das Update in „Medien“; die alten Links
 funktionieren weiter. Wer die PHP-Bibliothek auf der eigenen Website nutzt: Die Bibliothek und `newsletter.php` neu
 herunterladen, damit auch PNG- und GIF-Bilder mit dem richtigen Dateityp ankommen.
 

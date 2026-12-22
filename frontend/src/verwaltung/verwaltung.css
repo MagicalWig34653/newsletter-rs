@@ -1,5 +1,5 @@
 /* Verwalter-Oberfläche: Design-Tokens und Hülle nach dem Vorbild der thermoctl-Weboberfläche (shadcn-svelte,
-   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /thema.css (Konfiguration). */
+   Zinc-Töne in oklch, Dunkelmodus über die Klasse `dark`). Die Akzentfarbe kommt aus /theme.css (Konfiguration). */
 @import 'tailwindcss';
 @import 'tw-animate-css';
 

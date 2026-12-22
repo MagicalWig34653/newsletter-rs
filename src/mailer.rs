@@ -406,7 +406,9 @@ impl Mailer for SmtpMailer {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
         let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
-        let msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        let mut msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        // A sender that signs itself: a key that cannot be read stops the mail rather than sending it unsigned.
+        crate::senders::sign(&mut msg, ms, &self.schluessel).map_err(SendError::Wartet)?;
         // Gesperrte Ziele und fehlende Passwörter lassen den Versand warten (kein Fehlversuch), damit er nach der
         // Freigabe bzw. dem Eintragen von selbst weiterläuft.
         if !ms.benutzer.is_empty() && ms.passwort.is_none() {
@@ -481,7 +483,7 @@ mod tests {
                 ),
                 &crate::signup_mails::Values::default(),
                 &crate::signup_mails::Footer {
-                    link: Some((abmelde_text(liste), format!("{url}/abmelden?token=t"))),
+                    link: Some((abmelde_text(liste), format!("{url}/unsubscribe?token=t"))),
                     ..Default::default()
                 },
                 "#0054a3",
@@ -547,7 +549,7 @@ mod tests {
         assert!(r.contains("To: c@example.test"), "{r}");
         assert!(r.contains("Subject: =?utf-8?"), "{r}");
         assert!(
-            r.contains("List-Unsubscribe: <https://n.example.test/abmelden?token=tok>\r\n"),
+            r.contains("List-Unsubscribe: <https://n.example.test/unsubscribe?token=tok>\r\n"),
             "{r}"
         );
         assert!(
@@ -597,7 +599,7 @@ mod tests {
 
     #[test]
     fn photos_follow_the_customer_address() {
-        let k = kampagne(Some("<img src=\"https://n.example.test/fotos/a.jpg\">"));
+        let k = kampagne(Some("<img src=\"https://n.example.test/photos/a.jpg\">"));
         let own = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
@@ -613,15 +615,15 @@ mod tests {
         );
         let html = m.html.unwrap();
         assert!(
-            html.contains("https://news.p.example.test/fotos/a.jpg"),
+            html.contains("https://news.p.example.test/photos/a.jpg"),
             "{html}"
         );
         assert!(!html.contains("n.example.test/"), "{html}");
-        // Without an own address the system address stays (also for /k/… of further customers).
+        // Without an own address the system address stays (also for /c/… of further customers).
         let same = crate::media::to_customer_address(
             &k,
             "https://n.example.test",
-            "https://n.example.test/k/verein",
+            "https://n.example.test/c/verein",
         );
         assert_eq!(same, k);
     }
@@ -663,7 +665,8 @@ mod tests {
             m.body
         );
         assert!(
-            m.body.contains("https://n.example.test/abmelden?token=t"),
+            m.body
+                .contains("https://n.example.test/unsubscribe?token=t"),
             "{}",
             m.body
         );
@@ -732,10 +735,10 @@ mod tests {
             "{html}"
         );
         assert!(
-            html.contains("href=\"https://n.example.test/abmelden?token=t\""),
+            html.contains("href=\"https://n.example.test/unsubscribe?token=t\""),
             "{html}"
         );
-        let fuss = html.find("abmelden?token=t").unwrap();
+        let fuss = html.find("unsubscribe?token=t").unwrap();
         assert!(
             fuss < html.find("</body>").unwrap(),
             "Fußzeile vor </body>: {html}"

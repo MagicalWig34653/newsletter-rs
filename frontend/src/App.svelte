@@ -29,7 +29,7 @@
     | 'stoerung'
     | 'unbekannt';
 
-  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/einstellungen); dies sind die Standardwerte.
+  // Texte der Anmeldeseite kommen aus der Konfiguration (/api/settings); dies sind die Standardwerte.
   let texte = $state({
     ueberschrift: 'Newsletter',
     einleitung: 'Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.',
@@ -61,16 +61,16 @@
 
   const params = new URLSearchParams(window.location.search);
   const token = params.get('token') ?? '';
-  // Public pages of further customers live under /k/<id>/…; the first customer has them at the root.
-  // On a customer's own address (news.…) there is no /k/…; the server then names the customer in the page head.
-  const ausPfad = window.location.pathname.match(/^\/k\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
+  // Public pages of further customers live under /c/<id>/…; the first customer has them at the root.
+  // On a customer's own address (news.…) there is no /c/…; the server then names the customer in the page head.
+  const ausPfad = window.location.pathname.match(/^\/c\/([a-z0-9-]+)(?=\/|$)/)?.[1] ?? '';
   const kunde =
     ausPfad ||
     (document.querySelector('meta[name="newsletter-customer"]')?.getAttribute('content') ?? '');
-  const basis = ausPfad ? `/k/${ausPfad}` : '';
+  const basis = ausPfad ? `/c/${ausPfad}` : '';
   const pfad = window.location.pathname.slice(basis.length).replace(/\/+$/, '') || '/';
-  // /anmelden/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
-  const seite = pfad.match(/^\/anmelden\/([a-z0-9-]+)$/)?.[1] ?? '';
+  // /subscribe/<kennung>: die Seite eines Newsletters, er ist vorausgewählt.
+  const seite = pfad.match(/^\/subscribe\/([a-z0-9-]+)$/)?.[1] ?? '';
 
   type Newsletter = { kennung: string; name: string; beschreibung: string };
   // Öffentliche Newsletter; mit mehr als einem wird aus dem Formular eine Auswahl.
@@ -106,14 +106,15 @@
   let contact = $state<Contact>({});
   const dial = (phone: string) => `tel:${(phone.trim().startsWith('+') ? phone.replace('(0)', '') : phone).replace(/[^\d+]/g, '')}`;
   let art = $state<'bestaetigen' | 'abmelden'>('bestaetigen');
-  // Links aus der Mail zur Vormerkung (`/vormerkung/…`): welcher Schritt und für welchen Tag.
-  const vormerkung = pfad === '/vormerkung/bestaetigen' ? 'bestaetigen' : pfad === '/vormerkung/abmelden' ? 'abmelden' : null;
+  // Links aus der Mail zur Vormerkung (`/preregistration/…`): welcher Schritt und für welchen Tag.
+  const vormerkung = pfad === '/preregistration/confirm' ? 'bestaetigen' : pfad === '/preregistration/unsubscribe' ? 'abmelden' : null;
+  const vormerkungApi = `/api/preregistration/${vormerkung === 'bestaetigen' ? 'confirm' : 'unsubscribe'}`;
   let tag = $state('');
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
   // Signup protection: the page loads the widget only if the customer switched it on for this way.
-  type Schutz = { sitekey: string; action: string; script: string; api: string };
+  type Schutz = { sitekey: string; action: string; script: string; api: string; status_line: boolean };
   let schutz = $state<Schutz | null>(null);
   let schutzFeld = $state<HTMLElement | null>(null);
   let schutzToken = '';
@@ -124,6 +125,8 @@
   // What the security check says when it does not work (it shows nothing while all is well).
   let checkError = $state('');
   let checkDone = $state('');
+  // What the check says while all is well, for the line under the button.
+  let checkStatus = $state('');
   const shownError = $derived(errorText || checkError);
   let errorField = $state('');
   let sendet = $state(false);
@@ -187,7 +190,7 @@
     const q = new URLSearchParams();
     if (kunde) q.set('kunde', kunde);
     if (seite) q.set('newsletter', seite);
-    const einst = api('GET', `/api/einstellungen${q.size ? `?${q}` : ''}`).then((r) => {
+    const einst = api('GET', `/api/settings${q.size ? `?${q}` : ''}`).then((r) => {
       signupOff = r.daten.signup_page === false;
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       for (const k of ['ueberschrift', 'einleitung', 'knopf', 'thema'] as const) {
@@ -206,22 +209,22 @@
       return r;
     });
     if (vormerkung) {
-      const [r] = await Promise.all([api('GET', `/api/interesse/${vormerkung}?token=${encodeURIComponent(token)}`), einst]);
+      const [r] = await Promise.all([api('GET', `${vormerkungApi}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
       if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigen' : 'vormerkung-austragen');
       else vormerkFehler(r.status);
-    } else if (pfad === '/anmelden' || seite) {
+    } else if (pfad === '/subscribe' || seite) {
       const r = await einst;
       if (seite && r.status === 404) zeige('unbekannt');
       else if (r.daten.paused === true || (Array.isArray(r.daten.liste) && !liste.length)) zeige('geschlossen');
       else zeige('anmelden');
-    } else if (pfad === '/abmelden' && !token) {
+    } else if (pfad === '/unsubscribe' && !token) {
       await einst;
       zeige('abmeldelink');
-    } else if (pfad === '/bestaetigen' || pfad === '/abmelden') {
-      const a = pfad === '/bestaetigen' ? 'bestaetigen' : 'abmelden';
+    } else if (pfad === '/confirm' || pfad === '/unsubscribe') {
+      const a = pfad === '/confirm' ? 'bestaetigen' : 'abmelden';
       const kundeParam = kunde ? `&kunde=${encodeURIComponent(kunde)}` : '';
-      const [r] = await Promise.all([api('GET', `/api/${a}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
+      const [r] = await Promise.all([api('GET', `/api/${a === 'bestaetigen' ? 'confirm' : 'unsubscribe'}?token=${encodeURIComponent(token)}${kundeParam}`), einst]);
       if (typeof r.daten.newsletter === 'string') newsletter = r.daten.newsletter;
       if (r.status === 200) zeige(a);
       else linkFehler(r.status, a, r.daten);
@@ -247,6 +250,7 @@
       if (note.getAttribute('aria-live') !== 'off') note.setAttribute('aria-live', 'off');
       checkDone = note.dataset.state === 'done' ? (note.textContent ?? '') : '';
       checkError = failed ? (note.textContent ?? '') : '';
+      checkStatus = ['running', 'done'].includes(note.dataset.state ?? '') ? (note.textContent ?? '') : '';
     });
     observer.observe(el, { subtree: true, childList: true, characterData: true, attributes: true });
     const start = () =>
@@ -295,7 +299,7 @@
     // Each answer counts once: after this attempt the widget computes a new one.
     schutzToken = '';
     if (schutz && schutzFeld) widget()?.reset(schutzFeld);
-    const r = await api('POST', '/api/anmelden', {
+    const r = await api('POST', '/api/subscribe', {
       protection: antwort,
       email: email.trim(),
       // In der Auswahl sind die Haken selbst die Einwilligung.
@@ -329,7 +333,7 @@
     sendet = true;
     errorText = '';
     errorField = '';
-    const r = await api('POST', '/api/abmeldelink', { email: email.trim(), website, kunde });
+    const r = await api('POST', '/api/unsubscribe-link', { email: email.trim(), website, kunde });
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
     else if (r.status === 422 || r.status === 400) await showError(r.daten);
@@ -345,7 +349,7 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/bestaetigen', { token, kunde });
+    const r = await api('POST', '/api/confirm', { token, kunde });
     sendet = false;
     if (r.status !== 200) return linkFehler(r.status, 'bestaetigen', r.daten);
     takePage(r.daten);
@@ -356,7 +360,7 @@
     e.preventDefault();
     if (sendet) return;
     sendet = true;
-    const r = await api('POST', '/api/abmelden', { token, alle });
+    const r = await api('POST', '/api/unsubscribe', { token, alle });
     sendet = false;
     if (r.status !== 200) return linkFehler(r.status, 'abmelden');
     takePage(r.daten);
@@ -371,7 +375,7 @@
     e.preventDefault();
     if (sendet || !vormerkung) return;
     sendet = true;
-    const r = await api('POST', `/api/interesse/${vormerkung}`, { token });
+    const r = await api('POST', vormerkungApi, { token });
     sendet = false;
     if (r.status === 200) zeige(vormerkung === 'bestaetigen' ? 'vormerkung-bestaetigt' : 'vormerkung-ausgetragen');
     else vormerkFehler(r.status);
@@ -409,6 +413,8 @@
       <p class="m-0 rounded-md border-l-4 border-destructive bg-destructive-bg px-4 py-3 text-base font-semibold text-pretty text-destructive">
         {@render ungetrennt(shownError)}
       </p>
+    {:else if schutz?.status_line && checkStatus}
+      <p class="m-0 text-base text-muted-foreground" aria-hidden="true" data-testid="status-line">{checkStatus}</p>
     {/if}
   </div>
 {/snippet}
@@ -473,8 +479,8 @@
     {/if}
 
     {#if ansicht === 'anmelden'}
-      <p class={absatz} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
-      <form method="post" action={`${basis}/anmelden`} class="mt-7" onsubmit={anmelden}>
+      <p class={`${absatz} whitespace-pre-line`} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
+      <form method="post" action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
@@ -529,7 +535,8 @@
           <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
         </div>
         {#if schutz}
-          <!-- Nothing of the check shows: screen readers hear its success, its errors come up in the line under the button. -->
+          <!-- Nothing of the check shows here: screen readers hear its success, its errors come up in the line under the button
+               (and, if the newsletter wants it, its status too: status_line, card 4E74AE45). -->
           <div class="sr-only" data-testid="schutz">
             <div bind:this={schutzFeld}></div>
             <span role="status" data-testid="check-done">{checkDone}</span>
@@ -569,7 +576,7 @@
         Möchten Sie {newsletter ? `den Newsletter „${newsletter}“` : newsletterVon} nicht mehr erhalten? Dann klicken Sie bitte auf den Knopf.
       </p>
       <!-- Ohne JavaScript schickt der Knopf das Formular direkt an den Abmelde-Link (wird im Programm verarbeitet). -->
-      <form method="post" action={`${basis}/abmelden?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+      <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
         <Button type="submit" class={knopf} disabled={sendet}>Abmelden</Button>
       </form>
     {:else if ansicht === 'abgemeldet'}
@@ -627,15 +634,15 @@
       <p class={absatz}>
         {retryHour ? 'Zurzeit gehen zu viele Anfragen ein.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anfragen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
-      <p><Button href={`${basis}/abmelden`} class={knopf}>Zurück zum Formular</Button></p>
+      <p><Button href={`${basis}/unsubscribe`} class={knopf}>Zurück zum Formular</Button></p>
     {:else if ansicht === 'zuviele'}
       <p class={absatz}>
         {retryHour ? 'Zurzeit gehen zu viele Anmeldungen ein. Ihre Adresse wurde noch nicht eingetragen.' : 'Von Ihrem Internetanschluss kamen gerade sehr viele Anmeldungen.'} Bitte versuchen Sie es in {retryHour ? 'einer Stunde' : 'einer Minute'} erneut.
       </p>
-      <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+      <p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>
     {:else if ansicht === 'stoerung'}
       <p class={absatz}>Gerade gibt es eine Störung bei uns. Bitte versuchen Sie es später noch einmal.</p>
-      {#if !vormerkung && !signupOff}<p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>{/if}
+      {#if !vormerkung && !signupOff}<p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>{/if}
     {:else if ansicht === 'unbekannt'}
       {#if signupOff}
         <p class={absatz}>Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse.</p>
@@ -644,7 +651,7 @@
           Diese Seite gibt es leider nicht. Bitte prüfen Sie die Adresse oder melden Sie sich hier für unseren Newsletter
           an.
         </p>
-        <p><Button href={`${basis}/anmelden`} class={knopf}>Zur Anmeldung</Button></p>
+        <p><Button href={`${basis}/subscribe`} class={knopf}>Zur Anmeldung</Button></p>
       {/if}
     {/if}
 

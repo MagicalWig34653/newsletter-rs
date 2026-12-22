@@ -207,16 +207,26 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::MailServers,
         "Mailserver des Newsletters gewählt",
     ),
-    (
-        "mailserver.check",
-        Area::MailServers,
-        "Verbindung und DNS geprüft",
-    ),
+    ("mailserver.check", Area::MailServers, "Verbindung geprüft"),
     (
         "mailserver.test",
         Area::MailServers,
         "Test-Mail über den Mailserver",
     ),
+    ("sender.create", Area::MailServers, "Absender angelegt"),
+    ("sender.update", Area::MailServers, "Absender geändert"),
+    ("sender.delete", Area::MailServers, "Absender gelöscht"),
+    (
+        "sender.default",
+        Area::MailServers,
+        "Absender als Standard gewählt",
+    ),
+    (
+        "sender.assign",
+        Area::MailServers,
+        "Absender des Newsletters gewählt",
+    ),
+    ("sender.check", Area::MailServers, "DNS-Einträge geprüft"),
     (
         "adresse_in_mails",
         Area::Website,
@@ -582,6 +592,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "form" => "Formular",
         "contact_group" => "Empfängergruppe",
         "mailserver" => "Mailserver",
+        "sender" => "Absender",
         "media" => "Bild",
         "template" => "Vorlage",
         "mandant" => "Newsletter",
@@ -603,6 +614,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'form' THEN (SELECT name FROM optin_ways WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'contact_group' THEN (SELECT name FROM contact_groups WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
+    WHEN 'sender' THEN (SELECT name FROM customer_senders WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
@@ -611,18 +623,19 @@ const LABEL: &str = "CASE a.object_type \
 /// The link to an object and the right needed to follow it.
 fn target(kind: &str, id: u64, draft: bool) -> Option<(String, &'static str)> {
     Some(match kind {
-        "user" => (format!("/personen/person/{id}"), "benutzer.verwalten"),
-        "role" => ("/personen/rollen".into(), "gruppen.verwalten"),
+        "user" => (format!("/people/person/{id}"), "benutzer.verwalten"),
+        "role" => ("/people/roles".into(), "gruppen.verwalten"),
         "campaign" if draft => (format!("/drafts/{id}"), "versand.lesen"),
         "campaign" => (format!("/campaigns/{id}"), "versand.lesen"),
-        "contact" => (format!("/empfaenger/{id}"), "kontakte.lesen"),
+        "contact" => (format!("/recipients/{id}"), "kontakte.lesen"),
         "tag" => ("/tags".into(), "kontakte.lesen"),
-        "form" => ("/formulare".into(), "kontakte.lesen"),
-        "contact_group" => (format!("/empfaenger?groups={id}"), "kontakte.lesen"),
-        "mailserver" => ("/mailserver".into(), "mailserver.verwalten"),
+        "form" => ("/forms".into(), "kontakte.lesen"),
+        "contact_group" => (format!("/recipients?groups={id}"), "kontakte.lesen"),
+        "mailserver" => ("/mail-servers".into(), "mailserver.verwalten"),
+        "sender" => (format!("/senders/{id}"), "mailserver.verwalten"),
         "media" => (format!("/media/{id}"), "versand.lesen"),
         "template" => ("/templates".into(), "versand.lesen"),
-        "newsletter" | "mandant" => ("/einstellungen".into(), "einstellungen.lesen"),
+        "newsletter" | "mandant" => ("/settings".into(), "einstellungen.lesen"),
         _ => return None,
     })
 }

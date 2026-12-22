@@ -1,6 +1,6 @@
 //! Signup mails (card DD603CB1, concept `docs/konzept/signup-mails.md`): the confirmation and welcome mail of each
-//! newsletter. Tags have no own texts (Lino 20.12., question 8); their confirmation mail is the fixed standard
-//! text built by `tag_confirm`. One function builds preview, test mail and the real mail, so what
+//! newsletter. Tags have no mail of their own (Lino 20.12., question 8; card 2C527233); `tag_confirm` only serves
+//! entries that were still waiting when that changed. One function builds preview, test mail and the real mail, so what
 //! the administration shows is what readers get. Texts are templates with placeholders; the confirmation link, the
 //! unsubscribe or "Austragen" link, imprint and privacy policy are fixed parts the program adds or demands.
 //!
@@ -1637,7 +1637,7 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
         customer: p.sender.into(),
         newsletter: n.map(newsletter_name).unwrap_or_default(),
         topic: topic.clone(),
-        signup_link: format!("{}/anmelden", p.base.trim_end_matches('/')),
+        signup_link: format!("{}/subscribe", p.base.trim_end_matches('/')),
         ..Values::default()
     };
     render_page(
@@ -1750,7 +1750,7 @@ mod tests {
             newsletter: "Patienteninfo".into(),
             tag: "Shop".into(),
             topic: "Neuigkeiten".into(),
-            confirm_link: "https://n.example.test/bestaetigen?t=abc".into(),
+            confirm_link: "https://n.example.test/confirm?t=abc".into(),
             ..Values::default()
         }
     }
@@ -1778,7 +1778,7 @@ mod tests {
         );
         assert!(m.body.contains("Der Link gilt 7 Tage."), "{}", m.body);
         assert!(
-            m.body.contains("https://n.example.test/bestaetigen?t=abc"),
+            m.body.contains("https://n.example.test/confirm?t=abc"),
             "{}",
             m.body
         );
@@ -2004,12 +2004,12 @@ mod tests {
         // The expired link leads back to the signup page.
         let t = default_template(Kind::PageLinkExpired, false, false);
         let v = Values {
-            signup_link: "https://n.example.test/anmelden".into(),
+            signup_link: "https://n.example.test/subscribe".into(),
             ..values()
         };
         let p = render_page(&t, &v, &crate::mail_blocks::Context::new("#0054a3"));
         assert!(
-            p.html.contains("href=\"https://n.example.test/anmelden\""),
+            p.html.contains("href=\"https://n.example.test/subscribe\""),
             "{}",
             p.html
         );
@@ -2023,7 +2023,7 @@ mod tests {
         let m = render(
             &t,
             &Values {
-                unsubscribe_link: "https://n.example.test/abmelden?token=x".into(),
+                unsubscribe_link: "https://n.example.test/unsubscribe?token=x".into(),
                 ..values()
             },
             &Footer::default(),
@@ -2032,7 +2032,8 @@ mod tests {
         );
         assert_eq!(m.subject, "Vom Newsletter abmelden");
         assert!(
-            m.body.contains("https://n.example.test/abmelden?token=x"),
+            m.body
+                .contains("https://n.example.test/unsubscribe?token=x"),
             "{}",
             m.body
         );

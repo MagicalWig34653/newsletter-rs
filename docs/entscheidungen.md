@@ -2338,20 +2338,6 @@ einen Standard geben und dann die die man pro Newsletter zuweisen kann“. „Ne
 - **Namen:** Oberfläche und Assistent sagen „Newsletter“, Schnittstellen und Tabellen heißen vorerst weiter
   `customers/…`/`mandanten` (Umbenennung läuft getrennt, Karte f-1a2cc269).
 
-## 2026-12-20 – Anmelde-Mails je Newsletter (Karte DD603CB1)
-
-- **Nur eine Ebene:** Bestätigungs- und Willkommens-Mail gibt es je Newsletter, nicht je Tag (Lino 20.12., Frage 8).
-  Tags lösen nie eine eigene Mail aus; Einträge über Tags bekommen die feste Standard-Bestätigung. Die alten
-  Tag-Spalten `mail_betreff`/`mail_text` bleiben für den Rückweg in der Datenbank, werden aber nicht mehr gelesen.
-- **Entwurf → Test-Mail → Übernehmen:** Eine Änderung gilt erst, wenn mit genau diesem Stand eine Test-Mail
-  verschickt und dann „Übernehmen“ gedrückt wurde. Jede übernommene Fassung bleibt als Version erhalten.
-- **Feste Teile** (Bestätigungslink, Abmeldelink, Fußzeile mit Absender, Impressum und Datenschutz) lassen sich
-  nicht entfernen. Impressum und Datenschutz stehen jetzt auch in der Fußzeile jedes Newsletters.
-- **Links in Test-Mails** zeigen auf die Systemadresse (`/test-mail`), nie auf die Kunden-Adresse: sie melden
-  niemanden an und funktionieren auch, wenn der Kunde eine eigene Domain hat.
-- **Schlichte Seite „Anmelde-Mails“** mit Textfeldern, bis der Entwurfs-Editor (A/B) auf `main` ist; dann wird nur
-  das Textfeld getauscht. Der Formular-Dialog verlinkt nicht mehr auf einen eigenen Mail-Editor.
-
 ## 2026-12-21 – Mails an Leser: Systemmail und Bestätigungsseiten (Karte 336C5489, Bau 19)
 
 - **Eine Tabelle, ein Editor:** „Neuer Abmelde-Link“ und die vier Seiten („Bitte bestätigen“, „Anmeldung bestätigt“,
@@ -2940,6 +2926,12 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   des Schutzes (Torwache) bietet dieselbe Schnittstelle unter diesen Namen an. Mit Turnstile bleibt die Klasse `nl-turnstile`
   (gestaltete Seiten bleiben gültig).
 
+## 2026-12-21 – Menügruppen: Vorschlag, Antwort offen (Karte 9F055689)
+
+- **Vorschlag:** Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ (`docs/konzept/menu-groups.md`). Ob die
+  Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
+- **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
@@ -2990,8 +2982,8 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Verwaltung finden sie nicht. Wer sich nicht abgemeldet hat, wird übersprungen.
 - **Entscheidung:** Der Warteschlangen-Lauf prüft für den Newsletter nicht mehr den Status „abgemeldet“, sondern den
   offenen Link (Abmelden löscht ihn); sonst käme die Bestätigungs-Mail nie raus.
-- **Bekannte Grenze:** wie der Newsletter-Tag nur, solange der Kunde genau einen Newsletter hat; bei mehreren sagt die
-  Antwort das. Ein Weg je Newsletter folgt mit den Abos je Newsletter.
+- **Bekannte Grenze** (aufgehoben am 22.12., siehe den nächsten Eintrag zu „Wieder anmelden“): ging nur mit einem
+  Newsletter je Kunde.
 
 ## 2026-12-22 – Satz zu den Bildern im Umwandeln-Dialog (Karte C67540B4)
 
@@ -3087,6 +3079,107 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
+## 2026-12-22 – Statuszeile der Sicherheitsprüfung als Einstellung (Karte 4E74AE45, unsichtbarer Teil)
+
+- **Entscheidung:** Ein Wert sichtbar/versteckt je Newsletter (Vorgabe versteckt) und je Einbindung eine eigene Wahl
+  (Anmeldeseite, jedes Formular) oder „wie beim Newsletter“. Gespeichert in `signup_guard_settings` und `optin_ways`
+  (Migration 0072, nur zusätzliche Spalten). **Grund:** Lino 22.12. 10:44 Punkt 3; „global“ heißt hier je Newsletter, wie
+  alle Schalter des Anmeldeschutzes. Eine installationsweite Stufe gibt es nicht.
+- **Entscheidung:** Das ausgelieferte Skript `/protection/api.js` (Zusatz `src/status_line.js`) fragt den Wert je Formular
+  unter `/protection/v1/status-line` ab; er steht nicht im Einbau-Code. **Grund:** wirkt ohne neuen Code und ohne die
+  Formulare aller Newsletter in ein gemeinsames Skript zu schreiben. Ohne Antwort bleibt die Zeile versteckt.
+- **Entscheidung:** Sichtbar heißt: der Satz steht in der reservierten Meldungszeile unter dem Knopf (Einbau-Code und
+  Anmeldeseite), nicht über dem Knopf. **Grund:** Ein Element, gleiche Formularhöhe (762A1AFE). Nur Code von vor 0.22
+  zeigt die Zeile der Prüfung an ihrer alten Stelle.
+- **Entscheidung:** Der Einbau-Code setzt kein `data-status` mehr (ändert 762A1AFE); ein eigenes `data-status` der Website
+  hat Vorrang. **Folge:** Mit 0.22.0 bis 0.24.0 kopierter Code trägt `data-status="screen-reader"` und bleibt versteckt, bis er neu
+  eingefügt wird.
+- **Offen:** Der Schalter in der Verwaltung (Karte 93BCF6BA) folgt nach Linos Ja zum gebündelten Konzept
+  (`brain/nl-visible-bundle-concept`); die Route dafür steht. Die eigenständige Torwache bekommt später denselben Wert.
+
+## 22.12.2026 – „Wieder anmelden“ ohne Kunden-Ebene (Karte 3E487ABA, Lino: „Kunden gibt es nicht mehr“)
+
+- **Entscheidung:** Die Zuordnung läuft über den Newsletter der Adresse: angemeldet wird bei dem, von dem sie sich
+  abgemeldet hat (bei mehreren der zuletzt verlassene, den die Person am Knopf ändern darf). Die Meldung „geht noch
+  nicht“ entfällt, in der Verwaltung und im Assistenten (`contact_resubscribe` kennt `newsletter`).
+- **Grund:** Die Funktion setzte noch „ein Newsletter je Kunde“ voraus. Die Kunden-Ebene (`mandanten`, `mandant_id`)
+  steht weiter im Code und wird hier nicht umgebaut.
+- **Folge:** Der Bestätigungs-Versand findet den Newsletter über den offenen Link (`abos.confirm_token`). Das Protokoll
+  nennt den Namen des Newsletters statt „Newsletter“.
+
+## 2026-12-22 – Pfade englisch, alte Adressen bleiben gültig (Karte E6D09A52)
+
+- **Entscheidung:** Alle Pfade sind englisch (`/admin/…`, `/subscribe`, `/confirm`, `/unsubscribe`, `/preregistration/…`,
+  `/c/<kennung>/…`, `/photos/…`, `/theme.css`, `/api/…` samt Verwaltungs-Schnittstelle; `mandanten` heißt `customers`,
+  `versaende` in der Schnittstelle `campaigns`). Die früheren Namen stehen nur noch in `src/legacy_paths.rs`.
+  `/mcp`, `/.well-known/…`, OAuth, `/health`, `/healthz`, `/ready` sind unverändert. Query-Parameter, JSON-Felder,
+  Werkzeug- und Befehlsnamen folgen mit Karte 94EAB215.
+- **Alte Adressen:** Seitenaufrufe werden mit 307 samt Token weitergeleitet; POSTs und Dateien (Fotos, Farben, Icon)
+  werden direkt bedient. `/verwaltung/` selbst wird ausgeliefert statt umgeleitet, weil eine installierte iPhone-App
+  ihren Bereich nicht verlassen kann; im Browser wechselt die Adresse auf `/admin/`. Eine lebende Sitzung zieht beim
+  ersten Aufruf auf den Cookie-Pfad `/admin` um.
+  Weil der Browser das alte Cookie an `/admin` nicht mitschickt, fragt die Seite ohne Anmeldung einmal
+  `/verwaltung/move-session` und bekommt die Sitzung so auch beim direkten Öffnen von `/admin` oder `/`.
+- **Grund:** Vorgabe Lino (Code und Adressen englisch, Sichtbares deutsch). Links in verschickten Mails und ältere
+  PHP-Kopien dürfen nie brechen.
+- **Ersetzt:** die Aussage, dass die API-Pfade (`/verwaltung/api/versaende`) unverändert bleiben.
+
+## 2026-12-21 – Absender und Domains neben den Mailservern (Karte CE415332)
+
+- **Absender ist ein eigenes Objekt** (Tabelle `senders`): Name, Adresse, Antworten an, Mailserver, DKIM-Weg.
+  Newsletter wählen einen Absender statt eines Mailservers; der Mailserver ist nur noch der Zugang (Host, Port,
+  Anmeldung, Grenzen). Grund: Lino (HITL 12:47, 14:25); eine Domain mit ihren DNS-Einträgen gehört zum Absender,
+  nicht zum Postausgang.
+- **Migration ohne doppelte Felder:** je Mailserver ein Absender aus seinen bisherigen Absender-Spalten; der
+  bisherige Standard wird Standard-Absender, die Zuweisung je Newsletter wird zur Wahl seines Absenders. Die alten
+  Spalten bleiben für den Rückweg stehen (nur erweitern), gelesen wird nur noch `senders`. Die Sicht
+  `customer_mailservers` liefert die Absenderfelder aus `senders`; der Versandweg bleibt dadurch unverändert.
+  Doppelte Server aus Migration 0057 bleiben, aufräumen ist Linos Sache.
+- **Mailserver mit Absenderfeldern anlegen** (Setup-Skripte, MCP `mail_server_save`, Seeds) legt seinen ersten
+  Absender gleich mit an. Die Oberfläche fragt diese Felder nicht mehr ab; sie stehen unter „Absender“.
+- **DKIM, zwei Wege (entschieden):** „Newslettersystem signiert selbst“: RSA 2048 je Absender, privater Schlüssel
+  verschlüsselt gespeichert, Selector `nl<id>`, signiert relaxed/relaxed über From, To, Subject, Date, Message-ID,
+  Reply-To, List-Unsubscribe, List-Unsubscribe-Post. „Schlüssel vom Mail-Anbieter“: nur Prüfung, optional mit
+  Selector. Wechsel eigen → Anbieter löscht den Schlüssel, zurück erzeugt einen neuen. Signiert wird mit einem
+  eigenen Signierer auf `ring` (RFC 6376), nicht mit `lettre`s DKIM: dessen Abhängigkeiten (`rsa` 0.9,
+  `curve25519-dalek` 4) haben offene Sicherheitsmeldungen; Schlüssel erzeugt `rsa` 0.10. Ein Unit-Test prüft die
+  Unterschrift unabhängig mit dem veröffentlichten Schlüssel.
+- **DNS-Prüfung zieht vom Mailserver zum Absender** (ersetzt den DNS-Teil von 535C313E): „Verbindung testen“ prüft
+  nur noch die Verbindung. SPF-Vorschlag: bekannter Anbieter per `include:`, ein als IP-Adresse eingetragener
+  Server per `ip4:`/`ip6:` (`a:<IP>` wäre ungültig), sonst `a:<host>`; ein vorhandener
+  Eintrag wird ergänzt, nie verdoppelt. Ohne Betreiberrecht kein Wert aus dem Host (Zugangsdaten). DMARC-Vorschlag
+  `p=none` mit `rua` an „Antworten an“, sonst die Adresse. Der Stand je Absender (eingerichtet, fehlt noch, nicht
+  geprüft) wird gespeichert, damit Listen ohne DNS-Abfrage auskommen. Ein Eintrag im Zustand „offen“ (vorhanden,
+  aber von hier nicht zu bestätigen) zählt nicht als „fehlt“, sondern als „nicht bestätigt“; Kasten und Warnung
+  sagen dazu „kann trotzdem stimmen“ wie die Zeile selbst.
+- **Versandbericht nennt den Mailserver, nicht den Absender (entschieden nach der Abnahme f-5d82ede1):** Der Bericht
+  hält fest, über welchen Weg ein Versand hinausging; die Absenderadresse steht in jeder verschickten Mail und im
+  Entwurf. Den Absender zusätzlich im Bericht zu speichern hieße, ihn beim Versand festzuschreiben, damit ein später
+  geänderter Absender den alten Bericht nicht verfälscht. Das ist eine eigene kleine Karte, wenn Lino es möchte.
+- **Warnung beim Senden:** Test-Mail und Freigabe (Oberfläche und MCP) nennen, was bei der Domain fehlt; senden
+  geht trotzdem. Grund: Lino setzt die DNS-Einträge selbst, und ein fehlender Eintrag soll keinen Versand sperren.
+- **MCP:** `mail_server_assign` und `mail_server_default` entfallen; neu `senders`, `sender_dns`, `sender_assign`
+  (Recht „Mailserver einrichten“) sowie `sender_save`, `sender_default`, `sender_delete` (nur Betreiber).
+
+## 2026-12-22 – Absender nach `main` gemergt (Karte CE415332)
+
+- **Migration heißt `0073_senders.sql`** (vorher 0067, kurz 0072). Grund: `main` belegt 0067 bis 0072; der Branch war nie
+  veröffentlicht, keine Installation hat die alte Nummer.
+- **Rollen (0071) gelten für Absender wie für Mailserver:** Lesen, Zuweisen und Prüfen mit `mailserver.verwalten`,
+  Anlegen, Ändern, Löschen und Standard nur für die Verwaltung aller Newsletter. `mail_server_assign` und
+  `mail_server_default` entfallen zugunsten von `sender_assign` und `sender_default`. Grund: jede Funktion nur einmal.
+
+## 2026-12-22 – Anmelde-Mails, Restteile: Stufe F der Anmeldeseite (Karte DD603CB1)
+
+- **Keine Vormerk-Mail:** Von den drei Mails im Konzept gibt es Bestätigung und Willkommen. „Vormerken“ ist entfallen
+  (Lino 20.12., Review 0FA3476B), Tags lösen keine eigene Bestätigung aus (Karte 2C527233). Es wird keine nachgebaut.
+- **Einleitung:** bis 1.000 Zeichen mit Zeilenumbrüchen (Migration 0074, nur breitere Spalten). Überschrift und Thema
+  bleiben einzeilig bis 200 Zeichen. **Grund:** angenommenes Konzept (Review 6193FF62), Stufe F.
+- **Satz neben dem Häkchen:** unter „Einstellungen“ und für den Assistenten nur zum Lesen, mit Stand. Die Seite selbst
+  schreibt ihn in `App.svelte`, der Server baut ihn in `newsletter::consent_sentence`; der Browser-Test vergleicht
+  beide. **Grund:** Der Satz ist der Nachweis der Einwilligung und bleibt Teil des Programms.
+- **Konzept im Repo:** `docs/konzept/signup-mails.md` liegt jetzt auf `main` (der Code verwies schon darauf).
 
 ## 2026-12-22 – Page transitions: only the new page is shown, wide pages are wide while loading (card 2B88EEE3)
 

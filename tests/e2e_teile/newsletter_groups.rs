@@ -36,7 +36,7 @@ async fn groups_through_the_administration_and_the_assistant() {
         json!({"newsletter": "Beispielverein Nord", "group": "Vereine"}),
     );
     assert!(!err, "{text}");
-    let (s, list) = app.v_get(&chef, "mandanten").await;
+    let (s, list) = app.v_get(&chef, "customers").await;
     assert_eq!(s, 200, "{list}");
     let nord = list["mandanten"]
         .as_array()
@@ -45,7 +45,7 @@ async fn groups_through_the_administration_and_the_assistant() {
         .find(|m| m["name"] == "Beispielverein Nord")
         .unwrap();
     assert_eq!(nord["group"]["name"], "Vereine", "{list}");
-    let (s, session) = app.v_get(&chef, "sitzung").await;
+    let (s, session) = app.v_get(&chef, "session").await;
     assert_eq!(s, 200, "{session}");
     let in_switcher = session["mandanten"]
         .as_array()
@@ -63,7 +63,7 @@ async fn groups_through_the_administration_and_the_assistant() {
         json!({"group": "Vereine", "confirmation_code": d["confirmation_code"].clone()}),
     );
     assert!(!err, "{text}");
-    let (_, list) = app.v_get(&chef, "mandanten").await;
+    let (_, list) = app.v_get(&chef, "customers").await;
     let nord = list["mandanten"]
         .as_array()
         .unwrap()

@@ -5,7 +5,37 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Absender und Domains
+- **Neue Seite „Absender“** (Verwaltung): Name, Adresse, Antwort-Adresse, Mailserver und DKIM-Weg („Newslettersystem
+  signiert selbst“ oder „Schlüssel vom Mail-Anbieter“). Je Absender die DNS-Einträge (SPF, DKIM, DMARC, MX) zum
+  Kopieren mit Live-Prüfung je Eintrag; solange sie nicht passt, warnen Test-Mail und Freigabe. Auch im Assistenten
+  (`senders`, `sender_dns`, `sender_save`, `sender_assign`, `sender_default`, `sender_delete`).
+- **Mailserver sind nur noch der Zugang.** Newsletter wählen einen Absender; `mail_server_assign` und
+  `mail_server_default` sind durch `sender_assign` und `sender_default` ersetzt.
+- **Beim Update** wird aus jedem Mailserver ein Absender mit seinem Namen und seiner Adresse; Standard und Zuweisung je
+  Newsletter bleiben. Niemand versendet danach anders.
+
+### Englische Adressen
+- **Alle Adressen sind jetzt englisch.** Die Verwaltung liegt unter `/admin/` (vorher `/verwaltung/`), Leserseiten unter
+  `/subscribe`, `/confirm`, `/unsubscribe` und `/c/<kennung>/…` (vorher `/anmelden`, `/bestaetigen`, `/abmelden`,
+  `/k/<kennung>/…`), die Schnittstelle für Websites unter `/api/website/subscribe` und `/api/website/preregister`.
+  Oberfläche und Mails bleiben deutsch.
+- **Alte Adressen funktionieren weiter:** Links aus verschickten Mails (auch die Ein-Klick-Abmeldung), Einladungslinks,
+  Lesezeichen, die installierte App, Sitzungen und ältere Kopien der PHP-Bibliothek. Niemand muss sich neu anmelden.
+- **Vorgeschalteten Proxy anpassen:** Wer die Bremse aus `deploy/proxy/nginx.conf.example` nutzt, übernimmt die neue
+  Zeile `location ~ …`, sonst werden die neuen Adressen nicht gebremst.
+- **Rückweg:** Eine ältere Version kennt die neuen Adressen nicht; Links in Mails, die nach dem Update verschickt
+  wurden, gehen nach einem Rückweg ins Leere.
+
 ### Geändert
+- **Anmeldeseite: längere Einleitung.** Unter „Einstellungen“ fasst die Einleitung jetzt bis zu 1.000 Zeichen,
+  Zeilenumbrüche bleiben als Absätze erhalten. Dort steht nun auch der Satz neben dem Häkchen samt Stand (nur zum
+  Lesen), auch im Assistenten.
+- **Statuszeile der Sicherheitsprüfung einstellbar.** „Sicherheitsprüfung abgeschlossen.“ lässt sich je Newsletter und je
+  Einbindung (Anmeldeseite, Formular) ein- oder ausblenden, vorerst im Assistenten (`status_line_save`). Vorgabe ist
+  unsichtbar, Fehler stehen immer da. Eingebaute Formulare folgen ohne neuen Code; das gilt nach dem Update auch für Code
+  aus 0.21 und früher, der die Zeile bisher immer zeigte. Code, der mit 0.22 bis 0.24 kopiert wurde, enthält
+  `data-status="screen-reader"` und bleibt versteckt, bis er neu eingefügt wird.
 - **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
   „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
   Stilllegen, Löschen und Gruppen bleiben bei Personen, die alles verwalten dürfen.

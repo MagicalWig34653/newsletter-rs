@@ -42,7 +42,7 @@ const settle = async (page = p) => {
     !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
 };
 const openOverview = async (page = p) => {
-  await page.goto(`${BASE}/verwaltung/`);
+  await page.goto(`${BASE}/admin/`);
   await settle(page);
 };
 
@@ -128,9 +128,9 @@ assert.equal(await setupRegion.getByRole('listitem').count(), 0);
 
 // ---------------------------------------------------------------- Seed: a year of sign-ups, five sends, one failure
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Praxis-Postfach', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('mail-servers', { bezeichnung: 'Praxis-Postfach', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
 const emails = Array.from({ length: 40 }, (_, i) => `person${String(i + 1).padStart(2, '0')}.beispiel@example.test`);
-for (const email of emails) await post('empfaenger', { email });
+for (const email of emails) await post('recipients', { email });
 const ids = sql('SELECT id FROM contacts ORDER BY id').trim().split('\n').map(Number);
 assert.equal(ids.length, 40);
 const recent = [1, 2, 3, 5, 6, 8, 9, 12, 14, 17, 20, 27];
@@ -147,7 +147,7 @@ ids.forEach((id, i) => {
 });
 const sends = [];
 for (const [betreff, daysAgo] of [['Frühlingsfest', 40], ['Neue Kurse', 28], ['Sommerzeiten', 19], ['Aktionstag', 9], ['Herbstprogramm', 2]]) {
-  const { id } = await post('versaende', { betreff, text: 'Neues aus der Beispielpraxis.' });
+  const { id } = await post('campaigns', { betreff, text: 'Neues aus der Beispielpraxis.' });
   sql(`UPDATE campaigns SET status = 'done', approved_at = NOW(3) - INTERVAL ${daysAgo} DAY, finished_at = NOW(3) - INTERVAL ${daysAgo} DAY WHERE id = ${id}`);
   sql(`INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, sent_at)
        SELECT ${id}, c.id, 'sent', NOW(3), NOW(3) - INTERVAL ${daysAgo} DAY FROM contacts c WHERE c.confirmed_at < NOW(3) - INTERVAL ${daysAgo} DAY`);
@@ -201,7 +201,7 @@ assert.ok(barWidths.length > 0 && Math.min(...barWidths) >= 6, `columns are too 
 assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(de(last(s30))));
 
 // Warnings are one line on top; the failed deliveries show up in it.
-const warnings = (await get('uebersicht')).warnungen.filter((w) => w.art !== 'mailserver');
+const warnings = (await get('overview')).warnungen.filter((w) => w.art !== 'mailserver');
 const line = p.getByTestId('warnings');
 assert.ok((await line.locator('div').first().boundingBox()).height < 48, 'the warnings are one line');
 if (warnings.length) {
@@ -220,7 +220,7 @@ const WARNINGS = [
   { art: 'unzustellbar', text: '2 Empfänger sind zurzeit nicht erreichbar.' },
   { art: 'wartet', text: 'Der Versand „Newsletter Dezember“ wartet. Die Freigabe fehlt noch, der Versand läuft danach von selbst weiter.', versand: s30.sends[0].id },
 ];
-await p.route(/\/verwaltung\/api\/uebersicht(\?|$)/, async (route) => {
+await p.route(/\/admin\/api\/overview(\?|$)/, async (route) => {
   const response = await route.fetch();
   await route.fulfill({ response, json: { ...(await response.json()), warnungen: WARNINGS } });
 });
@@ -238,7 +238,7 @@ for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
 // Opened, the list carries the details: "2 Empfänger" stands there once, not also in the line above it.
 assert.equal((await warnLine.innerText()).split('2 Empfänger').length - 1, 1, 'the open warnings repeat the details of the line');
 await images('warnings-open', 'Hier prüfen: Die Liste der Hinweise ist aufgeklappt, jeder Hinweis steht mit seinem Text da, „Schließen“ klappt sie wieder zu.');
-await p.unroute(/\/verwaltung\/api\/uebersicht(\?|$)/);
+await p.unroute(/\/admin\/api\/overview(\?|$)/);
 await openOverview();
 
 // ---------------------------------------------------------------- The large view
@@ -324,10 +324,10 @@ const settled = await place();
 assert.equal(settled.length, 3);
 let release;
 const hold = new Promise((r) => (release = r));
-const BOTH = /\/verwaltung\/api\/(overview\/series|uebersicht)/;
-const SERIES = /\/verwaltung\/api\/overview\/series/;
+const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
+const SERIES = /\/admin\/api\/overview\/series/;
 await p.route(BOTH, async (route) => { await hold; await route.continue().catch(() => {}); });
-await p.goto(`${BASE}/verwaltung/`);
+await p.goto(`${BASE}/admin/`);
 await p.getByTestId('chart-subscribers').waitFor({ state: 'attached' }).catch(() => {});
 await p.waitForTimeout(400);
 await p.locator('.laden-wert').first().waitFor();

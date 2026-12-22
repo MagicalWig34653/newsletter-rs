@@ -56,6 +56,8 @@ const HINTS = {
   'system-mail': 'Hier prüfen: Die echte Mail mit dem neuen Abmelde-Link, mit dem übernommenen Text.',
   'reader-unsubscribed': 'Hier prüfen: Die geänderte Seite „Abgemeldet“.',
   'reader-expired': 'Hier prüfen: Die geänderte Seite „Link abgelaufen“ mit dem Knopf zur Anmeldung.',
+  'settings-signup-page': 'Hier prüfen: Einstellungen. Unter „Einwilligungstext“ steht der Satz neben dem Häkchen (nur zum Lesen); die Einleitung fasst bis zu 1.000 Zeichen.',
+  'signup-page': 'Hier prüfen: Öffentliche Anmeldeseite mit der langen Einleitung in zwei Absätzen; darunter der Satz neben dem Häkchen.',
   'no-right': 'Hier prüfen: Ohne das Recht fehlt der Punkt in der Leiste, die Adresse erklärt das.',
 };
 
@@ -133,7 +135,7 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 
 // Without imprint and privacy policy the editor says what the footer lacks.
-await p.goto(`${BASE}/verwaltung/mails-an-leser`);
+await p.goto(`${BASE}/admin/reader-mails`);
 await p.getByRole('listitem').filter({ hasText: 'Bestätigungs-Mail' }).getByRole('link', { name: /Bearbeiten/ }).click();
 const legalHint = p.getByRole('status').filter({ hasText: 'Im Fuß der Mail fehlt der Link zu Impressum und Datenschutzerklärung' });
 await legalHint.waitFor();
@@ -191,7 +193,7 @@ assert.equal(await p.getByRole('status').filter({ hasText: 'Im Fuß der Mail feh
 await p.getByRole('button', { name: 'Frühere Fassungen' }).click();
 await p.getByText(/Noch keine\. Sobald Sie eine Änderung übernehmen/).waitFor();
 await p.keyboard.press('Escape');
-await p.goto(`${BASE}/verwaltung/`);
+await p.goto(`${BASE}/admin/`);
 await h1(p, 'Übersicht');
 
 // ---------------------------------------------------------------- navigation, loading, error, empty
@@ -351,7 +353,7 @@ await shoot(p, 'page-published');
 await changePage('Anmeldung bestätigt', `Willkommen an Bord ${run}`, 'Schön, dass Sie dabei sind. Die nächste Ausgabe kommt bald.', 'page-confirmed-editor');
 
 const email = `signup-reader-${run}@example.test`;
-await reader.goto(`${BASE}/anmelden`);
+await reader.goto(`${BASE}/subscribe`);
 await reader.fill('#email', email);
 await reader.click('#einwilligung');
 await reader.click('button[type=submit]');
@@ -361,7 +363,7 @@ await shoot(reader, 'reader-pending');
 const readerMail = await mail(email, subject);
 assert.match(readerMail, /ein Klick fehlt noch für den Newsletter von/);
 await shootMail(email, subject, 'reader-mail');
-await reader.goto(link(readerMail, '/bestaetigen'));
+await reader.goto(link(readerMail, '/confirm'));
 await h1(reader, 'Anmeldung bestätigen');
 await reader.click('button[type=submit]');
 await h1(reader, `Willkommen an Bord ${run}`);
@@ -405,13 +407,13 @@ assert.match(await mail('chef@example.test', `[Test] ${knownSubject}`), /Sie sin
 await nav(p, 'Mails an Leser');
 
 await changePage('Abgemeldet', `Schade ${run}`, 'Sie bekommen keine Mails mehr von uns.');
-await reader.goto(`${BASE}/abmelden`);
+await reader.goto(`${BASE}/unsubscribe`);
 await reader.fill('#email', email);
 await reader.getByRole('button', { name: 'Abmelde-Link senden' }).click();
 await reader.getByText(/Abmelde-Link geschickt/).waitFor();
 const systemMail = await mail(email, systemSubject);
 await shootMail(email, systemSubject, 'system-mail');
-await reader.goto(link(systemMail, '/abmelden'));
+await reader.goto(link(systemMail, '/unsubscribe'));
 await h1(reader, 'Vom Newsletter abmelden');
 await reader.click('button[type=submit]');
 await h1(reader, `Schade ${run}`);
@@ -420,10 +422,10 @@ await shoot(reader, 'reader-unsubscribed');
 
 // ---------------------------------------------------------------- page "Link abgelaufen"
 await changePage('Link abgelaufen', `Link verbraucht ${run}`, 'Dieser Link gilt nicht mehr. Melden Sie sich einfach neu an.');
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, `Link verbraucht ${run}`);
 await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).waitFor();
-assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/anmelden'), true);
+assert.equal(new URL(await reader.getByTestId('page-content').getByRole('link', { name: 'Zur Anmeldung' }).getAttribute('href'), BASE).pathname.endsWith('/subscribe'), true);
 await shoot(reader, 'reader-expired');
 
 await nav(p, 'Mails an Leser');
@@ -444,7 +446,7 @@ await open('Link abgelaufen');
 await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
 await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
 await p.getByText(/Leser sehen den Standardtext/).waitFor();
-await reader.goto(`${BASE}/bestaetigen?token=gibtsnicht`);
+await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
 await h1(reader, 'Dieser Link ist nicht mehr gültig');
 
 // ---------------------------------------------------------------- earlier versions
@@ -545,20 +547,39 @@ await p.getByRole('switch', { name: 'Bestätigungs-Mail' }).click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
 
+// ---------------------------------------------------------------- signup page: long introduction, consent sentence
+const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis neu ist: Sprechzeiten, neue Angebote und Hinweise zur Vorsorge.\n\n'
+  + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter. Sie können sich jederzeit mit einem Klick abmelden.';
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+await p.getByLabel('Einleitung').fill(INTRO);
+await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+await p.getByText('Gespeichert.').waitFor();
+const consent = p.getByTestId('consent-text');
+await consent.filter({ hasText: 'Ich möchte' }).waitFor();
+await shoot(p, 'settings-signup-page', { show: consent });
+const signup = await newPage();
+await signup.goto(`${BASE}/subscribe`);
+await signup.getByTestId('einleitung').filter({ hasText: 'Einmal im Monat' }).waitFor();
+assert.equal(await signup.getByTestId('einleitung').innerText(), INTRO, 'paragraphs of the introduction');
+// The page writes the sentence itself; the administration must show exactly it.
+assert.equal((await signup.locator('label[for=einwilligung]').innerText()).replace(/\s+/g, ' ').trim(), (await consent.innerText()).trim());
+await shoot(signup, 'signup-page');
+
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();
 await limited.context().addCookies(await p.context().cookies());
-await limited.route((url) => url.pathname.endsWith('/api/sitzung'), async (route) => {
+await limited.route((url) => url.pathname.endsWith('/api/session'), async (route) => {
   const response = await route.fetch();
   const session = await response.json();
   session.rechte = (session.rechte ?? []).filter((right) => right !== 'newsletter.verwalten');
   await route.fulfill({ response, json: session });
 });
-await limited.goto(`${BASE}/verwaltung/`);
+await limited.goto(`${BASE}/admin/`);
 await h1(limited, 'Übersicht');
 const limitedItems = await limited.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('link').allInnerTexts();
 assert.ok(!limitedItems.map((t) => t.trim()).includes('Mails an Leser'), `entry visible without right: ${limitedItems}`);
-await limited.goto(`${BASE}/verwaltung/mails-an-leser`);
+await limited.goto(`${BASE}/admin/reader-mails`);
 await h1(limited, 'Nicht freigegeben');
 await limited.getByText(/Für diese Seite fehlt Ihnen die Berechtigung/).waitFor();
 await shoot(limited, 'no-right');

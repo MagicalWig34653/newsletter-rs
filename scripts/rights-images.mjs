@@ -12,7 +12,7 @@ const owner = await (await browser.newContext({ locale: 'de-DE' })).newPage();
 await passkeyEinrichten(owner, CHEF_LINK);
 const admin = await verwaltungsApi(owner.context(), BASE);
 // A customer name as people would read it, instead of the default of a fresh installation.
-await admin.post('mandanten/1', { name: 'Beispielpraxis' });
+await admin.post('customers/1', { name: 'Beispielpraxis' });
 await admin.post('roles', {
   name: 'Büroleitung',
   description: 'Team verwalten und Empfänger pflegen',
@@ -22,13 +22,13 @@ for (const [name, email, group] of [
   ['Lena Leitung', 'lena@example.test', 'Büroleitung'],
   ['Paul Pflege', 'paul@example.test', 'Adresspflege'],
   ['Vera Verwaltung', 'vera@example.test', 'Verwaltung'],
-]) await admin.post('benutzer', { email, name, roles: [group] });
+]) await admin.post('users', { email, name, roles: [group] });
 
 const leadContext = await browser.newContext({ locale: 'de-DE' });
 const lead = await leadContext.newPage();
-await passkeyEinrichten(lead, link(await mail('lena@example.test', 'Zugang'), '/verwaltung/einrichten'));
+await passkeyEinrichten(lead, link(await mail('lena@example.test', 'Zugang'), '/admin/setup'));
 const state = await leadContext.storageState();
-const paul = (await admin.get('benutzer')).benutzer.find((b) => b.email === 'paul@example.test').id;
+const paul = (await admin.get('users')).benutzer.find((b) => b.email === 'paul@example.test').id;
 
 for (const modus of ['hell', 'dunkel']) {
   for (const geraet of ['rechner', 'handy']) {
@@ -47,7 +47,7 @@ for (const modus of ['hell', 'dunkel']) {
       assert.notEqual(await boxStyle(/^Büroleitung/), 'dashed');
     };
 
-    await p.goto(`${BASE}/verwaltung/personen`);
+    await p.goto(`${BASE}/admin/people`);
     const paulsLink = p.getByRole('link', { name: 'Paul Pflege bearbeiten' });
     await paulsLink.waitFor();
     await shot('people', 'Hier prüfen: Jede Karte hat nur „Bearbeiten“, keine weiteren Knöpfe.');
@@ -127,7 +127,7 @@ for (const modus of ['hell', 'dunkel']) {
     await shot('reinvite', 'Hier prüfen: Neu einladen nennt den Zustand und den Weg zurück („Entsperren“).', false);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
 
-    await p.goto(`${BASE}/verwaltung/personen/rollen`);
+    await p.goto(`${BASE}/admin/people/roles`);
     await p.getByRole('heading', { name: 'Verwaltung', level: 3 }).waitFor();
     const admins = p.getByRole('region', { name: 'Verwaltung' });
     await admins.getByText('Ändern kann die Rolle nur, wer mindestens so viel darf.', { exact: false }).waitFor();
@@ -135,7 +135,7 @@ for (const modus of ['hell', 'dunkel']) {
     await shot('roles', 'Hier prüfen: Gesperrte Kästchen sind gestrichelt; bei „Verwaltung“ steht der Grund.');
 
     const api = await verwaltungsApi(p.context(), BASE);
-    await api.post(`benutzer/${paul}/entsperren`);
+    await api.post(`users/${paul}/unblock`);
     await p.context().close();
   }
 }

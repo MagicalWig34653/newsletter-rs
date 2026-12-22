@@ -22,8 +22,8 @@ const data = await browser.newContext();
 const first = await data.newPage();
 await passkeyEinrichten(first, process.env.VERWALTER_LINK);
 const { post } = await verwaltungsApi(data, BASE, fresh);
-await post('mandanten/1', { name: 'Beispielpraxis' });
-await post('einstellungen', { akzentfarbe: '#0054a3', ueberschrift: 'Neues aus der Beispielpraxis' });
+await post('customers/1', { name: 'Beispielpraxis' });
+await post('settings', { akzentfarbe: '#0054a3', ueberschrift: 'Neues aus der Beispielpraxis' });
 const tag = await post('tags', { name: 'Kurse' });
 await post('ways', { name: 'Kursseite', tag_id: tag.id ?? tag.tag?.id });
 const state = await data.storageState();
@@ -80,12 +80,12 @@ for (const mode of ['hell', 'dunkel']) {
     const ctx = p.context();
     const card = 'section[aria-labelledby="link-address"]';
     // Without a set default: the form dialog preselects the address of the newsletter system.
-    await p.goto(`${BASE}/verwaltung/formulare`);
+    await p.goto(`${BASE}/admin/forms`);
     await p.getByRole('button', { name: 'Neues Formular' }).click();
     await p.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
     await p.getByRole('dialog').getByLabel('Adresse für Bestätigungen').waitFor();
     await shot(p, '12-formular-ohne-standard', mode, device, '#form-address', 'center');
-    await p.goto(`${BASE}/verwaltung/einstellungen`);
+    await p.goto(`${BASE}/admin/settings`);
     await shot(p, '01-einstellungen-system', mode, device, card);
     await p.getByLabel('Eigene Domain (DNS)').check();
     await p.locator('#link-host').fill('news.beispielpraxis');
@@ -109,7 +109,7 @@ for (const mode of ['hell', 'dunkel']) {
     await shot(p, '09-einstellungen-website-fehler', mode, device, '#link-page-fehler');
 
     fresh();
-    await p.goto(`${BASE}/verwaltung/formulare`);
+    await p.goto(`${BASE}/admin/forms`);
     // New form: the first choice is the customer's default; the way of the form is chosen right there.
     await p.getByRole('button', { name: 'Neues Formular' }).click();
     const dlg = p.getByRole('dialog');
@@ -131,7 +131,7 @@ for (const mode of ['hell', 'dunkel']) {
     await dlg.locator('#form-link-page-fehler').waitFor();
     await shot(p, '13-formular-fehler', mode, device, '#form-link-page-fehler', 'center');
     sql("DELETE FROM optin_ways WHERE name = 'Fehlerprobe'");
-    await p.goto(`${BASE}/verwaltung/formulare`);
+    await p.goto(`${BASE}/admin/forms`);
     await p.getByRole('button', { name: 'Neues Formular' }).click();
     await dlg.getByLabel('Name', { exact: true }).fill('Newsletter-Seite');
     // Same choice when creating: the form is created and gets its own address in one go.
@@ -156,7 +156,7 @@ for (const mode of ['hell', 'dunkel']) {
 
     // Reader view on the customer's own address.
     const reader = await ctx.newPage();
-    await reader.goto(`http://news.beispielpraxis.example.test:${PORT}/anmelden`);
+    await reader.goto(`http://news.beispielpraxis.example.test:${PORT}/subscribe`);
     await reader.getByRole('button').first().waitFor();
     // Screenshots have no address bar: show the address the reader sees above the page.
     await reader.evaluate((url) => {
@@ -164,7 +164,7 @@ for (const mode of ['hell', 'dunkel']) {
       bar.textContent = `Adresse im Browser: ${url}`;
       bar.style.cssText = 'font:14px system-ui;padding:8px 12px;background:#e11d48;color:#fff;text-align:center';
       document.body.prepend(bar);
-    }, 'https://news.beispielpraxis.example.test/anmelden');
+    }, 'https://news.beispielpraxis.example.test/subscribe');
     await shot(reader, '07-leser-anmeldung-eigene-adresse', mode, device);
     await ctx.close();
   }

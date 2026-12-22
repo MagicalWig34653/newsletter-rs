@@ -95,7 +95,7 @@ async function neueSeite(opt = {}) {
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
     // Die Sandbox der Vorschau blockiert Skripte im Mail-HTML und der Browser meldet das: Beleg, kein Fehler.
-    if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return void blockierteSkripte++;
     if (m.text() === 'Failed to load resource: net::ERR_FAILED' && abbruchErwartet) return void absichtlichAbgebrochen++;
     fehler.push(m.text());
   });
@@ -180,7 +180,7 @@ async function passkeyEinrichten(p, l) {
 }
 
 async function anmelden(p) {
-  await p.goto(`${BASE}/verwaltung`);
+  await p.goto(`${BASE}/admin`);
   await p.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
   await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 }
@@ -245,7 +245,7 @@ const chefGeraet = await geraet(p);
 await passkeyEinrichten(p, VERWALTER_LINK);
 await h1(p, 'Übersicht');
 const setup = p.getByRole('region', { name: 'Noch offen' });
-const overviewApi = '**/verwaltung/api/uebersicht';
+const overviewApi = '**/admin/api/overview';
 // During a rolling update, an older replica may answer without setup tasks.
 await p.route(overviewApi, async (route) => {
   const response = await route.fetch();
@@ -262,17 +262,14 @@ await setup.getByRole('heading', { name: 'Noch offen' }).waitFor({ timeout: 5000
 await setup.getByRole('button', { name: 'Alle anzeigen' }).click();
 await setup.getByRole('link', { name: 'Mailserver für Test-Mail öffnen' }).click();
 await h1(p, 'Mailserver');
-const senderDomain = p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' });
-for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) {
-  await senderDomain.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
-}
-await senderDomain.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
+// The hint about spf=pass, dkim=pass and dmarc=pass now lives on the page of a sender (checked there further down).
+assert.equal(await p.getByRole('complementary', { name: 'Absender-Domain vorbereiten' }).count(), 0, 'Hinweis noch bei den Mailservern');
 // Der Link gilt nur einmal.
 await p.goto(VERWALTER_LINK);
 await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
 
 // Abgebrochene Prüfung am Gerät: verständliche Meldung, keine Anmeldung.
-await p.goto(`${BASE}/verwaltung`);
+await p.goto(`${BASE}/admin`);
 await h1(p, 'Übersicht');
 await p.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await p.getByText('Sie sind abgemeldet.').waitFor();
@@ -285,7 +282,7 @@ await p.getByText('Geschützter Zugang').waitFor();
 await iconPruefen(p, '.marke img');
 // Die Seiten für Leserinnen und Leser gehören dem Kunden: kein Icon von uns, auch kein Manifest.
 {
-  const leser = await (await fetch(`${BASE}/anmelden`)).text();
+  const leser = await (await fetch(`${BASE}/subscribe`)).text();
   assert.ok(!/rel="(icon|apple-touch-icon|manifest)"/.test(leser), 'Leserseite mit Newsletter-Icon');
 }
 const vorher = p.viewportSize();
@@ -345,6 +342,16 @@ assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
 // Mit Ablaufzeit (kein reines Sitzungs-Cookie): übersteht das Schließen des Browsers, höchstens 24 Stunden.
 const bis = keks.expires - Date.now() / 1000;
 assert.ok(bis > 24 * 3600 - 300 && bis <= 24 * 3600, `Cookie läuft in ${Math.round(bis)} s ab: ${JSON.stringify(keks)}`);
+
+// A session from before is bound to /verwaltung: opening /admin directly, or the start page, keeps the person signed in.
+for (const start of ['/admin', '/']) {
+  const old = await neueSeite();
+  await old.context().addCookies([{ ...keks, path: '/verwaltung' }]);
+  await old.goto(`${BASE}${start}`);
+  await old.locator('aside[aria-label="Seitenleiste"]').waitFor();
+  assert.deepEqual((await old.context().cookies()).filter((c) => c.name === 'nl_verwaltung').map((c) => c.path), ['/admin']);
+  await old.context().close();
+}
 
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
 // Das Konto steht unten in der Navigation unter dem eigenen Namen.
@@ -457,7 +464,7 @@ await p.getByText(`${anna} ist eingetragen und bekommt eine Bestätigungs-Mail.`
 // Nie direkt aktiv: unbestätigt, bis die Person selbst bestätigt.
 await p.getByLabel('Suche').fill(anna);
 await p.locator('tr', { hasText: anna }).getByText('unbestätigt').waitFor();
-const bestaetigung = link(await mail(anna, 'Bitte bestätigen Sie'), '/bestaetigen');
+const bestaetigung = link(await mail(anna, 'Bitte bestätigen Sie'), '/confirm');
 const leser = await neueSeite();
 await leser.goto(bestaetigung);
 await leser.click('button[type=submit]');
@@ -615,7 +622,7 @@ await wechsel.getByLabel('Neue E-Mail-Adresse').fill(annaDoch);
 await wechsel.getByRole('button', { name: 'Bestätigungs-Mail senden' }).click();
 await p.getByText(`Neue Adresse ${annaDoch} wartet auf Bestätigung.`).waitFor();
 const wechselLeser = await neueSeite();
-await wechselLeser.goto(link(await mail(annaDoch, 'Bitte bestätigen Sie'), '/bestaetigen'));
+await wechselLeser.goto(link(await mail(annaDoch, 'Bitte bestätigen Sie'), '/confirm'));
 await wechselLeser.click('button[type=submit]');
 await h1(wechselLeser, 'Sie sind angemeldet');
 await wechselLeser.context().close();
@@ -778,7 +785,7 @@ const vorschauWeg = async (r) => {
   return r.continue();
 };
 abbruchErwartet = true;
-await p.route('**/verwaltung/api/versaende/vorschau', vorschauWeg);
+await p.route('**/admin/api/campaigns/preview', vorschauWeg);
 await p.getByLabel('HTML der Mail', { exact: true }).fill('<p>Nur ein Absatz</p>');
 await vorschau.getByRole('alert').waitFor();
 await vorschau.getByRole('button', { name: 'Erneut versuchen' }).waitFor();
@@ -792,7 +799,7 @@ await vorschau.getByText('Vorschau wird geladen …').waitFor();
 await vorschau.locator('[data-testid="platzhalter"][data-form="vorschau"]').waitFor();
 await inhalt.getByText('Nur ein Absatz').waitFor();
 assert.equal(await vorschau.getByRole('alert').count(), 0, 'Fehlermeldung bleibt nach dem Wiederholen');
-await p.unroute('**/verwaltung/api/versaende/vorschau', vorschauWeg);
+await p.unroute('**/admin/api/campaigns/preview', vorschauWeg);
 // Wieder leer lassen, damit der Ablauf unten wie bisher nur mit Text läuft.
 await p.getByLabel('HTML der Mail', { exact: true }).fill('');
 await vorschau.getByText('Zu diesem Newsletter gibt es keine HTML-Fassung.').waitFor();
@@ -822,12 +829,12 @@ await p.getByRole('region', { name: 'Vorschau' }).getByRole('button', { name: 'T
     daten.versand.status = 'sending';
     return r.fulfill({ response: antwort, json: daten });
   };
-  await p.route(`**/verwaltung/api/versaende/${versandNr}`, laufend);
+  await p.route(`**/admin/api/campaigns/${versandNr}`, laufend);
   let vorschauAnfragen = 0;
   let fortschrittsAbfragen = 0;
   const zaehlen = (r) => {
-    if (r.method() === 'POST' && r.url().endsWith('/verwaltung/api/versaende/vorschau')) vorschauAnfragen++;
-    if (r.method() === 'GET' && r.url().endsWith(`/verwaltung/api/versaende/${versandNr}`)) fortschrittsAbfragen++;
+    if (r.method() === 'POST' && r.url().endsWith('/admin/api/campaigns/preview')) vorschauAnfragen++;
+    if (r.method() === 'GET' && r.url().endsWith(`/admin/api/campaigns/${versandNr}`)) fortschrittsAbfragen++;
   };
   p.on('request', zaehlen);
   await p.reload();
@@ -875,7 +882,7 @@ await ohneKontaktLinks(p);
       await p.unroute(adresse, halten);
     }
   };
-  const api = (pfad) => new RegExp(`/verwaltung/api/${pfad}(\\?|$)`);
+  const api = (pfad) => new RegExp(`/admin/api/${pfad}(\\?|$)`);
   // Der Text zum Laden bleibt für Vorlesegeräte, ist aber nicht zu sehen.
   const nurVorgelesen = async (text, wo) => {
     const t = p.getByRole('status').filter({ hasText: text });
@@ -884,32 +891,32 @@ await ohneKontaktLinks(p);
   };
 
   const versandNr = await (async () => {
-    await p.goto(`${BASE}/verwaltung/campaigns`);
+    await p.goto(`${BASE}/admin/campaigns`);
     return (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
   })();
-  await p.goto(`${BASE}/verwaltung/empfaenger`);
-  const kontaktNr = (await p.locator('main a[href*="/empfaenger/"]').first().getAttribute('href')).split('/').pop();
+  await p.goto(`${BASE}/admin/recipients`);
+  const kontaktNr = (await p.locator('main a[href*="/recipients/"]').first().getAttribute('href')).split('/').pop();
 
   for (const [pfad, daten, titel, form] of [
-    ['', 'uebersicht', 'Übersicht', 'kacheln'],
-    ['/empfaenger', 'empfaenger', 'Empfänger', 'tabelle'],
-    [`/empfaenger/${kontaktNr}`, `empfaenger/${kontaktNr}`, 'Empfänger', 'formular'],
-    ['/campaigns', 'versaende', 'Versände', 'liste'],
-    ['/drafts', 'versaende', 'Entwürfe', 'liste'],
-    [`/campaigns/${versandNr}`, `versaende/${versandNr}`, 'Versand', 'formular'],
-    ['/personen', 'benutzer', 'Personen & Rechte', 'liste'],
-    ['/personen/rollen', 'roles', 'Personen & Rechte', 'liste'],
+    ['', 'overview', 'Übersicht', 'kacheln'],
+    ['/recipients', 'recipients', 'Empfänger', 'tabelle'],
+    [`/recipients/${kontaktNr}`, `recipients/${kontaktNr}`, 'Empfänger', 'formular'],
+    ['/campaigns', 'campaigns', 'Versände', 'liste'],
+    ['/drafts', 'campaigns', 'Entwürfe', 'liste'],
+    [`/campaigns/${versandNr}`, `campaigns/${versandNr}`, 'Versand', 'formular'],
+    ['/people', 'users', 'Personen & Rechte', 'liste'],
+    ['/people/roles', 'roles', 'Personen & Rechte', 'liste'],
     ['/audit-log', 'audit-log', 'Protokoll', 'liste'],
-    ['/mailserver', 'mailserver', 'Mailserver', 'liste'],
-    ['/newsletter', 'mandanten', 'Newsletter', 'liste'],
+    ['/mail-servers', 'mail-servers', 'Mailserver', 'liste'],
+    ['/newsletter', 'customers', 'Newsletter', 'liste'],
     ['/server', 'installation', 'Server', 'formular'],
-    ['/einstellungen', 'einstellungen', 'Einstellungen', 'formular'],
-    ['/konto', 'konto/passkeys', 'Mein Konto', 'liste'],
-    ['/konto', 'konto/sitzungen', 'Mein Konto', 'liste'],
+    ['/settings', 'settings', 'Einstellungen', 'formular'],
+    ['/account', 'account/passkeys', 'Mein Konto', 'liste'],
+    ['/account', 'account/sessions', 'Mein Konto', 'liste'],
   ]) {
     const wo = `Laden ${pfad || '/'} (${daten})`;
     await haengt(api(daten), async () => {
-      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await p.goto(`${BASE}/admin${pfad}`);
       // Zuerst die Seite selbst: Der Platzhalter der noch ladenden Sitzung hat auch die Form „liste“, aber keine
       // Überschrift; unter Last griff die Prüfung sonst diesen.
       await p.locator('h1').filter({ hasText: titel }).first().waitFor();
@@ -922,24 +929,24 @@ await ohneKontaktLinks(p);
   }
 
   // Einzahl: Steht überall die 1, passt jeder Text dazu.
-  await p.route(api('uebersicht'), async (route) => {
+  await p.route(api('overview'), async (route) => {
     const antwort = await route.fetch();
     const d = { ...(await antwort.json()), angemeldet: 1, unbestaetigt: 1, abgemeldet: 1, heute_gesendet: 1 };
     await route.fulfill({ response: antwort, json: d });
   });
-  await p.goto(`${BASE}/verwaltung`);
+  await p.goto(`${BASE}/admin`);
   for (const text of ['bekommt den Newsletter', 'wartet auf die Bestätigung', 'bekommt nichts mehr', 'Heute versendet: 1 Mail ·'])
     await p.getByText(text).waitFor({ timeout: 5000 });
-  await p.unroute(api('uebersicht'));
+  await p.unroute(api('overview'));
 
   // Sitzung und die Seiten hinter Links: auch dort die Form statt nur Text.
   for (const [pfad, daten, form, text] of [
-    ['', 'sitzung', 'liste', /wird geladen/i],
-    ['/einrichten?token=gibtsnicht', 'einrichten', 'formular', /wird geprüft/],
-    ['/adresse?token=gibtsnicht', 'adresse', 'formular', /wird geprüft/],
+    ['', 'session', 'liste', /wird geladen/i],
+    ['/setup?token=gibtsnicht', 'setup', 'formular', /wird geprüft/],
+    ['/address?token=gibtsnicht', 'address', 'formular', /wird geprüft/],
   ]) {
     await haengt(api(daten), async () => {
-      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await p.goto(`${BASE}/admin${pfad}`);
       await platz.first().waitFor();
       assert.equal(await platz.first().getAttribute('data-form'), form, `${daten}: falsche Form`);
       await nurVorgelesen(text, daten);
@@ -948,9 +955,9 @@ await ohneKontaktLinks(p);
   }
 
   // Erst nach ca. 200 ms; bei „Bewegung reduzieren“ steht der Platzhalter still.
-  await p.goto(`${BASE}/verwaltung/campaigns`);
+  await p.goto(`${BASE}/admin/campaigns`);
   await h1(p, 'Versände');
-  await haengt(api('uebersicht'), async () => {
+  await haengt(api('overview'), async () => {
     await p.evaluate(() => {
       window.__start = performance.now();
       new MutationObserver((_, o) => {
@@ -1032,8 +1039,8 @@ await ohneKontaktLinks(p);
   // Personen und Gruppen: Der Platzhalter steht wie die Karten in zwei Spalten (Benutzer ab 768 px, Gruppen ab 1024 px),
   // nicht in einer (Offen-Punkt 1 des Reviews 83BDF3A9).
   for (const [pfad, api, name] of [
-    ['/personen', /\/verwaltung\/api\/benutzer(\?|$)/, 'Personen'],
-    ['/personen/rollen', /\/verwaltung\/api\/roles(\?|$)/, 'Rollen'],
+    ['/people', /\/admin\/api\/users(\?|$)/, 'Personen'],
+    ['/people/roles', /\/admin\/api\/roles(\?|$)/, 'Rollen'],
   ]) {
     let frei;
     const tor = new Promise((ok) => (frei = ok));
@@ -1043,7 +1050,7 @@ await ohneKontaktLinks(p);
     };
     await p.route(api, halten);
     try {
-      await p.goto(`${BASE}/verwaltung${pfad}`);
+      await p.goto(`${BASE}/admin${pfad}`);
       const karten = p.locator('[data-testid="platzhalter"] .grid > :is(div, li)');
       await karten.nth(1).waitFor();
       // Die Platzhalter fliegen ein (`platz-ein`, 8 px): erst messen, wenn sie stehen.
@@ -1058,10 +1065,10 @@ await ohneKontaktLinks(p);
   }
 
   // Beim Aktualisieren bleibt der alte Inhalt stehen.
-  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  await p.goto(`${BASE}/admin/recipients`);
   const zeile = p.locator('main tbody tr').first();
   await zeile.waitFor();
-  await haengt(api('empfaenger'), async () => {
+  await haengt(api('recipients'), async () => {
     await p.getByLabel('Suche', {exact:true}).fill('example');
     await warte(600);
     assert.ok(await zeile.isVisible(), 'alter Inhalt verschwindet beim Aktualisieren');
@@ -1074,11 +1081,11 @@ await ohneKontaktLinks(p);
   const weg = (r) => r.abort();
   const knopf = p.getByRole('button', { name: 'Erneut versuchen' });
   const erneut = async (pfad, endpunkt, status = 200) => {
-    const adresse = new RegExp(`/verwaltung/api/${endpunkt}(\\?|$)`);
+    const adresse = new RegExp(`/admin/api/${endpunkt}(\\?|$)`);
     await p.route(adresse, weg);
-    await p.goto(`${BASE}/verwaltung${pfad}`);
+    await p.goto(`${BASE}/admin${pfad}`);
     // Loading the passkeys triggers a second request for the sign-in settings.
-    if (endpunkt === 'konto/anmeldung') {
+    if (endpunkt === 'account/sign-in') {
       await p.getByRole('list', { name: 'Ihre Passkeys' }).waitFor();
     }
     await p.getByRole('alert').filter({ hasText: 'Keine Verbindung zum Server.' }).first().waitFor();
@@ -1093,49 +1100,49 @@ await ohneKontaktLinks(p);
     await platz.first().waitFor({ state: 'detached' });
     if (status === 200) assert.equal(await p.getByRole('alert').count(), 0, `${pfad}: Fehler bleibt nach „Erneut versuchen“`);
   };
-  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  await p.goto(`${BASE}/admin/recipients`);
   const einerNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
-  await p.goto(`${BASE}/verwaltung/campaigns`);
+  await p.goto(`${BASE}/admin/campaigns`);
   const fertigNr = (await p.locator('main a[href*="/campaigns/"]').first().getAttribute('href')).split('/').pop();
-  await p.goto(`${BASE}/verwaltung/drafts`);
-  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/neu"])').first().getAttribute('href')).split('/').pop();
-  await erneut('', 'uebersicht');
-  await erneut('/empfaenger', 'empfaenger');
-  await erneut(`/empfaenger/${einerNr}`, `empfaenger/${einerNr}`);
-  await erneut('/drafts', 'versaende');
-  await erneut(`/drafts/${entwurfNr}`, `versaende/${entwurfNr}`);
-  await erneut('/campaigns', 'versaende');
-  await erneut(`/campaigns/${fertigNr}`, `versaende/${fertigNr}`);
-  await erneut(`/versaende/${fertigNr}`, `versaende/${fertigNr}`);
-  await erneut('/personen', 'benutzer');
-  await erneut('/personen/rollen', 'roles');
+  await p.goto(`${BASE}/admin/drafts`);
+  const entwurfNr = (await p.locator('main a[href*="/drafts/"]:not([href$="/new"])').first().getAttribute('href')).split('/').pop();
+  await erneut('', 'overview');
+  await erneut('/recipients', 'recipients');
+  await erneut(`/recipients/${einerNr}`, `recipients/${einerNr}`);
+  await erneut('/drafts', 'campaigns');
+  await erneut(`/drafts/${entwurfNr}`, `campaigns/${entwurfNr}`);
+  await erneut('/campaigns', 'campaigns');
+  await erneut(`/campaigns/${fertigNr}`, `campaigns/${fertigNr}`);
+  await erneut(`/campaigns/${fertigNr}`, `campaigns/${fertigNr}`);
+  await erneut('/people', 'users');
+  await erneut('/people/roles', 'roles');
   await erneut('/audit-log', 'audit-log');
-  await erneut('/einstellungen', 'einstellungen');
-  await erneut('/mailserver', 'mailserver');
-  await erneut('/newsletter', 'mandanten');
+  await erneut('/settings', 'settings');
+  await erneut('/mail-servers', 'mail-servers');
+  await erneut('/newsletter', 'customers');
   await erneut('/server', 'installation');
-  await erneut('/konto', 'konto/passkeys');
-  await erneut('/konto', 'konto/sitzungen');
-  await erneut('/konto', 'konto/anmeldung');
+  await erneut('/account', 'account/passkeys');
+  await erneut('/account', 'account/sessions');
+  await erneut('/account', 'account/sign-in');
   // Links aus Mails: Ein kurzer Ausfall macht den Link nicht „ungültig“.
-  await erneut('/einrichten?token=gibt-es-nicht', 'einrichten', 404);
+  await erneut('/setup?token=gibt-es-nicht', 'setup', 404);
   await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
-  await erneut('/adresse?token=gibt-es-nicht', 'adresse', 404);
+  await erneut('/address?token=gibt-es-nicht', 'address', 404);
   await p.getByText('Der Link wurde schon verwendet oder ist ungültig.').waitFor();
   // Die Sitzungsabfrage selbst: nicht so tun, als wäre die Person abgemeldet.
-  await erneut('', 'sitzung');
+  await erneut('', 'session');
   await h1(p, 'Übersicht');
   // Was es nicht gibt, lässt sich auch nicht erneut versuchen.
-  await p.goto(`${BASE}/verwaltung/campaigns/999999`);
+  await p.goto(`${BASE}/admin/campaigns/999999`);
   await p.getByText('Diesen Versand gibt es nicht.').waitFor();
   assert.equal(await knopf.count(), 0, '„Erneut versuchen“ bei „gibt es nicht“');
   // Scheitert eine Aktion, bleibt die Seite stehen.
-  await p.goto(`${BASE}/verwaltung/empfaenger?status=angemeldet`);
+  await p.goto(`${BASE}/admin/recipients?status=angemeldet`);
   const aktivNr = (await p.locator('main tbody tr a').first().getAttribute('href')).split('/').pop();
-  await p.goto(`${BASE}/verwaltung/empfaenger/${aktivNr}`);
+  await p.goto(`${BASE}/admin/recipients/${aktivNr}`);
   await p.getByRole('button', { name: 'Empfänger abmelden' }).waitFor();
   const titel = await p.locator('h1').innerText();
-  const abmeldeAdresse = new RegExp(`/verwaltung/api/empfaenger/${aktivNr}/abmelden$`);
+  const abmeldeAdresse = new RegExp(`/admin/api/recipients/${aktivNr}/unsubscribe$`);
   await p.route(abmeldeAdresse, weg);
   await p.getByRole('button', { name: 'Empfänger abmelden' }).click();
   await p.getByRole('dialog').getByRole('button', { name: 'Empfänger abmelden' }).click();
@@ -1179,7 +1186,7 @@ const einladung = await mail(pflege, 'Zugang');
 assert.ok(einladung.includes('48 Stunden') && einladung.includes('Passkey'), einladung);
 const pp = await neueSeite();
 await geraet(pp);
-await passkeyEinrichten(pp, link(einladung, '/verwaltung/einrichten'));
+await passkeyEinrichten(pp, link(einladung, '/admin/setup'));
 await h1(pp, 'Übersicht');
 await p.reload();
 await h1(p, 'Personen & Rechte');
@@ -1269,7 +1276,7 @@ assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung
   await form.getByRole('button', { name: 'Anlegen ohne E-Mail' }).click();
   const shown = p.getByRole('dialog', { name: 'Otto Ohnepost ist angelegt' });
   const first = await shown.getByLabel('Link').inputValue();
-  assert.match(first, /\/verwaltung\/einrichten\?token=/);
+  assert.match(first, /\/admin\/setup\?token=/);
   await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
   await shown.getByRole('button', { name: 'Link kopieren' }).click();
   await shown.getByRole('button', { name: 'Kopiert' }).waitFor();
@@ -1293,7 +1300,7 @@ assert.equal(await p.getByText('noch nicht eingerichtet').count(), 0, 'Einladung
   assert.equal(await p.getByRole('button', { name: 'Link zum Weitergeben anzeigen' }).count(), 0, 'link to hand over for a set up access');
   await p.getByRole('button', { name: 'Zugang zurücksetzen' }).click();
   await p.getByText('Otto Ohnepost bekommt eine E-Mail').waitFor();
-  const reset = link(await mail(otto, 'Neuer Zugangslink'), '/verwaltung/einrichten');
+  const reset = link(await mail(otto, 'Neuer Zugangslink'), '/admin/setup');
   const rp = await neueSeite();
   await geraet(rp);
   await rp.goto(reset);
@@ -1307,11 +1314,11 @@ const leiste = pp.getByRole('navigation', { name: 'Hauptnavigation' });
 assert.equal(await leiste.getByRole('link', { name: 'Versände' }).count(), 0);
 assert.equal(await leiste.getByRole('link', { name: 'Entwürfe' }).count(), 0);
 assert.equal(await leiste.getByRole('link', { name: 'Personen & Rechte' }).count(), 0);
-await pp.goto(`${BASE}/verwaltung/versaende`);
+await pp.goto(`${BASE}/admin/campaigns`);
 await h1(pp, 'Nicht freigegeben');
 
 // Mein Konto: Name gilt sofort, die neue Anmelde-Adresse erst nach dem Klick in der Mail.
-await pp.goto(`${BASE}/verwaltung/konto`);
+await pp.goto(`${BASE}/admin/account`);
 await h1(pp, 'Mein Konto');
 await pp.getByRole('button', { name: 'Name ändern' }).click();
 await pp.getByRole('dialog').getByLabel('Name').fill('Paula P. Pflege');
@@ -1328,7 +1335,7 @@ await pp.getByRole('dialog').getByLabel('Neue E-Mail-Adresse').fill(paulaNeu);
 await pp.getByRole('dialog').getByRole('button', { name: 'Link senden' }).click();
 await pp.getByText(`Wir haben eine E-Mail an ${paulaNeu} geschickt.`, { exact: false }).waitFor();
 await pp.getByRole('main').getByText(pflege).waitFor();
-const adressLink = link(await mail(paulaNeu, 'neue Anmelde-Adresse'), '/verwaltung/adresse');
+const adressLink = link(await mail(paulaNeu, 'neue Anmelde-Adresse'), '/admin/address');
 await pp.goto(adressLink);
 await pp.getByText(paulaNeu).waitFor();
 await pp.getByRole('button', { name: 'Adresse bestätigen' }).click();
@@ -1370,7 +1377,7 @@ await p.getByRole('dialog').getByRole('button', { name: 'Sperren' }).click();
 await p.getByText('Paula Pflege ist gesperrt und sofort abgemeldet.').waitFor();
 await p.getByRole('link', { name: 'Alle Personen' }).click();
 await h1(p, 'Personen & Rechte');
-await pp.goto(`${BASE}/verwaltung/empfaenger`);
+await pp.goto(`${BASE}/admin/recipients`);
 await pp.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await pp.context().close();
 
@@ -1428,7 +1435,7 @@ assert.ok(logText.includes('Paula Pflege'), 'Protokoll nennt die gesperrte Perso
 assert.ok(logText.includes(betreff), 'Protokoll nennt den freigegebenen Versand nicht');
 assert.ok(!logText.includes('(Nr.'), 'Protokoll mit internen Nummern');
 // Konto zeigt dieselben Namen der Rechte wie „Rollen“.
-await p.locator('a[href="/verwaltung/konto"]').first().click();
+await p.locator('a[href="/admin/account"]').first().click();
 await h1(p, 'Mein Konto');
 await p.getByText('Empfänger und Übersicht ansehen').waitFor();
 await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').waitFor();
@@ -1439,45 +1446,77 @@ await h1(p, 'Einstellungen');
 await p.getByText('Beispielpraxis').first().waitFor();
 assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
 
-// ---------------------------------------------------------------- Mailserver: anlegen, Test-Mail, Wahl im Newsletter
+// ---------------------------------------------------------------- Mailserver und Absender: anlegen, Test-Mail, Wahl im Newsletter
+// Ein Mailserver ist nur der Postausgang; Name, Adresse und DNS-Einträge gehören zum Absender (Karte CE415332).
+const sendersLesen = () => p.evaluate(async () => (await (await fetch('/admin/api/senders')).json()).senders);
+const msDlg = p.getByRole('dialog');
+
+/** Legt auf der Seite „Absender“ einen Absender an und landet auf dessen Seite. */
+async function senderAnlegen(name, adresse, server) {
+  await nav(p, 'Absender');
+  await h1(p, 'Absender');
+  await p.getByRole('button', { name: 'Absender anlegen', exact: true }).click();
+  await msDlg.locator('#sender-name').fill(name);
+  await msDlg.locator('#sender-address').fill(adresse);
+  await msDlg.locator('#sender-server').selectOption({ label: server });
+  await msDlg.getByRole('button', { name: 'Anlegen', exact: true }).click();
+  await msDlg.waitFor({ state: 'hidden' });
+  await h1(p, name);
+}
+
+/** Löscht einen Absender auf der Seite „Absender“ (nur wenn er nicht Standard und nicht gewählt ist). */
+async function senderLoeschen(name) {
+  await nav(p, 'Absender');
+  await h1(p, 'Absender');
+  await p.getByRole('button', { name: `${name} löschen` }).click();
+  await msDlg.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await p.getByText(`„${name}“ ist gelöscht.`).waitFor();
+}
+
 await nav(p, 'Mailserver');
 await h1(p, 'Mailserver');
-// Beim ersten Start aus der Umgebung übernommen (Bezeichnung = Host).
-const msListe = await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver);
+// Beim ersten Start aus der Umgebung übernommen (Bezeichnung = Host), mit seinem Absender als Standard.
+const msListe = await p.evaluate(async () => (await (await fetch('/admin/api/mail-servers')).json()).mailserver);
 assert.equal(msListe.length, 1, 'genau ein übernommener Mailserver');
 const { host: msHost, port: msPort } = msListe[0];
 assert.ok(!JSON.stringify(msListe).includes('v1:'), 'Passwort (auch verschlüsselt) nie an die Oberfläche');
-await p.getByText('Standard', { exact: true }).first().waitFor();
-// Löschen des einzigen (Standard-)Mailservers ist gesperrt.
-assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Standard löschbar');
+const senderListe = await sendersLesen();
+assert.equal(senderListe.length, 1, 'genau ein übernommener Absender');
+const { id: senderAltId, name: senderAltName, address: senderAltAdresse } = senderListe[0];
+assert.ok(senderListe[0].standard, 'der übernommene Absender ist der Standard');
+// Die Karte nennt den Absender; der Standard-Schalter und die Standard-Markierung gehören nicht mehr zum Mailserver.
+await p.getByText(`Absender: ${senderAltName} <${senderAltAdresse}>`).waitFor();
+assert.equal(await p.getByRole('button', { name: /zum Standard machen/ }).count(), 0, 'Standard-Knopf am Mailserver');
+assert.equal(await p.getByText('Standard', { exact: true }).count(), 0, 'Standard-Markierung am Mailserver');
+// Löschen des einzigen Mailservers ist gesperrt, solange ein Absender darüber versendet.
+assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} löschen` }).isDisabled(), 'Mailserver mit Absender löschbar');
+await p.getByText('Löschen nicht möglich: Absender versenden darüber:').waitFor();
 
 // Absendername mit E-Mail-Adresse (Karte 046F640A): So ein Eintrag aus der Zeit vor der Prüfung bleibt stehen, mit
-// Hinweis in „Mailserver“ und auf der Übersicht; Speichern geht erst mit dem Namen allein.
+// Hinweis auf der Übersicht; Speichern geht erst mit dem Namen allein.
 {
-  const name = msListe[0].absender_name;
-  sqlAusfuehren(`UPDATE mailserver SET absender_name = 'Newsletter <newsletter@example.test>' WHERE id = ${msListe[0].id}`);
+  sqlAusfuehren(`UPDATE senders SET name = 'Newsletter <newsletter@example.test>' WHERE id = ${senderAltId}`);
   await nav(p, 'Übersicht');
   await h1(p, 'Übersicht');
   const warnung = p.getByRole('region', { name: 'Warnungen' });
   // The warnings are one line on top; the list opens with "Ansehen".
   await warnung.getByRole('button', { name: 'Ansehen' }).click();
-  await warnung.getByText(`Beim Mailserver „${msListe[0].bezeichnung}“ enthält der Absendername eine E-Mail-Adresse`).waitFor();
-  await warnung.getByRole('link', { name: 'Zu den Mailservern' }).click();
-  await h1(p, 'Mailserver');
-  const hinweis = p.getByText('Der Absendername enthält eine E-Mail-Adresse');
-  await hinweis.waitFor();
-  await p.getByText('Newsletter <newsletter@example.test> <').waitFor();
-  // Am Handy darf die lange Absenderzeile die Seite nicht breiter machen: sonst ist „Speichern“ im Dialog nicht zu
+  await warnung.getByText(`Beim Absender „${senderAltAdresse}“ enthält der Name eine E-Mail-Adresse oder die Zeichen < >.`).waitFor();
+  await warnung.getByText('Bitte unter „Absender“ nur den Namen eintragen', { exact: false }).waitFor();
+  // The link leads to the senders: the name is repaired there.
+  await warnung.getByRole('link', { name: 'Zu den Absendern', exact: true }).click();
+  await h1(p, 'Absender');
+  await p.getByText('Newsletter <newsletter@example.test>', { exact: true }).waitFor();
+  // Am Handy darf die lange Namenszeile die Seite nicht breiter machen: sonst ist „Speichern“ im Dialog nicht zu
   // treffen und genau diese Reparatur geht nicht.
   const vorherBreit = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
   const quer = await p.evaluate(() => document.documentElement.scrollWidth);
-  assert.ok(quer <= 390, `Mailserver läuft am Handy quer: ${quer} px`);
+  assert.ok(quer <= 390, `Absender läuft am Handy quer: ${quer} px`);
   await p.setViewportSize(vorherBreit);
-  await p.getByRole('button', { name: `${msListe[0].bezeichnung} bearbeiten` }).click();
-  const dlg = p.getByRole('dialog');
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
-  const ablehnung = dlg.getByRole('alert').filter({ hasText: 'Praxis Muster' });
+  await p.getByRole('button', { name: 'Newsletter <newsletter@example.test> bearbeiten' }).click();
+  await msDlg.getByRole('button', { name: 'Speichern' }).click();
+  const ablehnung = msDlg.getByRole('alert').filter({ hasText: 'Praxis Muster' });
   await ablehnung.waitFor();
   // Die Ablehnung steht ganz unten im Formular: Sie muss ohne Scrollen zu sehen sein, nicht hinter dem Fußbereich.
   assert.ok(
@@ -1487,21 +1526,20 @@ assert.ok(await p.getByRole('button', { name: `${msListe[0].bezeichnung} lösche
     }),
     'Ablehnung ist im Dialog verdeckt',
   );
-  await dlg.getByLabel('Name', { exact: true }).fill(name);
-  await dlg.getByRole('button', { name: 'Speichern' }).click();
-  await dlg.waitFor({ state: 'hidden' });
-  await hinweis.waitFor({ state: 'hidden' });
+  await msDlg.locator('#sender-name').fill(senderAltName);
+  await msDlg.getByRole('button', { name: 'Speichern' }).click();
+  await msDlg.waitFor({ state: 'hidden' });
+  await p.getByText(`„${senderAltName}“ ist gespeichert.`).waitFor();
 }
 
 // Im ausgelieferten Abbild gibt der Betreiber Mailserver im eigenen Netz vorab frei (Mailpit liegt dort); hier zuerst
 // wieder sperren, damit die Ablehnung geprüft wird.
 if (ZIELE_GESPERRT) {
   await internSchalter(p, false);
-  await nav(p, 'Mailserver');
-  await h1(p, 'Mailserver');
 }
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
-let msDlg = p.getByRole('dialog');
 // Der Dialog ist länger als der Bildschirm: „Anlegen“ bleibt trotzdem ohne Scrollen sichtbar (Desktop und Handy).
 for (const groesse of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
   await p.setViewportSize(groesse);
@@ -1509,9 +1547,12 @@ for (const groesse of [{ width: 1280, height: 800 }, { width: 390, height: 844 }
   assert.ok(knopf && knopf.y >= 0 && knopf.y + knopf.height <= groesse.height, `„Anlegen“ außerhalb des Bildschirms bei ${groesse.width}: ${JSON.stringify(knopf)}`);
 }
 await p.setViewportSize({ width: 1280, height: 800 });
+// Der Dialog fragt nur nach dem Postausgang: Name, Adresse und Standard gibt es dort nicht mehr.
+for (const weg of ['#ms-absender-name', '#ms-absender-adresse']) assert.equal(await msDlg.locator(weg).count(), 0, `Dialog hat noch ${weg}`);
+assert.equal(await msDlg.getByLabel('E-Mail-Adresse').count(), 0, 'Absenderadresse im Mailserver-Dialog');
+assert.equal(await msDlg.getByLabel('Antworten an').count(), 0, '„Antworten an“ im Mailserver-Dialog');
+assert.equal(await msDlg.getByText('Standard', { exact: false }).count(), 0, 'Standard im Mailserver-Dialog');
 await msDlg.getByLabel('Bezeichnung').fill('Verein');
-await msDlg.getByLabel('Name', { exact: true }).fill('Verein am Beispielweg');
-await msDlg.getByLabel('E-Mail-Adresse').fill('verein@example.test');
 await msDlg.getByLabel('Server-Adresse').fill(msHost);
 await msDlg.getByLabel('Port').fill(String(msPort));
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
@@ -1520,15 +1561,34 @@ if (ZIELE_GESPERRT) {
   await msDlg.getByText('liegt im eigenen oder in einem privaten Netz').waitFor();
   await p.keyboard.press('Escape');
   await msDlg.waitFor({ state: 'hidden' });
-  assert.equal((await p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver)).length, 1, 'abgelehnter Mailserver angelegt');
+  assert.equal((await p.evaluate(async () => (await (await fetch('/admin/api/mail-servers')).json()).mailserver)).length, 1, 'abgelehnter Mailserver angelegt');
   sqlAusfuehren(
-    `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', '${msHost}', ${Number(msPort)}, 'none', 'Verein am Beispielweg', 'verein@example.test')`,
+    `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse) VALUES ('Verein', '${msHost}', ${Number(msPort)}, 'none', '', '')`,
   );
   await p.reload();
   await h1(p, 'Mailserver');
 } else {
   await msDlg.waitFor({ state: 'hidden' });
 }
+// Only the path through the dialog shows the message; the locked-down variant reloaded the page.
+if (!ZIELE_GESPERRT) await p.getByText('„Verein“ ist angelegt. Legen Sie unter „Absender“ an, wer darüber verschickt.').waitFor();
+const vereinKarte = p.locator('li').filter({ has: p.locator('strong').getByText('Verein', { exact: true }) });
+// Ohne Absender gibt es keine Adresse für eine Test-Mail.
+await vereinKarte.getByText('Noch kein Absender').waitFor();
+assert.ok(await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).isDisabled(), 'Test-Mail ohne Absender');
+await vereinKarte.getByText('Eine Test-Mail geht, sobald unter „Absender“ ein Absender diesen Mailserver nutzt.', { exact: false }).waitFor();
+await senderAnlegen('Verein am Beispielweg', 'verein@example.test', 'Verein');
+// Der Hinweis zur echten Mail steht auf der Seite des Absenders.
+{
+  const echteMail = p.getByRole('complementary', { name: 'An einer echten Mail prüfen' });
+  for (const result of ['spf=pass', 'dkim=pass', 'dmarc=pass']) await echteMail.getByText(result, { exact: true }).waitFor({ timeout: 5000 });
+  await echteMail.getByText(/Original anzeigen.*Nachrichtenquelle/).waitFor({ timeout: 5000 });
+  // Die Einträge der Domain stehen mit Typ, Name und Wert zum Kopieren da.
+  for (const id of ['spf', 'dkim', 'dmarc', 'mx']) await p.getByTestId(`dns-record-${id}`).waitFor({ timeout: 20000 });
+}
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
+await vereinKarte.getByText('Absender: Verein am Beispielweg <verein@example.test>').waitFor();
 await p.getByRole('button', { name: 'Test-Mail an mich (Verein)' }).click();
 if (ZIELE_GESPERRT) {
   // Auch ein schon gespeichertes internes Ziel bekommt keine Test-Mail.
@@ -1540,19 +1600,24 @@ if (ZIELE_GESPERRT) {
   await nav(p, 'Mailserver');
   await h1(p, 'Mailserver');
   await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
-  msDlg = p.getByRole('dialog');
   await msDlg.getByLabel('Bezeichnung').fill('Freigabe');
-  await msDlg.getByLabel('Name', { exact: true }).fill('Freigabe am Beispielweg');
-  await msDlg.getByLabel('E-Mail-Adresse').fill('freigabe@example.test');
   await msDlg.getByLabel('Server-Adresse').fill(msHost);
   await msDlg.getByLabel('Port').fill(String(msPort));
   await msDlg.getByLabel('Verschlüsselung').selectOption('none');
   await msDlg.getByRole('button', { name: 'Anlegen' }).click();
   await msDlg.waitFor({ state: 'hidden' });
+  await senderAnlegen('Freigabe am Beispielweg', 'freigabe@example.test', 'Freigabe');
+  await nav(p, 'Mailserver');
+  await h1(p, 'Mailserver');
   await p.getByRole('button', { name: 'Test-Mail an mich (Freigabe)' }).click();
   await p.getByText('Die Test-Mail über „Freigabe“ ist an').waitFor();
   const frei = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"freigabe@example.test"`)}`)).json();
   assert.ok(frei.messages?.length >= 1, 'Test-Mail nach der Freigabe nicht in Mailpit');
+  // Mit dem Absender ist der Mailserver gesperrt; erst den Absender löschen, dann den Mailserver.
+  assert.ok(await p.getByRole('button', { name: 'Freigabe löschen' }).isDisabled(), 'Mailserver mit Absender löschbar');
+  await senderLoeschen('Freigabe am Beispielweg');
+  await nav(p, 'Mailserver');
+  await h1(p, 'Mailserver');
   await p.getByRole('button', { name: 'Freigabe löschen' }).click();
   await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
   await p.getByRole('button', { name: 'Freigabe löschen' }).waitFor({ state: 'detached' });
@@ -1562,7 +1627,8 @@ if (ZIELE_GESPERRT) {
   assert.ok(msMail.messages?.length >= 1, 'Test-Mail über „Verein“ nicht in Mailpit');
 }
 
-// Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile).
+// Bei 1280 px stehen alle Knöpfe einer Karte in einer Zeile (kein einzelner Knopf in einer zweiten Zeile):
+// Verbindung testen, Test-Mail an mich, Bearbeiten, Löschen.
 {
   const karten = p.locator('li').filter({ has: p.getByRole('button', { name: /^Test-Mail an mich/ }) });
   const n = await karten.count();
@@ -1574,46 +1640,51 @@ if (ZIELE_GESPERRT) {
   }
 }
 
-// Standard wechseln direkt an der Karte; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
-const msAlt = msListe[0].bezeichnung;
-await p.getByText('Er ist der Standard. Machen Sie zuerst über „Zum Standard machen“ einen anderen zum Standard.').waitFor();
-await p.getByRole('button', { name: 'Verein zum Standard machen' }).click();
-await p.getByText('„Verein“ ist jetzt der Standard. Alle Newsletter ohne eigene Zuweisung versenden darüber.').waitFor();
-assert.ok(await p.getByRole('button', { name: 'Verein löschen' }).isDisabled(), 'neuer Standard löschbar');
+// Standard wechseln direkt an der Karte des Absenders; die Löschsperre nennt diesen Weg. Danach per Tastatur zurück.
+await nav(p, 'Absender');
+await h1(p, 'Absender');
+await p.getByText('Löschen nicht möglich: Er ist der Standard. Machen Sie zuerst einen anderen zum Standard.').waitFor();
+await p.getByRole('button', { name: 'Verein am Beispielweg zum Standard machen' }).click();
+await p.getByText('„Verein am Beispielweg“ ist jetzt der Standard. Alle Newsletter ohne eigene Auswahl versenden damit.').waitFor();
+assert.ok(await p.getByRole('button', { name: 'Verein am Beispielweg löschen' }).isDisabled(), 'neuer Standard löschbar');
 // Der alte hat die Standard-Sperre verloren (aus anderem Grund, z. B. einem eingeplanten Newsletter, kann er trotzdem gesperrt sein).
 assert.equal(await p.getByText(/Löschen nicht möglich: Er ist der Standard\./).count(), 1, 'Standard-Sperre nur am neuen Standard');
-assert.equal(await p.getByRole('button', { name: 'Verein zum Standard machen' }).count(), 0, 'Knopf am Standard');
-await p.getByRole('button', { name: `${msAlt} zum Standard machen` }).focus();
+assert.equal(await p.getByRole('button', { name: 'Verein am Beispielweg zum Standard machen' }).count(), 0, 'Knopf am Standard');
+await p.getByRole('button', { name: `${senderAltName} zum Standard machen` }).focus();
 await p.keyboard.press('Enter');
-await p.getByText(`„${msAlt}“ ist jetzt der Standard.`).waitFor();
+await p.getByText(`„${senderAltName}“ ist jetzt der Standard.`).waitFor();
 
 // Die folgenden Fälle brauchen ein internes Ziel (127.0.0.1, Mailpit); gegen das ausgelieferte Abbild lehnt die
 // Verwaltung es ab (oben geprüft), sie laufen im E2E-Bau.
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
 if (!ZIELE_GESPERRT) {
 // Ein Mailserver, der nicht antwortet: die Test-Mail sagt verständlich warum; danach löschen.
 await p.getByRole('button', { name: 'Mailserver anlegen' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByLabel('Bezeichnung').fill('Kaputt');
-await msDlg.getByLabel('Name', { exact: true }).fill('Kaputt');
-await msDlg.getByLabel('E-Mail-Adresse').fill('kaputt@example.test');
 await msDlg.getByLabel('Server-Adresse').fill('127.0.0.1');
 await msDlg.getByLabel('Port').fill('1');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Anlegen' }).click();
 await msDlg.waitFor({ state: 'hidden' });
+await senderAnlegen('Kaputt', 'kaputt@example.test', 'Kaputt');
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
 await p.getByRole('button', { name: 'Test-Mail an mich (Kaputt)' }).click();
 await p.getByRole('alert').filter({ hasText: 'Test-Mail über „Kaputt“ hat nicht geklappt: Der Mailserver ist nicht erreichbar' }).waitFor();
 // Die erwartete 502 dieses Falls meldet der Browser in der Konsole; genau diese eine aus der Fehlerliste nehmen.
 const erwartet502 = fehler.findIndex((t) => /status of 502/.test(t));
 assert.ok(erwartet502 >= 0, `502 der Test-Mail fehlt in der Konsole: ${fehler.join('\n')}`);
 fehler.splice(erwartet502, 1);
+await senderLoeschen('Kaputt');
+await nav(p, 'Mailserver');
+await h1(p, 'Mailserver');
 await p.getByRole('button', { name: 'Kaputt löschen' }).click();
 await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
 await p.getByRole('button', { name: 'Kaputt löschen' }).waitFor({ state: 'detached' });
 
 // Bearbeiten mit Passwort: es wird nie wieder angezeigt.
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByLabel('Benutzername').fill('verein');
 await msDlg.getByLabel('Passwort').fill(`geheim-${tag}`);
 // Zugangsdaten nie im Klartext: ohne Verschlüsselung lehnt der Server ab, der Dialog sagt warum.
@@ -1629,7 +1700,6 @@ await p.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
 assert.ok(!(await p.content()).includes(`geheim-${tag}`), 'Passwort auf der Seite');
 // Mailpit braucht keine Anmeldung: ohne Benutzer wieder speichern.
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByLabel('Benutzername').fill('');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
@@ -1638,9 +1708,8 @@ await msDlg.waitFor({ state: 'hidden' });
 
 // Gespeichertes Passwort und geändertes Ziel (läuft in beiden Betriebsarten: der Host bleibt unverändert, also
 // bleibt auch ein gespeicherter interner Mailserver bearbeitbar). Erst mit Anmeldung speichern ...
-const msListeLesen = () => p.evaluate(async () => (await (await fetch('/verwaltung/api/mailserver')).json()).mailserver);
+const msListeLesen = () => p.evaluate(async () => (await (await fetch('/admin/api/mail-servers')).json()).mailserver);
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByLabel('Verschlüsselung').selectOption('required');
 await msDlg.getByLabel('Benutzername').fill('verein');
 await msDlg.getByLabel('Passwort').fill(`geheim-${tag}`);
@@ -1649,7 +1718,6 @@ await msDlg.waitFor({ state: 'hidden' });
 await p.getByText('verein, Passwort gespeichert').waitFor();
 // ... dann den Benutzer ändern: die Maske sagt „bitte neu eingeben“ statt „leer lassen“, kein Platzhalter „gespeichert“.
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByText('Leer lassen, um es zu behalten.').waitFor();
 assert.match((await msDlg.getByLabel('Passwort').getAttribute('placeholder')) ?? '', /gespeichert/, 'Platzhalter bei unverändertem Ziel');
 await msDlg.getByLabel('Benutzername').fill('verein-neu');
@@ -1677,16 +1745,17 @@ await p.getByText('„Verein“ ist gespeichert.').waitFor();
 await p.getByText('verein-neu, Passwort gespeichert').waitFor();
 // Wieder ohne Anmeldung (Mailpit braucht keine), damit die nächsten Schritte senden können.
 await p.getByRole('button', { name: 'Verein bearbeiten' }).click();
-msDlg = p.getByRole('dialog');
 await msDlg.getByLabel('Benutzername').fill('');
 await msDlg.getByLabel('Verschlüsselung').selectOption('none');
 await msDlg.getByRole('button', { name: 'Speichern' }).click();
 await msDlg.waitFor({ state: 'hidden' });
 
-// Der Newsletter bekommt unter „Mailserver“ einen anderen zugewiesen; der Entwurf verschickt darüber, die Test-Mail
-// kommt von dessen Absender. Im Entwurf selbst gibt es keine zweite Wahl (Karte 9BF35111).
-await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Verein' });
-await p.getByText('Dieser Newsletter versendet jetzt über „Verein“.', { exact: false }).waitFor();
+// Der Newsletter bekommt unter „Absender“ einen anderen zugewiesen; der Entwurf verschickt über dessen Mailserver, die
+// Test-Mail kommt von diesem Absender. Im Entwurf selbst gibt es keine zweite Wahl (Karten 9BF35111, CE415332).
+await nav(p, 'Absender');
+await h1(p, 'Absender');
+await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: 'Verein am Beispielweg <verein@example.test>' });
+await p.getByText('Dieser Newsletter versendet jetzt als „Verein am Beispielweg“ <verein@example.test>.', { exact: false }).waitFor();
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await h1(p, 'Neuer Entwurf');
@@ -1696,7 +1765,7 @@ await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten T
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.getByText('Versendet über „Verein“', { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'zweite Mailserver-Wahl im Entwurf');
-// Die Vorschau zeigt den Absender des zugewiesenen Mailservers (Von und Fußzeile).
+// Die Vorschau zeigt den zugewiesenen Absender (Von und Fußzeile).
 const msVorschau = p.getByRole('region', { name: 'Vorschau' });
 await art('HTML').click();
 await msVorschau.getByText('Verein am Beispielweg <verein@example.test>').waitFor();
@@ -1706,12 +1775,12 @@ await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 await p.getByText(`Test-Mail an ${CHEF} verschickt.`).waitFor();
 await mail(CHEF, msBetreff);
 const vonVerein = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${CHEF}" from:"verein@example.test" subject:"${msBetreff}"`)}`)).json();
-assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht über „Verein“');
+assert.ok(vonVerein.messages?.length >= 1, 'Test-Mail des Newsletters nicht von „Verein am Beispielweg“');
 // Zurück auf den Standard für die nächsten Schritte.
-await nav(p, 'Mailserver');
-await h1(p, 'Mailserver');
-await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: `Standard („${msAlt}“)` });
-await p.getByText(`Dieser Newsletter versendet jetzt über „${msAlt}“.`, { exact: false }).waitFor();
+await nav(p, 'Absender');
+await h1(p, 'Absender');
+await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: `Standard („${senderAltName}“ <${senderAltAdresse}>)` });
+await p.getByText(`Dieser Newsletter versendet jetzt als „${senderAltName}“ <${senderAltAdresse}>.`, { exact: false }).waitFor();
 
 // ---------------------------------------------------------------- Mehrere Kunden: anlegen, umschalten, einrichten
 // Mit nur einem Kunden gibt es keinen Umschalter.
@@ -1734,7 +1803,7 @@ await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein');
 bestaetigungAltern();
 await p.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
 await confirmWithPasskey('Sie legen einen Newsletter an.', 'confirm-customer');
-await p.getByText('Beispielverein ist angelegt und versendet über den Standard-Mailserver.').waitFor();
+await p.getByText('Beispielverein ist angelegt und versendet mit dem Standard-Absender.').waitFor();
 await p.getByRole('button', { name: 'Beispielverein umbenennen' }).click();
 await p.getByRole('dialog').getByLabel('Name').fill('Beispielverein Nord');
 await p.getByRole('dialog').getByRole('button', { name: 'Speichern' }).click();
@@ -1764,34 +1833,33 @@ await p.setViewportSize({ width: 390, height: 844 });
 assert.ok(await p.locator('header').getByText('Beispielverein Nord').isVisible(), 'Kunde fehlt in der Handy-Kopfleiste');
 await p.setViewportSize(breit);
 
-// Ein weiterer Mailserver für diesen Newsletter: einmal angelegt (hier über dieselbe Schnittstelle wie unter
-// „Mailserver“), dann diesem Newsletter zugewiesen.
+// Ein weiterer Mailserver mit eigenem Absender für diesen Newsletter: einmal angelegt (hier über dieselbe Schnittstelle
+// wie unter „Mailserver“ und „Absender“), dann diesem Newsletter zugewiesen.
 const verein = ZIELE_GESPERRT
   ? (sqlAusfuehren(
-      `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag) VALUES ('Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', 'Beispielverein', 'verein@example.test', 600, 3000, 10000)`,
-    ), { status: 200 })
+      `INSERT INTO mailserver (bezeichnung, host, port, tls, absender_name, absender_adresse, pro_minute, pro_stunde, pro_tag) VALUES ('Postausgang Verein', '${msHost}', ${Number(msPort)}, '${msListe[0].tls}', '', '', 600, 3000, 10000)`,
+    ), null)
   : await p.evaluate(
   async ([host, port, tls]) => {
     const kunde = sessionStorage.getItem('nl-kunde');
-    const s = await (await fetch('/verwaltung/api/sitzung', { headers: { 'X-Mandant': kunde } })).json();
-    const r = await fetch('/verwaltung/api/mailserver', {
+    const s = await (await fetch('/admin/api/session', { headers: { 'X-Mandant': kunde } })).json();
+    const r = await fetch('/admin/api/mail-servers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': s.csrf, 'X-Mandant': kunde, 'X-Mail-Bestaetigt': 'ja' },
       body: JSON.stringify({
-        bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', absender_name: 'Beispielverein',
-        absender_adresse: 'verein@example.test', antwort_an: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,
-        standard: false,
+        bezeichnung: 'Postausgang Verein', host, port, tls, benutzer: '', pro_minute: 600, pro_stunde: 3000, pro_tag: 10000,
       }),
     });
     return { status: r.status, antwort: await r.text() };
   },
   [msHost, msPort, msListe[0].tls],
 );
-assert.equal(verein.status, 200, verein.antwort);
-await nav(p, 'Mailserver');
-await h1(p, 'Mailserver');
-await p.getByLabel('Dieser Newsletter versendet über').selectOption({ label: 'Postausgang Verein' });
-await p.getByText('Dieser Newsletter versendet jetzt über „Postausgang Verein“.', { exact: false }).waitFor();
+if (verein) assert.equal(verein.status, 200, verein.antwort);
+await senderAnlegen('Beispielverein', 'beispielverein@example.test', 'Postausgang Verein');
+await nav(p, 'Absender');
+await h1(p, 'Absender');
+await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: 'Beispielverein <beispielverein@example.test>' });
+await p.getByText('Dieser Newsletter versendet jetzt als „Beispielverein“ <beispielverein@example.test>.', { exact: false }).waitFor();
 
 // Farbe, Texte und Website-Anbindung unter „Einstellungen“.
 await nav(p, 'Einstellungen');
@@ -1843,7 +1911,7 @@ assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Ge
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
 await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
-const anmeldeseite = await p.getByRole('link', { name: /\/k\/beispielverein\/anmelden$/ }).getAttribute('href');
+const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/subscribe$/ }).getAttribute('href');
 
 // Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.
 const leserin = await neueSeite();
@@ -1861,7 +1929,7 @@ assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'
 const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
 assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
 // Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.
-await leserin.goto(`${BASE}/anmelden`);
+await leserin.goto(`${BASE}/subscribe`);
 await leserin.locator('form').waitFor();
 assert.equal(await rechtliches(leserin).count(), 0, 'Links des anderen Kunden');
 assert.equal(await leserin.locator('main a').count(), 0, 'Link ohne Eintrag');
@@ -1873,11 +1941,11 @@ await leserin.getByRole('checkbox').check();
 await leserin.getByRole('button', { name: 'Dabei sein' }).click();
 await h1(leserin, 'Bitte prüfen Sie Ihr Postfach');
 const bitte = await mail(mitglied, 'Bitte bestätigen');
-await leserin.goto(link(bitte, '/k/beispielverein/bestaetigen'));
+await leserin.goto(link(bitte, '/c/beispielverein/confirm'));
 await leserin.getByRole('button', { name: /bestätigen/i }).click();
 await h1(leserin, 'Sie sind angemeldet');
 const willkommen = await mail(mitglied, 'Willkommen');
-await leserin.goto(link(willkommen, '/k/beispielverein/abmelden'));
+await leserin.goto(link(willkommen, '/c/beispielverein/unsubscribe'));
 await leserin.getByRole('button', { name: 'Abmelden', exact: true }).click();
 await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
@@ -1897,7 +1965,7 @@ for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]
 // The page "Abgemeldet" comes from "Mails an Leser" with the customer's address (card 336C5489).
 assert.equal(
   new URL(await leserin.getByRole('link', { name: 'neu anmelden' }).or(leserin.getByRole('link', { name: 'Zur Anmeldung' })).first().getAttribute('href'), BASE).pathname,
-  '/k/beispielverein/anmelden',
+  '/c/beispielverein/subscribe',
 );
 await leserin.context().close();
 await nav(p, 'Empfänger');
@@ -1917,7 +1985,7 @@ await p.getByRole('dialog').getByRole('button', { name: 'Anlegen und einladen' }
 await p.getByText('Vera Vorstand ist angelegt').waitFor();
 const vp = await neueSeite();
 await geraet(vp);
-await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/verwaltung/einrichten'));
+await passkeyEinrichten(vp, link(await mail(vorstand, 'Zugang'), '/admin/setup'));
 await h1(vp, 'Übersicht');
 assert.equal(await umschalter(vp).count(), 0, 'Umschalter trotz nur eines Kunden');
 await nav(vp, 'Empfänger');
@@ -1961,7 +2029,7 @@ assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
     await p.getByRole('dialog').getByRole('button', { name: 'Anlegen und einladen' }).click();
     await p.getByText(kunde === 'Standard' ? 'Nora Nord ist angelegt' : 'hatte schon ein Konto').waitFor();
     // Den Link sofort lesen: Die zweite Mail („auch Zugang“) hat keinen.
-    noraLink ??= link(await mail(nora, 'Zugang'), '/verwaltung/einrichten');
+    noraLink ??= link(await mail(nora, 'Zugang'), '/admin/setup');
   }
   await umschalter(p).selectOption({ label: 'Standard' });
   await h1(p, 'Übersicht');
@@ -1972,7 +2040,7 @@ assert.ok(!(await p.locator('main').innerText()).includes(mitglied));
     await nav(k, 'Übersicht');
     await h1(k, 'Übersicht');
     const [antwort] = await Promise.all([
-      k.waitForResponse((r) => /\/verwaltung\/api\/empfaenger(\?|$)/.test(r.url())),
+      k.waitForResponse((r) => /\/admin\/api\/recipients(\?|$)/.test(r.url())),
       nav(k, 'Empfänger'),
     ]);
     assert.equal(await kopf(k).innerText(), name, `${wann}: Kopfzeile`);
@@ -2162,11 +2230,11 @@ await p.getByText('Sie sind abgemeldet.').waitFor();
 // Wie ein fremdes Gerät hinter dem Proxy (scripts/e2e.sh vertraut 127.0.0.1): eigene Adresse, eigene Zählung.
 const fremd = await neueSeite({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.7' } });
 await geraet(fremd, entfernterSchluessel);
-await fremd.goto(`${BASE}/verwaltung`);
+await fremd.goto(`${BASE}/admin`);
 const anmeldeKnopf = fremd.getByRole('button', { name: 'Mit Passkey anmelden' });
 for (let versuch = 1; versuch <= 5; versuch++) {
   const [antwort] = await Promise.all([
-    fremd.waitForResponse((r) => r.url().endsWith('/api/anmelden')),
+    fremd.waitForResponse((r) => r.url().endsWith('/api/sign-in')),
     anmeldeKnopf.click(),
   ]);
   assert.equal(antwort.status(), versuch < 5 ? 401 : 429, `Versuch ${versuch}`);
@@ -2180,6 +2248,17 @@ await fremd.getByLabel('E-Mail-Adresse').fill(CHEF);
 await fremd.getByRole('button', { name: 'Link anfordern' }).click();
 await fremd.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
 await fremd.context().close();
+
+// The former start address (card E6D09A52): a browser lands on the English one. The installed app, whose scope is
+// still /verwaltung/, stays inside it, because an iPhone app cannot leave its scope.
+for (const installed of [false, true]) {
+  const former = await neueSeite();
+  if (installed) await former.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+  await former.goto(`${BASE}/verwaltung/`);
+  await former.getByRole('button', { name: 'Mit Passkey anmelden' }).waitFor();
+  assert.equal(new URL(former.url()).pathname.replace(/\/$/, ''), installed ? '/verwaltung' : '/admin');
+  await former.context().close();
+}
 
 await browser.close();
 assert.deepEqual(fehler, [], `Fehler in der Konsole:\n${fehler.join('\n')}`);

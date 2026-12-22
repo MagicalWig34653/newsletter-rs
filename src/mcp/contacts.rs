@@ -202,7 +202,7 @@ impl Server {
         z: &crate::rechte::Zugriff,
         user: Option<u64>,
     ) -> Ergebnis {
-        use crate::assignments::{Actor, Confirmation, Target};
+        use crate::assignments::{Actor, Confirmation};
         let confirmation = match args["confirmation"].as_str() {
             None | Some("email") => Confirmation::Email,
             Some("none") => Confirmation::None,
@@ -219,18 +219,14 @@ impl Server {
             }
             scope = scope.schnitt(&z.umfang("assistent.versenden"));
         }
-        if self
+        let lists = self
             .store
-            .newsletter_target()
+            .newsletter_liste()
             .await
-            .map_err(|e| e.to_string())?
-            .is_none()
-        {
-            return Err(
-                "Wieder anmelden geht nur, solange es einen einzigen Newsletter gibt.".into(),
-            );
+            .map_err(|e| e.to_string())?;
+        if !lists.iter().any(|l| scope.enthaelt(l.id)) {
+            return Err("Dafür fehlt dir das Recht für diesen Newsletter.".into());
         }
-        self.target_allowed(Target::Newsletter, &scope).await?;
         let (ids, unknown) = self.address_ids(args, &scope).await?;
         let actor = Actor {
             user,
@@ -238,7 +234,7 @@ impl Server {
         };
         let o = self
             .store
-            .resubscribe(confirmation, &ids, actor, false, chrono::Utc::now())
+            .resubscribe(confirmation, &ids, &scope, actor, false, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
         let mut text = if confirmation == Confirmation::Email {
@@ -355,6 +351,7 @@ pub(super) fn resubscribe_tool() -> Value {
         "name":"contact_resubscribe","title":"Abgemeldete Adressen wieder anmelden",
         "description":"Meldet Adressen wieder an, die sich abgemeldet haben. Standard: jede Adresse bekommt eine Bestätigungs-Mail und ist erst nach dem Klick darauf wieder angemeldet. confirmation=none meldet sofort an, ohne Mail: nur mit dem Recht dafür und nur, wenn die Einwilligung der Person schon vorliegt (steht im Protokoll). Dauerhaft nicht erreichbare Adressen und Adressen, die nicht in der Liste stehen (auch gelöschte), werden nie angemeldet. Nur auf ausdrücklichen Wunsch.",
         "inputSchema":{"type":"object","properties":{
+            "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "addresses":{"type":"array","items":{"type":"string"},"maxItems":200,"description":"Adressen der Empfänger"},
             "email":{"type":"string","description":"Eine Adresse statt addresses"},
             "confirmation":{"type":"string","enum":["email","none"],"description":"email (Standard): Bestätigungs-Mail; none: ohne Bestätigung, nur mit Recht"}

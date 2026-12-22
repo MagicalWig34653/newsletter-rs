@@ -35,7 +35,7 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     let saved = app
         .ok_post(
             &w,
-            &format!("versaende/{id}"),
+            &format!("campaigns/{id}"),
             json!({"betreff": subject, "text": "Ab Montag gelten neue Zeiten.", "html": FOREIGN}),
         )
         .await;
@@ -43,7 +43,7 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
 
     // The places to type into, and the marked mail for the frame.
     let places = app
-        .ok_post(&w, "versaende/text-edit", json!({"html": FOREIGN}))
+        .ok_post(&w, "campaigns/text-edit", json!({"html": FOREIGN}))
         .await;
     assert_eq!(
         places["texts"],
@@ -94,14 +94,14 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     let (_, preview) = app
         .v_post(
             &w,
-            "versaende/vorschau",
+            "campaigns/preview",
             json!({"id": id.parse::<u64>().unwrap(), "betreff": subject, "text": "x"}),
         )
         .await;
     let token = preview["url"].as_str().unwrap().rsplit('/').next().unwrap();
     let r = app
         .http
-        .get(format!("{}/verwaltung/text-edit/{token}", app.base))
+        .get(format!("{}/admin/text-edit/{token}", app.base))
         .header("cookie", format!("nl_verwaltung={}", w.token))
         .send()
         .await
@@ -112,7 +112,7 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     let changed = app
         .ok_post(
             &w,
-            "versaende/text-edit/apply",
+            "campaigns/text-edit/apply",
             json!({
                 "html": FOREIGN,
                 "text": "Ab Montag gelten neue Zeiten.",
@@ -142,7 +142,7 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     let follows = app
         .ok_post(
             &w,
-            "versaende/text-edit/apply",
+            "campaigns/text-edit/apply",
             json!({
                 "html": FOREIGN,
                 "text": "Ab Montag gelten neue Zeiten.",
@@ -161,7 +161,7 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     let (s, v) = app
         .v_post(
             &w,
-            "versaende/text-edit/apply",
+            "campaigns/text-edit/apply",
             json!({"html": FOREIGN, "text": "", "links": [{"index": 0, "value": "javascript:alert(1)"}]}),
         )
         .await;
@@ -174,11 +174,11 @@ async fn text_edit_in_the_administration_changes_only_the_typed_text() {
     // Saved like any change, then the test mail shows the new text and the rest of the mail as it was.
     app.ok_post(
         &w,
-        &format!("versaende/{id}"),
+        &format!("campaigns/{id}"),
         json!({"betreff": subject, "text": changed["text"], "html": changed["html"], "base": base}),
     )
     .await;
-    app.ok_post(&w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let html = mail_html(&app, &w.email, &format!("[Test] {subject}")).await;
     let body = &expected[expected.find("<!--[if mso]><table>").unwrap()
@@ -192,13 +192,13 @@ async fn text_edit_needs_the_right_to_edit() {
     let app = start().await;
     let reader = app.verwalter(&["Adresspflege"]).await;
     let (s, _) = app
-        .v_post(&reader, "versaende/text-edit", json!({"html": FOREIGN}))
+        .v_post(&reader, "campaigns/text-edit", json!({"html": FOREIGN}))
         .await;
     assert_eq!(s, 403);
     let (s, _) = app
         .v_post(
             &reader,
-            "versaende/text-edit/apply",
+            "campaigns/text-edit/apply",
             json!({"html": FOREIGN, "text": "", "texts": []}),
         )
         .await;

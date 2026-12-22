@@ -44,9 +44,9 @@ const { mail } = postfach(API);
 
 async function bestaetigungsLink(page) {
   const email = addr('b');
-  const r = await page.request.post(`${BASE}/api/anmelden`, { data: { email, einwilligung: true, quelle: 'bilder' } });
+  const r = await page.request.post(`${BASE}/api/subscribe`, { data: { email, einwilligung: true, quelle: 'bilder' } });
   if (r.status() !== 200) throw new Error(`Anmeldung: ${r.status()}`);
-  return { email, url: link(await mail(email, 'Bitte bestätigen Sie'), '/bestaetigen') };
+  return { email, url: link(await mail(email, 'Bitte bestätigen Sie'), '/confirm') };
 }
 
 // Unbekannte Seite, Drosselung (Anmeldung und Abmelde-Link) und Störung; jede Serie mit eigener Absender-IP.
@@ -58,9 +58,9 @@ async function sonderfaelle(scheme, viewport, suffix) {
   // Zu viele Versuche: die Grenze von dieser Absender-IP aus ausschöpfen, dann über die Seite anmelden.
   const d = await neueSeite(scheme, viewport);
   for (let i = 0; i < 5; i++) {
-    await d.request.post(`${BASE}/api/anmelden`, { data: { email: addr('viel'), einwilligung: true } });
+    await d.request.post(`${BASE}/api/subscribe`, { data: { email: addr('viel'), einwilligung: true } });
   }
-  await d.goto(`${BASE}/anmelden`);
+  await d.goto(`${BASE}/subscribe`);
   await d.fill('#email', addr('drosselung'));
   await d.click('#einwilligung');
   await d.click('button[type=submit]');
@@ -69,9 +69,9 @@ async function sonderfaelle(scheme, viewport, suffix) {
   // Zu viele Anfragen nach einem neuen Abmelde-Link (eigener Zähler).
   const da = await neueSeite(scheme, viewport);
   for (let i = 0; i < 5; i++) {
-    await da.request.post(`${BASE}/api/abmeldelink`, { data: { email: addr('viel') } });
+    await da.request.post(`${BASE}/api/unsubscribe-link`, { data: { email: addr('viel') } });
   }
-  await da.goto(`${BASE}/abmelden`);
+  await da.goto(`${BASE}/unsubscribe`);
   await da.fill('#email', addr('drosselung'));
   await da.click('button[type=submit]');
   await bild(da, `abmeldelink-drosselung-${suffix}`, 'Einen Moment bitte');
@@ -79,10 +79,10 @@ async function sonderfaelle(scheme, viewport, suffix) {
   // Störung (z. B. Datenbank weg): Ein Versandfehler zeigt sie nicht mehr (die Mail geht im Hintergrund
   // raus), daher liefert hier der Browser selbst die Antwort des Programms bei einem Datenbankfehler.
   const s = await neueSeite(scheme, viewport);
-  await s.route('**/api/anmelden', (r) =>
+  await s.route('**/api/subscribe', (r) =>
     r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ fehler: 'stoerung' }) }),
   );
-  await s.goto(`${BASE}/anmelden`);
+  await s.goto(`${BASE}/subscribe`);
   await s.fill('#email', addr('stoerung'));
   await s.click('#einwilligung');
   await s.click('button[type=submit]');
@@ -93,7 +93,7 @@ for (const [label, scheme] of Object.entries(schemes)) {
   console.log(`${label}:`);
   const p = await neueSeite(scheme, DESKTOP);
 
-  await p.goto(`${BASE}/anmelden`);
+  await p.goto(`${BASE}/subscribe`);
   await bild(p, `anmelden-${label}`, 'Newsletter');
 
   await p.fill('#email', 'keine-adresse');
@@ -116,13 +116,13 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await p.goto(url);
   await bild(p, `link-ungueltig-${label}`, 'Dieser Link ist nicht mehr gültig');
 
-  const ab = link(await mail(email, 'Willkommen'), '/abmelden');
+  const ab = link(await mail(email, 'Willkommen'), '/unsubscribe');
   await p.goto(ab);
   await bild(p, `abmelden-${label}`, 'Vom Newsletter abmelden');
   await p.click('button[type=submit]');
   await bild(p, `abgemeldet-${label}`, 'Sie sind abgemeldet');
 
-  await p.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await p.goto(`${BASE}/unsubscribe?token=gibtsnicht`);
   await bild(p, `abmeldelink-ungueltig-${label}`, 'Dieser Link ist nicht mehr gültig');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
@@ -132,7 +132,7 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await sonderfaelle(scheme, HANDY, `${label}-handy`);
 
   const h = await neueSeite(scheme, HANDY);
-  await h.goto(`${BASE}/anmelden`);
+  await h.goto(`${BASE}/subscribe`);
   await bild(h, `anmelden-${label}-handy`, 'Newsletter');
   await h.fill('#email', addr('danke'));
   await h.click('#einwilligung');
@@ -143,11 +143,11 @@ for (const [label, scheme] of Object.entries(schemes)) {
   await bild(h, `bestaetigen-${label}-handy`, 'Anmeldung bestätigen');
   await h.click('button[type=submit]');
   await bild(h, `bestaetigt-${label}-handy`, 'Sie sind angemeldet');
-  await h.goto(link(await mail(b2.email, 'Willkommen'), '/abmelden'));
+  await h.goto(link(await mail(b2.email, 'Willkommen'), '/unsubscribe'));
   await bild(h, `abmelden-${label}-handy`, 'Vom Newsletter abmelden');
   await h.click('button[type=submit]');
   await bild(h, `abgemeldet-${label}-handy`, 'Sie sind abgemeldet');
-  await h.goto(`${BASE}/abmelden?token=gibtsnicht`);
+  await h.goto(`${BASE}/unsubscribe?token=gibtsnicht`);
   await bild(h, `abmeldelink-ungueltig-${label}-handy`, 'Dieser Link ist nicht mehr gültig');
 }
 

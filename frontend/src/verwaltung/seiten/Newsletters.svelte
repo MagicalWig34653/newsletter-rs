@@ -40,7 +40,7 @@
   async function laden() {
     fehler = null;
     const [r, g] = await Promise.all([
-      anfrage<{ mandanten: Entry[] }>('GET', 'mandanten'),
+      anfrage<{ mandanten: Entry[] }>('GET', 'customers'),
       admin ? anfrage<{ groups: Group[] }>('GET', 'newsletter-groups') : { status: 200, daten: { groups: [] as Group[] }, fehler: '' },
     ]);
     if (r.status !== 200) fehler = r.fehler;
@@ -67,7 +67,7 @@
     laeuft = true;
     namenFehler = null;
     const neu = name.trim();
-    const r = await anfrage('POST', current ? `mandanten/${current.id}` : 'mandanten', { name: neu });
+    const r = await anfrage('POST', current ? `customers/${current.id}` : 'customers', { name: neu });
     laeuft = false;
     if (r.status !== 200) {
       namenFehler = r.fehler;
@@ -76,7 +76,7 @@
     offen = false;
     meldung = current
       ? `Umbenannt in ${neu}.`
-      : `${neu} ist angelegt und versendet über den Standard-Mailserver. Einen anderen weisen Sie unter „Mailserver“ zu.`;
+      : `${neu} ist angelegt und versendet mit dem Standard-Absender. Einen anderen wählen Sie unter „Absender“.`;
     // Der Umschalter in der Leiste zeigt den neuen Stand.
     await Promise.all([laden(), sitzungLaden()]);
   }
@@ -187,7 +187,7 @@
     if (!zuweisen) return;
     laeuft = true;
     zuweisenFehler = null;
-    const r = await anfrage('POST', `mandanten/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
+    const r = await anfrage('POST', `customers/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
     laeuft = false;
     if (r.status !== 200) {
       zuweisenFehler = r.fehler;

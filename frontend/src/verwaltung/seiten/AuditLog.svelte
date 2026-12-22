@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -37,7 +37,7 @@
   const csvLink = $derived.by(() => {
     const q = new URLSearchParams(Object.entries(values).filter(([k]) => kinds.some((x) => x.keys.includes(k))));
     q.set('kunde', String(app.sitzung?.mandant.id));
-    return `${BASIS}/api/audit-log/export?${q}`;
+    return `${API}/audit-log/export?${q}`;
   });
 
   let log = $state<Log | null>(null);

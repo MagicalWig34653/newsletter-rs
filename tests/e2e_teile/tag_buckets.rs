@@ -34,7 +34,7 @@ async fn person(app: &App, name: &str, status: &str, tags: &[u64]) -> String {
 
 async fn listed(app: &App, w: &Verwalter, id: &str, part: &str) -> Vec<String> {
     let (s, v) = app
-        .v_get(w, &format!("empfaenger?campaign={id}&campaign_part={part}"))
+        .v_get(w, &format!("recipients?campaign={id}&campaign_part={part}"))
         .await;
     assert_eq!(s, 200, "{v}");
     let mut list: Vec<String> = v["empfaenger"]
@@ -83,7 +83,7 @@ async fn a_and_b_or_c_without_d_reaches_exactly_the_expected_addresses() {
     let (s, v) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Drei Fächer", "text": "Guten Tag.", "tags_all": [a],
                    "tags_any": [b, c], "tags_none": [d]}),
         )
@@ -92,7 +92,7 @@ async fn a_and_b_or_c_without_d_reaches_exactly_the_expected_addresses() {
     let id = v["id"].to_string();
 
     // The draft names the buckets and the number.
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(names(&v["versand"]["buckets"]["all"]), ["Alpha"], "{v}");
     assert_eq!(
@@ -111,7 +111,7 @@ async fn a_and_b_or_c_without_d_reaches_exactly_the_expected_addresses() {
     let (s, v) = app
         .v_get(
             &w,
-            &format!("versaende/tags?all={a}&any={b},{c}&none={d}&versand={id}"),
+            &format!("campaigns/tags?all={a}&any={b},{c}&none={d}&versand={id}"),
         )
         .await;
     assert_eq!(s, 200, "{v}");
@@ -145,13 +145,13 @@ async fn only_a_none_bucket_means_all_subscribers_without_that_tag() {
     let (s, v) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Ohne D", "text": "Guten Tag.", "tags_none": [d]}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
     let id = v["id"].to_string();
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["empfaenger_bei_freigabe"], 1, "{v}");
     assert_eq!(listed(&app, &w, &id, "included").await, [keeps]);
@@ -174,14 +174,14 @@ async fn old_drafts_with_and_or_keep_their_addresses_and_the_old_fields_still_wo
         let (s, v) = app
             .v_post(
                 &w,
-                "versaende",
+                "campaigns",
                 json!({"betreff": format!("Alt {word}"), "text": "Guten Tag.",
                        "tags": [a, b], "tag_match": word}),
             )
             .await;
         assert_eq!(s, 200, "{v}");
         let id = v["id"].to_string();
-        let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+        let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
         assert_eq!(s, 200, "{v}");
         assert_eq!(v["versand"]["tag_match"], word, "{v}");
         assert_eq!(
@@ -197,13 +197,13 @@ async fn old_drafts_with_and_or_keep_their_addresses_and_the_old_fields_still_wo
     let (s, v) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Alt eins", "text": "Guten Tag.", "tags": [a]}),
         )
         .await;
     assert_eq!(s, 200, "{v}");
     let id = v["id"].to_string();
-    let (_, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (_, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(names(&v["versand"]["buckets"]["any"]), ["Alpha"], "{v}");
 }
 
