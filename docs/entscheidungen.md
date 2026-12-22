@@ -3101,7 +3101,7 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   Anmeldeseite), nicht über dem Knopf. **Grund:** Ein Element, gleiche Formularhöhe (762A1AFE). Nur Code von vor 0.22
   zeigt die Zeile der Prüfung an ihrer alten Stelle.
 - **Entscheidung:** Der Einbau-Code setzt kein `data-status` mehr (ändert 762A1AFE); ein eigenes `data-status` der Website
-  hat Vorrang. **Folge:** Mit 0.22.0 oder 0.23.0 kopierter Code trägt `data-status="screen-reader"` und bleibt versteckt, bis er neu
+  hat Vorrang. **Folge:** Mit 0.22.0 bis 0.24.0 kopierter Code trägt `data-status="screen-reader"` und bleibt versteckt, bis er neu
   eingefügt wird.
 - **Offen:** Der Schalter in der Verwaltung (Karte 93BCF6BA) folgt nach Linos Ja zum gebündelten Konzept
   (`brain/nl-visible-bundle-concept`); die Route dafür steht. Die eigenständige Torwache bekommt später denselben Wert.

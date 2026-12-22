@@ -9,7 +9,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Statuszeile der Sicherheitsprüfung einstellbar.** „Sicherheitsprüfung abgeschlossen.“ lässt sich je Newsletter und je
   Einbindung (Anmeldeseite, Formular) ein- oder ausblenden, vorerst im Assistenten (`status_line_save`). Vorgabe ist
   unsichtbar, Fehler stehen immer da. Eingebaute Formulare folgen ohne neuen Code; das gilt nach dem Update auch für Code
-  aus 0.21 und früher, der die Zeile bisher immer zeigte. Code, der mit 0.22 oder 0.23 kopiert wurde, enthält
+  aus 0.21 und früher, der die Zeile bisher immer zeigte. Code, der mit 0.22 bis 0.24 kopiert wurde, enthält
   `data-status="screen-reader"` und bleibt versteckt, bis er neu eingefügt wird.
 - **Newsletter umbenennen ohne Alles-Recht.** Wer das Recht „Name eines Newsletters ändern“ hat, findet die Seite
   „Newsletter“ jetzt auch in der Verwaltung und kann dort seine Newsletter umbenennen (bisher nur im Chat). Anlegen,
