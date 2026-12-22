@@ -3363,3 +3363,16 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 
 - **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
   dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.
+
+## 2026-12-22 – Testläufe räumen hinter sich auf (Karte D8A5B081)
+
+- **Entscheidung:** Jeder Testlauf (Testprozess) nennt seine Datenbanken `t_<Lauf>_<Zufall>` und hält, solange er
+  lebt, die Datenbanksperre `newsletter_testrun_<Lauf>`. Am Ende löscht er seine Datenbanken; der nächste Lauf löscht
+  nur die, deren Sperre frei ist. **Grund:** Rund 2.200 liegengebliebene Datenbanken (12 GB). Eine Sperre gibt der
+  Server auch nach `kill -9` frei, Alter oder Prozessnummern müsste man raten.
+- **Entscheidung:** Datenbanken alter Testläufe (`t_<16 Zeichen>`, ohne Sperre) werden erst gelöscht, wenn alle ihre
+  Tabellen älter als 6 Stunden sind und niemand verbunden ist; leere bleiben. **Grund:** Ein Lauf mit altem Stand
+  kann gleichzeitig laufen.
+- **Entscheidung:** Tests und Skripte nennen dem Programm ihre Prozessnummer (`NEWSLETTER_EXIT_WITH_PARENT`); ist der
+  Prozess weg, endet das Programm. Nur im E2E-Bau. **Grund:** Nach `kill -9` läuft kein Aufräumen im Aufrufer mehr,
+  Server liefen tagelang weiter.

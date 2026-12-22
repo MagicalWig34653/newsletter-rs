@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Entwicklung
+- Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
+  Am Programm im Betrieb ändert sich nichts.
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)

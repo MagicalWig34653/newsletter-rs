@@ -585,13 +585,15 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
 
 /// The example page of the SDK served by PHP's built-in server, as on the customer's website.
 struct PhpSite {
+    /// Declared first: it ends before the server it watches.
+    _watcher: Proc,
     _child: Proc,
     url: String,
     _dir: std::path::PathBuf,
 }
 
 async fn php_site(system_url: &str, key: &str) -> PhpSite {
-    let dir = std::env::temp_dir().join(unique("website-a"));
+    let dir = testdb::temp_dir().join(unique("website-a"));
     let public = dir.join("public");
     std::fs::create_dir_all(&public).unwrap();
     std::fs::copy(
@@ -623,6 +625,19 @@ async fn php_site(system_url: &str, key: &str) -> PhpSite {
             .spawn()
             .expect("php -S"),
     );
+    // PHP knows nothing about this process: a watcher ends it when the test run is killed.
+    let watcher = Proc(
+        Command::new("sh")
+            .args([
+                "-c",
+                "while kill -0 $2 2>/dev/null; do kill -0 $1 2>/dev/null || kill $2; sleep 1; done",
+                "sh",
+                &std::process::id().to_string(),
+                &child.0.id().to_string(),
+            ])
+            .spawn()
+            .expect("watcher for php -S"),
+    );
     let url = format!("http://127.0.0.1:{port}/newsletter.php");
     for _ in 0..100 {
         if reqwest::get(format!("{url}?action=check&c=x"))
@@ -634,6 +649,7 @@ async fn php_site(system_url: &str, key: &str) -> PhpSite {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     PhpSite {
+        _watcher: watcher,
         _child: child,
         url,
         _dir: dir,
