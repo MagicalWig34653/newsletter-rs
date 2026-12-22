@@ -58,6 +58,8 @@ mod reader_pages;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/signup_address.rs"]
+mod signup_address;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
