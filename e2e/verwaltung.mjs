@@ -346,6 +346,16 @@ assert.ok(keks?.httpOnly && keks.sameSite === 'Strict', JSON.stringify(keks));
 const bis = keks.expires - Date.now() / 1000;
 assert.ok(bis > 24 * 3600 - 300 && bis <= 24 * 3600, `Cookie läuft in ${Math.round(bis)} s ab: ${JSON.stringify(keks)}`);
 
+// A session from before is bound to /verwaltung: opening /admin directly, or the start page, keeps the person signed in.
+for (const start of ['/admin', '/']) {
+  const old = await neueSeite();
+  await old.context().addCookies([{ ...keks, path: '/verwaltung' }]);
+  await old.goto(`${BASE}${start}`);
+  await old.locator('aside[aria-label="Seitenleiste"]').waitFor();
+  assert.deepEqual((await old.context().cookies()).filter((c) => c.name === 'nl_verwaltung').map((c) => c.path), ['/admin']);
+  await old.context().close();
+}
+
 // ---------------------------------------------------------------- Konto: mehrere Passkeys, der letzte bleibt
 // Das Konto steht unten in der Navigation unter dem eigenen Namen.
 await p.getByRole('link', { name: 'Chef' }).first().click();
@@ -2180,17 +2190,6 @@ await fremd.getByLabel('E-Mail-Adresse').fill(CHEF);
 await fremd.getByRole('button', { name: 'Link anfordern' }).click();
 await fremd.getByText('Wenn die Adresse einen Zugang hat', { exact: false }).waitFor();
 await fremd.context().close();
-
-// A session from before is bound to /verwaltung: opening /admin directly, or the start page, keeps the person signed in.
-for (const start of ['/admin', '/']) {
-  const [session] = (await p.context().cookies()).filter((c) => c.name === 'nl_verwaltung');
-  const old = await neueSeite();
-  await old.context().addCookies([{ ...session, path: '/verwaltung' }]);
-  await old.goto(`${BASE}${start}`);
-  await old.locator('aside[aria-label="Seitenleiste"]').waitFor();
-  assert.deepEqual((await old.context().cookies()).filter((c) => c.name === 'nl_verwaltung').map((c) => c.path), ['/admin']);
-  await old.context().close();
-}
 
 // The former start address (card E6D09A52): a browser lands on the English one. The installed app, whose scope is
 // still /verwaltung/, stays inside it, because an iPhone app cannot leave its scope.
