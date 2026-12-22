@@ -370,11 +370,11 @@ pub async fn page_preview(
     Ok((target.sample_page(&t, ctx.public_url), frame))
 }
 
-/// Privacy policy and imprint in the order the reader page shows them (mails list the imprint first).
+/// Imprint and privacy policy, in the same order on reader pages and in mails.
 fn reader_legal_links(legal: &crate::mailer::Legal) -> Vec<(String, String)> {
     [
-        ("Datenschutz", &legal.privacy),
         ("Impressum", &legal.imprint),
+        ("Datenschutz", &legal.privacy),
     ]
     .into_iter()
     .filter_map(|(l, u)| u.as_ref().map(|u| (l.to_string(), u.clone())))

@@ -289,7 +289,7 @@
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             {#each CONTACT as [key, title, type, complete]}
-              {@const problem = feldfehler(key === 'contact_email' ? 'Kontakt-E-Mail' : key === 'contact_website' ? 'Kontakt-Website' : title)}
+              {@const problem = feldfehler(title)}
               <Feld id={key} titel={title} fehler={problem}>
                 <Input id={key} {type} autocomplete={complete} placeholder={type === 'url' ? 'https://' : ''} bind:value={f[key]} aria-invalid={problem ? 'true' : undefined} />
               </Feld>
