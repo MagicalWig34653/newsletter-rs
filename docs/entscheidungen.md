@@ -3087,3 +3087,12 @@ Grund: „Gestalten“ zeigte dort eine leere Mail; das sah nach Datenverlust au
   `check_unsubscribe_token` sind entfernt; Tests prüfen Links über `bestaetigung` und `abmeldung` wie das Programm.
 - **Grund:** Die Funktionen hatten keinen Aufrufer im Programm, Meldung und Prüfung „Mails unterwegs“ standen doppelt.
   Wer später eine einzelne Liste innerhalb eines Newsletters löschen will, baut das am lebenden Löschweg an.
+
+## 2026-12-22 – Konzept „sichtbares Bündel“: Vorschlag, noch kein Ja (Karte 792E646C u. a.)
+
+- **Vorschlag** (`konzept/visible-bundle.md`): „Schutz vor Bots“ ist eine eigene Seite und keine Einstellungs-Kategorie
+  (Vorgabe 21.12., Karte 93BCF6BA, geht dem Gliederungsvorschlag in Karte 792E646C vor). Der Newsletter-Name bleibt
+  unter „Newsletter“ (AB3A585F), Branding zeigt ihn nur an. Kontaktdaten stehen nur unter „Kontakt und Rechtliches“.
+- **Reihenfolge:** PR 240 und 267, Schutz-Seite, Einstellungen gliedern ohne neue Funktion, Branding, Symbol und
+  Link-Vorschau, Anmeldeseite im Editor. **Grund:** keine Seite zweimal umbauen.
+- Gebaut wird erst nach Linos Ja.
