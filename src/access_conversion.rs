@@ -82,7 +82,7 @@ pub async fn run(st: &Store) -> Result<(), StoreError> {
                         // The seeded text names the rights groups of before; „Gruppen“ now means newsletter groups.
                         .bind(
                             g.description
-                                .replace("Benutzer, Gruppen,", "Benutzer, Rollen,"),
+                                .replace("Benutzer, Gruppen,", "Personen, Rollen,"),
                         )
                         .execute(&mut *tx)
                         .await?

@@ -159,7 +159,12 @@ impl Server {
                 .map(|k| {
                     let mut roles = k.selected.clone();
                     roles.extend(k.via_group.iter().cloned());
-                    format!("{} [{}]", k.name, roles.join(", "))
+                    let roles = if roles.is_empty() {
+                        "keine Rolle".to_string()
+                    } else {
+                        roles.join(", ")
+                    };
+                    format!("{} [{roles}]", k.name)
                 })
                 .collect();
             let note = match (p.blocked, p.manages_all) {
