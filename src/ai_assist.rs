@@ -175,7 +175,7 @@ async fn read_stored(st: &Store, key: &Schluessel) -> Result<Stored, AiError> {
 
 /// The day counts in Berlin time: the limit resets at midnight where the editors are.
 fn day(now: DateTime<Utc>) -> chrono::NaiveDate {
-    now.with_timezone(&chrono_tz::Europe::Berlin).date_naive()
+    crate::german_time::german_time(now).date_naive()
 }
 
 async fn used_today(st: &Store, user: u64, now: DateTime<Utc>) -> Result<u32, sqlx::Error> {

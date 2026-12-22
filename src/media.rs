@@ -6,6 +6,7 @@
 
 pub mod storage;
 
+use crate::german_time::german_time;
 use crate::legacy_paths::PHOTOS;
 use crate::rechte::Umfang;
 use crate::store::Store;
@@ -615,7 +616,7 @@ impl Store {
     /// without any detail about the reader. An unknown token counts nothing.
     pub async fn count_fetch(&self, token: &str) {
         let now = Utc::now();
-        let day = now.with_timezone(&chrono_tz::Europe::Berlin).date_naive();
+        let day = german_time(now).date_naive();
         let r = sqlx::query(
             "INSERT INTO media_fetches (media_id, day, fetches, last_at) SELECT id, ?, 1, ? FROM media WHERE token = ? \
              ON DUPLICATE KEY UPDATE fetches = fetches + 1, last_at = VALUES(last_at)",
@@ -655,9 +656,7 @@ impl Store {
         .bind(self.mandant())
         .fetch_all(self.pool())
         .await?;
-        let today = Utc::now()
-            .with_timezone(&chrono_tz::Europe::Berlin)
-            .date_naive();
+        let today = german_time(Utc::now()).date_naive();
         let per_day = (0..FETCH_DAYS)
             .rev()
             .map(|back| {
