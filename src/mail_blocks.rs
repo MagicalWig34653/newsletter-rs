@@ -325,9 +325,9 @@ fn link_ok(url: &str) -> bool {
 }
 
 /// Font stack of every mail.
-const FONT: &str = "Arial,Helvetica,sans-serif";
+pub(crate) const FONT: &str = "Arial,Helvetica,sans-serif";
 /// Text colour on the white card.
-const INK: &str = "#1f2937";
+pub(crate) const INK: &str = "#1f2937";
 
 /// Builds the mail HTML: a whole document with the blocks on a white card, colours from the accent colour.
 pub fn render_html(blocks: &[Block], ctx: &Context) -> String {

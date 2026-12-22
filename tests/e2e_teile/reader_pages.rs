@@ -77,10 +77,7 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
     let v: Value = r.json().await.unwrap();
     assert_eq!(v["page"]["title"], "Bitte prüfen Sie Ihr Postfach", "{v}");
     assert!(
-        v["page"]["html"]
-            .as_str()
-            .unwrap()
-            .contains("7 Tage gültig"),
+        v["page"]["html"].as_str().unwrap().contains("gilt 7 Tage"),
         "{v}"
     );
     // An unknown confirmation link: the page "Link abgelaufen" with the way back to the signup page.

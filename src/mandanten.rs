@@ -235,7 +235,8 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     if let Some(v) = &a.contact_phone
         && !v.is_empty()
         && !(v.chars().filter(char::is_ascii_digit).count() >= 3
-            && v.chars().all(|c| c.is_ascii_digit() || "+-/(). ".contains(c)))
+            && v.chars()
+                .all(|c| c.is_ascii_digit() || "+-/(). ".contains(c)))
     {
         return Err("Telefon: bitte eine Telefonnummer, z. B. +49 30 1234567.".into());
     }
@@ -581,11 +582,23 @@ pub async fn angaben_setzen_via(
             geheim(&a.website_schluessel),
         ),
         ("contact_name", "Kontakt: Name", a.contact_name.clone()),
-        ("contact_street", "Kontakt: Straße", a.contact_street.clone()),
-        ("contact_city", "Kontakt: PLZ und Ort", a.contact_city.clone()),
+        (
+            "contact_street",
+            "Kontakt: Straße",
+            a.contact_street.clone(),
+        ),
+        (
+            "contact_city",
+            "Kontakt: PLZ und Ort",
+            a.contact_city.clone(),
+        ),
         ("contact_phone", "Kontakt: Telefon", a.contact_phone.clone()),
         ("contact_email", "Kontakt: E-Mail", a.contact_email.clone()),
-        ("contact_website", "Kontakt: Website", a.contact_website.clone()),
+        (
+            "contact_website",
+            "Kontakt: Website",
+            a.contact_website.clone(),
+        ),
         ("logo_media_id", "Logo", a.logo_media_id.clone()),
     ];
     // Only an image of this newsletter's own "Medien".

@@ -155,7 +155,19 @@ pub(super) async fn preview(
     };
     let url = match mail.html.as_deref() {
         Some(html) => {
-            let html = crate::versand::vorschau_html(html);
+            // The preview is a page: the logo inside the mail loads by its link there.
+            let html = match crate::mail_blocks::embedded_as_links(
+                a.o.store.pool(),
+                s.mandant,
+                &a.o.public_url,
+                html,
+            )
+            .await
+            {
+                Ok(h) => h,
+                Err(e) => return failure("Medien lesen", e),
+            };
+            let html = crate::versand::vorschau_html(&html);
             match super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)()).await {
                 Ok(token) => Some(format!("/verwaltung/vorschau/{token}")),
                 Err(e) => return failure("Vorschau speichern", e),
@@ -348,6 +360,8 @@ async fn page_preview(
         "html": page.html,
         "sender": frame.sender,
         "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
+        "contact": frame.contact,
+        "logo": frame.logo,
     });
     let mut html = String::from_utf8_lossy(&index.data).replace(
         "<head>",
