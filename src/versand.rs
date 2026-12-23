@@ -485,6 +485,12 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// How long the sends of a mail server rest after it stopped answering. Longer than [`wartepause`]: every new try
+/// costs one recipient and holds the send loop for the whole send timeout.
+pub fn silent_server_pause() -> Duration {
+    Duration::minutes(15)
+}
+
 /// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
 /// verbraucht keine Versuche und endet nie von selbst im Fehler.
 pub fn wartepause() -> Duration {
@@ -2478,6 +2484,29 @@ async fn pass(
                 )
                 .bind(bis)
                 .bind(grund)
+            }
+            Err(SendError::NoAnswer(e)) => {
+                tracing::warn!("mail server {ms_id} gave no answer for contact {kid}");
+                // Everything else for this server waits, so that it neither burns one recipient after the other
+                // nor holds up the sends over other servers.
+                let until = millis(now + silent_server_pause());
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+                     SET d.next_attempt_at = ?, d.last_error = ? WHERE d.status = 'pending' \
+                     AND d.next_attempt_at < ? AND COALESCE(c.mailserver_id, {standard}) = ?"
+                )))
+                .bind(until)
+                .bind(format!("{WARTET_VORSATZ}Der Mailserver antwortet nicht."))
+                .bind(until)
+                .bind(ms_id)
+                .execute(pool)
+                .await?;
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                )
+                .bind(short(&e))
             }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");

@@ -38,14 +38,18 @@ pub enum SendError {
     /// wartet dann ohne Obergrenze und ohne einen Versuch zu verbrauchen. Der Text nennt nur Grund und Weg; was daraus
     /// folgt (Versand wartet, Test-Mail erneut senden), sagt der Aufrufer.
     Wartet(String),
+    /// The server stopped answering: whether it took the mail is unknown, so it is not sent again, and nothing
+    /// else should be handed to this server for a while.
+    NoAnswer(String),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Temporary(e) | SendError::Permanent(e) | SendError::Wartet(e) => {
-                f.write_str(e)
-            }
+            SendError::Temporary(e)
+            | SendError::Permanent(e)
+            | SendError::Wartet(e)
+            | SendError::NoAnswer(e) => f.write_str(e),
         }
     }
 }
@@ -454,7 +458,15 @@ impl Mailer for SmtpMailer {
         let transport = self
             .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
-        transport.send(msg).await.map(|_| ()).map_err(|e| {
+        let Ok(answer) = tokio::time::timeout(self.send_timeout, transport.send(msg)).await else {
+            self.cache.lock().expect("Cache").remove(&ms.id);
+            return Err(SendError::NoAnswer(
+                "SMTP: Versand unterbrochen, keine Antwort vom Mailserver; Zustellung unklar, nicht erneut \
+                 gesendet"
+                    .into(),
+            ));
+        };
+        answer.map(|_| ()).map_err(|e| {
             // 5xx und unverständliche Antworten: endgültig (ob die Mail raus ist, ist unklar, nicht wiederholen);
             // 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
             if e.is_permanent() || e.is_response() {
