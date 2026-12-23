@@ -78,8 +78,7 @@ address_browser() {
   echo "Browser E2E: address of the signup page …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ADDRESS:-browser_address}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/address.log" NEWSLETTER_LINK_CHECK_LOCAL=on \
-    NEWSLETTER_TRUSTED_PROXIES=127.0.0.1
+  app_start "$ROOT/target/debug/newsletter" "$TMP/address.log" NEWSLETTER_LINK_CHECK_LOCAL=on
   ADDRESS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
   BASE=$BASE ADMIN_LINK=$ADDRESS_ADMIN node "$ROOT/e2e/signup-address.mjs" ||
     { tail -40 "$TMP/address.log"; exit 1; }
