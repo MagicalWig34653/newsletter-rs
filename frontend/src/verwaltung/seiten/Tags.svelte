@@ -102,13 +102,13 @@
     </div>
   {:else}
     <div class="inhalt-ein max-w-[55rem]">
-      <div class="hidden overflow-hidden rounded-xl border md:block">
+      <div class="hidden overflow-hidden rounded-xl border lg:block">
         <table class="w-full text-sm">
           <thead class="bg-muted/50 text-left text-muted-foreground">
             <tr>
               <th scope="col" class="w-80 px-4 py-2.5 font-medium">Name</th>
               <th scope="col" class="px-4 py-2.5 font-medium {darf ? 'w-40' : ''}">Personen</th>
-              {#if darf}<th scope="col" class="w-40 px-4 py-2.5 lg:w-96"><span class="sr-only">Aktionen</span></th>{/if}
+              {#if darf}<th scope="col" class="w-96 px-4 py-2.5"><span class="sr-only">Aktionen</span></th>{/if}
             </tr>
           </thead>
           <tbody>
@@ -129,7 +129,7 @@
           </tbody>
         </table>
       </div>
-      <ul class="m-0 flex list-none flex-col gap-2 p-0 md:hidden">
+      <ul class="m-0 flex list-none flex-col gap-2 p-0 lg:hidden">
         {#each tags as t (t.id)}
           <li class="list-row flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
             <div class="min-w-0">

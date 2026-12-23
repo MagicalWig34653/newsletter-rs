@@ -13,6 +13,56 @@ use crate::store::{
 use chrono::{DateTime, NaiveDateTime, Utc};
 use sqlx::MySqlConnection;
 
+/// What adding a recipient by hand (administration, assistant) would do, decided before anything is written.
+pub enum AddPlan {
+    /// The person is known only to another newsletter: nothing is touched and the answer names no ID.
+    Elsewhere,
+    Proceed {
+        /// Status at the chosen newsletter; `None` for a new address.
+        status: Option<String>,
+        /// Why no confirmation mail will go out.
+        no_mail: Option<NoMail>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoMail {
+    Subscribed,
+    Cooldown,
+}
+
+impl NoMail {
+    /// Value of `grund` in the answer of the administration.
+    pub fn code(self) -> &'static str {
+        match self {
+            NoMail::Subscribed => "angemeldet",
+            NoMail::Cooldown => "sperrfrist",
+        }
+    }
+
+    /// Detail of the audit log entry.
+    pub fn log_detail(self) -> &'static str {
+        match self {
+            NoMail::Subscribed => {
+                "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
+            }
+            NoMail::Cooldown => {
+                "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
+                 15 Minuten, je Adresse höchstens 5 in 24 Stunden"
+            }
+        }
+    }
+}
+
+/// A recipient added by hand.
+pub struct Added {
+    pub id: u64,
+    /// The address as stored.
+    pub email: String,
+    /// Token of the confirmation mail to send; `None` if none may go out.
+    pub token: Option<String>,
+}
+
 /// Ein Newsletter, wie ihn die öffentlichen Seiten und die Mails kennen.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Newsletter {
@@ -297,6 +347,101 @@ impl Store {
         person_spiegeln(&mut tx, id).await?;
         tx.commit().await?;
         Ok((stored, tokens))
+    }
+
+    /// Read-only first half of adding a recipient by hand. `email` is normalized.
+    pub async fn plan_add_recipient(
+        &self,
+        newsletter: &Newsletter,
+        email: &str,
+        now: DateTime<Utc>,
+    ) -> Result<AddPlan, StoreError> {
+        let existing = match self.contact_by_email(email).await {
+            // With several newsletters the state at this one counts.
+            Ok(c) if newsletter.liste().is_some() => {
+                let status = self.abo_status(c.id, newsletter.id).await?;
+                Some((c.id, status.unwrap_or(c.status)))
+            }
+            Ok(c) => Some((c.id, c.status)),
+            Err(StoreError::NotFound) => None,
+            Err(e) => return Err(e),
+        };
+        let Some((id, status)) = existing else {
+            return Ok(AddPlan::Proceed {
+                status: None,
+                no_mail: None,
+            });
+        };
+        let mut c = self.pool().acquire().await?;
+        if crate::newsletter::hat_mehrere(&mut c, self.mandant()).await? {
+            let filter = Umfang::Auswahl([newsletter.id].into()).kontakte("c");
+            // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
+            let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
+            let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(q))
+                .bind(id)
+                .fetch_one(&mut *c)
+                .await?;
+            if n == 0 {
+                return Ok(AddPlan::Elsewhere);
+            }
+        }
+        drop(c);
+        let no_mail = if status == crate::store::STATUS_SUBSCRIBED {
+            Some(NoMail::Subscribed)
+        } else if self.bestaetigung_gesperrt(id, newsletter.id, now).await? {
+            Some(NoMail::Cooldown)
+        } else {
+            None
+        };
+        Ok(AddPlan::Proceed {
+            status: Some(status),
+            no_mail,
+        })
+    }
+
+    /// Second half: the normal signup (never active at once, the click confirms), recorded as added by staff.
+    pub async fn add_recipient(
+        &self,
+        newsletter: &Newsletter,
+        email: &str,
+        ip: String,
+        new: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Added, StoreError> {
+        let input = SignupInput {
+            email: email.to_string(),
+            source: "mitarbeiter".into(),
+            consent_version: newsletter.einwilligung(),
+            ip,
+            now,
+        };
+        let (stored, mut tokens) = self
+            .signup_abos(
+                &input,
+                &[(newsletter.id, input.consent_version.clone())],
+                false,
+            )
+            .await?;
+        let id = self.contact_by_email(email).await?.id;
+        // A new person gets the subscription at the chosen newsletter (with only one, `signup` has it already).
+        if new {
+            let mut c = self.pool().acquire().await?;
+            crate::newsletter::abo_anlegen(&mut c, id, newsletter.id).await?;
+        }
+        self.record_entry(&crate::entries::Entry {
+            way: crate::entries::EntryWay::Staff,
+            label: "",
+            form_id: None,
+            tag_name: None,
+            email,
+            at: now,
+        })
+        .await;
+        Ok(Added {
+            id,
+            email: stored,
+            token: tokens.pop().map(|(_, t)| t),
+        })
     }
 
     /// Ob für diesen Newsletter gerade keine Bestätigungs-Mail an die Person mehr rausgeht (Grenze je Empfänger).

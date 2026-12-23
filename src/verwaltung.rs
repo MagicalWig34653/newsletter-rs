@@ -2535,13 +2535,6 @@ async fn empfaenger_anlegen(
     };
     let now = (a.o.clock)();
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
-    let input = crate::store::SignupInput {
-        email: email.clone(),
-        source: "mitarbeiter".into(),
-        consent_version: newsletter.einwilligung(),
-        ip: client_ip(&h, peer, &a.o.installation.proxys()),
-        now,
-    };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
     let may_lift = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
@@ -2555,56 +2548,15 @@ async fn empfaenger_anlegen(
     };
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
-    let vorhanden = match st.contact_by_email(&email).await {
-        // Bei mehreren Newslettern zählt, wie es um diesen steht.
-        Ok(c) if newsletter.liste().is_some() => match st.abo_status(c.id, ziel).await {
-            Ok(status) => Some((c.id, status.unwrap_or(c.status))),
-            Err(e) => return store_fehler("Empfänger lesen", e),
-        },
-        Ok(c) => Some((c.id, c.status)),
-        Err(StoreError::NotFound) => None,
+    let (status, no_mail) = match st.plan_add_recipient(&newsletter, &email, now).await {
+        // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
+        Ok(crate::abos::AddPlan::Elsewhere) => {
+            return ok(json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}));
+        }
+        Ok(crate::abos::AddPlan::Proceed { status, no_mail }) => (status, no_mail),
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
-    // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
-    let mehrere = match st.pool().acquire().await {
-        Ok(mut c) => crate::newsletter::hat_mehrere(&mut c, s.mandant).await,
-        Err(e) => Err(e),
-    };
-    let mehrere = match mehrere {
-        Ok(m) => m,
-        Err(e) => return failure("Newsletter lesen", e),
-    };
-    if let Some((id, _)) = vorhanden.as_ref().filter(|_| mehrere) {
-        let filter = crate::rechte::Umfang::Auswahl([ziel].into()).kontakte("c");
-        // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
-        let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
-        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(q))
-            .bind(id)
-            .fetch_one(st.pool())
-            .await
-        {
-            Ok(0) => {
-                return ok(
-                    json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}),
-                );
-            }
-            Ok(_) => {}
-            Err(e) => return failure("Empfänger lesen", e),
-        }
-    }
-    let neu = vorhanden.is_none();
-    let mut grund = None;
-    if let Some((id, status)) = &vorhanden {
-        if status == crate::store::STATUS_SUBSCRIBED {
-            grund = Some("angemeldet");
-        } else {
-            match st.bestaetigung_gesperrt(*id, ziel, now).await {
-                Ok(true) => grund = Some("sperrfrist"),
-                Ok(false) => {}
-                Err(e) => return failure("Empfänger lesen", e),
-            }
-        }
-    }
+    let new = status.is_none();
     let betreff = crate::signup_mails::newsletter_confirm(
         &st,
         &kunde,
@@ -2615,7 +2567,7 @@ async fn empfaenger_anlegen(
     )
     .await
     .subject;
-    let klick = if grund.is_some() {
+    let klick = if no_mail.is_some() {
         None
     } else {
         Some(mail_frage!(
@@ -2628,9 +2580,7 @@ async fn empfaenger_anlegen(
                 &ms,
                 betreff.clone(),
                 &email,
-                &BestFall::Anmeldung {
-                    vorhanden: vorhanden.map(|v| v.1)
-                }
+                &BestFall::Anmeldung { vorhanden: status }
             )
         ))
     };
@@ -2641,22 +2591,27 @@ async fn empfaenger_anlegen(
     {
         return store_fehler("Sperre aufheben", e);
     }
-    let (stored, mut tokens) = match st
-        .signup_abos(&input, &[(ziel, input.consent_version.clone())], false)
+    let added = match st
+        .add_recipient(
+            &newsletter,
+            &email,
+            client_ip(&h, peer, &a.o.installation.proxys()),
+            new,
+            now,
+        )
         .await
     {
-        Ok(t) => t,
+        Ok(added) => added,
         Err(e) => return failure("Empfänger anlegen", e),
     };
-    let token = tokens.pop();
-    let gesendet = token.is_some();
-    if let Some((_, tok)) = token {
+    let gesendet = added.token.is_some();
+    if let Some(tok) = added.token {
         let mail = crate::signup_mails::newsletter_confirm(
             &st,
             &kunde,
             &newsletter,
             &ms.absender_name,
-            &stored,
+            &added.email,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         )
         .await;
@@ -2665,45 +2620,24 @@ async fn empfaenger_anlegen(
         }
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
-    let id = match st.contact_by_email(&email).await {
-        Ok(c) => c.id,
-        Err(e) => return store_fehler("Empfänger lesen", e),
-    };
-    // Eine neue Person bekommt ihr Abo im gewählten Newsletter (bei nur einem Newsletter hat `signup` es schon).
-    if neu {
-        let angelegt = async {
-            let mut c = st.pool().acquire().await?;
-            crate::newsletter::abo_anlegen(&mut c, id, ziel).await
-        }
-        .await;
-        if let Err(e) = angelegt {
-            return failure("Abo anlegen", e);
-        }
-    }
-    let entry = crate::entries::Entry {
-        way: crate::entries::EntryWay::Staff,
-        label: "",
-        form_id: None,
-        tag_name: None,
-        email: &email,
-        at: now,
-    };
-    st.record_entry(&entry).await;
-    let no_mail = match grund {
+    let detail = match no_mail {
         _ if gesendet => "",
-        Some("angemeldet") => {
-            "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
-        }
-        Some("sperrfrist") => {
-            "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
-             15 Minuten, je Adresse höchstens 5 in 24 Stunden"
-        }
-        _ => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+        Some(reason) => reason.log_detail(),
+        None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
     };
-    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), no_mail).await;
-    ok(
-        json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
+    log(
+        &a,
+        &s,
+        "kontakt.anlegen",
+        ("contact", Some(added.id)),
+        detail,
     )
+    .await;
+    ok(json!({
+        "id": added.id,
+        "bestaetigung_gesendet": gesendet,
+        "grund": if gesendet { None } else { no_mail.map(crate::abos::NoMail::code) },
+    }))
 }
 
 /// Der Fall hinter der Bestätigungs-Mail an einen Empfänger; er bestimmt den Hinweistext der Rückfrage.
@@ -3207,10 +3141,26 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         }
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
+    // Only someone who may open a recipient's page gets the id that links to it.
+    let openable = if s.zugriff.hat("kontakte.lesen") {
+        let scope = s.zugriff.umfang("kontakte.lesen");
+        match crate::rechte::failed_recipients_in_scope(st, id, &scope).await {
+            Ok(ids) => ids,
+            Err(e) => return store_fehler("Read report recipients", e),
+        }
+    } else {
+        Default::default()
+    };
     let fehl: Vec<Value> = bericht
         .failed
         .iter()
-        .map(|f| json!({"email": f.email, "grund": versand::grund_einfach(&f.error)}))
+        .map(|f| {
+            let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
+            if openable.contains(&f.contact_id) {
+                row["recipient_id"] = json!(f.contact_id);
+            }
+            row
+        })
         .collect();
     ok(json!({
         "versand": v,

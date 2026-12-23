@@ -2250,6 +2250,16 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("kontakte.aendern"),
     ),
     (
+        "contact_add",
+        "assistent.versenden",
+        Some("kontakte.anlegen"),
+    ),
+    (
+        "contact_change_address",
+        "assistent.versenden",
+        Some("kontakte.aendern"),
+    ),
+    (
         "ai_assist",
         "assistent.versenden",
         Some("versand.bearbeiten"),

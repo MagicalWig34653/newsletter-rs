@@ -307,7 +307,14 @@ async fn sd_probe_mail_says_whether_the_own_signature_arrives_valid() {
         .v_post(&chef, &format!("senders/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{r}");
-    let to = r["an"].as_str().unwrap().to_string();
+    assert_eq!(r["result"], "sent", "{r}");
+    let to = r["to"].as_str().unwrap().to_string();
+    // A second click right after it sends nothing again; the page has to say so instead of naming a recipient.
+    let (s, again) = app
+        .v_post(&chef, &format!("senders/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{again}");
+    assert_eq!(again["doppelt"], true, "{again}");
     let mail = app.mail_id(&to, "Test-Mail von").await;
     let raw = String::from_utf8(raw_mail(&app, &mail).await).unwrap();
     assert!(raw.contains("probe@example.test"), "{raw}");

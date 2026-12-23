@@ -15,7 +15,7 @@
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
@@ -159,7 +159,15 @@
           {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
           <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
             {#each b.bericht.failed as f, i (i)}
-              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4"><span class="font-medium break-all">{f.email}</span><span class="text-muted-foreground">{f.grund}</span></li>
+              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4">
+                {#if f.recipient_id}
+                  <!-- On the phone the link is as tall as a finger needs. -->
+                  <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:max-w-1/2 sm:shrink-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
+                {:else}
+                  <span class="font-medium break-all sm:max-w-1/2 sm:shrink-0">{f.email}</span>
+                {/if}
+                <span class="text-muted-foreground">{f.grund}</span>
+              </li>
             {/each}
           </ul>
         </section>
