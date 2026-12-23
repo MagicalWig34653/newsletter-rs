@@ -106,9 +106,6 @@
   :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select) {
     background-color: var(--paper);
   }
-  [data-slot='checkbox'] {
-    border-radius: 0;
-  }
   /* The main action of a page points onwards. */
   .button-go {
     padding-right: 2rem;
