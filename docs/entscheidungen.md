@@ -3597,6 +3597,18 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   springt nicht von selbst, weil das beim Tippen das Textfeld wegschieben würde.
 - **Grund:** Sonst ließ sich freigeben, ohne die Einschätzung zur neuen Fassung im Blick gehabt zu haben.
 
+## 2026-12-23 – CI kürzer: Teile nebeneinander, Caches nur von main (Karte BD6852E8)
+
+- **Entscheidung:** E2E läuft in vier Jobs (`E2E_PART` in `scripts/e2e.sh`), die Betriebsskripte in einem eigenen Job
+  `scripts`; `scripts/test-e2e-parts.sh` belegt, dass die Teile zusammen genau den vollen Lauf ergeben. **Grund:**
+  Der Job `e2e` brauchte 25 min am Stück.
+- **Entscheidung:** Der Swarm-Smoke läuft je Plattform in zwei Hälften (`SMOKE_PART`) nebeneinander auf demselben
+  Runner, nicht in eigenen Jobs. **Grund:** So bleiben Bau, Smoke und Push je Plattform ein Job; das geprüfte Abbild
+  muss nicht zwischen Jobs übergeben werden.
+- **Entscheidung:** Rust-Caches speichert nur `main`. **Grund:** 10,7 GB belegt bei 10 GB Grenze, jeder PR und
+  Probezweig legte 400 bis 800 MB an und verdrängte die Caches von `main`.
+- **Stand:** arm64 lief schon nativ (`ubuntu-24.04-arm`, ohne QEMU); daran war nichts zu kürzen.
+
 
 ## 2026-12-23 – Rückläufer: Rückadresse, Abholen, Anzeige (Karte A4F0A6C5)
 

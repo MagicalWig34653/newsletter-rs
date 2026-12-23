@@ -40,13 +40,21 @@ fi
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses. E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
 NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}"
-if [[ -z "$NUR" ]]; then
+# E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
+# browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
+PART=${E2E_PART:-}
+case "$PART" in
+  '' | rust | browser-core | browser-admin | browser-content) ;;
+  *) echo "unknown E2E_PART: $PART" >&2; exit 1 ;;
+esac
+part() { [[ -z "$PART" || "$PART" == "$1" ]]; }
+
+cargo build --features e2e
+if [[ -z "$NUR" ]] && part rust; then
 echo "Rust-E2E-Tests …"
-cargo build --features e2e
 cargo test --features e2e --test e2e -- --test-threads=2
-else
-cargo build --features e2e
 fi
+if [[ "$PART" == rust ]]; then echo "E2E (rust) green."; exit 0; fi
 
 echo "Browser-E2E-Tests …"
 playwright_bereit
@@ -93,7 +101,7 @@ protection_browser() {
     { tail -40 "$TMP/protection.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_PROTECTION:-}" ]]; then protection_browser; echo "E2E (signup protection only) green."; exit 0; fi
-if [[ -z "$NUR" ]]; then protection_browser; fi
+if [[ -z "$NUR" ]] && part browser-core; then protection_browser; fi
 draft_editor_browser() {
   echo "Browser E2E: draft view …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -289,7 +297,7 @@ overview_browser() {
     { tail -40 "$TMP/overview.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_OVERVIEW:-}" ]]; then overview_browser; echo "E2E (overview only) green."; exit 0; fi
-if [[ -z "$NUR" ]]; then
+if [[ -z "$NUR" ]] && part browser-core; then
 filters_browser
 app_stopp
 echo "Browser-E2E: erste Einrichtung ohne Mailserver …"
@@ -345,6 +353,8 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API EINLADUNG=$EINLADUNG EINLADUNG3=$EINLADU
   DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_ANMELDUNG:-browser_anmeldung} node "$ROOT/e2e/anmeldung.mjs" ||
   { cat "$TMP/anmeldung.log"; exit 1; }
 fi
+
+if part browser-admin; then
 
 if [[ -z "${E2E_NUR_REMOVE:-}${E2E_NUR_IMPORT:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_ONLY_LAYOUT:-}" ]]; then
 echo "Browser E2E: connection and DNS check of a mail server …"
@@ -452,7 +462,10 @@ BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$IMPORT_LINK node "$ROOT/e2e/
   { cat "$TMP/import.log"; exit 1; }
 fi
 if [[ -n "${E2E_NUR_IMPORT:-}" ]]; then echo "E2E (import only) green."; exit 0; fi
+page_loading_browser
+fi
 
+if part browser-content; then
 draft_editor_browser
 text_edit_browser
 echo "Browser-E2E zu Entwürfen und Versänden …"
@@ -478,7 +491,7 @@ overview_browser
 contact_delete_browser
 resubscribe_browser
 access_browser
-page_loading_browser
 mail_editor_browser
 convert_blocks_browser
+fi
 echo "E2E grün."
