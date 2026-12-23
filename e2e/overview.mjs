@@ -254,6 +254,8 @@ await p.setViewportSize(PHONE);
 assert.ok(await warnLine.getByText('2 Empfänger nicht erreichbar').isVisible(), 'the phone shows only the number of warnings');
 assert.ok((await warnLine.locator('div').first().boundingBox()).height < 64, 'the warnings are one line high on the phone');
 await p.setViewportSize(DESKTOP);
+// The charts take their lower height one frame after the window changed; what is still too tall then really is.
+await p.waitForFunction(() => { const e = document.querySelector('.page-scroll'); return e.scrollHeight - e.clientHeight <= 1; }, null, { timeout: 2000 }).catch(() => {});
 assert.match(await warnLine.innerText(), /2 Hinweise/);
 // The closed line says the same number as the opened list (both come from the warning), never "0".
 assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);

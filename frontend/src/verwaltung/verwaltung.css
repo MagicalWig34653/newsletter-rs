@@ -135,7 +135,9 @@
     text-decoration: underline;
     text-decoration-color: var(--field-line);
     text-underline-offset: 4px;
+    /* 24 px high for the mouse without making the row taller. */
     padding-block: 1px;
+    margin-block: -1px;
   }
   .quiet-link:hover {
     text-decoration-color: currentColor;
