@@ -3689,3 +3689,13 @@ Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und 
 - **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
+
+## 2026-12-24 – Zwei kürzere Seiten am Handy (Karte FF25E07D)
+
+- **Entscheidung:** Unter 640 px steht „Anderem Newsletter zuweisen“ bei Tags und Formularen nicht mehr in der Zeile,
+  sondern in „Bearbeiten“. Tablet und Rechner behalten den Knopf in der Zeile; auf jeder Größe gibt es genau einen Weg.
+  **Grund:** Review BFB660F1 (Lino 23.12.) betraf die langen Handy-Seiten.
+- **Entscheidung:** Der Knopf wird per CSS ausgeblendet, nicht entfernt. **Grund:** Sonst schließt das Drehen des
+  Handys das offene Zuweisen-Fenster.
+- **Entscheidung:** Unter 640 px sind die Rollen zugeklappt und einzeln aufklappbar; eine neu angelegte ist offen,
+  eine ungespeicherte Auswahl wird auch zugeklappt angezeigt.

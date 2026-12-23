@@ -498,6 +498,7 @@ for (const [path, title, noun, name] of [['tags', 'Tags', 'Tag', 'Sommerfest'], 
   await button(`„${name}“ bearbeiten`).click();
   const assign = dialog().getByRole('button', { name: `${noun} „${name}“ einem anderen Newsletter zuweisen` });
   await assign.waitFor();
+  await assign.scrollIntoViewIfNeeded();
   await phoneImages(`${path}-edit`);
   // Escape leaves only the assign window: the edit window stays.
   await assign.click();
