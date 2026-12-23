@@ -144,7 +144,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || [ "$k" = NEWSLETTER_BACKUP_KEEP ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -869,6 +869,8 @@ pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1
 for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
 pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+pruefe ".env.example leaves the retention to its default" nicht grep -q 'NEWSLETTER_BACKUP_KEEP' "$QUELLE/.env.example"
+# An .env from before that change still carries the line and keeps working.
 cp "$CP/.env" "$WORK/env.before-keep"; echo NEWSLETTER_BACKUP_KEEP=1 >> "$CP/.env"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
 pruefe "NEWSLETTER_BACKUP_KEEP from .env limits the backups" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 1
@@ -877,6 +879,12 @@ pruefe "  --keep wins over .env" gleich "$(ls -d "$CP"/backups/newsletter-* | wc
 pruefe "  settings.sh stores it" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=5
 pruefe "  settings.sh rejects 0" nicht "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=0
 cp "$WORK/env.before-keep" "$CP/.env"
+pruefe "  settings.sh adds it to an .env without the line" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=7
+pruefe "  and the line is there" grep -qx 'NEWSLETTER_BACKUP_KEEP=7' "$CP/.env"
+for i in $(seq -w 1 15); do mkdir -p "$CP/backups/newsletter-20200102-0000$i"; done
+cp "$WORK/env.before-keep" "$CP/.env"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
+pruefe "without the line 14 backups stay" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 14
 BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?

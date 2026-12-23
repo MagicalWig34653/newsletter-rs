@@ -9,6 +9,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
   mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
 
+### Kürzere `.env`-Vorlage
+- `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
+  `.env` gelten weiter, ändern mit `settings.sh --set`.
+
 ### KI-Hilfe: neue Modelle
 - Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
   hatte, nutzt ohne Zutun den Nachfolger 5.6.
@@ -38,6 +42,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
 - Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
 - „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
+
+### Entwicklung
+- Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
+  Am Programm im Betrieb ändert sich nichts.
 
 ## [0.26.1] – 2026-12-23
 

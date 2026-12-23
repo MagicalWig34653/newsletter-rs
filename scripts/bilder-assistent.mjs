@@ -22,6 +22,7 @@ const BASE = `http://127.0.0.1:${port}`;
 const PRUEFER = 'pruefer@example.test';
 const RUECKMELDUNG = 'rueckmeldung@example.test';
 const env = {
+  NEWSLETTER_EXIT_WITH_PARENT: String(process.pid),
   PATH: process.env.PATH,
   DATABASE_URL: DB_URL,
   // Fester Testschlüssel; Mailserver, Absender und Adressen legt `e2e-seed` in die Datenbank (siehe unten).
