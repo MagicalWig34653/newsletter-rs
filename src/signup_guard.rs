@@ -255,7 +255,7 @@ impl Switches {
         if self.enabled && self.forms && hosts.is_empty() {
             return Err(
                 "Für den Schutz der Formulare fehlt die Adresse Ihrer Website, zum Beispiel www.ihre-praxis.de. \
-                 Oder schalten Sie den Schutz für Formulare aus."
+                 Oder wählen Sie bei den Formularen einen anderen Schutz als die Torwache."
                     .into(),
             );
         }
