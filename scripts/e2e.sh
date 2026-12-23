@@ -121,7 +121,7 @@ schedule_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SCHEDULE:-browser_schedule}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/schedule.log"
   SCHEDULE_LINK=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email redaktion@example.test --name Redaktion)
-  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$SCHEDULE_LINK node "$ROOT/e2e/scheduled-send.mjs" ||
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API VERWALTER_LINK=$SCHEDULE_LINK DB_CONTAINER=$SQL_CONTAINER DB_NAME=${E2E_BROWSER_DB_SCHEDULE:-browser_schedule} node "$ROOT/e2e/scheduled-send.mjs" ||
     { tail -40 "$TMP/schedule.log"; exit 1; }
 }
 if [[ -n "${E2E_ONLY_SCHEDULE:-}" ]]; then schedule_browser; echo "E2E (scheduled send only) green."; exit 0; fi

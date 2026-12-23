@@ -3602,6 +3602,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   selbst um. **Grund:** wie überall in der Verwaltung (Karte 299AC13E).
 - **Entscheidung:** Ändern und Abbrechen nur vor der Wunschzeit; danach gibt es wie bisher „Anhalten“. Text oder
   Empfänger ändern geht nur über Abbrechen. **Grund:** Es geht nie ein ungeprüfter Stand raus.
+- **Entscheidung:** Die Frage „Wann versenden?“ (wie im angenommenen Entwurf ein eigener Block unter dem Code)
+  erscheint erst, wenn die Test-Mail verschickt ist. **Grund:** Vorher lässt sich nichts freigeben, und bei 1280×800
+  blieben sonst die Hinweise der Spam-Einschätzung darüber nicht lesbar.
 
 ## 2026-12-23 – Entwurf: Hinweis auf die Spam-Einschätzung weiter oben (Karte 6EB41730, Abnahme)
 

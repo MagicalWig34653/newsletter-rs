@@ -13,7 +13,7 @@
     at: string;
     recipients: number;
     server: string | null;
-    onchange: (message: { art: 'ok' | 'fehler'; text: string }) => void;
+    onchange: (message: { art: 'ok' | 'fehler'; text: string; tooLate?: boolean }) => void;
     /** A dialog is open: the page does not reload underneath it. */
     editing?: boolean;
   } = $props();
@@ -46,10 +46,10 @@
         app.meldung = { art: 'ok', text: 'Planung abgebrochen. Nichts wurde verschickt.' };
         geheZu(`/drafts/${id}`, true);
       } else onchange({ art: 'ok', text: r.daten.scheduled_at ? `Zeit geändert. Der Newsletter geht ${germanMoment(r.daten.scheduled_at)} raus.` : `Der Versand an ${readers} beginnt jetzt.` });
-    } else if (r.status === 409 && r.fehler?.includes('schon begonnen')) {
+    } else if (r.status === 409 && r.fehler?.includes('gehen nicht mehr')) {
       // Too late: close the dialog and show the send as it is now.
       open = null;
-      onchange({ art: 'fehler', text: r.fehler });
+      onchange({ art: 'fehler', text: r.fehler, tooLate: true });
     } else error = r.fehler;
   }
 </script>

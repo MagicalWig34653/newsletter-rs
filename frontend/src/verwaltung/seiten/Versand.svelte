@@ -22,7 +22,7 @@
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
   let nichtDa = $state(false);
-  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
+  let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string; tooLate?: boolean } | null>(null);
   let laeuft = $state(false);
   let editing = $state(false);
 
@@ -116,7 +116,8 @@
   </div>
 
   <!-- "…are being sent" from the release page is outdated once the campaign is done. -->
-  {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><Meldung art={meldung.art}>{meldung.text}</Meldung></div>{/if}
+  {#if meldung && !(meldung.art === 'ok' && d.versand.status === 'done')}<div class="mb-4"><!-- A late change was answered while it was still going out: once done, there is nothing left to stop. -->
+    <Meldung art={meldung.art}>{meldung.tooLate && d.versand.status === 'done' ? 'Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.' : meldung.text}</Meldung></div>{/if}
 
   <Spalten linksTitel="Bericht">
     {#snippet links()}

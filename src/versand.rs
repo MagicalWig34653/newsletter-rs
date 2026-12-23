@@ -1533,6 +1533,10 @@ async fn check_release_code(
 
 pub const ALREADY_STARTED: &str = "Der Versand hat schon begonnen. Zeit ändern und Abbrechen gehen nicht \
                                    mehr. Mit „Anhalten“ stoppen Sie den Rest.";
+const ALREADY_FINISHED: &str =
+    "Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.";
+const ALREADY_PAUSED: &str =
+    "Der Versand ist angehalten. Zeit ändern und Abbrechen gehen nicht mehr.";
 
 fn check_send_time(send_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<(), StoreError> {
     match send_at {
@@ -1557,7 +1561,13 @@ async fn lock_planned(
         ));
     }
     if c.planned(now).is_none() {
-        return Err(StoreError::State(ALREADY_STARTED.into()));
+        // Name only what is still possible.
+        let message = match c.status.as_str() {
+            "done" => ALREADY_FINISHED,
+            "paused" => ALREADY_PAUSED,
+            _ => ALREADY_STARTED,
+        };
+        return Err(StoreError::State(message.into()));
     }
     Ok(())
 }

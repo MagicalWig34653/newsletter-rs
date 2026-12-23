@@ -1296,3 +1296,47 @@ async fn scheduled_send_is_not_pulled_forward_and_stays_planned_after_resume() {
     st.resume_campaign(planned, None).await.unwrap();
     assert_eq!(st.campaign(planned).await.unwrap().status, "approved");
 }
+
+#[tokio::test]
+async fn too_late_names_only_what_is_still_possible() {
+    let st = frisch().await;
+    kontakte(&st, 2).await;
+    let id = st
+        .create_campaign("Geplant", "Text", None, t0())
+        .await
+        .unwrap();
+    let at = t0() + Duration::minutes(5);
+    let code = st
+        .mark_tested(&st.campaign(id).await.unwrap())
+        .await
+        .unwrap();
+    st.approve_tested_campaign(id, &code, t0(), Some(at))
+        .await
+        .unwrap();
+
+    // Due, still unsent: the rest can be paused.
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("Mit „Anhalten“"), "{error}");
+
+    // Paused: there is nothing to pause any more.
+    st.pause_campaign(id).await.unwrap();
+    let error = st.cancel_send(id, at).await.unwrap_err().to_string();
+    assert!(error.contains("angehalten"), "{error}");
+    assert!(!error.contains("Anhalten"), "{error}");
+    st.resume_campaign(id, None).await.unwrap();
+
+    versand::run_once(&st, &MemMailer::default(), &settings(), at)
+        .await
+        .unwrap();
+    assert_eq!(st.campaign(id).await.unwrap().status, "done");
+    for error in [
+        st.cancel_send(id, at).await.unwrap_err().to_string(),
+        st.reschedule_send(id, None, at)
+            .await
+            .unwrap_err()
+            .to_string(),
+    ] {
+        assert!(error.contains("schon abgeschlossen"), "{error}");
+        assert!(!error.contains("Anhalten"), "{error}");
+    }
+}
