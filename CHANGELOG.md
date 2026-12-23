@@ -5,75 +5,6 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
-### Entwurf: Spam-Einschätzung ganz zu sehen
-- Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
-  zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.
-
-### Adresse der Anmeldeseite ändern
-- **Kurzname selbst festlegen.** Auf der Seite „Newsletter“ heißt „Umbenennen“ für Personen, die alles verwalten dürfen,
-  jetzt „Bearbeiten“: Name und Kurzname in der Adresse (`/c/<kurzname>/subscribe`), auch beim Anlegen. Im Assistenten
-  `newsletter_address_set`.
-- **Frühere Adressen gelten weiter**, auch in verschickten Mails und für die Ein-Klick-Abmeldung. Kein anderer Newsletter
-  kann sie bekommen.
-- **Behoben:** Bei Anbindung über die eigene Website zeigte „Anmeldeseite“ auf eine Seite, die es dort nicht gibt.
-- **Rückweg:** Eine ältere Version kennt frühere Kurznamen nicht; wurde ein Kurzname geändert, gehen Links mit dem alten
-  nach einem Rückweg ins Leere.
-
-### Versandbericht: von der Adresse direkt zum Empfänger
-- Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
-  wie bisher als Text.
-
-### Der Assistent trägt Adressen ein und ändert sie
-- **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
-  mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
-
-### Prüfen, ob die eigene Unterschrift ankommt
-- **Test-Mail und Probe unter „Absender“:** Bei Absendern, für die das Newslettersystem selbst unterschreibt, schickt die
-  Seite eine Test-Mail an Sie. Geben Sie die angekommene Mail („Original anzeigen“) zurück, und Sie sehen in einfachen
-  Worten, ob die Unterschrift gültig ist. Für den Assistenten: `sender_test` und `sender_signature_check`.
-
-### Unterschrift mit eigenem DKIM-Schlüssel
-- Behoben: Mails mit eigenem DKIM-Schlüssel hatten beim Empfänger eine ungültige Unterschrift („body hash did not
-  verify“), sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
-
-### Kürzere `.env`-Vorlage
-- `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
-  `.env` gelten weiter, ändern mit `settings.sh --set`.
-
-### KI-Hilfe: neue Modelle
-- Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
-  hatte, nutzt ohne Zutun den Nachfolger 5.6.
-
-### „Text ändern“ auch in Mails aus Bausteinen
-- **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
-  Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
-  bleiben.
-- Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
-- Behoben: Ein Doppelklick auf Knopf oder Link traf eine andere Stelle der Mail; das Feld für die Adresse liegt jetzt
-  unter dem Link über der Mail.
-- Eine abgelehnte Eingabe gilt als nicht gespeichert: Test-Mail, Freigabe und Übernehmen warten, und vor einem Wechsel,
-  der die Eingaben verwerfen würde, fragt die Seite nach.
-- Platzhalter stehen auch in „Text ändern“ mit Namen da, und die Mail passt in die Breite.
-
-### Aus Kunden werden Newsletter, Restteile
-- Gruppen von Adressen heißen überall „Adressgruppe“; „Gruppe“ meint nur noch die Newsletter-Gruppe.
-- **Ein Tag hat keinen Schalter „Bestätigungs-Mail“ mehr.** Das legen die Newsletter-Anmeldung und jedes Formular fest.
-  Formulare ohne eigene Einstellung übernehmen beim Update die ihres Tags. Ältere Kopien der PHP-Bibliothek, die noch
-  `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
-- **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
-
-### Außerdem behoben
-- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
-  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
-  Seite mehr, bis das Programm neu gestartet wurde.
-- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
-- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
-- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
-
-### Entwicklung
-- Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
-  Am Programm im Betrieb ändert sich nichts.
-
 ## [0.26.3] – 2026-12-23
 
 ### Behoben
@@ -120,22 +51,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
 - **Eigener DKIM-Schlüssel:** Wurde ein Absender geändert (Name, Adresse oder Antwortadresse), gingen seine Mails
   danach ohne Unterschrift raus, obwohl die DNS-Prüfung grün blieb. Das Update repariert betroffene Absender selbst;
-  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas,
-  geht keine Mail mehr ohne sie raus: Newsletter warten, und die Test-Mail nennt den Grund. Mails, die direkt auf eine
-  Anmeldung im öffentlichen Formular folgen (zum Beispiel die Bestätigungs-Mail), werden dann nicht verschickt und auch
-  nicht nachgeholt; das steht nur im Protokoll des Servers. Nach der Reparatur muss sich die Person erneut anmelden.
+  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas, geht jetzt keine Mail mehr unbemerkt ohne sie raus,
+  sondern sie wartet und die Verwaltung sagt, was zu tun ist.
 - **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
-- Auf Handy und Tablet sind Knöpfe, Felder und Reiter auf den Seiten mindestens 44 Pixel hoch (Editor, Seitenmenü und
-  Dialoge ausgenommen).
-- Auf dem Tablet stehen unter „Formulare“ die Knöpfe unter dem Text, „Tags“ zeigt Karten statt Tabelle.
+- Auf Handy und Tablet sind Knöpfe, Felder und Reiter mindestens 44 Pixel hoch (Editor und Seitenmenü ausgenommen).
 - Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
   leeren Kästen stehen.
-- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste und auf den Vorlagen
-  werden auf dem Handy ganz gezeigt (Vorlagen auch am Tablet und Rechner), das Protokoll zeigt keine Kürzel wie „S(“ mehr.
+- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste
+  werden auf dem Handy ganz gezeigt, das Protokoll zeigt keine Kürzel wie „S(“ mehr.
 
 ### Gestaltete Verwaltungsmails (Anfang)
 - **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht
