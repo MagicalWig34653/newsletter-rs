@@ -325,6 +325,16 @@
 
 <NewsletterRemove target={removing} onclose={() => (removing = null)} ondone={removed} />
 
+{#snippet ownDomainHint(k: Entry)}
+  <p class="m-0 text-sm text-muted-foreground">
+    {#if k.id === app.sitzung?.mandant.id}
+      Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+    {:else}
+      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie zuerst zu „{k.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
+    {/if}
+  </p>
+{/snippet}
+
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
     <form class="grid min-w-0 gap-4" onsubmit={speichern} novalidate>
@@ -338,7 +348,7 @@
         <Input id="newsletter-name" autocomplete="off" bind:value={name} />
       </Feld>
       {#if hasAddress}
-        <Feld id="newsletter-address" titel="Kurzname in der Adresse" hinweis="Kleine Buchstaben, Ziffern und Bindestriche." fehler={addressError}>
+        <Feld id="newsletter-address" titel="Kurzname in der Adresse" hinweis={addressError ? undefined : 'Kleine Buchstaben, Ziffern und Bindestriche.'} fehler={addressError}>
           <Input
             id="newsletter-address"
             autocomplete="off"
@@ -371,26 +381,21 @@
           </div>
         {/if}
         {#if changesAddress && validAddress && !addressError}
-          <p class="m-0 text-sm">Die bisherige Adresse führt weiter hierher. Links in verschickten E-Mails gelten weiter.</p>
+          <p class="m-0 text-sm">Die bisherige Adresse{current?.link_mode === 'subdomain' ? ' auf dem Newsletter-System' : ''} führt weiter hierher. Links in verschickten E-Mails gelten weiter.</p>
         {:else if !changesAddress && current?.former_addresses.length}
           <div class="grid gap-1 text-sm text-muted-foreground">
             <strong>Frühere Adressen, führen weiter hierher</strong>
             {#each current.former_addresses as former (former)}<span class="break-all">{pageUrl(former)}</span>{/each}
           </div>
         {/if}
-        {#if current && current.link_mode !== 'subdomain'}
-          <p class="m-0 text-sm text-muted-foreground">
-            {#if current.id === app.sitzung?.mandant.id}
-              Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
-            {:else}
-              Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie zuerst zu „{current.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
-            {/if}
-          </p>
-        {/if}
+        {#if current && current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
       {:else if admin && current}
         <p class="m-0 text-sm break-all text-muted-foreground">
-          Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: {current.anmeldeseite}
+          {current.link_mode === 'subdomain'
+            ? 'Der erste Newsletter hat eine eigene Domain. Seine Anmeldeseite: '
+            : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}{current.anmeldeseite}
         </p>
+        {#if current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
       {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>

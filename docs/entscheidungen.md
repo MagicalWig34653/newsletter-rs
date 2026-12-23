@@ -3553,3 +3553,5 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Newsletter. Beim Löschen wandern sie nach `deleted_customers` und bleiben gesperrt.
 - **Entscheidung:** Ein Update statt zwei. **Grund:** Die englischen Pfade (E6D09A52) sind schon in main; nach einem
   Rückweg fehlen nur Links mit einem inzwischen geänderten Kurznamen (steht im CHANGELOG).
+- **Offen (23.12., Abnahme B2):** Das Konzept sah zwei Updates vor (Frage 5). Ob das eine reicht, ist als Rückfrage
+  gemeldet; bis zur Antwort gilt ein Update. **Grund:** Bei zwei müsste ein Release ohne die Änderungsfunktion vorangehen.
