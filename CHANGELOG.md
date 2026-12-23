@@ -16,6 +16,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Lädt die Sicherheitsprüfung nicht, steht statt „Einen Moment …“ eine verständliche Meldung da.
 - **Vor dem Update wissen:** Neue Spalte in der Datenbank (Migration 0081).
 
+### Verbindungstest ohne Absender
+- „Verbindung testen“ an einem Mailserver, den noch kein Absender nutzt, meldet keine abgelehnte Absenderadresse mehr:
+  Die Verbindung gilt als in Ordnung, der letzte Schritt verweist auf „Absender“ (Oberfläche und Assistent).
+- Beim Absender steht die Anleitung zum Eintragen der DNS-Einträge nur noch, solange etwas fehlt.
+
 ### Rückläufer in der Verwaltung
 - Unter „Mailserver“ lässt sich das Postfach eintragen, in dem Unzustellbar-Meldungen ankommen („Rückläufer abholen“,
   IMAP). Es wird nur gelesen. Betroffene Empfänger stehen im Bericht des Versands unter „Nicht zustellbar“, mit Grund.
