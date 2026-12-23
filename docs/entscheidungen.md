@@ -3647,6 +3647,12 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grenze:** Lehnt der Postausgang das Konto als Umschlag-Absender ab (etwa ein Rückläufer-Postfach, das nicht zum
   SMTP-Benutzer gehört), zeigt das die Test-Mail; dann das Postfach des SMTP-Benutzers eintragen.
 
+## 2026-12-22 – Bilder der Einstellungen zeigen die gemeinte Stelle (Karte 055890AC, f-9a985d4f)
+
+- **Entscheidung:** Zustandsbilder der Einstellungen werden auf das Fenster um die gemeinte Stelle geschnitten und diese rosa
+  umrandet; „ausgefüllt“ wird vor den Fehlerfällen aufgenommen. **Grund:** Abnahme f-1596aec6 (N1, N3): ganze Seiten ohne
+  Markierung, und eine alte Fehlermeldung unter einer richtigen Adresse.
+
 ## 2026-12-23 – Formular-Code: Datenschutz-Link und eine Fehlermeldung (Karte 83A29B69)
 
 - **Entscheidung:** Die Datenschutz-Adresse je Formular ist freiwillig; leer gilt die des Newsletters. Erlaubt sind

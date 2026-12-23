@@ -216,8 +216,8 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
         (&mut a.contact_street, "Straße und Hausnummer", 200),
         (&mut a.contact_city, "PLZ und Ort", 200),
         (&mut a.contact_phone, "Telefon", 40),
-        (&mut a.contact_email, "Kontakt-E-Mail", 254),
-        (&mut a.contact_website, "Kontakt-Website", MAX_ADRESSE),
+        (&mut a.contact_email, "E-Mail", 254),
+        (&mut a.contact_website, "Website", MAX_ADRESSE),
     ] {
         let Some(v) = field else { continue };
         *v = v.trim().to_string();
@@ -238,14 +238,13 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
     if let Some(v) = &mut a.contact_email
         && !v.is_empty()
     {
-        *v = crate::web::normalize_email(v)
-            .ok_or("Kontakt-E-Mail: bitte eine gültige E-Mail-Adresse.")?;
+        *v = crate::web::normalize_email(v).ok_or("E-Mail: bitte eine gültige E-Mail-Adresse.")?;
     }
     if let Some(v) = &a.contact_website
         && !v.is_empty()
         && !webadresse(v)
     {
-        return Err("Kontakt-Website: bitte die ganze Adresse mit https:// am Anfang.".into());
+        return Err("Website: bitte die ganze Adresse mit https:// am Anfang.".into());
     }
     if let Some(v) = &mut a.logo_media_id {
         *v = v.trim().to_string();
