@@ -289,10 +289,17 @@ impl std::fmt::Debug for Signing {
     }
 }
 
+/// Shown to the user when a sender should sign itself but has no key or selector.
+const INCOMPLETE: &str = "Die Unterschrift dieses Absenders ist unvollständig. Öffnen Sie unter „Absender“ diesen \
+    Absender, speichern Sie ihn und prüfen Sie danach den DNS-Eintrag.";
+
 /// Signs a message when the sender signs itself; a key that cannot be read is an error (the mail would go out
 /// unsigned without anybody noticing).
 pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Result<(), String> {
     let Some(s) = &ms.dkim else { return Ok(()) };
+    if s.selector.is_empty() || s.encrypted_key.is_empty() {
+        return Err(INCOMPLETE.into());
+    }
     let pem = key
         .entschluesseln(&s.encrypted_key)
         .map_err(|e| format!("DKIM-Schlüssel: {e}"))?;
@@ -738,7 +745,8 @@ impl Store {
         let mut tx = self.pool().begin().await?;
         let recheck = domain_of(&e.address) != old.domain()
             || e.mail_server != old.mail_server_id
-            || e.dkim_mode != old.dkim_mode;
+            || e.dkim_mode != old.dkim_mode
+            || (e.dkim_mode == DkimMode::Own && old.dkim_private_key.is_none());
         sqlx::query(
             "UPDATE senders SET name = ?, address = ?, reply_to = ?, mail_server_id = ?, dkim_mode = ?, \
              dkim_selector = ?, updated_at = ?, dns_state = IF(?, 'unchecked', dns_state), \
@@ -749,16 +757,23 @@ impl Store {
         .bind(&e.reply_to)
         .bind(e.mail_server)
         .bind(e.dkim_mode.text())
-        .bind((e.dkim_mode == DkimMode::Provider && !e.dkim_selector.is_empty()).then_some(&e.dkim_selector))
+        // With its own key the selector is the program's: it stays through every change.
+        .bind(match e.dkim_mode {
+            DkimMode::Own => Some(own_selector(id)),
+            DkimMode::Provider => Some(e.dkim_selector.clone()).filter(|s| !s.is_empty()),
+        })
         .bind(time(now))
         .bind(recheck)
         .bind(recheck)
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        match (old.dkim_mode, e.dkim_mode) {
-            (DkimMode::Provider, DkimMode::Own) => store_new_key(&mut tx, id, key).await?,
-            (DkimMode::Own, DkimMode::Provider) => {
+        match e.dkim_mode {
+            // Also heals a sender that should sign itself but has no key.
+            DkimMode::Own if old.dkim_private_key.is_none() => {
+                store_new_key(&mut tx, id, key).await?
+            }
+            DkimMode::Provider if old.dkim_mode == DkimMode::Own => {
                 sqlx::query("UPDATE senders SET dkim_private_key = NULL, dkim_public_key = NULL WHERE id = ?")
                     .bind(id)
                     .execute(&mut *tx)

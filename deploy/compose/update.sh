@@ -55,6 +55,7 @@ echo "Env-Datei:     $ENV_FILE"
 AUS_KANAL="${TAG:-kanal}"
 if [ "$ROLLBACK" = 0 ] && [ "$REDEPLOY" = 0 ] && [ "$NO_FETCH" = 0 ] && [ -z "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ]; then
   rc=0
+  hinweis "git pull ist nicht nötig, update.sh holt alles selbst."
   if [ "$(kanal)" != stable ]; then
     step "Betriebsdateien holen"
     sync_operating_files "" || rc=$?
@@ -67,6 +68,10 @@ if [ "$ROLLBACK" = 0 ] && [ "$REDEPLOY" = 0 ] && [ "$NO_FETCH" = 0 ] && [ -z "${
   fi
   [ "$rc" != 10 ] || NEWSLETTER_SKRIPTE_GEWECHSELT=1 exec "$BASH" "$BASE/update.sh" ${AUFRUF[@]+"${AUFRUF[@]}"}
   [ "$rc" = 0 ] || exit "$rc"
+fi
+# The script of the previous release made the switch: let the new one finish it (no second fetch).
+if [ -n "${NEWSLETTER_SKRIPTE_GEWECHSELT:-}" ] && [ "$(kanal)" = stable ]; then
+  sync_operating_files "" >/dev/null 2>&1 || true
 fi
 run() { if [ "$DRY" = 1 ]; then trocken "$*"; else "$@"; fi; }
 confirm() { [ "$DRY" = 1 ] || ui_yesno Bestätigen "$1" || fail "abgebrochen"; }

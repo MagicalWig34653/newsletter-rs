@@ -21,7 +21,7 @@ const records = {
   'TXT example.test': ['v=spf1 mx include:spf.example.test ~all'],
   'MX example.test': ['10 mx.example.test'],
 };
-await fakeDns(DNS_PORT, records);
+const dns = await fakeDns(DNS_PORT, records);
 
 // ---------------------------------------------------------------- Fake SMTP with STARTTLS and login
 const commands = [];

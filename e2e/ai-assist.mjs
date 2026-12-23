@@ -221,8 +221,38 @@ for (const c of calls) {
   const text = JSON.stringify(c.body);
   assert.ok(!text.includes('anna@example.test') && !text.includes('redaktion@example.test'), 'no recipient data');
 }
-assert.equal(calls[0].body.model, 'claude-sonnet-5-5');
+assert.equal(calls[0].body.model, 'claude-sonnet-5-6');
 assert.ok(JSON.stringify(calls[0].body).includes('Sommerfest'));
+
+// ---------------------------------------------------------------- Every offered model, chosen on „Server“, answers
+// A value saved by an older version moves on to the successor.
+sql(`INSERT INTO einstellungen (name,wert,geaendert_am) VALUES ('claude_model','claude-opus-5-5',NOW()) ON DUPLICATE KEY UPDATE wert=VALUES(wert)`);
+await p.goto(`${BASE}/admin/server`);
+await card.getByText(/· Opus 5\.6 ·/).waitFor();
+for (const [model, short] of [['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-haiku-5-5', 'Haiku 5.5']]) {
+  await p.goto(`${BASE}/admin/server`);
+  await card.getByRole('button', { name: 'Ändern …' }).click();
+  const select = keyDialog.getByLabel('Modell');
+  assert.deepEqual(await select.locator('option').evaluateAll((o) => o.map((e) => e.value)), ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']);
+  await select.selectOption(model);
+  await keyDialog.getByLabel('Vorschläge pro Person und Tag').fill('20');
+  await image(`modell-wahl-${model}`);
+  await keyDialog.getByRole('button', { name: 'Speichern' }).click();
+  await keyDialog.waitFor({ state: 'detached' });
+  await card.getByText(new RegExp(`· ${short.replace('.', '\\.')} ·`)).waitFor();
+  await image(`modell-gespeichert-${model}`);
+  await p.goto(`${BASE}/admin/drafts/new`);
+  await p.getByTestId('mail-empty').waitFor();
+  await open().click();
+  await action('Mail neu schreiben').click();
+  await dialog.getByLabel('Was soll in der Mail stehen?').fill('Einladung zum Sommerfest');
+  await queue(result(JSON.stringify([{ type: 'heading', text: `Antwort mit ${short}`, align: 'left' }])));
+  await dialog.getByTestId('ai-ask').click();
+  await dialog.getByTestId('ai-after').getByText(`Antwort mit ${short}`).waitFor();
+  assert.equal((await asked()).at(-1).body.model, model);
+  await image(`modell-antwort-${model}`);
+  await p.keyboard.press('Escape');
+}
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();

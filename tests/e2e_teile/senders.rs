@@ -184,6 +184,102 @@ async fn sd_own_key_signature_passes_a_foreign_verifier_after_smtp() {
         .unwrap_or_else(|e| panic!("{e}\n{text}"));
 }
 
+/// The DNS value the program shows for this sender's own key.
+async fn own_record(app: &App, chef: &Verwalter, id: &Value) -> String {
+    let (s, r) = app
+        .v_post(chef, &format!("senders/{id}/check"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    r["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == "dkim")
+        .and_then(|x| x["entry"]["value"].as_str())
+        .unwrap()
+        .to_string()
+}
+
+/// Changing name, address or reply address of a sender with its own key keeps it signing with that key (card
+/// 5F2552BF: the selector was dropped and the mails went out unsigned).
+#[tokio::test]
+async fn sd_changed_sender_with_own_key_keeps_signing() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = sender_on_mailpit(&app, &chef, "umbenannt@example.test", "own", "").await;
+    let record = own_record(&app, &chef, &id).await;
+    let detail = app.v_get(&chef, &format!("senders/{id}")).await.1;
+    let (s, r) = app
+        .v_post(
+            &chef,
+            &format!("senders/{id}"),
+            json!({"name": "Beispielpraxis am Markt", "address": "neu@example.test",
+                "reply_to": "antwort@example.test", "mail_server": detail["mail_server"]["id"],
+                "dkim_mode": "own"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(own_record(&app, &chef, &id).await, record);
+
+    let welcome = app.subscribe(&unique("renamed")).await;
+    let raw = raw_mail(&app, &welcome).await;
+    dkim_check::verify(&raw, &record)
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n{}", String::from_utf8_lossy(&raw)));
+}
+
+/// A sender that should sign itself but cannot never sends unsigned: the mail waits and says why.
+#[tokio::test]
+async fn sd_own_key_without_selector_sends_nothing() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = sender_on_mailpit(&app, &chef, "unvollstaendig@example.test", "own", "").await;
+    sqlx::query("UPDATE senders SET dkim_selector = NULL WHERE id = ?")
+        .bind(id.as_u64().unwrap())
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+
+    let campaign = app
+        .ok_post(
+            &chef,
+            "campaigns",
+            json!({"betreff": "Ohne Unterschrift", "text": "Hallo"}),
+        )
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    let (s, r) = app
+        .v_post(&chef, &format!("campaigns/{campaign}/test"), json!({}))
+        .await;
+    assert_ne!(s, 200, "{r}");
+    let text = r.to_string();
+    assert!(
+        text.contains("Unterschrift dieses Absenders ist unvollständig"),
+        "{text}"
+    );
+    assert!(app.mails_an(&chef.email).await.iter().all(|m| {
+        !m["Subject"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Ohne Unterschrift")
+    }));
+
+    // What the message asks for works: saving the sender brings the signature back.
+    let detail = app.v_get(&chef, &format!("senders/{id}")).await.1;
+    let (s, r) = app
+        .v_post(
+            &chef,
+            &format!("senders/{id}"),
+            json!({"name": "Beispielpraxis", "address": "unvollstaendig@example.test",
+                "mail_server": detail["mail_server"]["id"], "dkim_mode": "own"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    app.ok_post(&chef, &format!("campaigns/{campaign}/test"), json!({}))
+        .await;
+}
+
 /// The probe of the page „Absender“ (card F3B00450): a test mail really goes out over this sender, and the mail
 /// that arrived, handed back, gets a plain verdict on its signature.
 // Several threads: the MCP client blocks its thread while the fake DNS has to answer.
