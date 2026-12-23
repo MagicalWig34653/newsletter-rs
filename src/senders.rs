@@ -750,6 +750,7 @@ impl Store {
         tx.commit().await?;
         if e.standard && default.is_some() {
             self.drafts_follow(None).await?;
+            self.default_drafts_need_test().await?;
         }
         Ok(id)
     }
@@ -837,6 +838,9 @@ impl Store {
             .await?;
         tx.commit().await?;
         self.drafts_follow(None).await?;
+        if !s.is_default {
+            self.default_drafts_need_test().await?;
+        }
         Ok(s)
     }
 
@@ -942,6 +946,19 @@ impl Store {
         )
         .bind(sender)
         .bind(sender)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Another default sender: drafts of newsletters without an own choice now go out as somebody else, so their
+    /// test mail proves nothing any more.
+    async fn default_drafts_need_test(&self) -> Result<(), StoreError> {
+        // nl-frei: Systemlauf: the default sender changed
+        sqlx::query(
+            "UPDATE campaigns c JOIN mandanten k ON k.id = c.mandant_id SET c.tested_hash = NULL \
+             WHERE c.status = 'draft' AND k.sender_id IS NULL",
+        )
         .execute(self.pool())
         .await?;
         Ok(())
