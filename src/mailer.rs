@@ -315,6 +315,10 @@ type Verbindung = (
     lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
 );
 
+/// How long handing over one mail may take in all. `lettre`'s own timeout only bounds the connection setup, not the
+/// waiting for answers.
+const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Versand über die Mailserver aus der Datenbank. TLS je Mailserver: STARTTLS als Pflicht, implizites TLS oder
 /// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Vor jedem Versand wird das Ziel einmal aufgelöst
 /// und geprüft (interne Ziele nur nach Freigabe des Betreibers); die Verbindung geht an genau diese Adresse, das
@@ -324,6 +328,7 @@ pub struct SmtpMailer {
     schluessel: Schluessel,
     installation: std::sync::Arc<crate::installation::Installation>,
     aufloeser: Option<Aufloeser>,
+    send_timeout: std::time::Duration,
     cache: std::sync::Mutex<std::collections::HashMap<u64, Verbindung>>,
 }
 
@@ -336,6 +341,7 @@ impl SmtpMailer {
             schluessel,
             installation,
             aufloeser: None,
+            send_timeout: SEND_TIMEOUT,
             cache: Default::default(),
         }
     }
@@ -344,6 +350,13 @@ impl SmtpMailer {
     #[cfg(any(test, feature = "testhilfen"))]
     pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
         self.aufloeser = Some(a);
+        self
+    }
+
+    /// Only for tests: how long one mail may take, instead of [`SEND_TIMEOUT`].
+    #[cfg(any(test, feature = "testhilfen"))]
+    pub fn with_send_timeout(mut self, limit: std::time::Duration) -> Self {
+        self.send_timeout = limit;
         self
     }
 

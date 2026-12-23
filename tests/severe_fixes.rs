@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, TimeZone, Utc};
 use newsletter::installation::Installation;
-use newsletter::mailer::{Mail, Mailer, SendError};
+use newsletter::mailer::{Mail, Mailer, SendError, SmtpMailer};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::proxy::TrustedProxies;
 use newsletter::schluessel::test_schluessel;
@@ -10,7 +10,9 @@ use newsletter::senders::{DkimMode, Input};
 use newsletter::store::{Store, testdb};
 use newsletter::versand::Settings;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const PUBLIC: &str = "http://news.example.test";
 
@@ -291,4 +293,183 @@ async fn a_new_default_sender_leaves_drafts_with_an_own_choice_tested() {
         .unwrap();
     st.sender_make_default(c).await.unwrap();
     st.approve_tested_campaign(d, &code, t0()).await.unwrap();
+}
+
+/// How the fake outgoing server behaves.
+const WORKS: u8 = 0;
+/// Takes the whole mail and never answers.
+const SILENT_AFTER_DATA: u8 = 1;
+const REJECTS_LOGIN: u8 = 2;
+
+/// Fake outgoing server: its port, its behaviour (changeable) and the recipients of every mail it fully received.
+async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mode = Arc::new(AtomicU8::new(mode));
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let (behaviour, received) = (mode.clone(), got.clone());
+    tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (behaviour, received) = (behaviour.clone(), received.clone());
+            tokio::spawn(async move {
+                let (read, mut write) = socket.into_split();
+                let mut lines = BufReader::new(read).lines();
+                let mut to = String::new();
+                write.write_all(b"220 fake\r\n").await.ok();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let upper = line.to_ascii_uppercase();
+                    let answer: &str = if upper.starts_with("EHLO") {
+                        "250-fake\r\n250 AUTH PLAIN LOGIN\r\n"
+                    } else if upper.starts_with("AUTH") {
+                        if behaviour.load(SeqCst) == REJECTS_LOGIN {
+                            "535 5.7.8 Authentication credentials invalid\r\n"
+                        } else {
+                            "235 ok\r\n"
+                        }
+                    } else if upper.starts_with("RCPT") {
+                        to = line.split(['<', '>']).nth(1).unwrap_or("").to_string();
+                        "250 ok\r\n"
+                    } else if upper.starts_with("DATA") {
+                        write.write_all(b"354 go\r\n").await.ok();
+                        while let Ok(Some(l)) = lines.next_line().await {
+                            if l == "." {
+                                break;
+                            }
+                        }
+                        received.lock().unwrap().push(to.clone());
+                        if behaviour.load(SeqCst) == SILENT_AFTER_DATA {
+                            std::future::pending::<()>().await;
+                        }
+                        "250 queued\r\n"
+                    } else if upper.starts_with("QUIT") {
+                        "221 bye\r\n"
+                    } else {
+                        "250 ok\r\n"
+                    };
+                    if write.write_all(answer.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, mode, got)
+}
+
+fn smtp_mailer() -> SmtpMailer {
+    let i = Installation::neu(false, vec![], TrustedProxies::default());
+    i.interne_ziele_erlauben(true);
+    SmtpMailer::new(test_schluessel(), i).with_send_timeout(std::time::Duration::from_secs(2))
+}
+
+async fn run_at(st: &Store, mailer: &SmtpMailer, minutes: i64) {
+    let settings = settings();
+    let pass = newsletter::versand::run_once(
+        st,
+        mailer,
+        &settings,
+        t0() + chrono::Duration::minutes(minutes),
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(20), pass)
+        .await
+        .expect("the send loop hangs")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_silent_mail_server_does_not_hold_up_the_send_loop() {
+    let (silent, _, silent_got) = fake_smtp(SILENT_AFTER_DATA).await;
+    let (working, _, working_got) = fake_smtp(WORKS).await;
+    let st = testdb::fresh().await;
+    let m = server(&st, silent).await;
+    let other = server(&st, working).await;
+    sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    let b = sender(
+        &st,
+        &input("B", "post@b.example.test", other, DkimMode::Provider),
+    )
+    .await;
+    sqlx::query("INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein')")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    st.migrate().await.unwrap();
+    st.assign_sender(2, Some(b)).await.unwrap();
+    contact(&st, "eins@example.test").await;
+    contact(&st, "zwei@example.test").await;
+    let held = draft(&st).await;
+    st.approve_campaign(held, t0()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO contacts (mandant_id, email, status, source, unsubscribe_token) \
+         VALUES (2, 'drei@example.test', 'subscribed', 'test', 'token-drei')",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let second = st.fuer(2);
+    let free = draft(&second).await;
+    second.approve_campaign(free, t0()).await.unwrap();
+
+    let mailer = smtp_mailer();
+    run_at(&st, &mailer, 0).await;
+    let report = st.report(held).await.unwrap();
+    assert_eq!(
+        silent_got.lock().unwrap().len(),
+        1,
+        "one recipient per pause"
+    );
+    assert_eq!((report.failed.len(), report.pending), (1, 1));
+    assert!(
+        newsletter::versand::grund_einfach(&report.failed[0].error).contains("unklar"),
+        "{}",
+        report.failed[0].error
+    );
+    assert_eq!(*working_got.lock().unwrap(), ["drei@example.test"]);
+}
+
+#[tokio::test]
+async fn a_rejected_login_keeps_the_recipients_waiting() {
+    let (port, mode, got) = fake_smtp(REJECTS_LOGIN).await;
+    let st = testdb::fresh().await;
+    let m = server(&st, port).await;
+    sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    // The administration refuses a login without TLS; the fake server has none.
+    sqlx::query("UPDATE mailserver SET benutzer = 'user', passwort = ?")
+        .bind(test_schluessel().verschluesseln("old-password"))
+        .execute(st.pool())
+        .await
+        .unwrap();
+    for n in ["a", "b", "c"] {
+        contact(&st, &format!("{n}@example.test")).await;
+    }
+    let id = draft(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+
+    let mailer = smtp_mailer();
+    for minutes in [0, 3, 10, 45, 80] {
+        run_at(&st, &mailer, minutes).await;
+    }
+    let report = st.report(id).await.unwrap();
+    assert_eq!((report.pending, report.failed.len()), (3, 0));
+    let reason: String = sqlx::query_scalar("SELECT last_error FROM deliveries LIMIT 1")
+        .fetch_one(st.pool())
+        .await
+        .unwrap();
+    assert!(
+        reason.starts_with("Wartet: ") && reason.contains("Passwort"),
+        "{reason}"
+    );
+
+    mode.store(WORKS, SeqCst);
+    run_at(&st, &mailer, 90).await;
+    assert_eq!(got.lock().unwrap().len(), 3);
 }
