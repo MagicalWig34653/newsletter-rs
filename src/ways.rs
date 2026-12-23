@@ -59,9 +59,23 @@ pub struct Way {
     pub link_host: Option<String>,
     /// Own page on the customer's website (PHP library) for the confirmation link; excludes `link_host`.
     pub link_page: Option<String>,
+    /// Privacy address of this form (`https://…` or `#anchor`); `None`: the newsletter's address.
+    pub privacy_url: Option<String>,
+    /// The newsletter's privacy address, read along for [`Way::privacy_link`].
+    #[serde(skip)]
+    pub newsletter_privacy_url: Option<String>,
 }
 
 impl Way {
+    /// Where the privacy link of the embed code leads: the form's own address, else the newsletter's.
+    pub fn privacy_link(&self) -> Option<&str> {
+        self.privacy_url
+            .as_deref()
+            .or(self.newsletter_privacy_url.as_deref())
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+    }
+
     /// Base of this form's confirmation link if it has its own address (`https://host` or the website page).
     pub fn confirm_base(&self) -> Option<String> {
         self.link_page
@@ -85,6 +99,22 @@ pub struct WayInput {
     pub turnstile_secret: Option<String>,
     pub integration: Option<Integration>,
     pub confirmation_mail: Option<bool>,
+    /// New privacy address; empty removes it, `None` keeps the saved one.
+    pub privacy_url: Option<String>,
+}
+
+/// A whole https address, or an anchor on the page of the form (`#name`): the link never runs a script.
+fn privacy_address(a: &str) -> bool {
+    match a.strip_prefix('#') {
+        Some(name) => {
+            !name.is_empty()
+                && a.chars().count() <= 500
+                && !name
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || "#\"'<>".contains(c))
+        }
+        None => a.to_ascii_lowercase().starts_with("https://") && crate::mandanten::webadresse(a),
+    }
 }
 
 /// Encrypts a pasted secret key for storing; empty input means "unchanged".
@@ -127,6 +157,13 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
             "Der Site Key sieht nicht richtig aus. Bitte kopieren Sie ihn aus Cloudflare.",
         ));
     }
+    let privacy = e.privacy_url.as_deref().unwrap_or_default().trim();
+    if !privacy.is_empty() && !privacy_address(privacy) {
+        return Err((
+            "privacy_url",
+            "Bitte geben Sie eine ganze Adresse mit https:// ein oder einen Anker auf derselben Seite, zum Beispiel #datenschutz.",
+        ));
+    }
     Ok(())
 }
 
@@ -149,7 +186,8 @@ const TEST_PROOF: &str = "(EXISTS (
 const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
                        w.turnstile_site_key, w.turnstile_secret AS turnstile_secret_enc, \
                        (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
-                       w.integration, w.published, w.test_email, w.link_host, w.link_page";
+                       w.integration, w.published, w.test_email, w.link_host, w.link_page, w.privacy_url, \
+                       (SELECT m.datenschutz_url FROM mandanten m WHERE m.id = w.mandant_id) AS newsletter_privacy_url";
 
 fn conflict(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
@@ -244,8 +282,8 @@ impl Store {
         }
         let r = sqlx::query(
             "INSERT INTO optin_ways
-             (mandant_id, public_id, name, tag_id, turnstile, turnstile_site_key, turnstile_secret, integration, confirmation_mail, published)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
+             (mandant_id, public_id, name, tag_id, turnstile, turnstile_site_key, turnstile_secret, integration, confirmation_mail, privacy_url, published)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
         )
         .bind(self.mandant())
         .bind(new_public_id())
@@ -256,6 +294,7 @@ impl Store {
         .bind(&e.turnstile_secret)
         .bind(e.integration.unwrap_or_default().as_str())
         .bind(e.confirmation_mail.unwrap_or(true))
+        .bind(privacy(e))
         .execute(self.pool())
         .await
         .map_err(conflict)?;
@@ -283,7 +322,8 @@ impl Store {
                    THEN UTC_TIMESTAMP(3) ELSE test_since END,
                  name = ?, tag_id = ?, turnstile = ?, turnstile_site_key = ?,
                  turnstile_secret = COALESCE(?, turnstile_secret),
-                 confirmation_mail = COALESCE(?, confirmation_mail)
+                 confirmation_mail = COALESCE(?, confirmation_mail),
+                 privacy_url = IF(?, ?, privacy_url)
              WHERE id = ? AND mandant_id = ?",
         )
         .bind(e.tag_id)
@@ -297,6 +337,8 @@ impl Store {
         .bind(site_key(e))
         .bind(&e.turnstile_secret)
         .bind(e.confirmation_mail)
+        .bind(e.privacy_url.is_some())
+        .bind(privacy(e))
         .bind(id)
         .bind(self.mandant())
         .execute(self.pool())
@@ -376,6 +418,14 @@ fn site_key(e: &WayInput) -> Option<String> {
         .map(String::from)
 }
 
+fn privacy(e: &WayInput) -> Option<String> {
+    e.privacy_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(String::from)
+}
+
 pub fn install_instructions(way: &Way, protection: bool) -> &'static str {
     match (way.integration, Check::of(way, protection)) {
         (Integration::Domain, Check::Off) => concat!(domain_steps!(), classes!("")),
@@ -417,7 +467,7 @@ macro_rules! classes {
         concat!(
             "Zum Gestalten tragen die Teile feste Klassen: nl-form (Formular), nl-email (E-Mail-Feld), nl-consent (Einwilligung), ",
             $check,
-            "nl-submit (Knopf) und nl-status (Meldung). Es wird kein CSS mitgeliefert."
+            "nl-submit (Knopf), nl-privacy (Datenschutz-Link, wenn eine Adresse eingetragen ist) und nl-status (Meldung). Fehlermeldungen gestalten Sie über .nl-status[role=alert]. Es wird kein CSS mitgeliefert."
         )
     };
 }
@@ -466,12 +516,66 @@ const HIDDEN_STYLE: &str = "position:absolute;width:1px;height:1px;overflow:hidd
 const LINE_STYLE: &str = "min-height:4.5em;min-height:3lh";
 const RETRY_TEXT: &str = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
 
-fn form_fields(widget: &str, consent_text: &str) -> String {
+/// The checks of the fields, shared by both embed codes.
+const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
+  // One line for every message: an error is an alert, all else a status.
+  const say = (text, failed) => {
+    status.setAttribute("role", failed ? "alert" : "status");
+    status.textContent = text;
+  };
+  // The script checks the fields itself, so the browser shows no bubble of its own: one message, under the button.
+  // Without the script `required` in the HTML keeps working.
+  form.noValidate = true;
+  let wrong = null;
+  let recheck = () => {};
+  const unmark = () => {
+    wrong?.removeAttribute("aria-invalid");
+    wrong?.removeAttribute("aria-describedby");
+    wrong = null;
+  };
+  const complete = () => {
+    unmark();
+    const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
+    if (!field) return true;
+    wrong = field;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", status.id);
+    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
+      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    field.focus();
+    return false;
+  };
+  form.addEventListener("input", () => {
+    if (!wrong?.checkValidity()) return;
+    unmark();
+    say("", false);
+    recheck();
+  });
+"#;
+
+/// The link to the privacy page under the consent, outside its label: the sentence sent as proof stays as it is.
+fn privacy_line(address: Option<&str>) -> String {
+    address.map_or(String::new(), |a| {
+        // An anchor opens in the same tab (the website may unfold the text there), a page in a new one.
+        let tab = if a.starts_with('#') {
+            ""
+        } else {
+            " target=\"_blank\" rel=\"noopener\""
+        };
+        format!(
+            "\n  <div class=\"nl-privacy\"><a href=\"{}\"{tab}>Datenschutzerklärung</a></div>",
+            html_escape(a)
+        )
+    })
+}
+
+fn form_fields(widget: &str, consent_text: &str, privacy: Option<&str>) -> String {
+    let privacy = privacy_line(privacy);
     // The e-mail field has no visible label text: a placeholder shows it and `aria-label` names it for screen readers.
     // The consent text stays visible next to its box; the script reads it through the label around the box.
     format!(
         r#"  <input class="nl-email" type="email" name="email" placeholder="Ihre E-Mail" aria-label="E-Mail-Adresse" required autocomplete="email">
-  <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>
+  <label class="nl-consent"><input type="checkbox" name="consent" required> {consent_text}</label>{privacy}
   <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" hidden style="display:none">{widget}
   <button class="nl-submit" type="submit">Eintragen</button>"#
     )
@@ -493,7 +597,8 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
     if (__API_BASE__) script.dataset.apiBase = __API_BASE__;
     script.async = true;
     script.onload = done;
-    script.onerror = () => { window.nlCheck = null; reject(new Error("check")); };
+    // A failed script leaves the document: the next attempt loads it again instead of waiting for it.
+    script.onerror = () => { script.remove(); window.nlCheck = null; reject(new Error("check")); };
     document.head.appendChild(script);
   }));
   const box = form.querySelector(__BOX__);
@@ -530,13 +635,15 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
   checkDone.setAttribute("role", "status");
   box.append(checkDone);
   let mirrored = "";
-  new MutationObserver(() => {
+  const mirrorCheck = () => {
     const note = box.querySelector(".torwache-status");
     if (!note || !checkLine) return;
     const failed = ["retry", "unavailable"].includes(note.dataset.state);
     if (note.getAttribute("aria-live") !== "off") note.setAttribute("aria-live", "off");
     const done = note.dataset.state === "done" ? note.textContent : "";
     if (checkDone.textContent !== done) checkDone.textContent = done;
+    // A mistake in a field comes first and keeps the line: never two messages.
+    if (wrong) return;
     if (failed && checkLine.textContent !== note.textContent) {
       mirrored = note.textContent;
       checkLine.setAttribute("role", "alert");
@@ -545,7 +652,9 @@ const LOADER_TEMPLATE: &str = r#"  const loadCheck = () => (window.nlCheck ??= n
       checkLine.textContent = "";
       mirrored = "";
     }
-  }).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
+  };
+  recheck = mirrorCheck;
+  new MutationObserver(mirrorCheck).observe(box, { subtree: true, childList: true, characterData: true, attributes: true });
 "#;
 
 /// Where the script of the check comes from: Cloudflare Turnstile, or the signup protection of this installation.
@@ -653,7 +762,11 @@ fn domain_snippet(
     );
     let action = html_escape(&action);
     let id = format!("nl-{}", way.public_id);
-    let fields = form_fields(widget.unwrap_or_default(), consent_text(way));
+    let fields = form_fields(
+        widget.unwrap_or_default(),
+        consent_text(way),
+        way.privacy_link(),
+    );
     // The answer of the check: `turnstile` with Turnstile, `check` with the protection (the API takes both);
     // without a check there is none.
     let (loader, token, reset) = match check {
@@ -674,20 +787,15 @@ fn domain_snippet(
     format!(
         r#"<form class="nl-form" id="{id}" action="{action}" method="post">
 {fields}
-  <div class="nl-status" role="status" style="{LINE_STYLE}"></div>
+  <div class="nl-status" id="{id}-status" role="status" style="{LINE_STYLE}"></div>
 </form>
 <script>
 (() => {{
   const form = document.getElementById("{id}");
-  const status = form.querySelector(".nl-status");
-  // One line for every message: an error is an alert, all else a status.
-  const say = (text, failed) => {{
-    status.setAttribute("role", failed ? "alert" : "status");
-    status.textContent = text;
-  }};
-  const submit = form.querySelector("button");
+{FIELD_CHECK}  const submit = form.querySelector("button");
 {loader}  form.addEventListener("submit", async (event) => {{
     event.preventDefault();
+    if (!complete()) return;
     const data = new FormData(form);
     const consent = form.querySelector("[name=consent]");
     say("Einen Moment …", false);
@@ -731,23 +839,46 @@ fn php_snippet(
     let fields = form_fields(
         widget.unwrap_or_default(),
         "<?= htmlspecialchars(CONSENT_TEXT, ENT_QUOTES, 'UTF-8') ?>",
+        way.privacy_link(),
     );
     let consent = consent_text(way);
     // The form field of the answer (Turnstile's widget fills its own, the script fills `check` for the protection);
     // without a check the form sends none.
     let answer = check.map_or("''".to_string(), |c| format!("$field('{}')", c.field));
-    // The form posts as usual; with a check a short script waits for the answer before it sends.
-    let script = match check {
-        Some(check) if check.field == "check" => format!(
-            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n  const answer = form.querySelector(\"[name=check]\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) {{ answer.value = token; return; }}\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    answer.value = token;\n    form.submit();\n  }});\n}})();\n</script>",
-            check.loader()
+    // The form posts as usual once its fields are complete; with a check the script waits for the answer first.
+    let (loader, handler) = match check {
+        Some(check) if check.field == "check" => (
+            check.loader(),
+            r#"  const answer = form.querySelector("[name=check]");
+  form.addEventListener("submit", async (event) => {
+    if (!complete()) return event.preventDefault();
+    if (token) { answer.value = token; return; }
+    event.preventDefault();
+    try { await getToken(); } catch {}
+    answer.value = token;
+    form.submit();
+  });"#,
         ),
-        Some(check) => format!(
-            "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{}  form.addEventListener(\"submit\", async (event) => {{\n    if (token) return;\n    event.preventDefault();\n    try {{ await getToken(); }} catch {{}}\n    form.submit();\n  }});\n}})();\n</script>",
-            check.loader()
+        Some(check) => (
+            check.loader(),
+            r#"  form.addEventListener("submit", async (event) => {
+    if (!complete()) return event.preventDefault();
+    if (token) return;
+    event.preventDefault();
+    try { await getToken(); } catch {}
+    form.submit();
+  });"#,
         ),
-        None => String::new(),
+        None => (
+            String::new(),
+            r#"  form.addEventListener("submit", (event) => {
+    if (!complete()) event.preventDefault();
+  });"#,
+        ),
     };
+    let script = format!(
+        "\n<script>\n(() => {{\n  const form = document.getElementById(\"nl-{form_id}\");\n{FIELD_CHECK}{loader}{handler}\n}})();\n</script>"
+    );
     let title = if way.tag_id.is_some() {
         "Vormerken"
     } else {
@@ -796,7 +927,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {{
 <h1>{title}</h1>
 <form class="nl-form" id="nl-{form_id}" method="post">
 {fields}
-  <div class="nl-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
+  <div class="nl-status" id="nl-{form_id}-status" role="<?= $failed ? 'alert' : 'status' ?>" style="{LINE_STYLE}"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div>
 </form>{script}
 </body>
 </html>"#
@@ -825,6 +956,8 @@ mod protection_tests {
             tested: true,
             link_host: None,
             link_page: None,
+            privacy_url: None,
+            newsletter_privacy_url: None,
         }
     }
 

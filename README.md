@@ -12,6 +12,9 @@ direkt im Mail-Programm.
   „Für alle freischalten“ (auch ohne Test). Ein Tag hat nie eine eigene Bestätigung: Wer schon angemeldet ist, bekommt den
   Tag sofort (mit kurzer Info-Mail); alle anderen bekommen die eine Bestätigungs-Mail des Newsletters, und derselbe Klick
   setzt den Tag. Die Mail ist unter „Mails an Leser“ änderbar.
+  Unter der Einwilligung verlinkt der Code die Datenschutzerklärung: je Formular eine eigene Adresse (`https://…` oder
+  ein Anker wie `#datenschutz`), sonst die aus den Einstellungen. Fehler stehen als eine Meldung unter dem Knopf
+  (gestaltbar über `.nl-status[role=alert]`).
 - **Bestätigungs-Mail** je Anmeldeweg abschaltbar (Vorgabe an): Newsletter-Anmeldung unter „Einstellungen“ und
   eingebundene Formulare unter „Formulare“. Ein Tag hat keinen eigenen Schalter.
   Ist die Mail aus, gilt der Eintrag sofort und der Einwilligungsnachweis wird gespeichert.

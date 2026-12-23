@@ -3647,6 +3647,19 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grenze:** Lehnt der Postausgang das Konto als Umschlag-Absender ab (etwa ein Rückläufer-Postfach, das nicht zum
   SMTP-Benutzer gehört), zeigt das die Test-Mail; dann das Postfach des SMTP-Benutzers eintragen.
 
+## 2026-12-23 – Formular-Code: Datenschutz-Link und eine Fehlermeldung (Karte 83A29B69)
+
+- **Entscheidung:** Die Datenschutz-Adresse je Formular ist freiwillig; leer gilt die des Newsletters. Erlaubt sind
+  `https://…` und ein Anker `#name`; ein Anker öffnet im selben Tab, eine ganze Adresse in einem neuen. **Grund:**
+  Lino 23.12.; Seiten mit zugeklapptem Datenschutztext klappen ihn beim Klick auf genau `href="#name"` auf.
+- **Entscheidung:** Eine eingetragene Adresse bleibt am Formular, auch wenn es zu einem anderen Newsletter wechselt.
+  **Grund:** Sie gehört zur Website, auf der das Formular eingebaut ist.
+- **Entscheidung:** Der gesendete `consent_text` bleibt unverändert, der Link steht in einer eigenen Zeile darunter.
+  **Grund:** Der Einwilligungsnachweis vergleicht den Text.
+- **Entscheidung:** Der Code und die eigene Anmelde- und Abmeldeseite prüfen die Felder selbst (`noValidate`);
+  `required` bleibt im HTML. **Grund:** Eine Meldung an einer Stelle statt Sprechblase plus Meldung; ohne Skript prüft
+  weiter der Browser.
+
 ## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
 Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
 mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
