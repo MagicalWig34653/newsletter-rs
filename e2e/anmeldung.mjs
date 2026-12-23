@@ -359,6 +359,8 @@ if (EINLADUNG2) {
   // Choosing the offered passkey signs in without any click.
   await context.context().clearCookies();
   await context.goto(`${BASE}/admin`);
+  // A page that has not rendered yet would pass `signedIn`: first wait until the login form made its offer.
+  await context.waitForFunction(() => window.passkeyRequests.length > 0);
   await signedIn();
   assert.deepEqual((await requests()).map((r) => r.mediation), ['conditional']);
   await bild(context, '25-passkey-autofill-angemeldet');
