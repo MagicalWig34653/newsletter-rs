@@ -592,7 +592,7 @@ async fn a_tag_form_without_mail_asks_whoever_left_or_never_confirmed() {
         .await
         .unwrap();
     let mut tag = st.tag_finden("kurs").await.unwrap();
-    tag.confirmation_mail = false;
+    tag.bestaetigungsmail = false;
     for (email, status) in [
         ("left@example.test", "unsubscribed"),
         ("open@example.test", "pending"),
