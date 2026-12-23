@@ -3703,3 +3703,14 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Der Code und die eigene Anmelde- und Abmeldeseite prüfen die Felder selbst (`noValidate`);
   `required` bleibt im HTML. **Grund:** Eine Meldung an einer Stelle statt Sprechblase plus Meldung; ohne Skript prüft
   weiter der Browser.
+
+## 2026-12-23 – Release erst sichtbar, wenn das Abbild da ist (Karte 14B52CFB)
+
+- **Entscheidung:** Ein Release wird als Entwurf angelegt. `image.yml` legt nach dem Multi-Arch-Manifest den Tag
+  `deploy-<Version>` an (ruft `deploy-branch.yml` auf, das nicht mehr selbst auf Release-Tags startet) und
+  veröffentlicht erst danach den Entwurf. Ablauf: `docs/ci.md`, „Release“.
+- **Entscheidung:** Im Kanal `stable` fragt `update.sh` vor jeder Änderung die Registry (`docker manifest inspect`).
+  Nur „manifest unknown“ bzw. „no such manifest“ heißt „wird noch gebaut“; andere Fehler meldet wie bisher der Pull.
+  Mit `--tag` bleibt die bisherige Meldung, denn ein vertippter Tag wird nie gebaut.
+- **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
+  „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
