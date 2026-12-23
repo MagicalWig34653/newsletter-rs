@@ -595,7 +595,22 @@ await bilder(p, 'forms-tag-mail-on');
 await mailSwitch.focus();
 await p.keyboard.press('Space');
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+// Without the mail "Kein Bot-Schutz" is not selectable, so the dialog moves to Torwache by itself.
+assert.equal(await editor.getByRole('radio', { name: /^Kein Bot-Schutz/ }).isChecked(), false);
+assert.equal(await editor.getByRole('radio', { name: /^Torwache/ }).isChecked(), true);
 await bilder(p, 'forms-php-setup');
+// Torwache needs the website address first.
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByRole('alert').filter({ hasText: /fehlt die Adresse Ihrer Website/ }).first().waitFor();
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await p.goto(`${BASE}/admin/bot-protection`);
+await p.getByLabel('Adressen Ihrer Website').fill('127.0.0.1');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
+await p.goto(`${BASE}/admin/forms`);
+await fillForm(phpName, 'php');
+await mailSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${phpName}“`).waitFor();
 await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
