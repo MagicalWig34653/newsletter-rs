@@ -278,7 +278,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.keyboard.press('Shift+Tab');
   await p.getByRole('tooltip').filter({ hasText: 'Empfänger' }).waitFor();
   // Which customer is open stays visible; changing it opens the sidebar at the choice.
-  await onScreen(sidebar.getByText('Standard', { exact: true }), 'active customer with the sidebar collapsed');
+  await onScreen(sidebar.getByRole('button', { name: /^Newsletter wechseln/ }).getByText('Standard', { exact: true }), 'active customer with the sidebar collapsed');
   // Remembered across a reload.
   await p.reload();
   await settle();
