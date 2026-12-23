@@ -11,6 +11,7 @@
   import { Autosave, type SaveResult } from '../draft-autosave.svelte';
   import Assign from '../Assign.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
+  import ColumnCue from '../ColumnCue.svelte';
   import DeleteDrafts, { deletionMessage, type Deletion } from '../DeleteDrafts.svelte';
   import DraftRecipients from '../DraftRecipients.svelte';
   import DraftRelease from '../DraftRelease.svelte';
@@ -18,8 +19,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
-  import MoreBelow from '../MoreBelow.svelte';
-  import SaveTemplate from '../SaveTemplate.svelte';
+    import SaveTemplate from '../SaveTemplate.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
   import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
@@ -30,6 +30,8 @@
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
   let settings = $state<HTMLElement>();
+  let spamBox = $state<HTMLElement>();
+  let spamVerdict = $state('');
   const neu = $derived(id === 'new');
   $effect(() => {
     if (neu) app.detail = 'Neuer Entwurf';
@@ -489,6 +491,7 @@
       {/if}
       {#if editable}
         <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3" aria-labelledby="send-title">
+          <ColumnCue target={settings} watch={spamBox} label={spamVerdict ? `Spam-Einschätzung oben: ${spamVerdict}` : 'Spam-Einschätzung oben'} />
           <div class="draft-send-settings flex flex-col gap-4 p-4" bind:this={settings}>
             <h2 id="send-title" class="m-0 text-base">Versand</h2>
             {#if !neu}
@@ -500,9 +503,9 @@
               {#if d}
                 <!-- First in the column: it is what a person looks at before the release, so it must not sit below the
                      edge of the window (card 6EB41730). A new stored state is assessed anew. -->
-                <div class="draft-spam">
+                <div class="draft-spam" bind:this={spamBox}>
                   {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
-                    <SpamCheck {id} {unsaved} />
+                    <SpamCheck {id} {unsaved} bind:verdict={spamVerdict} />
                   {/key}
                 </div>
               {/if}
@@ -519,7 +522,7 @@
             {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
             {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
-          <MoreBelow target={settings} />
+          <ColumnCue target={settings} />
           {#if d}
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>

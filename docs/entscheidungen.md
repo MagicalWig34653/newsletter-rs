@@ -3589,3 +3589,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
   Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
 
+
+## 2026-12-23 – Entwurf: Hinweis auf die Spam-Einschätzung weiter oben (Karte 6EB41730, Abnahme)
+
+- **Entscheidung:** Ist die Einschätzung in „Versand“ nach oben hinausgeschoben (nach dem Schreiben der Textfassung),
+  steht über der Spalte eine eigene Zeile „Spam-Einschätzung oben: <Ergebnis>“; ein Klick blättert hin. Die Spalte
+  springt nicht von selbst, weil das beim Tippen das Textfeld wegschieben würde.
+- **Grund:** Sonst ließ sich freigeben, ohne die Einschätzung zur neuen Fassung im Blick gehabt zu haben.

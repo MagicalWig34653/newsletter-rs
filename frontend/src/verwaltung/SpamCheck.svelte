@@ -12,7 +12,8 @@
     hints: { level: 'review' | 'hint'; title: string; detail: string }[];
   };
 
-  let { id, unsaved }: { id: string; unsaved: boolean } = $props();
+  // `verdict`: the short result, for the column to name while this box is scrolled out of it.
+  let { id, unsaved, verdict = $bindable('') }: { id: string; unsaved: boolean; verdict?: string } = $props();
   let report = $state<Report | null>(null);
   let failed = $state(false);
 
@@ -23,6 +24,9 @@
     else failed = true;
   }
   onMount(load);
+  $effect(() => {
+    verdict = unsaved || failed ? '' : (report?.label ?? '');
+  });
 
   const badge = { clean: 'border-ok/40 text-ok', hints: 'border-warn/40 bg-warn-soft text-warn', review: 'border-destructive/40 text-destructive' };
 </script>

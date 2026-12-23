@@ -214,7 +214,16 @@ await image('entwurf');
   await subject.fill('Unsere Sprechzeiten zwischen den Jahren!!');
   await body.fill('Guten Tag,\n\nalle Zeiten stehen unter https://bit.ly/sprechzeiten\n\nIhr Praxisteam');
   await saved();
-  // As somebody sees it who opens the draft to check it (writing the text version had scrolled the column down).
+  // Writing the text version further down has scrolled the assessment out of the column: without a reload the column
+  // says that it stands above, with its verdict, and one click brings it back.
+  const above = send.getByRole('button', { name: /^Spam-Einschätzung/ });
+  await above.filter({ hasText: '2 Hinweise' }).waitFor();
+  await onScreen(above, 'note that the assessment stands above');
+  await image('entwurf-spam-nach-textaenderung', { phone: false });
+  await above.click();
+  await above.waitFor({ state: 'hidden' });
+  for (const warning of await p.getByTestId('spam-check').getByRole('listitem').all()) await wholly(warning, 'warning after going up');
+  // As somebody sees it who opens the draft to check it.
   await p.reload();
   await saved();
   const check = p.getByTestId('spam-check');
@@ -234,7 +243,11 @@ await image('entwurf');
   const column = send.locator('.draft-send-settings');
   await more.click();
   await p.waitForFunction((el) => el.scrollTop > 0, await column.elementHandle());
-  await column.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  // At the end the row that leads back up takes its height from the column, so the end moves once: scroll on.
+  const toEnd = () => column.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await toEnd();
+  await above.waitFor();
+  await toEnd();
   await more.waitFor({ state: 'hidden' });
   await column.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
   await p.waitForFunction((el) => el.scrollTop === 0, await column.elementHandle());
@@ -246,6 +259,15 @@ await image('entwurf');
   if (!(await more.isVisible())) await wholly(warnings.nth(1), 'second warning');
   await p.reload();
   await saved();
+  // More warnings than fit: the column says that it goes on below.
+  await subject.fill('JETZT KOSTENLOS ZUGREIFEN!!');
+  await saved();
+  await p.reload();
+  await saved();
+  await warnings.nth(2).waitFor();
+  await wholly(warnings.nth(0), 'first of several warnings');
+  await onScreen(more, 'note that more warnings are below');
+  await image('entwurf-spam-viele-warnungen', { phone: false });
   await subject.fill(before.subject);
   await body.fill(before.body);
   await saved();
