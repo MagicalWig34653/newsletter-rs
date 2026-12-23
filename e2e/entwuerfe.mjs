@@ -657,7 +657,8 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
   const q = await neueSeite();
   await passkeyEinrichten(q, MEMBER_LINK);
   await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-  await h1(q, 'Übersicht');
+  // This role has no overview; signed in is enough before the report is opened.
+  await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).waitFor({ state: 'detached' });
   for (const size of [RECHNER, HANDY]) {
     await q.setViewportSize(size);
     await q.goto(report);
