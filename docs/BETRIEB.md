@@ -71,7 +71,8 @@ sie ist.
 
 **Release-Kanal** (`NEWSLETTER_RELEASE_CHANNEL` in `.env`, ändern mit `settings.sh --set`): `stable` nimmt das neueste
 GitHub-Release (Abbild `1.2.3`) und holt die dazu passenden Skripte (Tag `deploy-1.2.3`), `rolling` den letzten Stand
-von main (`sha-<kurz>`). Ohne die Zeile gilt bei der Erstinstallation `stable` (das erste Update
+von main (`sha-<kurz>`). Ein Release erscheint erst, wenn sein Abbild in der Registry liegt; fehlt es trotzdem,
+sagt `update.sh` „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. Ohne die Zeile gilt bei der Erstinstallation `stable` (das erste Update
 trägt das in die `.env` ein), bei bestehenden Installationen `rolling`. Der frühere Name
 `NEWSLETTER_RELEASE_KANAL` wird weiter gelesen. Ein Wechsel auf `stable` geht nie auf einen älteren Stand
 zurück: ist das neueste Release älter als das laufende Abbild, bleibt alles, bis das nächste erscheint.

@@ -321,6 +321,17 @@ sync_operating_files() { # TAG
   return "$rc"
 }
 
+# The release exists before its image when somebody publishes it by hand: stop here, before update.sh switches the
+# operating files. Only reads the registry; any other error is left to the pull, which reports it.
+release_image_ready() { # VERSION
+  local err
+  ! docker image inspect "$IMAGE:$1" >/dev/null 2>&1 || return 0
+  err="$(docker manifest inspect "$IMAGE:$1" 2>&1 >/dev/null)" && return 0
+  case "$err" in
+    *"manifest unknown"* | *"no such manifest"*) fail "Version $1 wird noch gebaut, bitte später erneut. Am System wurde nichts geändert." ;;
+  esac
+}
+
 ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
   if [ -z "$TAG" ] && [ "$(kanal)" = stable ]; then
     step "Tag bestimmen: neuestes GitHub-Release (Kanal stable)"
@@ -329,6 +340,7 @@ ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
     elif ! { TAG="$({ stable_ziel >&4; printf '%s' "$TAG"; })"; } 4>&1; then TAG="<neuestes Release>"
     else trocken "neuestes Release bei GitHub: $TAG"
     fi
+    [ "$TAG" = "${CUR:-}" ] || [[ "$TAG" == "<"* ]] || release_image_ready "$TAG"
   elif [ -z "$TAG" ]; then
     step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
     if [ "$DRY" = 1 ]; then
