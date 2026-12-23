@@ -105,7 +105,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf dem Tablet stehen unter „Formulare“ die Knöpfe unter dem Text, „Tags“ zeigt Karten statt Tabelle.
 - Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
   leeren Kästen stehen.
-- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste
+- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste und auf den Vorlagen
   werden auf dem Handy ganz gezeigt, das Protokoll zeigt keine Kürzel wie „S(“ mehr.
 
 ### Gestaltete Verwaltungsmails (Anfang)

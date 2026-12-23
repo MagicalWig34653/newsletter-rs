@@ -20,7 +20,7 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 |---|---|---|---|
 | K1 | Empfänger | Ohne einen Empfänger steht „Keine Empfänger für diese Auswahl.“ | „Noch keine Empfänger.“ |
 | K2 | Ein Empfänger (Handy) | Adresse bricht mitten in der Domain um | Umbruch vor dem @ |
-| K3 | Entwürfe (Handy) | Langer Betreff abgeschnitten | ganz sichtbar |
+| K3 | Entwürfe, Vorlagen (Handy) | Langer Betreff abgeschnitten | ganz sichtbar |
 | K4 | Protokoll | Kürzel „S(“ für „Server (Befehlszeile)“ | nur Buchstaben |
 
 ### Sichtbare Umbauten, offen (eine Prüfanfrage)
