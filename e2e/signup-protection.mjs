@@ -419,7 +419,7 @@ await images(admin, 'statistics', null);
 await tab('Empfindlichkeit').click();
 await admin.getByLabel('Empfindlichkeit: Formulare auf Ihrer Website').selectOption('custom');
 await admin.getByLabel('Deutlich schwerer ab').fill('5');
-await admin.getByLabel('Schwerer ab').fill('9');
+await admin.getByLabel(/^Schwerer ab/).fill('9');
 await save();
 await admin.getByRole('alert').getByText('mindestens so groß').waitFor();
 await admin.getByLabel('Deutlich schwerer ab').fill('90');
