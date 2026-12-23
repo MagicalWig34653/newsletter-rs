@@ -259,7 +259,19 @@ async function verdictInSight(name, check, expected) {
       const box = document.querySelector('[data-testid="signature-verdict"]').getBoundingClientRect();
       const seen = (y) => document.querySelector('[data-testid="signature-verdict"]').contains(document.elementFromPoint(box.left + box.width / 2, y));
       return box.height > 0 && seen(box.top + 2) && seen(box.bottom - 2);
-    }, undefined, { timeout: 5000 }).catch(() => assert.fail(`${name}: verdict out of sight on ${device}`));
+    }, undefined, { timeout: 5000 }).catch(async () => {
+      const at = await p.evaluate(() => {
+        const e = document.querySelector('[data-testid="signature-verdict"]');
+        const r = e.getBoundingClientRect();
+        const boxes = [];
+        for (let box = e.parentElement; box; box = box.parentElement) {
+          if (box.scrollHeight > box.clientHeight) boxes.push(`${box.tagName} ${getComputedStyle(box).overflowY} ${box.scrollTop}+${box.clientHeight}/${box.scrollHeight}`);
+        }
+        const hit = (y) => document.elementFromPoint(r.left + r.width / 2, y)?.outerHTML.slice(0, 80) ?? 'none';
+        return { top: r.top, bottom: r.bottom, height: innerHeight, upper: hit(r.top + 2), lower: hit(r.bottom - 2), boxes };
+      });
+      assert.fail(`${name}: verdict out of sight on ${device} ${JSON.stringify(at)}`);
+    });
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
