@@ -21,6 +21,6 @@
   );
 </script>
 
-<span class="inline-flex h-6 items-center rounded-full align-middle border px-2 text-xs font-medium {zweizeilig ? 'max-xl:max-w-32 max-xl:text-center max-xl:text-[11px] max-xl:leading-[11px] xl:whitespace-nowrap' : 'whitespace-nowrap'} {stil}">
+<span class="inline-flex h-6 items-center align-middle border px-2 text-xs font-medium {zweizeilig ? 'max-xl:max-w-32 max-xl:text-center max-xl:text-[11px] max-xl:leading-[11px] xl:whitespace-nowrap' : 'whitespace-nowrap'} {stil}">
   {unzustellbar ? 'unzustellbar' : (text[status] ?? status)}
 </span>

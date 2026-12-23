@@ -31,8 +31,7 @@
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
       d = r.daten;
       fehler = null;
-      app.detail = d.versand.betreff;
-    } else {
+          } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Versand gibt es nicht.' : r.fehler;
     }

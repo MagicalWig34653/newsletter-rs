@@ -9,7 +9,7 @@
   };
 </script>
 
-<span class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs font-medium {look[state]}">
+<span class="inline-flex min-h-6 max-w-full items-center gap-1 px-2.5 text-xs font-medium {look[state]}">
   {#if newsletter}<Mail size={12} class="shrink-0" aria-label="Newsletter" />{/if}
   <span class="min-w-0 break-words" class:line-through={state === 'unsubscribed'}>{name}</span>
   {#if state === 'waiting'}<span class="whitespace-nowrap">· wartet</span>{/if}

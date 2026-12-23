@@ -650,11 +650,16 @@
   /* The toolbar with the save button stays in view while the mail scrolls. */
   .mail-toolbar {
     position: sticky;
-    /* Below the bar at the top of the page (60 px), never behind it. */
+    /* Below the bar at the top of the page (60 px, phone and tablet), never behind it. */
     top: 60px;
     z-index: 3;
     background: var(--background);
     padding-block: 0.25rem;
+  }
+  @media (min-width: 1024px) {
+    .mail-toolbar {
+      top: 0;
+    }
   }
   .editor-fullscreen {
     position: fixed;

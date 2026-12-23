@@ -83,8 +83,7 @@
     const r = await anfrage<Page>('GET', `people/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       page = r.daten;
-      app.detail = r.daten.person.name;
-    } else {
+          } else {
       missing = r.status === 404;
       loadError = r.fehler;
     }

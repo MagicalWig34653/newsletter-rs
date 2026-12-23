@@ -4290,7 +4290,7 @@ async fn overview_series_sends_need_the_send_right() {
 }
 
 /// Bilder einer eingefügten Mail liegen auf fremden https-Adressen. Die Verwaltung zeigt sie im Editor (wie die
-/// Vorschau); sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
+/// Vorschau) und ihre eigenen Schriften; sonst bleibt ihre Richtlinie gleich. Öffentliche Seiten behalten ihre engere Richtlinie (tests/api.rs).
 #[tokio::test]
 async fn administration_shows_images_of_a_pasted_mail() {
     let e = env().await;
@@ -4298,7 +4298,10 @@ async fn administration_shows_images_of_a_pasted_mail() {
     let csp = r.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
     assert_eq!(
-        csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
+        csp.replace(
+            "img-src 'self' data: https:; font-src 'self';",
+            "img-src 'self' data:;"
+        ),
         newsletter::web::CSP,
     );
 }

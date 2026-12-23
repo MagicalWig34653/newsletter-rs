@@ -74,7 +74,7 @@
   {#snippet aktionen()}
     {#if app.darf('versand.bearbeiten')}
       <PickTemplate />
-      <Button href={href('/drafts/new')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
+      <Button class="button-go" href={href('/drafts/new')}><Plus size={16} aria-hidden="true" />Neuer Entwurf</Button>
     {/if}
   {/snippet}
 </Kopf>
