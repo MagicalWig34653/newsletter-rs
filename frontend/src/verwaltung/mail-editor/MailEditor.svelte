@@ -650,8 +650,8 @@
   /* The toolbar with the save button stays in view while the mail scrolls. */
   .mail-toolbar {
     position: sticky;
-    /* Below the bar at the top of the page (60 px, phone and tablet), never behind it. */
-    top: 60px;
+    /* Below the bar at the top of the page (phone and tablet), never behind it. */
+    top: 72px;
     z-index: 3;
     background: var(--background);
     padding-block: 0.25rem;

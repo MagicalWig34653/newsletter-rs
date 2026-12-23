@@ -14,7 +14,9 @@ try {
   await primary.waitFor();
   const box = await primary.boundingBox();
   assert.ok(box.y + box.height <= 844, 'Mail server setup is outside the first screen');
-  assert.equal(await page.getByRole('link', { name: 'Ersten Entwurf schreiben' }).count(), 0);
+  // One main action per page: writing is there, but only the mail server is orange.
+  const background = (link) => link.evaluate((e) => getComputedStyle(e).backgroundColor);
+  assert.notEqual(await background(page.getByRole('link', { name: 'Neuer Entwurf' })), await background(primary), 'two main buttons');
   assert.equal(await page.getByRole('region', { name: 'Noch offen' }).count(), 1);
   await primary.click();
   await page.getByRole('heading', { name: 'Mailserver', exact: true }).waitFor();

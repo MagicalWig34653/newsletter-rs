@@ -1940,7 +1940,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(u["unbestaetigt"], 1);
     assert_eq!(u["angemeldet"], 0);
     assert!(u["warnungen"].is_array());
-    // Die leere Startseite bietet „Ersten Entwurf schreiben“ nur an, solange es keinen gibt.
+    // Die leere Startseite sagt „Noch kein Newsletter verschickt.“, solange es keinen Entwurf gibt.
     assert_eq!(u["hat_entwurf"], false, "{u}");
     e.st.create_campaign("Betreff", "Text", None, e.t())
         .await

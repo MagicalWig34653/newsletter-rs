@@ -1,4 +1,4 @@
-// Browser E2E: the overview with its three charts (card BB3B43B3). Started by scripts/e2e.sh (own instance; sets BASE,
+// Browser E2E: the overview with its two charts and the comparison of the sends (cards BB3B43B3, E8A95BD2). Started by scripts/e2e.sh (own instance; sets BASE,
 // SMTP_ADDR, MAILPIT_API, ADMIN_LINK, DB_CONTAINER, DB_NAME). It checks
 //  - the standard overview fits 1280x800 without scrolling (also in a wide font), empty and with data,
 //  - what the charts, the large view, the table and the tooltip show equals the series endpoint,
@@ -64,10 +64,10 @@ async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) 
     if (m.inner < 0) misfits.push(`${name}: the page part is missing`);
     if (m.page > 0) misfits.push(`${name}: the page scrolls by ${m.page} px${wide ? ' (wide font)' : ''}`);
     // With the list "Noch offen" opened, the part below the head may scroll inside; the page itself never scrolls.
-    // First start with the steps closed: the three charts must be fully in view; only the bottom line of the empty
+    // First start with the steps closed: the charts must be fully in view; only the bottom line of the empty
     // "Letzter Versand" tile may need a little scrolling inside.
     if (chartsOnly) {
-      const chartsBottom = await p.evaluate(() => Math.max(...['subscribers', 'changes', 'sends'].map((k) => document.querySelector(`[data-testid="chart-${k}"]`)?.getBoundingClientRect().bottom ?? Infinity)));
+      const chartsBottom = await p.evaluate(() => Math.max(...['subscribers', 'changes'].map((k) => document.querySelector(`[data-testid="chart-${k}"]`)?.getBoundingClientRect().bottom ?? Infinity)));
       const height = await p.evaluate(() => window.innerHeight);
       if (!(chartsBottom <= height)) misfits.push(`${name}: the charts end at ${Math.round(chartsBottom)} px of ${height}${wide ? ' (wide font)' : ''}`);
       if (m.inner > 60) misfits.push(`${name}: the overview scrolls inside by ${m.inner} px${wide ? ' (wide font)' : ''}`);
@@ -99,13 +99,14 @@ async function images(name, caption, { voll = true, before = null } = {}) {
 
 // ---------------------------------------------------------------- Empty: nothing set up, nobody signed up
 await openOverview();
-for (const which of ['subscribers', 'changes', 'sends']) {
+for (const which of ['subscribers', 'changes']) {
   await tile(which).getByTestId('chart-empty').waitFor({ timeout: 10000 }).catch(() => {});
   assert.equal(await tile(which).getByTestId('chart-empty').count(), 1, `${which}: empty state is missing: ${await tile(which).innerText()}`);
   assert.equal(await tile(which).getByTestId(`chart-open-${which}`).count(), 0, `${which}: nothing to open when empty`);
 }
 assert.match(await tile('subscribers').innerText(), /Noch niemand angemeldet/);
-assert.match(await tile('sends').innerText(), /Noch kein Newsletter verschickt/);
+assert.match(await p.getByTestId('last-send').innerText(), /Noch kein Newsletter verschickt/);
+assert.equal(await p.getByTestId('chart-open-sends').count(), 0, 'nothing to compare before the first send');
 // First start: "Noch offen" is one line (with the first step as a button), so the charts stay in view without scrolling.
 const setupRegion = p.getByRole('region', { name: 'Noch offen' });
 assert.equal(await setupRegion.count(), 1, 'the list of open steps is shown on a first start');
@@ -182,8 +183,8 @@ await assertFits('with data');
 
 // The tiles show the same numbers as the endpoint.
 assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
-for (const which of ['subscribers', 'changes', 'sends']) {
-  await tile(which).locator('svg, [data-testid="send-bar"]').first().waitFor();
+for (const which of ['subscribers', 'changes']) {
+  await tile(which).locator('svg').first().waitFor();
   assert.ok((await p.locator(`#chart-text-${which}`).innerText()).length > 40, `${which}: the text for screen readers is missing`);
 }
 const s30 = api['30d'];
@@ -192,13 +193,23 @@ assert.match(await tile('subscribers').innerText(), new RegExp(`${delta < 0 ? '�
 const signups = s30.changes.reduce((n, c) => n + c.signups, 0);
 const leaves = s30.changes.reduce((n, c) => n + c.unsubscribes, 0);
 assert.match(await tile('changes').innerText(), new RegExp(`${de(signups)} neu · ${de(leaves)} abgemeldet`));
-assert.equal(await tile('sends').getByTestId('send-bar').count(), 4);
 const nightlyDay = nightly.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-assert.ok((await tile('sends').getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
-  `the night send shows the German day ${nightlyDay}`);
-// The names of the sends are readable in the tile without pointing at them.
-const cutNames = await tile('sends').locator('[data-testid="send-bar"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
-assert.deepEqual(cutNames, [], 'names of the sends are cut off in the tile');
+// Pointing at a tile shows the numbers of that day in its head; leaving it brings back the sum.
+const head = tile('subscribers').getByTestId('chart-readout');
+const summary = await head.innerText();
+const tileBox = await tile('subscribers').boundingBox();
+await p.mouse.move(tileBox.x + tileBox.width - 26, tileBox.y + tileBox.height / 2);
+await head.getByText(new RegExp(`: ${de(last(s30))}$`)).waitFor();
+await p.mouse.move(2, 2);
+await head.getByText(summary, { exact: true }).waitFor();
+// Unsubscribes stand below the base line, sign-ups above it: tellable apart without colours.
+const sides = await tile('changes').locator('svg').evaluate((svg) => {
+  const zero = Number([...svg.querySelectorAll('line')].at(-1).getAttribute('y1'));
+  const of = (n) => [...svg.querySelectorAll(`rect[fill="var(--chart-${n})"]`)].map((r) => [Number(r.getAttribute('y')), Number(r.getAttribute('height'))]);
+  return { zero, up: of(1), down: of(2) };
+});
+assert.ok(sides.up.length && sides.up.every(([y, h]) => y + h <= sides.zero + 1), 'sign-ups above the base line');
+assert.ok(sides.down.length && sides.down.every(([y]) => y >= sides.zero), 'unsubscribes below the base line');
 // Whole numbers on the axes of the sign-up columns (no "0,5" people).
 const axisNumbers = await tile('changes').locator('svg text').allTextContents();
 assert.ok(axisNumbers.every((t) => !/,\d/.test(t)), `fractions on the axis: ${axisNumbers}`);
@@ -210,7 +221,7 @@ assert.match(await p.locator('#chart-text-subscribers').innerText(), new RegExp(
 // Warnings are one line on top; the failed deliveries show up in it.
 const warnings = (await get('overview')).warnungen.filter((w) => w.art !== 'mailserver');
 const line = p.getByTestId('warnings');
-assert.ok((await line.locator('div').first().boundingBox()).height < 48, 'the warnings are one line');
+assert.ok((await line.locator('div').first().boundingBox()).height < 64, 'the warnings are one line');
 if (warnings.length) {
   assert.match(await line.innerText(), new RegExp(`${warnings.length} ${warnings.length === 1 ? 'Hinweis' : 'Hinweise'}`));
   await line.getByRole('button', { name: 'Ansehen' }).click();
@@ -219,7 +230,7 @@ if (warnings.length) {
 } else {
   assert.match(await line.innerText(), /Keine Hinweise/);
 }
-await images('overview', 'Hier prüfen: Warnungen in einer Zeile oben, darunter die Zahlen von heute und die drei Diagramme; alles ohne Scrollen auf dem Rechner. Die Linie beginnt nicht bei 0, Anmeldungen blau, Abmeldungen orange.');
+await images('overview', 'Hier prüfen: Warnungen in einer Zeile oben, darunter die Zahlen von heute und die zwei Diagramme; alles ohne Scrollen auf dem Rechner. Orange: Hauptknopf, wichtigste Zahl, Diagramme. Petrol: Abmeldungen.');
 
 // ---------------------------------------------------------------- The warnings line with real warnings (closed and opened)
 // The data of the overview gets two warnings (the page itself is real): the line says how many, the list opens with "Ansehen".
@@ -245,6 +256,20 @@ for (const w of WARNINGS) await warnLine.getByText(w.text).waitFor();
 // Opened, the list carries the details: "2 Empfänger" stands there once, not also in the line above it.
 assert.equal((await warnLine.innerText()).split('2 Empfänger').length - 1, 1, 'the open warnings repeat the details of the line');
 await images('warnings-open', 'Hier prüfen: Die Liste der Hinweise ist aufgeklappt, jeder Hinweis steht mit seinem Text da, „Schließen“ klappt sie wieder zu.');
+await p.unroute(/\/admin\/api\/overview(\?|$)/);
+
+// ---------------------------------------------------------------- A send on its way: the line on top names it, the card shows how far it is
+await p.route(/\/admin\/api\/overview(\?|$)/, async (route) => {
+  const response = await route.fetch();
+  const data = await response.json();
+  await route.fulfill({ response, json: { ...data, warnungen: [], letzter_versand: { ...data.letzter_versand, status: 'sending', zustand: 'wird verschickt', gesendet: 30, offen: 10, fehlgeschlagen: 0 } } });
+});
+await openOverview();
+await line.getByText(/^„.+“ wird gerade verschickt\.$/).waitFor();
+assert.match(await line.getByRole('link', { name: 'Ansehen' }).getAttribute('href'), /\/admin\/campaigns\/\d+$/);
+assert.match(await p.getByTestId('last-send').innerText(), /30 von 40 verschickt/);
+await assertFits('a send on its way');
+await images('sending', 'Hier prüfen: Ein Newsletter ist unterwegs. Die Zeile oben nennt ihn, „Letzter Versand“ zeigt den Fortschritt in Orange.');
 await p.unroute(/\/admin\/api\/overview(\?|$)/);
 await openOverview();
 
@@ -306,17 +331,18 @@ await dialog.waitFor({ state: 'detached' });
 // The sends: one row each, delivered and failed as in the endpoint.
 await p.getByTestId('chart-open-sends').click();
 await dialog.getByTestId('chart-table').waitFor();
+assert.equal(await dialog.getByTestId('send-bar').count(), 4);
+assert.ok((await dialog.getByTestId('send-bar').filter({ hasText: 'Herbstprogramm' }).innerText()).includes(nightlyDay),
+  `the night send shows the German day ${nightlyDay}`);
 rows = await table('sends');
 assert.deepEqual(rows.map((r) => [r[0], r[2], r[3]]), s30.sends.map((x) => [x.subject, de(x.delivered), de(x.failed)]));
 await p.keyboard.press('Escape');
 await dialog.waitFor({ state: 'detached' });
 
-// The page range changes all three tiles.
+// The page range changes both tiles.
 await p.getByTestId('range-12m').click();
 await p.getByText(/in 12 Monaten/).first().waitFor();
-const s12 = api['12m'];
 assert.match(await tile('subscribers').innerText(), new RegExp(`in 12 Monaten`));
-assert.equal(await tile('sends').getByTestId('send-bar').count(), Math.min(4, s12.sends.length));
 await p.getByTestId('range-30d').click();
 await p.getByText(/in 30 Tagen/).first().waitFor();
 
@@ -328,7 +354,7 @@ const place = async () => p.evaluate(() => [...document.querySelectorAll('[data-
 await openOverview();
 await p.getByTestId('chart-open-subscribers').waitFor();
 const settled = await place();
-assert.equal(settled.length, 3);
+assert.equal(settled.length, 2);
 let release;
 const hold = new Promise((r) => (release = r));
 const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
@@ -368,7 +394,7 @@ await openOverview();
 await p.getByTestId('chart-open-changes').waitFor();
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the phone scrolls sideways');
 const ys = await place();
-assert.ok(ys[0][1] < ys[1][1] && ys[1][1] < ys[2][1], 'the charts stand below each other on a phone');
+assert.ok(ys[0][1] < ys[1][1], 'the charts stand below each other on a phone');
 for (const which of ['subscribers', 'changes', 'sends']) {
   await p.getByTestId(`chart-open-${which}`).click();
   const phoneDialog = p.getByTestId('chart-dialog');

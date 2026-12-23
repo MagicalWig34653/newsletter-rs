@@ -307,31 +307,22 @@ await p.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
 await h1(p, 'Übersicht');
 chefPasskey = await chefGeraet.schluessel();
 await p.getByText('Auf einen Blick').waitFor();
-await iconPruefen(p, 'aside img[src$="kachel.svg"]');
-// Oben links steht überall das Newsletter-Icon: in der Seitenleiste (Rechner) statt der Buchstaben-Kachel und in der
-// Kopfleiste auf dem Handy (Karte 385C011C, Nacharbeit).
+// Top left stands the grey paper plane of the lab glass look (card E8A95BD2), on the laptop and in the phone drawer;
+// the newsletter icon stays in the browser tab, on the home screen and on the sign-in pages.
 {
-  const zeigt = (sel) =>
-    p.evaluate((sel) => {
-      const i = document.querySelector(sel);
-      const r = i?.getBoundingClientRect();
-      return !!i && i.complete && i.naturalWidth > 0 && r.width >= 20 && r.height >= 20 && r.left >= 0 && r.top >= 0;
-    }, sel);
-  const leiste = 'aside[aria-label="Seitenleiste"] a img[src$="kachel.svg"]';
-  assert.ok(await zeigt(leiste), 'Seitenleiste (Rechner): kein Newsletter-Icon oben links');
-  const vorherGroesse = p.viewportSize();
+  const tile = p.locator('aside[aria-label="Seitenleiste"]').getByTestId('app-tile');
+  assert.ok(await tile.isVisible(), 'sidebar (laptop): no sign top left');
+  const before = p.viewportSize();
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.waitForTimeout(200);
-  assert.ok(await zeigt('header img[src$="kachel.svg"]'), 'Kopfleiste (Handy): kein Newsletter-Icon oben links');
   await p.getByRole('button', { name: /Navigation öffnen/ }).click();
-  await p.waitForTimeout(300);
-  assert.ok(await zeigt(leiste), 'Seitenleiste (Handy, geöffnet): kein Newsletter-Icon oben links');
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0);
+  assert.ok(await tile.isVisible(), 'sidebar (phone, open): no sign top left');
   await p.getByRole('button', { name: 'Schließen', exact: true }).click();
-  await p.setViewportSize(vorherGroesse);
+  await p.setViewportSize(before);
 }
 // Der Kopf der Seitenleiste nennt den Kunden, nicht den Absender (Karte 046F640A). Der erste Kunde heißt ab Werk
 // „Standard“: solange er allein und nicht umbenannt ist, steht dort nur „Newsletter“.
-const kopf = (s) => s.locator('aside[aria-label="Seitenleiste"] a strong');
+const kopf = (s) => s.locator('aside[aria-label="Seitenleiste"] strong');
 assert.equal(await kopf(p).innerText(), 'Newsletter');
 assert.equal(await p.locator('aside[aria-label="Seitenleiste"]').getByText('Beispielpraxis').count(), 0, 'Absendername im Kopf');
 assert.equal(await p.locator('html').getAttribute('lang'), 'de');

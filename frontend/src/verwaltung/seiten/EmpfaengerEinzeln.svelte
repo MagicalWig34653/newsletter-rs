@@ -106,7 +106,7 @@
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
-            verlauf = r.daten.verlauf;
+      verlauf = r.daten.verlauf;
       tags = r.daten.tags ?? [];
       vormerkungen = r.daten.vormerkungen ?? [];
       newsletterTag = r.daten.newsletter_tag ?? null;

@@ -76,7 +76,7 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Startseite ohne Empfänger und ohne Entwurf
 await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
-assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).getAttribute('href'), '/admin/drafts/new');
+assert.equal(await p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
@@ -268,10 +268,10 @@ await h1(p, betreff);
 await p.goto(`${BASE}/admin/campaigns/${zweiterNr}`);
 await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
-// Mit Entwurf, aber ohne Versand: kein „Ersten Entwurf schreiben“ mehr.
+// Mit Entwurf, aber ohne Versand.
 await nav(p, 'Übersicht');
-await p.getByText(/Noch kein Newsletter freigegeben\. Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
-assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).count(), 0);
+await p.getByText('Noch kein Newsletter freigegeben.', { exact: true }).waitFor();
+await p.getByText(/Geschrieben und freigegeben wird unter Entwürfe\./).waitFor();
 
 // ---------------------------------------------------------------- Test-Mail und Freigabe, danach unter Versände
 // Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).

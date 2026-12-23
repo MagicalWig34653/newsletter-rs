@@ -4,12 +4,12 @@
   let { name, entfernen, gesperrt = false, newsletter = false, state = 'active' }: { name: string; entfernen?: () => void; gesperrt?: boolean; newsletter?: boolean; state?: 'active' | 'waiting' | 'unsubscribed' } = $props();
   const look = {
     active: 'border bg-muted',
-    waiting: 'border border-dashed border-amber-600/70 text-amber-800 dark:border-amber-400/70 dark:text-amber-300',
+    waiting: 'border border-dashed border-muted-foreground/60',
     unsubscribed: 'border border-dashed text-muted-foreground',
   };
 </script>
 
-<span class="inline-flex min-h-6 max-w-full items-center gap-1 px-2.5 text-xs font-medium {look[state]}">
+<span class="inline-flex min-h-6 max-w-full items-center gap-1 rounded-sm px-2.5 text-xs font-medium {look[state]}">
   {#if newsletter}<Mail size={12} class="shrink-0" aria-label="Newsletter" />{/if}
   <span class="min-w-0 break-words" class:line-through={state === 'unsubscribed'}>{name}</span>
   {#if state === 'waiting'}<span class="whitespace-nowrap">· wartet</span>{/if}

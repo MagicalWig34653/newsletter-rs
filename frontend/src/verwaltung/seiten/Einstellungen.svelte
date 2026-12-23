@@ -227,7 +227,7 @@
             wenn_aus="Wer sich anmeldet, ist sofort angemeldet. Es geht keine Mail raus, auch keine Begrüßung. Zeitpunkt, IP-Adresse und Fassung der Einwilligung werden weiter gespeichert; dass die Adresse der Person gehört, ist aber nicht nachgewiesen. Wer sich früher abgemeldet hat, bekommt weiterhin die Bestätigungs-Mail."
           />
           {#if switchesChanged}
-            <div id="switches-unsaved" class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/60 bg-amber-500/10 p-3 text-sm" role="status">
+            <div id="switches-unsaved" class="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted p-3 text-sm" role="status">
               <span class="min-w-0 flex-1">Noch nicht gespeichert: Die Änderung gilt erst, wenn Sie sie übernehmen oder unten auf „Speichern“ drücken.</span>
               <Button type="submit" size="sm" disabled={laeuft}>Übernehmen</Button>
             </div>

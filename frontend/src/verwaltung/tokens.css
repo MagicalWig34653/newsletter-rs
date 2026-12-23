@@ -1,42 +1,64 @@
-/* Design tokens of the administration ("calm design", card E8A95BD2). Every colour of the administration comes from
-   here, so the palette can be swapped in one place. The accent is the colour from the settings (/theme.css). */
+/* Design tokens of the administration (lab glass look, card E8A95BD2). Every colour of the administration comes from
+   here. The rule: orange only for the main button, the icon of the current area, charts and progress, and the most
+   important figure of a view. Petrol only for the second data series (unsubscribes). Red only for what failed, a small
+   yellow dot for "unconfirmed". Everything else is grey. The accent colour of the settings is for the pages and mails of
+   the readers, not for the administration. */
 :root {
-  --ink: #20232c;
-  --paper: #ffffff;
-  --desk: #f5f4f1;
-  --tint: #f5f4f1;
-  --bar: #ecebe7;
-  --line: #20232c1c;
-  --mute: #646874;
-  --field-line: #b9bcc6;
-  --wash: #20232c0f;
-  --danger: #b8321f;
-  --good: #1f6b4c;
-  --caution: oklch(0.45 0.11 70);
-  --caution-soft: oklch(0.97 0.05 90);
-  --series-2: #8b8f9b;
-  --brand: var(--akzent, #1c2f8f);
-  --brand-ink: var(--auf-akzent, #ffffff);
-  /* Air mail edge along the top of the window. */
-  --airmail: repeating-linear-gradient(-55deg, #1c2f8f 0 9px, #ffffff 9px 18px, #d9402f 18px 27px, #ffffff 27px 36px);
+  --ink: #1b282b;
+  --paper: #fcfdfd;
+  --desk: #eceff0;
+  --tint: #f2f4f5;
+  --bar: #fafbfb;
+  --line: #1b282b1a;
+  --mute: #566468;
+  --field-line: #b9c3c5;
+  --wash: #1b282b0d;
+  /* Switched on or ticked: grey, not orange. */
+  --on: #46585d;
+  --danger: #ad0f3f;
+  --unconfirmed: #e0b400;
+  /* The main button and its label. */
+  --action: #f4822f;
+  --action-ink: #241003;
+  /* Icon of the current area; key figure; its small print. */
+  --area: #a03f00;
+  --key: #d95f0a;
+  --key-small: #b84c00;
+  /* First and second data series. */
+  --series-1: #ec7014;
+  --series-2: #24757f;
+  /* The envelope and its window. */
+  --envelope: #e1e6e7;
+  --envelope-line: #a3b0b3;
+  --window: #ffffff;
+  --glint-1: #1b282b0a;
+  --glint-2: #1b282b07;
+  --card-shadow: 0 10px 22px -18px #12292d66;
+  --float-shadow: 0 12px 28px -16px #12292d55;
 }
 
 .dark {
-  --ink: #ecebe7;
-  --paper: #20232b;
-  --desk: #16181e;
-  --tint: #292d37;
-  --bar: #101217;
-  --line: #ffffff1c;
-  --mute: #a5a9b6;
-  --field-line: #5b606e;
-  --wash: #ffffff14;
-  --danger: #ff8d7d;
-  --good: #7fd0a8;
-  --caution: oklch(0.85 0.12 85);
-  --caution-soft: oklch(0.3 0.06 80);
-  --series-2: #6f7482;
-  /* Lighter accent on the dark ground, so text and areas keep their contrast. */
-  --brand: color-mix(in oklab, var(--akzent, #1c2f8f) 55%, white);
-  --brand-ink: #14161c;
+  --ink: #e9eff0;
+  --paper: #151b1d;
+  --desk: #0e1213;
+  --tint: #1d2527;
+  --bar: #181e20;
+  --line: #ffffff1a;
+  --mute: #a3b0b3;
+  --field-line: #59686b;
+  --wash: #ffffff10;
+  --on: #8fa3a8;
+  --danger: #ff93ab;
+  --action: #ff9a4f;
+  --area: #ffb07a;
+  --key: #ff9a4f;
+  --key-small: #ff9a4f;
+  --series-1: #ff9a4f;
+  --series-2: #66bcc4;
+  --envelope: #252d30;
+  --envelope-line: #5a686b;
+  --window: #121718;
+  --glint-1: #ffffff0a;
+  --glint-2: #ffffff08;
+  --card-shadow: 0 0 #0000;
 }

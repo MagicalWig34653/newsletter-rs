@@ -31,7 +31,7 @@
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
       d = r.daten;
       fehler = null;
-          } else {
+    } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Versand gibt es nicht.' : r.fehler;
     }
@@ -136,7 +136,7 @@
           {/if}
         </div>
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
-          <div class="h-full rounded-full bg-brand transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
+          <div class="h-full rounded-full bg-chart-1 transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
         {#if b.versand.status === 'paused' && b.bericht.release_pending}<div class="mt-4"><Meldung art="warnung">Der Text wurde geändert. Der Versand läuft erst weiter, wenn eine Test-Mail mit diesem Stand geprüft und ihr Code eingegeben ist.</Meldung></div>{/if}
         {#if b.bericht.changed_at}<p class="m-0 mt-3 text-sm">Text am {zeit(b.bericht.changed_at)} geändert. {b.bericht.sent_before_change === 0 ? 'Bis dahin hatte niemand die Mail bekommen.' : `${zahl(b.bericht.sent_before_change)} ${b.bericht.sent_before_change === 1 ? 'Person hatte' : 'Personen hatten'} die Mail schon in der früheren Fassung.`}</p>{/if}

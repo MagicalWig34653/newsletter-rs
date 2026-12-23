@@ -3447,24 +3447,33 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
-## 2026-12-23 – Ruhiges Design, Teil 1: Farben, Schriften, Grundgerüst (Karte E8A95BD2)
+## 2026-12-23 – Laborglas-Look, Teil 1: Grundgerüst und Übersicht (Karte E8A95BD2)
 
-- **Entscheidung (Lino 22.12., „Lass mal bauen“):** Verbindliche Vorlage ist die ruhige Fassung des Mockups (Stand 85e23a16
-  im Orchestrator-Repo). Gebaut wird auf dem Sammelzweig `brain/calm-design`; nach `main` erst, wenn alle Seiten umgestellt
-  sind. Grund: kein Mischzustand in einem Release.
-- **Farben an einer Stelle:** `frontend/src/verwaltung/tokens.css`. Grund: Die Palette ist noch offen (Vaty hält Beige für
-  ungeeignet, Lino entscheidet) und soll ohne Umbau tauschbar sein.
-- **Akzent bleibt die Farbe aus den Einstellungen;** das Dunkelblau der Vorlage ist nur der Ersatzwert.
-- **Schriften selbst gehostet** (`frontend/src/verwaltung/fonts/`, OFL, Lizenzdatei wird mit ausgeliefert): Archivo Black für
-  Überschriften, Libre Franklin (variabel, Grundgewicht 500) für Text, Courier Prime für Adressen und Codes. Die CSP der
-  Verwaltung bekommt dafür `font-src 'self'`.
-- **Gerüst wie in der Vorlage:** Am Rechner keine obere Leiste mehr (Darstellung und Einklappen stehen unten in der
-  Seitenleiste, der Pfad entfällt, die Einzelansichten haben ihren „Alle …“-Link). Tablet: obere Leiste mit „Menü“ und den
-  vier Hauptbereichen. Handy: „Menü“ oben, die vier Hauptbereiche unten; im Mail-Editor ohne die untere Leiste, weil dort der
-  Speichern-Knopf sitzt.
-- **Luftpostborte** am oberen Bildschirmrand, obwohl die ruhige Vorlage sie nur auf den Umschlägen zeigt (Kommentar an der
-  Karte, 22.12.: „könnte man erstmal übernehmen“).
-- **Anmeldeformulare, Leserseiten und Mails** (auch Systemmails) sind unverändert.
+- **Entscheidung (Lino 23.12., zur dritten Fassung des Entwurfs: „Ja bitte bauen“):** Ersetzt die ruhige dunkelblaue
+  Fassung (`brain/calm-design`), deren Rahmen übernommen ist. Gebaut wird auf dem Sammelzweig
+  `brain/laborglas-ui-e8a95bd2`; nach `main` erst, wenn alle Seiten umgestellt sind. Grund: kein Mischzustand im Release.
+- **Farbregel:** Orange nur für Hauptknopf, Symbol des aktuellen Bereichs, Diagramme und Fortschritt, wichtigste Zahl je
+  Ansicht. Petrol nur für die zweite Datenreihe (Abmeldungen). Rot nur für Gescheitertes, ein kleiner gelber Punkt für
+  Unbestätigt, alles andere grau. Alle Farben stehen in `frontend/src/verwaltung/tokens.css`.
+- **Die Akzentfarbe aus den Einstellungen färbt die Verwaltung nicht mehr,** nur noch Anmeldeseite, Leserseiten und Mails des
+  Kunden (unverändert) sowie vorerst den Rahmen der Verwalter-Anmeldung. Grund: Farbregel.
+- **Schrift:** National Park für Überschriften und Zahlen, selbst gehostet (`frontend/src/verwaltung/fonts/`, OFL, die Lizenz wird
+  mit ausgeliefert und ist im Kopf der Seite verlinkt); Text in der Schrift des Geräts. Die CSP der Verwaltung erlaubt
+  dafür `font-src 'self'`.
+- **Gerüst:** Am Rechner schwebt die Seitenleiste, eine obere Leiste gibt es nicht. Handy und Tablet: Leiste mit „Menü“, am
+  Handy die vier Hauptbereiche unten, am Tablet oben. Im Mail-Editor entfällt die untere Leiste, dort sitzt der
+  Speichern-Knopf. Keine Luftpostborte und kein farbiges Newsletter-Icon in der Leiste mehr (steht nicht in der Vorlage);
+  das Icon bleibt in Browser-Reiter, Startbildschirm und Anmeldung.
+- **Was der Vorlage fehlt, sitzt ruhig:** Newsletter wechseln im Kopf der Seitenleiste (der Name ist die Auswahl),
+  Einklappen und Abmelden als graue Symbole neben „Darstellung“ und dem eigenen Namen.
+- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; „Letzte Versände“ öffnet sich über
+  „Versände vergleichen“ in der Karte „Letzter Versand“. Abmeldungen stehen unter der Nulllinie (gleicher Maßstab) statt
+  schraffiert auf den Anmeldungen, so bleiben sie auch ohne Farbsehen unterscheidbar. Der Satz „Die Achse beginnt nicht bei
+  0“ steht in der Großansicht. „Noch offen“ nimmt den Platz der Zeile „Keine Hinweise“ ein.
+- **„Neuer Entwurf“** steht oben auf der Übersicht (Vorlage) und ersetzt „Ersten Entwurf schreiben“. Fehlt der Mailserver, ist
+  er grau, weil dann „Mailserver einrichten“ der Hauptknopf ist.
+- **Bei 1280 × 800** sind Diagramme und Menüzeilen etwas niedriger als in der Vorlage, damit alles ohne Scrollen passt
+  (Entscheidung vom 21.12. gilt weiter).
 
 ## 2026-12-23 – Empfänger hinzufügen und Adresse ändern im Assistenten (Karte C3108FCC)
 
