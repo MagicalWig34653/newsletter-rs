@@ -3444,3 +3444,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-23 – Anzahl der Sicherungen nicht in `.env.example` (Karte CEA6587A)
+
+- **Entscheidung:** `NEWSLETTER_BACKUP_KEEP` steht nicht in der Vorlage. Voreinstellung 14 in `scripts/backup-db.sh`,
+  ändern mit `settings.sh --set`, vorhandene `.env`-Einträge werden weiter gelesen.
+- **Grund:** Lino: in `.env` nur, was vor dem Start feststehen muss.
