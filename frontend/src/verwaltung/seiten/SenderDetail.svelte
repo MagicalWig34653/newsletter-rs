@@ -8,6 +8,7 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import SenderStatus from '../SenderStatus.svelte';
+  import SignatureProbe from '../SignatureProbe.svelte';
   import type { DnsReport, RecordStatus, Sender } from '../senders';
 
   /** The DNS entries of one sender's domain to copy, each checked live (card CE415332). */
@@ -137,13 +138,17 @@
         {/each}
       </ul>
     {/if}
-    <aside class="rounded-xl border bg-card p-4" aria-labelledby="real-mail-heading">
-      <h2 id="real-mail-heading" class="m-0 text-base font-semibold">An einer echten Mail prüfen</h2>
-      <p class="mb-0 mt-2 text-sm text-muted-foreground">
-        Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
-        „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
-        <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
-      </p>
-    </aside>
+    {#if sender.dkim_mode === 'own'}
+      <SignatureProbe id={sender.id} />
+    {:else}
+      <aside class="rounded-xl border bg-card p-4" aria-labelledby="real-mail-heading">
+        <h2 id="real-mail-heading" class="m-0 text-base font-semibold">An einer echten Mail prüfen</h2>
+        <p class="mb-0 mt-2 text-sm text-muted-foreground">
+          Ob Ihre Mails wirklich unterschrieben ankommen, sehen Sie nach einer Test-Mail: Wählen Sie in Ihrem Mailprogramm
+          „Original anzeigen“ oder „Nachrichtenquelle“ und suchen Sie in den Kopfzeilen (den technischen Angaben) nach
+          <code>spf=pass</code>, <code>dkim=pass</code> und <code>dmarc=pass</code>.
+        </p>
+      </aside>
+    {/if}
   </div>
 {/if}
