@@ -288,12 +288,39 @@
     });
   }
 
+  // The page checks its fields itself, so the browser shows no bubble of its own: one message, under the button,
+  // and the focus on the field it is about (as in the embed code, src/ways.rs).
+  async function complete(withConsent: boolean): Promise<boolean> {
+    errorText = '';
+    errorField = '';
+    const field = document.getElementById('email') as HTMLInputElement;
+    if (!field.checkValidity()) {
+      errorText = field.value ? 'Bitte prüfen Sie Ihre E-Mail-Adresse.' : 'Bitte geben Sie Ihre E-Mail-Adresse ein.';
+      errorField = 'email';
+    } else if (withConsent && !einwilligung) {
+      errorText = 'Bitte setzen Sie das Häkchen.';
+      errorField = 'einwilligung';
+    } else return true;
+    await tick();
+    document.getElementById(errorField)?.focus();
+    return false;
+  }
+
+  /** The message goes once its field is put right. */
+  function corrected(field: string, right: boolean) {
+    if (errorField !== field || !right) return;
+    errorText = '';
+    errorField = '';
+  }
+
   async function anmelden(e: SubmitEvent) {
     e.preventDefault();
     if (sendet) return;
-    sendet = true;
     errorText = '';
     errorField = '';
+    // With several newsletters and none chosen, the server says so.
+    if (!(mehrere && !gewaehlt.length) && !(await complete(!mehrere))) return;
+    sendet = true;
     await schutzBereit();
     const antwort = schutzToken;
     // Each answer counts once: after this attempt the widget computes a new one.
@@ -329,10 +356,8 @@
 
   async function linkAnfordern(e: SubmitEvent) {
     e.preventDefault();
-    if (sendet) return;
+    if (sendet || !(await complete(false))) return;
     sendet = true;
-    errorText = '';
-    errorField = '';
     const r = await api('POST', '/api/unsubscribe-link', { email: email.trim(), website, kunde });
     sendet = false;
     if (r.status === 200) zeige('abmeldelink-danke');
@@ -427,6 +452,7 @@
       id="email"
       name="email"
       bind:value={email}
+      oninput={(e) => corrected('email', e.currentTarget.checkValidity())}
       required
       maxlength={254}
       autocomplete="email"
@@ -442,7 +468,7 @@
   <p class={absatz}>
     Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
-  <form method="post" class="mt-7" onsubmit={linkAnfordern}>
+  <form method="post" novalidate class="mt-7" onsubmit={linkAnfordern}>
     {@render emailFeld()}
     <div class="versteckt" aria-hidden="true">
       <label for="website">Dieses Feld bitte leer lassen</label>
@@ -480,7 +506,7 @@
 
     {#if ansicht === 'anmelden'}
       <p class={`${absatz} whitespace-pre-line`} data-testid="einleitung">{@render ungetrennt(texte.einleitung)}</p>
-      <form method="post" action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
+      <form method="post" novalidate action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
@@ -519,6 +545,7 @@
               name="einwilligung"
               value="ja"
               bind:checked={einwilligung}
+              onCheckedChange={(an) => corrected('einwilligung', an === true)}
               aria-invalid={errorField === 'einwilligung' ? 'true' : undefined}
               aria-describedby={errorField === 'einwilligung' ? 'error' : undefined}
               class={haken}
