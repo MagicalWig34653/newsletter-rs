@@ -7,9 +7,12 @@
 </script>
 
 <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" {disabled}>
-  <legend class="mb-1.5 p-0 text-sm font-medium">Wann versenden?</legend>
-  <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="now" bind:group={value.when} />{nowLabel}</label>
-  <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="later" bind:group={value.when} />Am … um … Uhr</label>
+  <!-- One line: the column below the editor has no height to spare at 1280×800. -->
+  <legend class="sr-only">Wann versenden?</legend>
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="now" bind:group={value.when} />{nowLabel}</label>
+    <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="later" bind:group={value.when} />Am … um … Uhr</label>
+  </div>
   {#if value.when === 'later'}
     <div class="grid grid-cols-[6fr_5fr] gap-2">
       <Input type="date" aria-label="Tag" bind:value={value.day} />

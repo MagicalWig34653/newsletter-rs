@@ -1915,6 +1915,16 @@ async fn lists_say_what_the_person_may_change() {
 
 /// Every tool and the right the same action needs in the administration (`None`: only lists the choices).
 const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
+    (
+        "send_reschedule",
+        "assistent.versenden",
+        Some("versand.freigeben"),
+    ),
+    (
+        "send_cancel",
+        "assistent.versenden",
+        Some("versand.freigeben"),
+    ),
     ("bericht", "assistent.lesen", Some("versand.lesen")),
     ("campaign_list", "assistent.lesen", Some("versand.lesen")),
     ("newsletters", "assistent.lesen", None),
