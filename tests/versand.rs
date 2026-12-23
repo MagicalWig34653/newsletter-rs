@@ -822,6 +822,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         failed: roh
             .iter()
             .map(|(e, f, _)| versand::FailedDelivery {
+                contact_id: 1,
                 email: e.to_string(),
                 error: f.to_string(),
             })
@@ -948,6 +949,7 @@ async fn freigabe_code_nach_fuenf_fehlversuchen_ungueltig() {
 #[test]
 fn hinweis_zu_adressen_nur_wenn_er_passt() {
     let f = |e: &str| versand::FailedDelivery {
+        contact_id: 1,
         email: "x@example.test".into(),
         error: e.into(),
     };

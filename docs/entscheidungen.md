@@ -3517,3 +3517,11 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Geprüft wird mit `mail-auth` (jetzt Laufzeit-Abhängigkeit, Backend `rust-crypto`), nicht mit dem
   eigenen Signierer. **Grund:** Ein Nachbau hätte denselben Fehler wie die Unterschrift (siehe 5F2552BF).
 - Die Erklärung „An einer echten Mail prüfen“ bleibt nur beim Schlüssel des Mail-Anbieters.
+
+## 2026-12-23 – Versandbericht: Link zum Empfänger entscheidet der Server (Karte 4A197F8C)
+
+- **Entscheidung:** Der Bericht liefert zu einer nicht zustellbaren Adresse nur dann `recipient_id`, wenn die Person
+  diesen Empfänger öffnen darf (Recht `kontakte.lesen`, dieselbe Bedingung wie die Empfängerseite). Die Oberfläche
+  zeigt dann einen Link, sonst Text.
+- **Grund:** Nur eine Stelle prüft das Recht; ein Empfänger, der inzwischen zu einem anderen Newsletter gehört,
+  bekommt so keinen Link auf „Nicht gefunden“. Die Mail „Versand abgeschlossen“ und der Assistent bleiben unverändert.
