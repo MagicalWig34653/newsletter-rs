@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Kürzere `.env`-Vorlage
+- `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
+  `.env` gelten weiter, ändern mit `settings.sh --set`.
+
 ### KI-Hilfe: neue Modelle
 - Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
   hatte, nutzt ohne Zutun den Nachfolger 5.6.

@@ -3445,6 +3445,12 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Anzahl der Sicherungen nicht in `.env.example` (Karte CEA6587A)
+
+- **Entscheidung:** `NEWSLETTER_BACKUP_KEEP` steht nicht in der Vorlage. Voreinstellung 14 in `scripts/backup-db.sh`,
+  ändern mit `settings.sh --set`, vorhandene `.env`-Einträge werden weiter gelesen.
+- **Grund:** Lino: in `.env` nur, was vor dem Start feststehen muss.
+
 ## 2026-12-22 – KI-Hilfe: Modelle 5.6 und Haiku (Karten 7A49BD4F, B839C706)
 
 - **Entscheidung:** Zur Wahl stehen `claude-sonnet-5-6` (Standard), `claude-opus-5-6` und `claude-haiku-5-5`; das ersetzt
