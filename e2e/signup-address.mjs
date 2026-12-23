@@ -34,11 +34,11 @@ const shows = (text) => p.getByText(text).first().waitFor();
 async function images(name, check, page = p) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
+    // An open dialog animates to its new width and a closing one disappears: measure only once that is over.
+    await page.waitForTimeout(500);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const box = page.getByRole('dialog');
     const isOpen = (await box.count()) > 0;
-    // The dialog animates to its new width; measure only once it has settled.
-    if (isOpen) await page.waitForTimeout(500);
     if (isOpen) assert.ok(await box.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (isOpen) {
       const cutOff = await box.evaluate((d) => {
