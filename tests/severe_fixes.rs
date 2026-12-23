@@ -473,3 +473,70 @@ async fn a_rejected_login_keeps_the_recipients_waiting() {
     run_at(&st, &mailer, 90).await;
     assert_eq!(got.lock().unwrap().len(), 3);
 }
+
+/// A signed-in person who manages only the first newsletter, and a second newsletter they have no access to.
+async fn manager_of_the_first_newsletter(st: &Store) -> u64 {
+    sqlx::query("INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein')")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    st.migrate().await.unwrap();
+    for query in [
+        "INSERT INTO users (id, email, name) VALUES (7, 'kim@example.test', 'Kim Kunde')",
+        "INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (1, 7)",
+        "INSERT INTO access_grants (user_id, role_id, newsletter_id) SELECT 7, id, 1 FROM roles \
+         WHERE name = 'Verwaltung'",
+    ] {
+        sqlx::query(query).execute(st.pool()).await.unwrap();
+    }
+    7
+}
+
+async fn number(st: &Store, query: &'static str) -> i64 {
+    sqlx::query_scalar(query)
+        .fetch_one(st.pool())
+        .await
+        .unwrap()
+}
+
+/// A named newsletter is never silently replaced by the only one the person may work on.
+#[tokio::test]
+async fn the_assistant_refuses_a_named_newsletter_it_may_not_work_on() {
+    let st = testdb::fresh().await;
+    let user = Some(manager_of_the_first_newsletter(&st).await);
+    contact(&st, "max@example.test").await;
+
+    for (tool, arguments) in [
+        (
+            "contact_delete",
+            json!({"newsletter": "Beispielverein", "emails": ["max@example.test"], "confirm": true}),
+        ),
+        (
+            "tag_speichern",
+            json!({"newsletter": "Beispielverein", "name": "Vereinsfest"}),
+        ),
+        (
+            "newsletter_settings_save",
+            json!({"newsletter": "verein", "topic": "Nur für den Verein"}),
+        ),
+        ("tags", json!({"newsletter": "Gibt es nicht"})),
+        ("tags", json!({"newsletter": 999})),
+    ] {
+        let (failed, text) = call(&st, user, tool, arguments).await;
+        assert!(
+            failed && text.contains("gibt es für dich nicht"),
+            "{tool}: {text}"
+        );
+    }
+    assert_eq!(number(&st, "SELECT COUNT(*) FROM contacts").await, 1);
+    assert_eq!(number(&st, "SELECT COUNT(*) FROM tags").await, 0);
+
+    // The own newsletter still works, named by name, or not at all.
+    for arguments in [
+        json!({"newsletter": "Newsletter 1", "name": "Sommerfest"}),
+        json!({"name": "Winterfest"}),
+    ] {
+        let (failed, text) = call(&st, user, "tag_speichern", arguments).await;
+        assert!(!failed, "{text}");
+    }
+}
