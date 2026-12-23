@@ -3109,7 +3109,8 @@ Grund: Sie war rechts abgeschnitten; verkleinern geht für jede Mail und ändert
 ## 2026-12-22 – Umbenennen auch in der Verwaltung (Karte AB3A585F, Befund B3)
 
 - **Entscheidung:** Die Seite „Newsletter“ ist auch für Personen mit `newsletter.bearbeiten` sichtbar. Sie sehen dort nur
-  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu „Wechseln“ und die Adresse der Anmeldeseite).
+  die Newsletter, für die sie das Recht haben, und nur „Umbenennen“ (dazu die Adresse der Anmeldeseite; der Knopf
+  „Wechseln“ ist seit dem 23.12. entfernt, siehe unten).
   Anlegen, Gruppen, Stilllegen und Löschen bleiben Superadmin.
 - **Ändert die Entscheidung vom 21.12.** („benennt jetzt nur noch im Chat um“). **Grund:** jede Funktion gibt es für
   Menschen und für Agenten (Linos Regel vom 18.12., Abnahme f-ded3cd50). Der Name wird weiter nur an dieser einen Stelle
@@ -3682,3 +3683,9 @@ Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse e
 mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
 abgeschaltet (`seal: "off"` im ausgelieferten Skript).
 Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und kommt erst nach Linos Ja.
+
+## 2026-12-23 – Newsletter wechseln nur in der Seitenleiste (Karte 02CD2017)
+
+- **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
+  in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
+- **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
