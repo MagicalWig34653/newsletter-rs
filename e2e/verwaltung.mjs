@@ -1959,7 +1959,7 @@ assert.equal(knopfFarbe, 'rgb(46, 125, 50)', 'Akzentfarbe des Kunden');
 const rechtliches = (s) => s.getByRole('navigation', { name: 'Rechtliches' });
 const linksVon = (s) => rechtliches(s).getByRole('link').evaluateAll((a) => a.map((x) => [x.textContent.trim(), x.getAttribute('href'), x.target]));
 await rechtliches(leserin).waitFor();
-assert.deepEqual(await linksVon(leserin), [['Datenschutz', DATENSCHUTZ, '_blank'], ['Impressum', IMPRESSUM, '_blank']]);
+assert.deepEqual(await linksVon(leserin), [['Impressum', IMPRESSUM, '_blank'], ['Datenschutz', DATENSCHUTZ, '_blank']]);
 const unterDemFormular = (await rechtliches(leserin).boundingBox()).y > (await leserin.locator('form').boundingBox()).y;
 assert.ok(unterDemFormular, 'Links stehen nicht unter dem Formular');
 // Der erste Kunde hat nichts eingetragen: dort keine Links, auch keine leeren.
