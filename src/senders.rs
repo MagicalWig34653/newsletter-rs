@@ -681,6 +681,30 @@ impl Store {
         Ok(n as u64)
     }
 
+    /// The signature of the sender with this address, preferably on this mail server: for sends approved before
+    /// the signature was kept with them.
+    pub(crate) async fn signature_of_address(
+        &self,
+        address: &str,
+        mail_server: u64,
+    ) -> Result<Option<crate::mailserver::FrozenSignature>, StoreError> {
+        let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT dkim_mode, dkim_selector, dkim_private_key FROM senders WHERE address = ? \
+             ORDER BY mail_server_id = ? DESC, id LIMIT 1",
+        )
+        .bind(address)
+        .bind(mail_server)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(
+            row.map(|(mode, selector, key)| crate::mailserver::FrozenSignature {
+                own: mode == "own",
+                selector: selector.unwrap_or_default(),
+                encrypted_key: key.unwrap_or_default(),
+            }),
+        )
+    }
+
     /// Creates a sender; the first one, or one created with `standard`, is the default of all. With
     /// [`DkimMode::Own`] a key is made and stored encrypted.
     pub async fn sender_create(
@@ -726,6 +750,7 @@ impl Store {
         tx.commit().await?;
         if e.standard && default.is_some() {
             self.drafts_follow(None).await?;
+            self.default_drafts_need_test().await?;
         }
         Ok(id)
     }
@@ -813,6 +838,9 @@ impl Store {
             .await?;
         tx.commit().await?;
         self.drafts_follow(None).await?;
+        if !s.is_default {
+            self.default_drafts_need_test().await?;
+        }
         Ok(s)
     }
 
@@ -918,6 +946,19 @@ impl Store {
         )
         .bind(sender)
         .bind(sender)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Another default sender: drafts of newsletters without an own choice now go out as somebody else, so their
+    /// test mail proves nothing any more.
+    async fn default_drafts_need_test(&self) -> Result<(), StoreError> {
+        // nl-frei: Systemlauf: the default sender changed
+        sqlx::query(
+            "UPDATE campaigns c JOIN mandanten k ON k.id = c.mandant_id SET c.tested_hash = NULL \
+             WHERE c.status = 'draft' AND k.sender_id IS NULL",
+        )
         .execute(self.pool())
         .await?;
         Ok(())

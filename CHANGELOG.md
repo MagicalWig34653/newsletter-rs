@@ -74,6 +74,31 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
   Am Programm im Betrieb ändert sich nichts.
 
+## [0.26.3] – 2026-12-23
+
+### Behoben
+- **Assistent, Absender ändern:** Wer nur den Namen änderte, verlor die eigene Unterschrift samt Schlüssel und die
+  Antwort-Adresse. Jetzt bleibt alles, was nicht genannt wird. War das schon passiert: den Absender öffnen, wieder
+  „Newslettersystem signiert selbst“ wählen und den neuen DNS-Eintrag beim Domain-Anbieter eintragen.
+- **Freigegebene Versände** gehen mit der Unterschrift ihres Absenders raus, auch wenn danach der Absender gewechselt
+  oder auf einen anderen Mailserver gezogen wird.
+- **Neuer Standard-Absender:** Entwürfe, die ihm folgen, brauchen eine neue Test-Mail.
+- **Mailserver antwortet nicht:** Der Versand bleibt nicht mehr stehen. Nach zwei Minuten ohne Antwort gilt die eine
+  Mail als „unklar“ (nicht noch einmal geschickt), die übrigen über diesen Mailserver warten 15 Minuten; andere
+  Mailserver senden weiter.
+- **Falsches Passwort beim Mailserver:** Der Versand wartet, statt alle Empfänger als gescheitert zu führen. Nach dem
+  Eintragen des richtigen Passworts läuft er weiter.
+- **Assistent, genannter Newsletter:** Gibt es ihn für die Person nicht, wird abgelehnt. Vorher wurde still im einzigen
+  erlaubten Newsletter gelöscht oder geändert.
+- **Wechsel des Verschlüsselungsschlüssels** erfasst jetzt auch die Schlüssel der Absender und den Claude-Schlüssel.
+  War er schon gewechselt: Claude-Schlüssel neu eintragen und bei Absendern mit eigener Unterschrift den Absender
+  einmal auf „Mail-Anbieter“ und zurück stellen (neuer DNS-Eintrag).
+- **Formular mit Tag ohne Bestätigungs-Mail:** Abgemeldete und noch nicht Bestätigte bekommen jetzt die
+  Bestätigungs-Mail, statt nur „Danke“ zu lesen.
+
+### Vor dem Update wissen
+- Keine neue Migration, die Datenbank wird nicht umgestellt.
+
 ## [0.26.2] – 2026-12-23
 
 ### Aufräumen alter `.env`-Zeilen: Texte

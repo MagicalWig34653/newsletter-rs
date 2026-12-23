@@ -3567,3 +3567,19 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Umstellen also nicht aus dem Blick. Ersetzt die Reihenfolge aus dem Eintrag zur Entwurfsansicht (Karte 75584588).
 - **Breite:** Die Spalte ist 19 rem breit (vorher 17), der Erklärtext der Warnungen klein (`text-xs`), damit zwei
   Warnungen bei 1280×800 ganz passen. Auf 19 rem verliert der Editor 32 px.
+
+## 2026-12-23 – v0.26.3: die schweren Funde aus der Fehlersuche (Karte 37740B08)
+
+- **Entscheidung:** v0.26.3 entsteht wie v0.26.1 auf `release/0.26.3` ab `v0.26.2` und enthält nur diese acht
+  Behebungen, ohne Migration. **Grund:** Auftrag; `main` hat Neues samt Migrationen.
+- **Entscheidung:** Die Freigabe friert neben Absender auch die Unterschrift ein (`approved_config.signature`, der
+  Schlüssel verschlüsselt wie in `senders`; der Schlüsselwechsel erfasst ihn). Früher freigegebene Versände suchen sie
+  über die Absenderadresse. **Grund:** „Freigegebene Versände behalten Absender und Server“; spätere Änderungen am
+  Absender dürfen weder fremd noch gar nicht unterschreiben. Keine Migration, eine ältere Version ignoriert das Feld.
+- **Entscheidung:** Eine Mail darf 120 s dauern. Antwortet der Mailserver nicht, ist die Zustellung „unklar“ (nicht
+  wiederholen), alles Übrige über diesen Server ruht 15 Minuten. **Grund:** Jeder neue Versuch kostet einen Empfänger
+  und hält die Versandschleife für die ganze Frist auf.
+- **Entscheidung:** Abgelehnte Anmeldung (530, 534, 535, 538) ist „wartet“, wie ein fehlendes Passwort.
+- **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
+  Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
+

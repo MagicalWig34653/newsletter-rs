@@ -860,6 +860,8 @@ pub async fn schluessel_wechseln(
         ("newsletters", "turnstile_secret"),
         // The secret key of each form.
         ("optin_ways", "turnstile_secret"),
+        // The own DKIM key of each sender.
+        ("senders", "dkim_private_key"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
@@ -884,6 +886,60 @@ pub async fn schluessel_wechseln(
                 .await?;
             n += 1;
         }
+    }
+    // The settings have no id; the Claude API key is the one encrypted value among them.
+    let ai_key: Option<String> = sqlx::query_scalar(
+        "SELECT wert FROM einstellungen WHERE name = 'claude_api_key' AND wert <> '' FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(value) = ai_key.filter(|v| neu.entschluesseln(v).is_err()) {
+        let plain = alt.entschluesseln(&value).map_err(|_| {
+            StoreError::State(
+                "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
+            )
+        })?;
+        sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
+            .bind(neu.verschluesseln(&plain))
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
+    }
+    // The sender key kept with a release that has not finished yet.
+    // nl-frei: Systemlauf: key rotation at program start, no view of a person
+    let released: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT id, approved_config FROM campaigns WHERE status <> 'done' AND approved_config IS NOT NULL \
+         FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for (id, text) in released {
+        let Ok(mut config) = serde_json::from_str::<crate::mailserver::SendConfig>(&text) else {
+            continue;
+        };
+        let Some(signature) = config
+            .signature
+            .as_mut()
+            .filter(|s| !s.encrypted_key.is_empty())
+        else {
+            continue;
+        };
+        if neu.entschluesseln(&signature.encrypted_key).is_ok() {
+            continue;
+        }
+        let plain = alt.entschluesseln(&signature.encrypted_key).map_err(|_| {
+            StoreError::State(format!(
+                "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
+            ))
+        })?;
+        signature.encrypted_key = neu.verschluesseln(&plain);
+        // nl-frei: Systemlauf: key rotation at program start, no view of a person
+        sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
+            .bind(serde_json::to_string(&config).unwrap_or_default())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
     }
     tx.commit().await?;
     Ok(n)

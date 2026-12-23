@@ -19,6 +19,10 @@ fn testhilfen_haengen_am_feature() {
         (include_str!("../src/mailserver.rs"), "pub fn test_eingabe("),
         (include_str!("../src/mcp.rs"), "pub fn fuer_test("),
         (include_str!("../src/mailer.rs"), "pub fn mit_aufloeser("),
+        (
+            include_str!("../src/mailer.rs"),
+            "pub fn with_send_timeout(",
+        ),
     ] {
         let vor = datei
             .split_once(kopf)
