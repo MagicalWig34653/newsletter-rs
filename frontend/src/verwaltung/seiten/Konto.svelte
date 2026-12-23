@@ -227,7 +227,7 @@
         {/each}
       </ul>
     {/if}
-    <Button class="mt-3 h-11 w-full bg-brand text-brand-foreground hover:bg-brand/90" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
+    <Button class="mt-3 h-11 w-full" disabled={!moeglich} onclick={() => { neu = true; neuFehler = null; }}><Plus size={16} aria-hidden="true" />Passkey hinzufügen</Button>
   </section>
   <KontoAnmeldung passkeys={passkeys?.length ?? 0} bind:stand={anmeldestand} geaendert={geraeteLaden} />
   <section class="rounded-xl border p-5" aria-labelledby="geraete">

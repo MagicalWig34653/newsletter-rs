@@ -199,8 +199,9 @@ async function onScreen(locator, what) {
     const r = el.getBoundingClientRect();
     const events = el.style.pointerEvents;
     el.style.pointerEvents = 'auto'; // disabled buttons ignore the pointer, hit testing would look past them
-    // Inset past rounded corners (hit testing follows the border radius).
-    const points = [[r.left + 8, r.top + 8], [r.right - 8, r.top + 8], [r.left + 8, r.bottom - 8], [r.right - 8, r.bottom - 8]];
+    // The middle of each side: hit testing follows the border radius, the corners of a round button are not part of it.
+    const [midX, midY] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    const points = [[r.left + 4, midY], [r.right - 4, midY], [midX, r.top + 4], [midX, r.bottom - 4]];
     const visible = r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
     el.style.pointerEvents = events;
     return visible;
@@ -264,7 +265,7 @@ if (!LAYOUT_REPORT_ONLY) {
     .catch(async () => assert.fail(`sidebar is ${await widthOf(sidebar)} px wide, wanted ${wanted}`));
   await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
-  await sidebarIs(256);
+  await sidebarIs(238);
   await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
   await sidebarIs(64);
   // Only icons, but every entry keeps its name and says it in a tooltip, with the mouse and with the keyboard.
@@ -278,20 +279,20 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.keyboard.press('Shift+Tab');
   await p.getByRole('tooltip').filter({ hasText: 'Empfänger' }).waitFor();
   // Which customer is open stays visible; changing it opens the sidebar at the choice.
-  await onScreen(p.getByRole('banner').getByText('Standard'), 'active customer with the sidebar collapsed');
+  await onScreen(sidebar.getByRole('button', { name: /^Newsletter wechseln/ }).getByText('Standard', { exact: true }), 'active customer with the sidebar collapsed');
   // Remembered across a reload.
   await p.reload();
   await settle();
   await sidebarIs(64);
   await sidebar.getByRole('button', { name: /^Newsletter wechseln/ }).click();
-  await sidebarIs(256);
+  await sidebarIs(238);
   await p.waitForFunction(() => document.activeElement === document.querySelector('#leiste select'), null, { timeout: 5000 });
   // Keyboard shortcut, both ways.
   await p.locator('main').focus();
   await p.keyboard.press('ControlOrMeta+b');
   await sidebarIs(64);
   await p.keyboard.press('ControlOrMeta+b');
-  await sidebarIs(256);
+  await sidebarIs(238);
   await p.keyboard.press('ControlOrMeta+b');
   await sidebarIs(64);
   // The single draft takes the whole width, also on a large screen; the page still does not scroll.
@@ -299,10 +300,10 @@ if (!LAYOUT_REPORT_ONLY) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
-    for (const sidebarWidth of [64, 256]) {
+    for (const sidebarWidth of [64, 238]) {
       await sidebarIs(sidebarWidth);
       const at = `at ${size.width}x${size.height} with the sidebar ${sidebarWidth} px`;
-      assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth, `draft does not use the whole width ${at}`);
+      assert.equal(await widthOf(p.locator('main')), size.width - sidebarWidth - 12, `draft does not use the whole width ${at}`);
       assert.ok(await p.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth), `page scrolls ${at}`);
       await onScreen(p.locator('.mail-save'), `save button ${at}`);
       await onScreen(p.getByRole('button', { name: /freigeben und versenden/i }), `release ${at}`);
@@ -317,7 +318,7 @@ if (!LAYOUT_REPORT_ONLY) {
   assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
   await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0, null, { timeout: 5000 }); // slid in
-  await sidebarIs(256);
+  await sidebarIs(262);
   await onScreen(sidebar.getByText('Empfänger', { exact: true }), 'entry name in the phone drawer');
   await onScreen(sidebar.getByRole('combobox', { name: 'Newsletter', exact: true }), 'customer choice in the phone drawer');
   await p.keyboard.press('Escape');
@@ -325,7 +326,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await p.goto(`${BASE}/admin/`);
   await settle();
   await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
-  await sidebarIs(256);
+  await sidebarIs(238);
 }
 
 // ---------------------------------------------------------------- HIG findings (card FF25E07D)
@@ -375,6 +376,7 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByText('Noch keine Empfänger.').count() === 1, 'no empty state for a newsletter without recipients');
   await page.unroute('**/admin/api/recipients?**');
 
+  // Text links (.quiet-link) are lower and have a larger touch area; overview.mjs checks that.
   // Every page on phone and tablet: each button, field and tab is at least 44 px, and no label spills over its button.
   await post('templates', { campaign: draft, name: 'Monatsbrief' });
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 120 } });
@@ -391,7 +393,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const bad = await page.evaluate(() => {
         const list = [];
         for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
-          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
+          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, .quiet-link, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
           const box = e.getBoundingClientRect();
           if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
           const name = (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.tagName).trim().slice(0, 40);
@@ -425,6 +427,46 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
   assert.deepEqual(findings, [], 'HIG findings');
   await touch.close();
+}
+
+// ---------------------------------------------------------------- Lab glass look: font, colours, frame (card E8A95BD2)
+{
+  await p.setViewportSize(SIZES[0]);
+  await setScreenshotColorScheme(p, 'light');
+  await p.goto(`${BASE}/admin/`);
+  await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+  const fonts = await p.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll('"', ''));
+  });
+  assert.ok(fonts.includes('National Park Variable'), `font not loaded: ${fonts}`);
+  const licence = await p.locator('link[rel="license"]').getAttribute('href');
+  assert.match(await (await p.request.get(new URL(licence, p.url()).href)).text(), /SIL Open Font License/, 'licence of the font');
+  const colour = (locator, property) => locator.first().evaluate((e, k) => getComputedStyle(e)[k], property);
+  assert.match(await colour(p.locator('h1'), 'fontFamily'), /National Park/);
+  assert.equal(await colour(p.locator('body'), 'backgroundColor'), 'rgb(236, 239, 240)', 'page background');
+  // Laptop: no bar above the page; the sidebar carries appearance, collapse and sign-out.
+  assert.equal(await p.locator('.app-topbar').isVisible(), false, 'top bar on the laptop');
+  const side = p.getByRole('complementary', { name: 'Seitenleiste' });
+  for (const name of ['Darstellung ändern', 'Seitenleiste einklappen', 'Abmelden']) assert.ok(await side.getByRole('button', { name }).isVisible(), `${name} in the sidebar`);
+  assert.equal(await p.locator('.bottom-bar').isVisible(), false, 'bottom bar on the laptop');
+  // Orange belongs to the administration and not to the accent colour of the settings: main button, icon of the
+  // current area, most important figure. Every other icon and entry is grey.
+  const accent = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--akzent').trim());
+  assert.ok(accent, 'the accent colour of the settings is still delivered');
+  assert.equal(await colour(p.locator('main').getByRole('link', { name: 'Neuer Entwurf' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button');
+  assert.equal(await colour(side.locator('[aria-current="page"] svg'), 'color'), 'rgb(160, 63, 0)', 'icon of the current area');
+  assert.equal(await colour(side.getByRole('link', { name: 'Tags' }).locator('svg'), 'color'), 'rgb(86, 100, 104)', 'other icons');
+  // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
+  for (const [size, bar] of [[{ width: 390, height: 844 }, 'nav.bottom-bar[aria-label="Hauptbereiche"]'], [{ width: 800, height: 900 }, '.app-topbar nav[aria-label="Hauptbereiche"]']]) {
+    await p.setViewportSize(size);
+    await p.goto(`${BASE}/admin/`);
+    await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
+    const links = p.locator(`${bar} a`);
+    assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände'], bar);
+    assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
+  }
 }
 
 assert.deepEqual(errors, [], 'console errors');

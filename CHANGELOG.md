@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neues Aussehen der Verwaltung, Teil 1
+- Die Übersicht und der Rahmen (Seitenleiste, Menü am Handy, Knöpfe, Karten) sehen neu aus: helle Karten auf Grau, Orange
+  nur noch für das Wichtigste, eigene Überschriftenschrift, dazu eine dunkle Fassung. Alle Funktionen sind geblieben.
+- „Neuer Entwurf“ steht jetzt oben auf der Übersicht. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen; die
+  Versände vergleichen Sie über „Versände vergleichen“ beim letzten Versand. Läuft gerade ein Versand, steht er oben.
+
 ### Verbindungstest ohne Absender
 - „Verbindung testen“ an einem Mailserver, den noch kein Absender nutzt, meldet keine abgelehnte Absenderadresse mehr:
   Die Verbindung gilt als in Ordnung, der letzte Schritt verweist auf „Absender“ (Oberfläche und Assistent).

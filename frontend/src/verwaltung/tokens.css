@@ -1,0 +1,64 @@
+/* Design tokens of the administration (lab glass look, card E8A95BD2). Every colour of the administration comes from
+   here. The rule: orange only for the main button, the icon of the current area, charts and progress, and the most
+   important figure of a view. Petrol only for the second data series (unsubscribes). Red only for what failed, a small
+   yellow dot for "unconfirmed". Everything else is grey. The accent colour of the settings is for the pages and mails of
+   the readers, not for the administration. */
+:root {
+  --ink: #1b282b;
+  --paper: #fcfdfd;
+  --desk: #eceff0;
+  --tint: #f2f4f5;
+  --bar: #fafbfb;
+  --line: #1b282b1a;
+  --mute: #566468;
+  --field-line: #b9c3c5;
+  --wash: #1b282b0d;
+  /* Switched on or ticked: grey, not orange. */
+  --on: #46585d;
+  --danger: #ad0f3f;
+  --unconfirmed: #e0b400;
+  /* The main button and its label. */
+  --action: #f4822f;
+  --action-ink: #241003;
+  /* Icon of the current area; key figure; its small print. */
+  --area: #a03f00;
+  --key: #d95f0a;
+  --key-small: #b84c00;
+  /* First and second data series. */
+  --series-1: #ec7014;
+  --series-2: #24757f;
+  /* The envelope and its window. */
+  --envelope: #e1e6e7;
+  --envelope-line: #a3b0b3;
+  --window: #ffffff;
+  --glint-1: #1b282b0a;
+  --glint-2: #1b282b07;
+  --card-shadow: 0 10px 22px -18px #12292d66;
+  --float-shadow: 0 12px 28px -16px #12292d55;
+}
+
+.dark {
+  --ink: #e9eff0;
+  --paper: #151b1d;
+  --desk: #0e1213;
+  --tint: #1d2527;
+  --bar: #181e20;
+  --line: #ffffff1a;
+  --mute: #a3b0b3;
+  --field-line: #59686b;
+  --wash: #ffffff10;
+  --on: #8fa3a8;
+  --danger: #ff93ab;
+  --action: #ff9a4f;
+  --area: #ffb07a;
+  --key: #ff9a4f;
+  --key-small: #ff9a4f;
+  --series-1: #ff9a4f;
+  --series-2: #66bcc4;
+  --envelope: #252d30;
+  --envelope-line: #5a686b;
+  --window: #121718;
+  --glint-1: #ffffff0a;
+  --glint-2: #ffffff08;
+  --card-shadow: 0 0 #0000;
+}
