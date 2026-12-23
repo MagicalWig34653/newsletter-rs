@@ -156,7 +156,8 @@
         {:else if series && !isEmpty(which, series)}{readout(key, series)}{/if}
       </div>
     </div>
-    <div class="mt-2.5" style="height:{tileChart}px">
+    <!-- A chart takes its new width one frame after the window changed; until then it must not widen the page. -->
+    <div class="mt-2.5 overflow-hidden" style="height:{tileChart}px">
       {#if loading || (!series && !error)}
         <Skeleton class="h-full w-full" />
       {:else if error || !series}
