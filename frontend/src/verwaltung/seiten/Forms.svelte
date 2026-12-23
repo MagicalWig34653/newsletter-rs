@@ -446,6 +446,7 @@
               <Input id="form-link-page" class="h-10" maxlength={300} autocomplete="off" spellcheck={false} placeholder="https://www.ihre-praxis.de/newsletter.php" bind:value={linkPage} aria-invalid={fieldErrors.link_page ? 'true' : undefined} aria-describedby={fieldErrors.link_page ? 'form-link-page-hinweis form-link-page-fehler' : 'form-link-page-hinweis'} />
             </Field>
           {/if}
+        {/if}
         {#if step === 'create'}
           <Field id="form-integration" label="Einbau auf Ihrer Website" hint={integration === 'php' ? 'Ihr Website-Server nimmt den Eintrag entgegen und gibt ihn über die PHP-Bibliothek weiter. Sie bekommen den PHP-Code und eine Anleitung dazu.' : 'Sie fügen den fertigen HTML-Code direkt in eine Seite Ihrer Website ein. Sie brauchen dafür keinen eigenen Server-Code.'}>
             <select id="form-integration" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={integration} aria-describedby="form-integration-hinweis">
@@ -479,14 +480,13 @@
           {/each}
           {#if fieldErrors.bot_protection}<p class="m-0 text-sm text-destructive" role="alert">{fieldErrors.bot_protection}</p>{/if}
         </fieldset>
-          {#if protection === 'turnstile'}
-            <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
-              <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
-            </Field>
-            <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
-              <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
-            </Field>
-          {/if}
+        {#if protection === 'turnstile'}
+          <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
+            <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
+          </Field>
+          <Field id="form-secret-key" label="Secret Key" hint="In Cloudflare beim selben Widget: „Secret Key“ kopieren. Wird verschlüsselt gespeichert und nie wieder angezeigt." error={fieldErrors.turnstile_secret}>
+            <Input id="form-secret-key" type="password" class="h-10 font-mono" maxlength={200} autocomplete="new-password" placeholder={selected?.turnstile_secret_set ? 'hinterlegt – leer = unverändert' : ''} bind:value={secretKey} aria-invalid={fieldErrors.turnstile_secret ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_secret ? 'form-secret-key-hinweis form-secret-key-fehler' : 'form-secret-key-hinweis'} />
+          </Field>
         {/if}
         {#if step === 'create'}
           <div class="flex flex-col gap-1.5">
