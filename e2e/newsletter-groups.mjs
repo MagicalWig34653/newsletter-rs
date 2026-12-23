@@ -102,6 +102,9 @@ await dialog().getByText('Testfehler beim Laden.').waitFor();
 assert.equal(await button('Speichern', dialog()).isDisabled(), true, 'saving without knowing who gets access');
 await button('Abbrechen', dialog()).click();
 await p.unroute('**/admin/api/customers/*/group*');
+// The injected 500 answers are the only console errors expected so far.
+assert.ok(errors.every((e) => /status of 500/.test(e)), errors.join('\n'));
+errors.length = 0;
 await button(`Gruppe von ${NORTH} ändern`).click();
 await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
 await dialog().getByText(gains, { exact: true }).waitFor();
