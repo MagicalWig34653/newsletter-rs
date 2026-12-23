@@ -516,7 +516,7 @@ for (const [path, title, noun, name] of [['tags', 'Tags', 'Tag', 'Sommerfest'], 
   await preview().getByText('Das geht mit').waitFor();
   await window.getByRole('button', { name: 'Zuweisen', exact: true }).click();
   await window.getByText('Zugewiesen', { exact: true }).waitFor();
-  await window.getByRole('button', { name: 'Schließen', exact: true }).click();
+  await button('Schließen', window).click();
   await p.getByRole('dialog').first().waitFor({ state: 'detached' });
   await button(`„${name}“ bearbeiten`).waitFor({ state: 'detached' });
   assert.equal(await p.getByRole('dialog').count(), 0, `${title}: a window stayed open`);
