@@ -94,6 +94,14 @@ await p.evaluate(async () => {
   if (!r.ok) throw new Error(`group role: ${r.status} ${await r.text()}`);
 });
 const gains = `1 Person bekommt dadurch Zugriff auf „${NORTH}“, je nach Rolle auch auf die Adressen: Mia Muster (Adresspflege).`;
+// Without that answer nothing can be saved: nobody would learn who gets the addresses.
+await p.route('**/admin/api/customers/*/group*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Testfehler beim Laden."}' }));
+await button(`Gruppe von ${NORTH} ändern`).click();
+await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
+await dialog().getByText('Testfehler beim Laden.').waitFor();
+assert.equal(await button('Speichern', dialog()).isDisabled(), true, 'saving without knowing who gets access');
+await button('Abbrechen', dialog()).click();
+await p.unroute('**/admin/api/customers/*/group*');
 await button(`Gruppe von ${NORTH} ändern`).click();
 await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
 await dialog().getByText(gains, { exact: true }).waitFor();

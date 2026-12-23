@@ -192,6 +192,7 @@
     const k = zuweisen;
     const group = zielGruppe;
     change = null;
+    zuweisenFehler = null;
     if (!zuweisenOffen || !k) return;
     void anfrage<AccessChange>('GET', `customers/${k.id}/group${group ? `?group=${group}` : ''}`).then((r) => {
       if (zuweisen?.id !== k.id || zielGruppe !== group) return;
@@ -382,7 +383,7 @@
       {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (zuweisenOffen = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft || (!change && !zuweisenFehler)}>Speichern</Button>
+        <Button type="submit" disabled={laeuft || !change}>Speichern</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
