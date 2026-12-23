@@ -88,7 +88,7 @@ const MENU = [
   ['', ['Übersicht']],
   ['Adressen', ['Empfänger', 'Tags', 'Formulare', 'Import']],
   ['E-Mails', ['Entwürfe', 'Versände', 'Vorlagen', 'Medien', 'Mails an Leser']],
-  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Newsletter', 'Server', 'Protokoll', 'Einstellungen']],
+  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Newsletter', 'Server', 'Protokoll', 'Schutz vor Bots', 'Einstellungen']],
 ];
 {
   const nav = p.getByRole('navigation', { name: 'Hauptnavigation' });
