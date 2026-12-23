@@ -18,6 +18,7 @@ frontend:
 
 # Format, Lints, Betriebsskripte, PHP-Bibliothek und alle Rust-Tests gegen eine eigene MariaDB.
 test: frontend deploy-skripte php-test
+	bash scripts/test-leftovers.sh
 	cargo fmt --check
 	cargo clippy --all-targets --features e2e -- -D warnings
 	@bash -c 'set -e; source scripts/dienste.sh; trap "container_weg $(TEST_DB)" EXIT; \

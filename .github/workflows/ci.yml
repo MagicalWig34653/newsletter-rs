@@ -58,6 +58,8 @@ jobs:
           npm run build
       - name: Betriebsskripte (setup.sh, settings.sh, update.sh --redeploy)
         run: make deploy-skripte
+      - name: Test scripts leave no server and no folder behind
+        run: bash scripts/test-leftovers.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --features e2e -- -D warnings
       - run: cargo test

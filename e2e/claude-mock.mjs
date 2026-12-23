@@ -41,4 +41,7 @@ const server = createServer(async (req, res) => {
   }
   send(res, 404, {});
 });
+// Ends with the script that started it, also when that script is killed.
+const parent = process.ppid;
+setInterval(() => { if (process.ppid !== parent) process.exit(0); }, 500).unref();
 server.listen(0, '127.0.0.1', () => writeFileSync(process.argv[2], String(server.address().port)));

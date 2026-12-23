@@ -83,7 +83,7 @@ app_start() {
     NEWSLETTER_LISTEN=127.0.0.1:$port \
     DATABASE_URL="$APP_DB_URL" \
     NEWSLETTER_ENCRYPTION_KEY="$TEST_SCHLUESSEL" NEWSLETTER_MAILSERVER_INTERN="${APP_INTERN:-an}" \
-    NEWSLETTER_PUBLIC_URL="$BASE" \
+    NEWSLETTER_PUBLIC_URL="$BASE" NEWSLETTER_EXIT_WITH_PARENT=$$ \
     "$bin" >"$log" 2>&1 &
   APP_PID=$!
   # Up to five minutes: the migrations take long on a busy machine.
@@ -121,9 +121,9 @@ neue_db() {
 bilder_rahmen() {
   DB_NAME=${BILDER_DB_NAME:-${CONTAINER_PRAEFIX:-$1}-mariadb}
   MP_NAME=${BILDER_MP_NAME:-${CONTAINER_PRAEFIX:-$1}-mailpit}
-  TMP=$(mktemp -d)
+  run_tmp
   APP_PID=""
-  trap 'app_stopp; container_weg "$DB_NAME" "$MP_NAME"; rm -rf "$TMP"' EXIT
+  trap 'servers_stop; container_weg "$DB_NAME" "$MP_NAME"; rm -rf "$TMP"' EXIT
   touch "$TMP/beginn"
   sleep 1
 }
@@ -139,6 +139,29 @@ bilder_dienste() {
 
 app_stopp() {
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+}
+
+# servers_stop -> ends every background process this script started (all program instances, also earlier ones whose
+# APP_PID was overwritten, and fakes). `jobs -p` lists only own children.
+servers_stop() {
+  local p
+  for p in $(jobs -p); do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+  APP_PID=""
+}
+
+# run_tmp -> sets TMP to a fresh folder named after this script's process, after removing the folders that killed
+# scripts left behind (their process is gone).
+run_tmp() {
+  local base=${TMPDIR:-/tmp} d pid
+  base=${base%/}
+  for d in "$base"/newsletter-rs-run.*; do
+    [[ -d $d ]] || continue
+    pid=${d##*/newsletter-rs-run.}
+    pid=${pid%%.*}
+    [[ $pid =~ ^[0-9]+$ ]] || continue
+    kill -0 "$pid" 2>/dev/null || rm -rf "$d"
+  done
+  TMP=$(mktemp -d "$base/newsletter-rs-run.$$.XXXXXX")
 }
 
 # verwalter_link E-MAIL -> legt die Person an und gibt ihren Einrichtungslink aus (nach app_start).

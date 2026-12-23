@@ -559,7 +559,8 @@ C exec -T db sh -c 'exec mariadb-dump --single-transaction -u"$MARIADB_USER" -p"
 Die Sicherung enthält personenbezogene Daten (Adressen, IP-Adressen, Einwilligungen): verschlüsselt und
 außerhalb des Servers aufbewahren, alte Stände nach festem Plan löschen. Die eingebaute Sicherung
 (`scripts/backup-db.sh`, auch die tägliche) behält in `backups/` die letzten `NEWSLETTER_BACKUP_KEEP` Stände
-(Standard 14). Wiederherstellen (überschreibt
+(Standard 14; steht nicht in der
+`.env.example`, ändern mit `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7`). Wiederherstellen (überschreibt
 die Tabellen der Datenbank):
 
 ```sh
