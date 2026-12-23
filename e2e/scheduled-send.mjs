@@ -97,7 +97,7 @@ for (const [what, part] of [['question', releaseBar.getByText('Wann versenden?')
     return r.bottom <= window.innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   }), `${what} is not on screen at 1280×800`);
 }
-await image('freigeben', 'Beim Freigeben „Jetzt“ oder „Am … um … Uhr“ wählen.', { target: () => releaseBar });
+await image('freigeben', 'Beim Freigeben „Jetzt“ oder „Am … um … Uhr“ wählen.', { target: () => releaseBar.getByRole('button', { name: /planen$/ }) });
 await releaseBar.getByRole('button', { name: /^Für .*08:00 Uhr planen$/ }).click();
 
 await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
@@ -110,7 +110,7 @@ await p.getByTestId('zustand').filter({ hasText: /^geplant für / }).waitFor();
 await image('liste', 'Liste „Versände“: Marke „geplant für …“.');
 await p.goto(`${BASE}/admin/`);
 await p.getByText(/geplant für /).first().waitFor();
-await image('uebersicht', 'Übersicht: „Letzter Versand“ nennt die geplante Zeit.');
+await image('uebersicht', 'Übersicht: „Letzter Versand“ nennt die geplante Zeit.', { target: () => p.getByText(/geplant für /).first() });
 await p.goto(`${BASE}/admin/campaigns/${id}`);
 
 await planned.getByRole('button', { name: 'Zeit ändern' }).click();
