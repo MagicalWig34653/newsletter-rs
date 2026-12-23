@@ -24,6 +24,7 @@
   let nichtDa = $state(false);
   let meldung = $state<{ art: 'ok' | 'warnung' | 'fehler'; text: string } | null>(null);
   let laeuft = $state(false);
+  let editing = $state(false);
 
   async function laden() {
     const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
@@ -53,7 +54,7 @@
     void laden();
     // Laufender Versand: Fortschritt alle 5 Sekunden neu holen.
     const t = setInterval(() => {
-      if (d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
+      if (!editing && d && (d.versand.status === 'approved' || d.versand.status === 'sending')) void laden();
     }, 5000);
     return () => clearInterval(t);
   });
@@ -120,7 +121,7 @@
   <Spalten linksTitel="Bericht">
     {#snippet links()}
       {#if b.versand.scheduled_at && b.versand.status === 'approved'}
-        <PlannedSend id={b.versand.id} at={b.versand.scheduled_at} recipients={b.bericht.total} server={b.versand.mailserver?.bezeichnung ?? null} onchange={(message) => { meldung = message; void laden(); }} />
+        <PlannedSend bind:editing id={b.versand.id} at={b.versand.scheduled_at} recipients={b.bericht.total} server={b.versand.mailserver?.bezeichnung ?? null} onchange={(message) => { meldung = message; void laden(); }} />
       {:else}
       <section class="rounded-xl border p-5" aria-labelledby="fortschritt">
         <div class="flex flex-wrap items-center justify-between gap-3">

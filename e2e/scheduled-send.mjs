@@ -30,17 +30,13 @@ await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 
 const api = await verwaltungsApi(context, BASE);
 for (const email of READERS) await api.post('recipients', { email });
-// Added recipients are pending until they click the link in their mail.
+// Added recipients are pending until they confirm through the link in their mail.
 for (const email of READERS) {
-  const url = (await mail(email, 'bestätigen')).match(/https?:\/\/\S+\/confirm\?token=[A-Za-z0-9_%-]+/)?.[0];
-  assert.ok(url, `no confirmation link for ${email}`);
-  const page = await context.newPage();
-  await page.goto(url);
-  await page.getByRole('button').click();
-  await page.waitForLoadState();
-  await page.close();
+  const token = (await mail(email, 'Bitte bestätigen')).match(/\/confirm\?token=([A-Za-z0-9_-]+)/)?.[1];
+  assert.ok(token, `no confirmation link for ${email}`);
+  const answer = await context.request.post(`${BASE}/api/confirm`, { data: { token } });
+  assert.ok(answer.ok(), `confirm ${email}: ${answer.status()}`);
 }
-
 async function image(name, check, { full = false, devices = ['rechner', 'handy'], target } = {}) {
   if (!IMAGES) return;
   for (const device of devices) {

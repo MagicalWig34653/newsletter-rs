@@ -8,18 +8,24 @@
   import { fromStored, proposal, sendAt, spoken, usable } from './send-time';
   import WhenFields from './WhenFields.svelte';
 
-  let { id, at, recipients, server, onchange }: {
+  let { id, at, recipients, server, onchange, editing = $bindable(false) }: {
     id: number;
     at: string;
     recipients: number;
     server: string | null;
     onchange: (message: { art: 'ok' | 'fehler'; text: string }) => void;
+    /** A dialog is open: the page does not reload underneath it. */
+    editing?: boolean;
   } = $props();
 
   let open = $state<'time' | 'cancel' | null>(null);
   let chosen = $state(proposal('later'));
   let busy = $state(false);
   let error = $state<string | null>(null);
+
+  $effect(() => {
+    editing = open !== null;
+  });
 
   const readers = $derived(recipients === 1 ? '1 Empfänger' : `${zahl(recipients)} Empfänger`);
 
