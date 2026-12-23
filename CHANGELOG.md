@@ -5,43 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
-### Kürzere `.env`-Vorlage
-- `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
-  `.env` gelten weiter, ändern mit `settings.sh --set`.
+## [0.26.2] – 2026-12-23
 
-### KI-Hilfe: neue Modelle
-- Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
-  hatte, nutzt ohne Zutun den Nachfolger 5.6.
-
-### „Text ändern“ auch in Mails aus Bausteinen
-- **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
-  Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
-  bleiben.
-- Behoben: Wer unmittelbar nach dem Tippen die Art wechselte, verlor die letzte Eingabe.
-- Behoben: Ein Doppelklick auf Knopf oder Link traf eine andere Stelle der Mail; das Feld für die Adresse liegt jetzt
-  unter dem Link über der Mail.
-- Eine abgelehnte Eingabe gilt als nicht gespeichert: Test-Mail, Freigabe und Übernehmen warten, und vor einem Wechsel,
-  der die Eingaben verwerfen würde, fragt die Seite nach.
-- Platzhalter stehen auch in „Text ändern“ mit Namen da, und die Mail passt in die Breite.
-
-### Aus Kunden werden Newsletter, Restteile
-- Gruppen von Adressen heißen überall „Adressgruppe“; „Gruppe“ meint nur noch die Newsletter-Gruppe.
-- **Ein Tag hat keinen Schalter „Bestätigungs-Mail“ mehr.** Das legen die Newsletter-Anmeldung und jedes Formular fest.
-  Formulare ohne eigene Einstellung übernehmen beim Update die ihres Tags. Ältere Kopien der PHP-Bibliothek, die noch
-  `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
-- **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
-
-### Außerdem behoben
-- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
-  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
-  Seite mehr, bis das Programm neu gestartet wurde.
-- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
-- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
-- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
-
-### Entwicklung
-- Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
-  Am Programm im Betrieb ändert sich nichts.
+### Aufräumen alter `.env`-Zeilen: Texte
+- Die Prüfansicht sagt je Zeile richtig, ob sie auskommentiert oder gelöscht wird.
+- Wo kein Ausrollen nötig ist (alte Zeilen, Release-Kanal), verlangt das Menü keines mehr.
+- Nach dem Beenden des Menüs stehen keine `unbound variable`-Meldungen mehr im Terminal.
+- Die Frage in `update.sh` nennt vorher, dass Zeilen mit Passwörtern oder Schlüsseln gelöscht werden.
 
 ## [0.26.1] – 2026-12-23
 
