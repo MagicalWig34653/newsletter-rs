@@ -446,11 +446,11 @@ if (!LAYOUT_REPORT_ONLY) {
   const primary = p.locator('main').getByRole('link', { name: 'Neuer Entwurf' });
   assert.equal(await primary.evaluate((e) => getComputedStyle(e).backgroundColor), rgb, 'accent on the primary button');
   // Phone: the four main areas at the bottom; tablet: the same four in the top bar.
-  for (const [size, bar] of [[{ width: 390, height: 844 }, '.bottom-bar'], [{ width: 800, height: 900 }, '.app-topbar']]) {
+  for (const [size, bar] of [[{ width: 390, height: 844 }, 'nav.bottom-bar[aria-label="Hauptbereiche"]'], [{ width: 800, height: 900 }, '.app-topbar nav[aria-label="Hauptbereiche"]']]) {
     await p.setViewportSize(size);
     await p.goto(`${BASE}/admin/`);
     await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
-    const links = p.locator(`${bar} [aria-label="Hauptbereiche"] a`);
+    const links = p.locator(`${bar} a`);
     assert.deepEqual((await links.allInnerTexts()).map((t) => t.trim()), ['Übersicht', 'Empfänger', 'Entwürfe', 'Versände'], bar);
     assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
