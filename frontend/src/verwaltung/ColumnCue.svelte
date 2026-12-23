@@ -1,12 +1,12 @@
 <script lang="ts">
   // Says that a scrolling column has something out of sight, and takes the person there. It stands in its own row
-  // next to the column, so it never covers any of it. With `watch`: shown while that part is above the edge.
-  // Without: shown while the column goes on below.
+  // next to the column, so it never covers any of it. With `up`: shown while `watch` is above the edge, never while
+  // there is no such part. Without: shown while the column goes on below.
   import { ChevronDown, ChevronUp } from '@lucide/svelte';
 
-  let { target, watch, label = 'Mehr darunter' }: { target: HTMLElement | undefined; watch?: HTMLElement; label?: string } = $props();
+  let { target, up = false, watch, label = 'Mehr darunter' }: { target: HTMLElement | undefined; up?: boolean; watch?: HTMLElement; label?: string } =
+    $props();
   let shown = $state(false);
-  const up = $derived(!!watch);
 
   $effect(() => {
     const el = target;
@@ -16,7 +16,7 @@
       // Only a column that scrolls on its own; on narrow screens the page scrolls and shows this itself.
       shown =
         getComputedStyle(el).overflowY === 'auto' &&
-        (part ? part.getBoundingClientRect().top < el.getBoundingClientRect().top - 1 : el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+        (up ? !!part && part.getBoundingClientRect().top < el.getBoundingClientRect().top - 1 : el.scrollHeight - el.scrollTop - el.clientHeight > 4);
     };
     const size = new ResizeObserver(check);
     size.observe(el);
