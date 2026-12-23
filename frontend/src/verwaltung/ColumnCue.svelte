@@ -39,7 +39,7 @@
 </script>
 
 {#if shown}
-  <button type="button" class="flex w-full shrink-0 cursor-pointer items-center justify-center gap-1 border-0 {up ? 'border-b' : 'border-t'} bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground" onclick={go}>
+  <button type="button" class="flex w-full shrink-0 cursor-pointer items-center justify-center gap-1 border-0 {up ? 'border-b' : 'border-t'} bg-muted/50 px-2 py-0.5 text-xs text-balance font-medium text-muted-foreground hover:text-foreground" onclick={go}>
     {label}
     {#if up}<ChevronUp size={14} class="shrink-0" aria-hidden="true" />{:else}<ChevronDown size={14} class="shrink-0" aria-hidden="true" />{/if}
   </button>
