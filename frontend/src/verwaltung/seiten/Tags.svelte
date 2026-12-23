@@ -12,6 +12,7 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
+  import { phone } from '../phone';
 
   type Tag = { id: number; kennung: string; name: string; anzahl: number };
 
@@ -87,6 +88,10 @@
   {/if}
 {/snippet}
 
+{#snippet assign(tag: Tag, ondone: () => unknown)}
+  <Assign type="tag" ids={[tag.id]} what={`Tag „${tag.name}“`} ariaLabel={`Tag „${tag.name}“ einem anderen Newsletter zuweisen`} {ondone} />
+{/snippet}
+
 <div class="page-scroll">
   {#if fehler}
     <Ladefehler text="Die Tags konnten nicht geladen werden." erneut={laden} />
@@ -119,7 +124,7 @@
                 {#if darf}
                   <td class="px-4 py-2">
                     <div class="flex flex-wrap justify-end gap-2">
-                      <Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} />
+                      {#if !phone.current}{@render assign(t, laden)}{/if}
                       <Button variant="outline" size="sm" class="min-h-9" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
                     </div>
                   </td>
@@ -138,7 +143,7 @@
             </div>
             {#if darf}
               <Button variant="outline" class="min-h-11 shrink-0" aria-label={`„${t.name}“ bearbeiten`} onclick={() => oeffnen(t)}>Bearbeiten</Button>
-              <div class="basis-full"><Assign type="tag" ids={[t.id]} what={`Tag „${t.name}“`} ariaLabel={`Tag „${t.name}“ einem anderen Newsletter zuweisen`} ondone={laden} /></div>
+              {#if !phone.current}<div class="basis-full">{@render assign(t, laden)}</div>{/if}
             {/if}
           </li>
         {/each}
@@ -171,6 +176,10 @@
           <Input id="tag-name" class="h-10" maxlength={100} autocomplete="off" required bind:value={name} aria-invalid={nameFehler ? 'true' : undefined} aria-describedby={nameFehler ? 'tag-name-fehler' : undefined} />
         </Feld>
         {#if dialogFehler}<Meldung>{dialogFehler}</Meldung>{/if}
+        {#if phone.current && schritt === 'bearbeiten' && gewaehlt}
+          <!-- On the phone the rows have no room for it: the tag has left this newsletter afterwards. -->
+          <div>{@render assign(gewaehlt, () => { offen = false; return laden(); })}</div>
+        {/if}
         <Dialog.Footer class={schritt === 'bearbeiten' ? 'sm:justify-between' : ''}>
           {#if schritt === 'bearbeiten'}
             <Button type="button" variant="destructive" onclick={() => { dialogFehler = null; schritt = 'loeschen'; }}>Löschen</Button>

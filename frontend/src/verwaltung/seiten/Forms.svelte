@@ -15,6 +15,7 @@
   import Loading from '../Laden.svelte';
   import MailSwitch from '../MailSchalter.svelte';
   import Alert from '../Meldung.svelte';
+  import { phone } from '../phone';
 
   type Integration = 'domain' | 'php';
   type AddressMode = 'default' | 'subdomain' | 'website';
@@ -284,6 +285,10 @@
 
 {#if ways && !canEdit}<p class="text-sm text-muted-foreground">Sie dürfen Formulare ansehen, aber nicht ändern.</p>{/if}
 {#if notice}<p class="text-sm font-medium" role="status">{notice}</p>{/if}
+{#snippet assign(way: Way, ondone: () => unknown)}
+  <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} {ondone} />
+{/snippet}
+
 <div class="page-scroll">
   {#if loadError}
     <LoadError message="Die Formulare konnten nicht geladen werden." retry={load} />
@@ -321,7 +326,7 @@
             {#if canEdit}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
             {/if}
-            <Assign type="form" ids={[way.id]} what={`Formular „${way.name}“`} ariaLabel={`Formular „${way.name}“ einem anderen Newsletter zuweisen`} ondone={load} />
+            {#if !phone.current}{@render assign(way, load)}{/if}
           </div>
         </li>
       {/each}
@@ -513,6 +518,10 @@
           </div>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}
+        {#if phone.current && step === 'edit' && selected}
+          <!-- On the phone the rows have no room for it: the form has left this newsletter afterwards. -->
+          <div>{@render assign(selected, () => { open = false; return load(); })}</div>
+        {/if}
         <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
           {#if step === 'edit'}
             <Button type="button" variant="destructive" onclick={() => show(selected, 'delete')}>Löschen</Button>
