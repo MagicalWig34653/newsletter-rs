@@ -1479,9 +1479,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     .ok();
     e.vormerken("b@example.test", "fest").await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
-    e.post(None, "/api/confirm", json!({"token": t}))
-        .await
-        .ok();
+    e.post(None, "/api/confirm", json!({"token": t})).await.ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
 
     // Ausgetragen: zurück nur per Klick.
