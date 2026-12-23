@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, kundeWechseln, sitzungLaden } from '../api.svelte';
+  import { anfrage, app, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -265,9 +265,6 @@
       {#if groups.length}
         <Button variant="outline" size="sm" onclick={() => zuweisenOeffnen(k)} aria-label="Gruppe von {k.name} ändern">Gruppe ändern</Button>
       {/if}
-      {#if k.id !== app.sitzung?.mandant.id && !k.archived_at}
-        <Button variant="outline" size="sm" onclick={() => kundeWechseln(k.id)} aria-label="Zu {k.name} wechseln">Wechseln</Button>
-      {/if}
       {#if !admin}
         <!-- creating, pausing and deleting stay with superadmins -->
       {:else if k.first}
@@ -330,7 +327,7 @@
     {#if k.id === app.sitzung?.mandant.id}
       Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
     {:else}
-      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie zuerst zu „{k.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
+      Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie in der Seitenleiste zuerst zu „{k.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
     {/if}
   </p>
 {/snippet}

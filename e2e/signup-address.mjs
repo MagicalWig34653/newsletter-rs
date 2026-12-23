@@ -115,7 +115,7 @@ await shows(`Gespeichert. Die Anmeldeseite von Beispielverein Süd hat jetzt die
 await images('saved', 'Die Meldung oben und die Zeile in der Liste nennen dieselbe neue Adresse.');
 await open('Beispielverein Süd');
 await dialog().getByText(`${BASE}/c/verein-sued/subscribe`).waitFor();
-await dialog().getByText('wechseln Sie zuerst zu „Beispielverein Süd“').waitFor();
+await dialog().getByText('wechseln Sie in der Seitenleiste zuerst zu „Beispielverein Süd“').waitFor();
 await images('former', 'Die früheren Adressen stehen zum Nachlesen da.');
 await button('Abbrechen', dialog()).click();
 const reader = await ctx.newPage();

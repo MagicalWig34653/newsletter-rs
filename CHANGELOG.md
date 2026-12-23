@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Geändert
+- Den Newsletter wechseln Sie nur noch über die Auswahl in der Seitenleiste. Der Knopf „Wechseln“ auf der Seite
+  „Newsletter“ entfällt; „gerade gewählt“ zeigt weiter, wo Sie sind.
+
 ### Behoben
 - Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
   „Version X wird noch gebaut, bitte später erneut“ und ändert nichts.
