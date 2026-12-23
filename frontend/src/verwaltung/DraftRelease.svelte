@@ -6,6 +6,8 @@
   import { app } from './api.svelte';
   import Feld from './Feld.svelte';
   import Meldung from './Meldung.svelte';
+  import WhenFields from './WhenFields.svelte';
+  import { pastTime, spoken, usable, type SendTime } from './send-time';
 
   let {
     resume,
@@ -20,6 +22,7 @@
     label,
     nobody,
     code = $bindable(),
+    sendTime = $bindable(),
     ontest,
     onrelease,
   }: {
@@ -42,6 +45,8 @@
     label: string;
     nobody: boolean;
     code: string;
+    /** Now or later; not offered when a paused send is resumed. */
+    sendTime: SendTime;
     ontest: () => void;
     onrelease: (e: SubmitEvent) => void;
   } = $props();
@@ -91,10 +96,11 @@
       <Feld id="code" titel="Code aus der Test-Mail">
         <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
       </Feld>
-      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6}>{label}</Button>
+      {#if !resume}<WhenFields bind:value={sendTime} />{/if}
+      <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
     </form>
   {:else}
     <p class="m-0 text-sm text-muted-foreground">{resume ? 'Fortsetzen' : 'Freigeben'} darf eine Person mit dem Recht „Versand freigeben“.</p>
   {/if}
-  <p class="m-0 text-xs text-muted-foreground">{after}</p>
+  <p class="m-0 text-xs text-muted-foreground">{after}{!resume && sendTime.when === 'later' ? ' Bis dahin können Sie die Zeit ändern oder die Planung abbrechen.' : ''}</p>
 </section>

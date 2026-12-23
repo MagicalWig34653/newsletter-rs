@@ -147,7 +147,12 @@ async fn scheduled_send_is_rescheduled_cancelled_and_sent_now() {
     assert_eq!(one["versand"]["status"], "draft", "{one}");
     assert!(one["versand"]["scheduled_at"].is_null(), "{one}");
     assert_eq!(
-        count(&app, "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?", &id).await,
+        count(
+            &app,
+            "SELECT COUNT(*) FROM deliveries WHERE campaign_id = ?",
+            &id
+        )
+        .await,
         0
     );
     let (s, j) = app
@@ -199,7 +204,11 @@ async fn scheduled_send_is_rescheduled_cancelled_and_sent_now() {
     .fetch_all(app.store.pool())
     .await
     .unwrap();
-    for wanted in ["campaign.schedule", "campaign.reschedule", "campaign.cancel"] {
+    for wanted in [
+        "campaign.schedule",
+        "campaign.reschedule",
+        "campaign.cancel",
+    ] {
         assert!(actions.iter().any(|a| a == wanted), "{wanted}: {actions:?}");
     }
 }
@@ -243,9 +252,15 @@ async fn scheduled_send_through_the_assistant_in_german_time() {
         json!({"id": number, "freigabe_code": code, "send_at": format!("{year}-07-01T08:00")}),
     );
     assert!(!error, "{text}");
-    assert!(text.contains(&format!("01.07.{year} um 08:00 Uhr")), "{text}");
     assert!(
-        data["scheduled_at"].as_str().unwrap().contains("08:00:00+02:00"),
+        text.contains(&format!("01.07.{year} um 08:00 Uhr")),
+        "{text}"
+    );
+    assert!(
+        data["scheduled_at"]
+            .as_str()
+            .unwrap()
+            .contains("08:00:00+02:00"),
         "{data}"
     );
     assert_eq!(
@@ -264,7 +279,10 @@ async fn scheduled_send_through_the_assistant_in_german_time() {
         json!({"id": number, "send_at": format!("{year}-07-02T10:00")}),
     );
     assert!(!error, "{text}");
-    assert!(text.contains(&format!("02.07.{year} um 10:00 Uhr")), "{text}");
+    assert!(
+        text.contains(&format!("02.07.{year} um 10:00 Uhr")),
+        "{text}"
+    );
 
     let (error, text, _) = mcp.werkzeug("send_cancel", json!({"id": number}));
     assert!(!error, "{text}");

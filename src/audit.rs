@@ -170,6 +170,9 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("versand.test", Area::Drafts, "Test-Mail verschickt"),
     ("versand.freigeben", Area::Drafts, "Versand freigegeben"),
     ("versand.anhalten", Area::Drafts, "Versand angehalten"),
+    ("campaign.schedule", Area::Drafts, "Versand geplant"),
+    ("campaign.reschedule", Area::Drafts, "Versandzeit geändert"),
+    ("campaign.cancel", Area::Drafts, "Planung abgebrochen"),
     ("versand.fortsetzen", Area::Drafts, "Versand fortgesetzt"),
     (
         "mailserver.anlegen",

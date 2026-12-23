@@ -553,7 +553,7 @@ async fn matrix_versaende_je_newsletter_und_person() {
             if !p.darf("versand.freigeben", n) {
                 assert_eq!(stand().await.status, "draft", "{}", p.name);
                 w.e.st
-                    .approve_tested_campaign(v, &code, Utc::now())
+                    .approve_tested_campaign(v, &code, Utc::now(), None)
                     .await
                     .unwrap();
             }
@@ -625,7 +625,7 @@ async fn freigabe_geht_nur_an_die_abos_des_newsletters() {
     let code = w.e.st.mark_tested(&c).await.unwrap();
     let n =
         w.e.st
-            .approve_tested_campaign(v1, &code, Utc::now())
+            .approve_tested_campaign(v1, &code, Utc::now(), None)
             .await
             .unwrap();
     assert_eq!(n, 2);
@@ -909,7 +909,7 @@ async fn matrix_assistent_je_newsletter_und_person() {
             );
             if !may(p, senden, release, n) {
                 assert_eq!(status().await, "draft");
-                e.st.approve_tested_campaign(v, &code, Utc::now())
+                e.st.approve_tested_campaign(v, &code, Utc::now(), None)
                     .await
                     .unwrap();
             }

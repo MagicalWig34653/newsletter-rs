@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Newsletter zur Wunschzeit versenden
+- **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
+  selbst raus; bis dahin lassen sich auf seiner Seite die Zeit ändern oder die Planung abbrechen (dann liegt er wieder in
+  den Entwürfen). War der Server zur Wunschzeit aus, geht er raus, sobald der Server wieder läuft.
+- **Im Assistenten:** `freigeben` mit `send_at`, dazu `send_reschedule` und `send_cancel`.
+- **Rückweg:** Eine ältere Version verschickt Geplantes weiter zur gewählten Zeit, zeigt die Zeit aber nicht an.
+
 ### Entwurf: Spam-Einschätzung ganz zu sehen
 - Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
   zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.

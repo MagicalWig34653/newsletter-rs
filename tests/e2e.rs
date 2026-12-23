@@ -1759,6 +1759,8 @@ async fn p_assistent_entwurf_test_mail_freigabe_und_bericht() {
         "entwurf_speichern",
         "test_mail_senden",
         "freigeben",
+        "send_reschedule",
+        "send_cancel",
         "anhalten",
         "fortsetzen",
         "bericht",

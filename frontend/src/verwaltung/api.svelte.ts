@@ -465,6 +465,22 @@ export function zeit(s: string | null | undefined): string {
   return s ? datumZeit.format(alsDatum(s)) : '–';
 }
 
+const weekday = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', timeZone });
+
+/** „am Montag, 28.12.2026 um 08:00 Uhr“ */
+export function germanMoment(s: string): string {
+  const d = alsDatum(s);
+  return `am ${weekday.format(d)} um ${uhrzeit(d)} Uhr`;
+}
+
+const shortDay = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone });
+
+/** „Mo., 28.12., 08:00“ for a badge. */
+export function shortMoment(s: string): string {
+  const d = alsDatum(s);
+  return `${shortDay.format(d)}, ${uhrzeit(d)}`;
+}
+
 export function datum(s: string | null | undefined): string {
   return s ? nurDatum.format(alsDatum(s)) : '–';
 }

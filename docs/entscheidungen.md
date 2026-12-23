@@ -3583,3 +3583,16 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
   Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
 
+
+## 2026-12-23 – Versand zur Wunschzeit (Karte 5DF8E4E1)
+
+- **Angenommen:** Konzept `docs/konzept/scheduled-send.md` (Branch `brain/5df8e4e1-scheduled-send-concept`, `26fa08c8`),
+  von Lino am 22.12. im Review 095D0F00 angenommen; gebaut nach seinen Empfehlungen: Empfänger sind die bei der Freigabe
+  (nicht spätere Anmeldungen); war der Server zur Wunschzeit aus, wird verschickt, sobald er wieder läuft.
+- **Entscheidung:** Kein neuer Zustand: `approved` mit `campaigns.scheduled_at` (Migration `0079`), die Zustellungen
+  tragen die Zeit als `next_attempt_at`. **Grund:** Die Versandschleife bleibt, wie sie ist, und ein Rückweg auf das
+  vorige Abbild verschickt weiter zur richtigen Zeit.
+- **Entscheidung:** Zeit ohne Versatz ist deutsche Zeit, in Oberfläche und Assistent. Die Oberfläche rechnet nicht
+  selbst um. **Grund:** wie überall in der Verwaltung (Karte 299AC13E).
+- **Entscheidung:** Ändern und Abbrechen nur vor der Wunschzeit; danach gibt es wie bisher „Anhalten“. Text oder
+  Empfänger ändern geht nur über Abbrechen. **Grund:** Es geht nie ein ungeprüfter Stand raus.

@@ -7,7 +7,7 @@ TEST_DB    ?= newsletter-rs-test-mariadb
 # Betriebsskripte brauchen Bash 4.4+; macOS liefert 3.2, dann die Bash aus Homebrew.
 BASH5      ?= $(shell test -x /opt/homebrew/bin/bash && echo /opt/homebrew/bin/bash || command -v bash)
 
-.PHONY: signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
+.PHONY: schedule-images signup-address-images page-loading-images ai-assist-images access-images resubscribe-images protection-images icons frontend test php-test deploy-skripte e2e bilder bilder-assistent bilder-verwaltung customer-domain-images bilder-entwuerfe spam-check-images bilder-anmeldung bilder-tags assign-images newsletter-group-images draft-editor-images text-edit-images mail-server-images editability-images draft-selection-images audit-log-images media-images rights-images layout-images bilder-mailserver bilder-mandanten bilder-node konzept-pdf image image-lokal smoke smoke-swarm image-aufraeumen update-probe signup-mail-images contact-delete-images template-images overview-images mail-editor-images convert-images system-mail-images
 
 # Newsletter-Icon: PNG- und ICO-Dateien aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/ (eingecheckt).
 icons:
@@ -91,6 +91,11 @@ draft-selection-images: frontend
 # "Text ändern": every state (390 px and desktop, light and dark) to docs/bilder/text-edit/, also a browser test.
 text-edit-images: frontend
 	E2E_ONLY_TEXT_EDIT=1 TEXT_EDIT_IMAGES=$(CURDIR)/docs/bilder/text-edit scripts/e2e.sh
+
+# Scheduled send: plan, change, cancel and the send going out by itself, light and dark, computer and phone, to
+# target/scheduled-send-images/ (not committed: attach to the card), also a browser test.
+schedule-images: frontend
+	E2E_ONLY_SCHEDULE=1 SCHEDULE_IMAGES=$(CURDIR)/target/scheduled-send-images scripts/e2e.sh
 
 # Templates: save a draft, list, rename, new draft from a template, delete, all states (390 px and desktop, light and
 # dark) in docs/bilder/templates/, also a browser test (not committed: attach to the card).

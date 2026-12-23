@@ -236,7 +236,9 @@ async fn a_new_default_sender_requires_a_new_test_mail() {
         .await
         .unwrap();
     st.sender_make_default(a).await.unwrap();
-    st.approve_tested_campaign(kept, &code, t0()).await.unwrap();
+    st.approve_tested_campaign(kept, &code, t0(), None)
+        .await
+        .unwrap();
 
     let switched = draft(&st).await;
     let code = st
@@ -245,7 +247,7 @@ async fn a_new_default_sender_requires_a_new_test_mail() {
         .unwrap();
     st.sender_make_default(b).await.unwrap();
     assert!(
-        st.approve_tested_campaign(switched, &code, t0())
+        st.approve_tested_campaign(switched, &code, t0(), None)
             .await
             .is_err()
     );
@@ -259,7 +261,7 @@ async fn a_new_default_sender_requires_a_new_test_mail() {
     new.standard = true;
     sender(&st, &new).await;
     assert!(
-        st.approve_tested_campaign(switched, &code, t0())
+        st.approve_tested_campaign(switched, &code, t0(), None)
             .await
             .is_err()
     );
@@ -293,7 +295,9 @@ async fn a_new_default_sender_leaves_drafts_with_an_own_choice_tested() {
         .await
         .unwrap();
     st.sender_make_default(c).await.unwrap();
-    st.approve_tested_campaign(d, &code, t0()).await.unwrap();
+    st.approve_tested_campaign(d, &code, t0(), None)
+        .await
+        .unwrap();
 }
 
 /// How the fake outgoing server behaves.
