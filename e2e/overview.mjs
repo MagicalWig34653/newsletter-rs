@@ -440,7 +440,9 @@ await p.setViewportSize(DESKTOP);
     const m = await page.getByTestId('last-send').evaluate((section) => {
       const card = section.getBoundingClientRect();
       const box = (e) => e.getBoundingClientRect();
-      const [report, sends] = [...section.querySelectorAll('.quiet-link')].map(box);
+      // The text itself: a taller button starts at the same height and still shows its text lower.
+      const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      const [report, sends] = [...section.querySelectorAll('.quiet-link')].map(text);
       return {
         page: document.documentElement.scrollWidth - window.innerWidth,
         outside: [...section.querySelectorAll('*')].filter((e) => box(e).right > card.right - 8).map((e) => e.textContent.trim().slice(0, 30)),
