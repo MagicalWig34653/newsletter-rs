@@ -26,7 +26,7 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 ### Sichtbare Umbauten, offen (eine Prüfanfrage)
 | Nr. | Seite | Befund | Vorschlag |
 |---|---|---|---|
-| U1 | Formulare, Tags | „Anderem Newsletter zuweisen“ steht auf jeder Zeile, auf dem Handy 3–4 Knöpfe je Eintrag | in „Bearbeiten“ verschieben |
+| U1 | Formulare, Tags | „Anderem Newsletter zuweisen“ steht auf jeder Zeile, auf dem Handy 3–4 Knöpfe je Eintrag; bei „Formulare“ sind es vier Knopfreihen je Karte | in „Bearbeiten“ verschieben |
 | U2 | Personen & Rechte › Rollen (Handy) | alle Häkchen aller Rollen offen, sehr lange Seite | Rollen zugeklappt, je Rolle aufklappen |
 
 U3 („Tags-Tabelle über die volle Breite“) ist zurückgezogen: Am Rechner (1440 px) ist die Tabelle 880 von etwa 1095 px
