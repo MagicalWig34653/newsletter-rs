@@ -3646,3 +3646,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   gebaut. Beim Weg „Schlüssel vom Mail-Anbieter“ bleibt die Rückadresse die Absenderadresse.
 - **Grenze:** Lehnt der Postausgang das Konto als Umschlag-Absender ab (etwa ein Rückläufer-Postfach, das nicht zum
   SMTP-Benutzer gehört), zeigt das die Test-Mail; dann das Postfach des SMTP-Benutzers eintragen.
+
+## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
+Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
+mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
+abgeschaltet (`seal: "off"` im ausgelieferten Skript).
+Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und kommt erst nach Linos Ja.
