@@ -614,12 +614,12 @@ await editor.waitFor({ state: 'hidden' });
 await formRow(phpName).getByText(/ohne Bestätigungs-Mail/).waitFor();
 
 await fillForm(domainName, 'domain');
-const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
-await turnstileSwitch.click();
+const protectionChoice = (name) => editor.getByRole('group', { name: 'Schutz vor Bots' }).getByRole('radio', { name });
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.').waitFor();
 await bilder(p, 'forms-turnstile-error');
-await turnstileSwitch.click();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
@@ -848,7 +848,7 @@ for (const name of [livePlain, skipTest]) {
 // Several forms with Turnstile on one page (card 2C527233): api.js comes once, and nothing runs before someone uses a form.
 const secured = 'Mit Sicherheitsprüfung';
 await fillForm(secured, 'domain', { immediate: true });
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByLabel('Site Key', { exact: true }).fill('0x4AAAA-e2e');
 await editor.getByLabel('Secret Key', { exact: true }).fill('e2e-secret-key');
 await bilder(p, 'forms-turnstile-keys');
@@ -918,8 +918,7 @@ await editor.waitFor({ state: 'hidden' });
 }
 // Card 58A2A8A5: saved with Site Key and Secret Key, later switched off: the code says nothing about Turnstile any more.
 await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
-await editor.getByText('Cloudflare Turnstile ist für dieses Formular ausgeschaltet.').waitFor();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Speichern' }).click();
 await editor.waitFor({ state: 'hidden' });
 await formRow(secured).getByRole('button', { name: `Code für „${secured}“ anzeigen` }).click();
