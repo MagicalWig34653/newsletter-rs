@@ -150,6 +150,13 @@ await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
 await image('entwurf-leer');
 
+// A new draft has no spam assessment yet: an overflowing column only says that it goes on below (card 6EB41730).
+await body.evaluate((el) => (el.style.height = '600px'));
+await send.getByRole('button', { name: 'Mehr darunter' }).waitFor();
+assert.equal(await send.getByRole('button', { name: /^Spam-Einschätzung/ }).count(), 0, 'a new draft names an assessment above');
+await image('entwurf-neu-spalte-voll', { phone: false });
+await body.evaluate((el) => (el.style.height = ''));
+
 // Leaving a new draft asks only once something was typed (card 3200D68D).
 const asked = [];
 const stay = async (d) => {
