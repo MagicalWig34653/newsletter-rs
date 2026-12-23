@@ -34,10 +34,19 @@ const shows = (text) => p.getByText(text).first().waitFor();
 async function images(name, check, page = p) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
+    // An open dialog animates to its new width and a closing one disappears: measure only once that is over.
+    await page.waitForTimeout(500);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const box = page.getByRole('dialog');
     const isOpen = (await box.count()) > 0;
     if (isOpen) assert.ok(await box.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    if (isOpen) {
+      const cutOff = await box.evaluate((d) => {
+        const edge = d.getBoundingClientRect().right;
+        return [...d.querySelectorAll('p, span, input, button')].filter((e) => e.getBoundingClientRect().right > edge + 1).length;
+      });
+      assert.equal(cutOff, 0, `${name}: dialog content is cut off on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       // The public signup page has no theme class to wait for.
@@ -74,7 +83,9 @@ const rows = await (await ctx.request.get(`${BASE}/admin/api/customers`)).json()
 const first = rows.mandanten.find((m) => m.first);
 await open(first.name);
 assert.equal(await address().count(), 0, 'address field at the first newsletter');
-await images('first', 'Der erste Newsletter hat keinen Zusatz in der Adresse, darum kein Feld.');
+await shows('Der erste Newsletter nutzt die Hauptadresse ohne Zusatz');
+await dialog().getByText('Eine eigene Domain wie').waitFor();
+await images('first', 'Der erste Newsletter hat kein Kurznamen-Feld; unten steht der Weg zur eigenen Domain.');
 await button('Abbrechen', dialog()).click();
 
 // ---------------------------------------------------------------- Refused: the message is at the field
@@ -82,6 +93,7 @@ await open('Beispielverein Süd');
 await address().fill('Verein Süd');
 await save();
 await shows('Nur kleine Buchstaben, Ziffern und Bindestriche.');
+assert.equal(await p.getByText('Kleine Buchstaben, Ziffern und Bindestriche.', { exact: true }).count(), 0, 'hint repeats the error');
 await images('invalid', 'Die Meldung steht am Feld „Kurzname“, gespeichert wird nichts.');
 await address().fill('');
 await save();
@@ -112,16 +124,31 @@ await reader.waitForURL(`${BASE}/c/verein-am-weiher/subscribe`);
 
 // ---------------------------------------------------------------- Own domain: the page is reached there
 const id = (await (await ctx.request.get(`${BASE}/admin/api/customers`)).json()).mandanten.find((m) => m.name === 'Beispielverein Süd').id;
+const { mail_servers: servers } = await (await ctx.request.get(`${BASE}/admin/api/senders`)).json();
+const sender = await post('senders', { name: 'Beispielverein Süd', address: 'post@beispielverein.example.test', mail_server: servers[0].id });
+await post('senders/assignment', { sender: sender.id }, { 'X-Mandant': String(id) });
 await post('link-address', { mode: 'subdomain', host: HOST }, { 'X-Mandant': String(id) });
 await p.reload();
 await p.getByRole('link', { name: `https://${HOST}/subscribe` }).waitFor();
 await open('Beispielverein Süd');
 await shows('Dieser Newsletter hat eine eigene Domain');
 await address().fill('verein-sued');
+await shows('Die bisherige Adresse auf dem Newsletter-System führt weiter hierher.');
 await images('own-domain', 'Oben die eigene Domain, sie gilt; der Kurzname wirkt nur auf der Adresse des Systems.');
 await save();
 await shows(`Die Anmeldeseite von Beispielverein Süd bleibt https://${HOST}/subscribe.`);
 await images('own-domain-saved', 'Die eigene Domain bleibt nach dem Speichern unverändert.');
+
+const FIRST_HOST = 'brief.beispielpraxis.example.test';
+await post('link-address', { mode: 'subdomain', host: FIRST_HOST }, { 'X-Mandant': String(first.id) });
+await p.reload();
+await open(first.name);
+await shows(`Der erste Newsletter hat eine eigene Domain. Seine Anmeldeseite: https://${FIRST_HOST}/subscribe`);
+assert.equal(await p.getByText('nutzt die Hauptadresse').count(), 0, 'own domain called the main address');
+const wordBreak = await p.getByText('Der erste Newsletter hat eine eigene Domain').evaluate((e) => getComputedStyle(e).wordBreak);
+assert.equal(wordBreak, 'normal', 'the sentence about the own domain is split inside words');
+await images('first-own-domain', 'Der erste Newsletter mit eigener Domain: die Adresse heißt auch so.');
+await button('Abbrechen', dialog()).click();
 
 // A browser that resolves the own domain to this instance, as DNS does in production.
 const port = new URL(BASE).port;
@@ -131,6 +158,7 @@ visitor.on('pageerror', (e) => errors.push(String(e)));
 const answer = await visitor.goto(`http://${HOST}/subscribe`);
 assert.equal(answer.status(), 200);
 await visitor.locator('input[type=email]').waitFor();
+await visitor.getByText('Beispielverein Süd', { exact: true }).waitFor();
 assert.equal(new URL(visitor.url()).host, HOST);
 await images('own-domain-page', `Die Anmeldeseite, aufgerufen unter ${HOST}/subscribe (eigene Domain).`, visitor);
 await own.close();
