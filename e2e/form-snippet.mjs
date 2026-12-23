@@ -120,12 +120,16 @@ ${code}
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
 mailJa(browser);
 const errors = [];
+let person = 0;
 async function newPage({ turnstileScript = 'works' } = {}) {
-  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, ignoreHTTPSErrors: true });
+  // Each page is another visitor behind the proxy: the signup throttle counts per address.
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { 'x-forwarded-for': `203.0.113.${++person}` } });
   // Never a request to Cloudflare: a stand-in that answers at once, or a script that cannot be loaded.
   await ctx.route('https://challenges.cloudflare.com/**', (route) => turnstileScript === 'works'
     ? route.fulfill({ contentType: 'text/javascript',
-      body: `window.turnstile={render(box,o){setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
+      // Like Cloudflare's widget it puts its answer into a field of the form.
+      body: `window.turnstile={render(box,o){box.insertAdjacentHTML('beforeend','<input type="hidden" name="cf-turnstile-response" value="passed">');setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
     : route.abort());
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -340,6 +344,7 @@ for (const [name, integration] of [['domain plain', 'domain'], ['domain turnstil
 
 // ---------------------------------------------------------------- The same with the signup protection
 assistant('signup_protection_save', { enabled: true, forms: true, system: true, form_hosts: ['www.example.test'] });
+await warte(11000); // the running program reads changes of another process every ten seconds
 for (const [name, integration] of [['domain plain', 'domain'], ['php plain', 'php']]) {
   const page = await newPage();
   const url = install(name, integration);
