@@ -5,7 +5,7 @@ use newsletter::installation::Installation;
 use newsletter::mailer::{Mail, Mailer, SendError, SmtpMailer};
 use newsletter::mailserver::{Mailserver, test_eingabe};
 use newsletter::proxy::TrustedProxies;
-use newsletter::schluessel::test_schluessel;
+use newsletter::schluessel::{Schluessel, test_schluessel};
 use newsletter::senders::{DkimMode, Input};
 use newsletter::store::{Store, testdb};
 use newsletter::versand::Settings;
@@ -539,4 +539,44 @@ async fn the_assistant_refuses_a_named_newsletter_it_may_not_work_on() {
         let (failed, text) = call(&st, user, "tag_speichern", arguments).await;
         assert!(!failed, "{text}");
     }
+}
+
+/// After a key rotation everything stored encrypted must be readable with the new key alone.
+#[tokio::test]
+async fn key_rotation_covers_sender_keys_the_ai_key_and_approved_sends() {
+    let st = testdb::fresh().await;
+    let old = test_schluessel();
+    let new = Schluessel::aus_text("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").unwrap();
+    let m = server(&st, 1025).await;
+    let own = approved_send_of_own_sender(&st, m).await;
+    sqlx::query(
+        "INSERT INTO einstellungen (name, wert, geaendert_am) VALUES ('claude_api_key', ?, NOW())",
+    )
+    .bind(old.verschluesseln("example-api-key"))
+    .execute(st.pool())
+    .await
+    .unwrap();
+
+    newsletter::mandanten::schluessel_wechseln(&st, &old, &new)
+        .await
+        .unwrap();
+
+    let sender_key = st.sender(own).await.unwrap().dkim_private_key.unwrap();
+    assert!(new.entschluesseln(&sender_key).is_ok(), "sender key");
+    let ai_key: String =
+        sqlx::query_scalar("SELECT wert FROM einstellungen WHERE name = 'claude_api_key'")
+            .fetch_one(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(new.entschluesseln(&ai_key).unwrap(), "example-api-key");
+    let approved: String = sqlx::query_scalar(
+        "SELECT JSON_UNQUOTE(JSON_EXTRACT(approved_config, '$.signature.encrypted_key')) FROM campaigns",
+    )
+    .fetch_one(st.pool())
+    .await
+    .unwrap();
+    assert!(
+        new.entschluesseln(&approved).is_ok(),
+        "key of the approved send"
+    );
 }
