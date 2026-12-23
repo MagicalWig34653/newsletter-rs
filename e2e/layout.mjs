@@ -199,8 +199,9 @@ async function onScreen(locator, what) {
     const r = el.getBoundingClientRect();
     const events = el.style.pointerEvents;
     el.style.pointerEvents = 'auto'; // disabled buttons ignore the pointer, hit testing would look past them
-    // Inset past rounded corners (hit testing follows the border radius).
-    const points = [[r.left + 8, r.top + 8], [r.right - 8, r.top + 8], [r.left + 8, r.bottom - 8], [r.right - 8, r.bottom - 8]];
+    // The middle of each side: hit testing follows the border radius, the corners of a round button are not part of it.
+    const [midX, midY] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    const points = [[r.left + 4, midY], [r.right - 4, midY], [midX, r.top + 4], [midX, r.bottom - 4]];
     const visible = r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && points.every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
     el.style.pointerEvents = events;
     return visible;

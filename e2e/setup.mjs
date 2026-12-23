@@ -16,6 +16,8 @@ try {
   assert.ok(box.y + box.height <= 844, 'Mail server setup is outside the first screen');
   // One main action per page: writing is there, but only the mail server is orange.
   const background = (link) => link.evaluate((e) => getComputedStyle(e).backgroundColor);
+  // The colour fades over a moment once the page knows that the mail server is missing.
+  await page.waitForFunction(() => !document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running'));
   assert.notEqual(await background(page.getByRole('link', { name: 'Neuer Entwurf' })), await background(primary), 'two main buttons');
   assert.equal(await page.getByRole('region', { name: 'Noch offen' }).count(), 1);
   await primary.click();

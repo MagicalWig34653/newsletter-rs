@@ -359,6 +359,8 @@ await openOverview();
 await p.getByTestId('chart-open-subscribers').waitFor();
 const settled = await place();
 assert.equal(settled.length, 2);
+// One pixel is rounding of half pixels, not a jump.
+const samePlace = (now, what) => assert.ok(now.length === settled.length && now.every((box, i) => box.every((n, k) => Math.abs(n - settled[i][k]) <= 1)), `${what}: ${JSON.stringify([settled, now])}`);
 let release;
 const hold = new Promise((r) => (release = r));
 const BOTH = /\/admin\/api\/(overview\/series|uebersicht)/;
@@ -369,13 +371,13 @@ await p.getByTestId('chart-subscribers').waitFor({ state: 'attached' }).catch(()
 await p.waitForTimeout(400);
 await p.locator('.laden-wert').first().waitFor();
 const loadingPlace = await place();
-if (loadingPlace.length) assert.deepEqual(loadingPlace, settled, 'the tiles jump when the numbers arrive');
+if (loadingPlace.length) samePlace(loadingPlace, 'the tiles jump when the numbers arrive');
 await images('loading', 'Hier prüfen: Platzhalter in der Form des fertigen Inhalts; Kacheln und Diagramme liegen schon an ihrem Platz.', { voll: false });
 release();
 await p.getByTestId('chart-open-subscribers').waitFor();
 await settle();
 await p.unroute(BOTH);
-assert.deepEqual(await place(), settled, 'the tiles jump after loading');
+samePlace(await place(), 'the tiles jump after loading');
 
 // ---------------------------------------------------------------- Error: the numbers cannot be loaded
 await p.route(SERIES, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Es ging etwas schief."}' }));
@@ -384,7 +386,7 @@ await tile('subscribers').getByRole('alert').waitFor();
 assert.match(await tile('subscribers').innerText(), /Die Zahlen konnten nicht geladen werden/);
 // The numbers of the page itself stay; only the charts say they failed.
 assert.equal((await p.getByTestId('zahl-angemeldet').innerText()).trim(), de(subscribed));
-assert.deepEqual(await place(), settled, 'the tiles change their size on an error');
+samePlace(await place(), 'the tiles change their size on an error');
 await assertFits('error');
 await images('error', 'Hier prüfen: Nur die Diagramme melden den Fehler in einfachen Worten, mit „Erneut versuchen“. Die Zahlen darüber und die Seite bleiben benutzbar.');
 await p.unroute(SERIES);

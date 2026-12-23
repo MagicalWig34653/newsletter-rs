@@ -338,6 +338,13 @@
     min-height: 44px;
   }
 }
+/* A long label on a button in a dialog breaks instead of widening the dialog. */
+[data-slot='dialog-content'] [data-slot='button'].h-10 {
+  height: auto;
+  min-height: 2.5rem;
+  max-width: 100%;
+  white-space: normal;
+}
 /* Overview pages on a laptop: a page with a long part (`.page-scroll`) is exactly as high as the window and only
    that part scrolls, so head, filters and actions stay on screen. `.page-fill` hands the height on to a part inside.
    Smaller windows and phones scroll the whole page as before. */

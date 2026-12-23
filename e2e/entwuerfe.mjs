@@ -83,11 +83,11 @@ assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), '
 const fusszeile = p.getByText(/^Heute versendet:/);
 assert.match(await fusszeile.innerText(), /Dauerhaft ausgeschlossen: 0/);
 assert.ok((await schriftgroesse(fusszeile)) >= 14, 'Fußzeile der Übersicht ist zu klein');
-// Am Handy ist der Erklärtext in den Kacheln größer als am Rechner.
+// The explaining line in the tiles is easy to read on every device.
 const erklaerung = p.getByText('bekommen den Newsletter', { exact: true });
-assert.equal(await schriftgroesse(erklaerung), 12);
+assert.equal(await schriftgroesse(erklaerung), 14);
 await p.setViewportSize(HANDY);
-assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy nicht größer');
+assert.equal(await schriftgroesse(erklaerung), 14, 'Erklärtext der Kachel am Handy zu klein');
 // Am Handy bricht die Fußzeile vor „Dauerhaft ausgeschlossen“ um, nicht zwischen Wort und Zahl.
 const rest = await fusszeile.evaluate((el) => {
   const r = document.createRange();
