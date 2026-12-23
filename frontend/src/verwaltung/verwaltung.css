@@ -649,6 +649,10 @@
   -webkit-box-decoration-break: clone;
   animation: platz-puls 2.4s ease-in-out infinite;
 }
+/* A large number has a tall line box: its bar is only as high as the digits and leaves the label above it free. */
+.laden-text .figure .laden-wert {
+  background: linear-gradient(color-mix(in oklab, var(--foreground) 10%, transparent) 0 0) center / 100% 62% no-repeat;
+}
 .laden-text .laden-wert,
 .laden-text .laden-wert *,
 .laden-text [data-slot='button'] {
