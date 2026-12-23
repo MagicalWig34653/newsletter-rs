@@ -2439,6 +2439,7 @@ async fn pass(
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
         // The mark under which a later bounce is matched to this delivery.
+        // nl-frei: Systemlauf: the send worker reads the mark of the delivery it has just claimed.
         let mark: String = sqlx::query_scalar("SELECT tracking_id FROM deliveries WHERE id = ?")
             .bind(did)
             .fetch_one(pool)

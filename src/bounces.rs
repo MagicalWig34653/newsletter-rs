@@ -430,7 +430,7 @@ async fn read(
                 if let Some((marks, detail)) = parse(&report) {
                     for mark in marks {
                         // Only a send that went out over this server.
-                        // nl-frei: background run: the mark names exactly one delivery
+                        // nl-frei: Systemlauf: the background run; the mark names exactly one delivery.
                         sqlx::query(
                             "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
                              SET d.bounced_at = ?, d.bounce_detail = ? WHERE d.tracking_id = ? \

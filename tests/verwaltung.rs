@@ -690,6 +690,7 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/mail-servers/{id}/bounces", ms2, "mailserver.verwalten", json!({"host": ""}), OK),
         ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
         ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
