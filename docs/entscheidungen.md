@@ -3596,3 +3596,20 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   steht über der Spalte eine eigene Zeile „Spam-Einschätzung oben: <Ergebnis>“; ein Klick blättert hin. Die Spalte
   springt nicht von selbst, weil das beim Tippen das Textfeld wegschieben würde.
 - **Grund:** Sonst ließ sich freigeben, ohne die Einschätzung zur neuen Fassung im Blick gehabt zu haben.
+
+
+## 2026-12-23 – Rückläufer: Rückadresse, Abholen, Anzeige (Karte A4F0A6C5)
+
+- **Entscheidung:** Der Umschlag-Absender wechselt nur dann zum Konto des Mailservers, wenn das Programm selbst
+  unterschreibt, die Konto-Domain von der Absender-Domain abweicht und der veröffentlichte DKIM-Eintrag beim Senden
+  zum Schlüssel passt (5 Minuten gemerkt). **Grund:** Sonst fällt DMARC (Lino 23.12., 12:10).
+- **Entscheidung:** Konto = Benutzer des Rückläufer-Postfachs, sonst SMTP-Benutzer, nur wenn er eine Adresse ist.
+  **Grund:** Versand-Dienste haben oft keinen Adress-Benutzer; dann bleibt alles wie bisher.
+- **Entscheidung:** Kein neuer Bericht: Rückläufer stehen in „Nicht zustellbar“ des Versands, mit den vorhandenen
+  Klartext-Gründen. „Nicht zustellbar“ heißt überall „sofort abgelehnt oder als Rückläufer gemeldet“.
+  **Grund:** Jede Funktion nur einmal; Gründe nur an einer Stelle (Lino 23.12., 12:14).
+- **Entscheidung:** Das Postfach richtet man nur in der Verwaltung ein (Passwort); `mail_servers` (Assistent) zeigt
+  den Stand. **Grund:** Passwörter werden nie über den Assistenten eingegeben.
+- **Offen:** POP3 als Rückfall, die Probe-Rückläufer und die Zahl „nicht zuordenbar“ aus `zustellung.md` sind nicht
+  gebaut. Beim Weg „Schlüssel vom Mail-Anbieter“ bleibt die Rückadresse die Absenderadresse.
+

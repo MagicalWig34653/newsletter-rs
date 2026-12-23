@@ -456,6 +456,59 @@ mod dkim {
     }
 }
 
+/// The mailbox of the mail server that may take over as return address (card A4F0A6C5): the account of the bounce
+/// mailbox, else the sending account, if it is an address of another domain than the sender's. Only for a sender
+/// that signs itself; whether its entry is published is checked separately ([`key_published`]).
+pub fn return_address(ms: &Mailserver) -> Option<lettre::Address> {
+    ms.dkim.as_ref()?;
+    let account = [ms.bounce_username.as_deref(), Some(ms.benutzer.as_str())]
+        .into_iter()
+        .flatten()
+        .find_map(|a| {
+            a.trim()
+                .parse::<lettre::Address>()
+                .ok()
+                .filter(|a| a.domain().contains('.'))
+        })?;
+    (!account
+        .domain()
+        .eq_ignore_ascii_case(&domain_of(&ms.absender_adresse)))
+    .then_some(account)
+}
+
+/// Whether the DNS entry of the signature is published with exactly the key that signs. Only then does the mail
+/// pass DMARC without the sender domain being the envelope domain. An unreadable key or silent DNS: no.
+pub async fn key_published(
+    dns_server: Option<std::net::SocketAddr>,
+    signing: &Signing,
+    key: &Schluessel,
+) -> bool {
+    use base64::Engine;
+    use rsa::pkcs1::DecodeRsaPrivateKey;
+    use rsa::pkcs8::EncodePublicKey;
+    let Some(public) = key
+        .entschluesseln(&signing.encrypted_key)
+        .ok()
+        .and_then(|pem| rsa::PrivateKey::from_pkcs1_pem(&pem).ok())
+        .and_then(|k| k.to_public_key().to_public_key_der().ok())
+        .map(|der| base64::engine::general_purpose::STANDARD.encode(der.as_bytes()))
+    else {
+        return false;
+    };
+    let name = format!("{}._domainkey.{}", signing.selector, signing.domain);
+    crate::mail_check::txt_records(dns_server, &name)
+        .await
+        .is_some_and(|records| {
+            records.iter().any(|r| {
+                r.split(';').any(|tag| {
+                    tag.trim()
+                        .strip_prefix("p=")
+                        .is_some_and(|p| p.split_whitespace().collect::<String>() == public)
+                })
+            })
+        })
+}
+
 /// The server a sender goes out over, sending as exactly this sender (not the server's first one).
 pub fn outgoing(mut server: Mailserver, sender: &Sender) -> Mailserver {
     server.absender_name = sender.name.clone();
@@ -516,7 +569,7 @@ pub async fn check_dns(
     } else {
         &sender.reply_to
     };
-    let records = crate::mail_check::sender_records(
+    let mut records = crate::mail_check::sender_records(
         installation,
         &server,
         &domain,
@@ -525,6 +578,27 @@ pub async fn check_dns(
         show_access,
     )
     .await;
+    let outgoing = outgoing(server.clone(), sender);
+    if let Some(account) = return_address(&outgoing) {
+        let signed = records
+            .iter()
+            .any(|r| r.id == "dkim" && r.status == crate::mail_check::Status::Ok);
+        for r in &mut records {
+            match r.id {
+                "spf" if signed => {
+                    r.optional = true;
+                    r.message = format!(
+                        "Nicht nötig: Rückläufer gehen an das Postfach des Mailservers ({account}), die \
+                         Unterschrift genügt."
+                    );
+                }
+                "dkim" if !signed => r.message.push_str(&format!(
+                    " Erst wenn er stimmt, gehen Rückläufer an das Postfach des Mailservers ({account})."
+                )),
+                _ => {}
+            }
+        }
+    }
     let open = |unknown: bool| -> Vec<String> {
         records
             .iter()

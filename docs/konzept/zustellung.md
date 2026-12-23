@@ -1,7 +1,10 @@
 # Zustellung: was angekommen ist und warum der Rest nicht
 
 Stand 20.12.2026 (nach der Abnahme), Karte FBE7AD78. Gemeinsame Seite mit dem Zustellbarkeits-Check (Karte B4361309).
-Nur Konzept; Beispielwerte unter `example.test`.
+Beispielwerte unter `example.test`.
+**Stand 23.12.2026 (Karte A4F0A6C5):** Aus Abschnitt 3 ist das Lesen per IMAP gebaut; die Rückläufer stehen im
+Bericht des Versands unter „Nicht zustellbar“. Nicht gebaut: POP3, die Probe-Rückläufer, die Zahl „nicht zuordenbar“
+und die Seite „Zustellung“.
 
 ## 1. Was das Programm heute weiß
 
@@ -105,6 +108,7 @@ Das Programm wechselt nie von selbst den Weg.
 
 ![Rückläufer abholen auf „Mailserver“, Handy](../bilder/zustellung-konzept/03-abruf-phone.png)
 
+- *Gebaut:* Beim Speichern prüft das Programm die Anmeldung am Postfach; einen zweiten Prüfknopf gibt es nicht.
 - Passwort verschlüsselt wie das SMTP-Passwort, auch in `schluessel_wechseln`. Ändert sich das Ziel, wird es
   verworfen wie beim SMTP-Passwort: Ein übernommenes Passwort geht nie an einen neu eingetragenen Host.
 - Ziel geprüft wie beim Versand (`ziel_aufloesen`), Verbindung an die geprüfte IP mit dem Namen im TLS. Zeitlimits

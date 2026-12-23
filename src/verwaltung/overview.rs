@@ -287,8 +287,8 @@ async fn send_bars(
     let rows: Vec<(u64, String, NaiveDateTime, i64, i64)> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT k.id, k.subject, k.approved_at, \
-             CAST(COALESCE(SUM(d.status = 'sent'), 0) AS SIGNED), \
-             CAST(COALESCE(SUM(d.status = 'failed'), 0) AS SIGNED) \
+             CAST(COALESCE(SUM(d.status = 'sent' AND d.bounced_at IS NULL), 0) AS SIGNED), \
+             CAST(COALESCE(SUM(d.status = 'failed' OR d.bounced_at IS NOT NULL), 0) AS SIGNED) \
              FROM campaigns k LEFT JOIN deliveries d ON d.campaign_id = k.id \
              WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND k.approved_at >= ? AND {} \
              GROUP BY k.id, k.subject, k.approved_at ORDER BY k.approved_at DESC, k.id DESC LIMIT {MAX_SENDS}",

@@ -258,7 +258,7 @@ pub async fn failed_recipients_in_scope(
 ) -> Result<std::collections::HashSet<u64>, StoreError> {
     let q = format!(
         "SELECT c.id FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-         WHERE d.campaign_id = ? AND d.status = 'failed' AND c.mandant_id = ? AND {}",
+         WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND c.mandant_id = ? AND {}",
         scope.kontakte("c")
     );
     let ids: Vec<u64> = sqlx::query_scalar(sqlx::AssertSqlSafe(q))

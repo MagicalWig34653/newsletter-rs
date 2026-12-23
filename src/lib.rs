@@ -10,6 +10,7 @@ pub mod assign;
 pub mod assignments;
 pub mod audit;
 pub mod benutzer;
+pub mod bounces;
 pub mod config;
 pub mod confirmation_queue;
 pub mod contact_groups;

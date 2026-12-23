@@ -33,6 +33,8 @@ pub struct Mailserver {
     pub updated_at: NaiveDateTime,
     /// The sender signs itself (card CE415332): its key, selector and domain.
     pub dkim: Option<crate::senders::Signing>,
+    /// The account of the mailbox bounces are read from (card A4F0A6C5).
+    pub bounce_username: Option<String>,
 }
 
 impl std::fmt::Debug for Mailserver {
@@ -431,7 +433,7 @@ const SELECT: &str = "SELECT customer_id AS mandant_id, id, label, host, port, t
                       sender_name, sender_address, reply_to, per_minute, per_hour, per_day, updated_at, \
                       CAST(is_default AS SIGNED) AS is_default, \
                       CAST(is_installation_default AS SIGNED) AS is_installation_default, \
-                      dkim_mode, dkim_selector, dkim_private_key \
+                      dkim_mode, dkim_selector, dkim_private_key, bounce_username \
                       FROM customer_mailservers";
 
 /// One server regardless of any customer (`mandant_id` 0, used by nobody in particular).
@@ -445,7 +447,7 @@ const SELECT_SERVER: &str = "SELECT CAST(0 AS UNSIGNED) AS mandant_id, m.id, m.b
                              CAST(0 AS SIGNED) AS is_default, \
                              CAST(EXISTS (SELECT 1 FROM senders d WHERE d.is_default = 1 AND d.mail_server_id = m.id) \
                                   AS SIGNED) AS is_installation_default, \
-                             p.dkim_mode, p.dkim_selector, p.dkim_private_key \
+                             p.dkim_mode, p.dkim_selector, p.dkim_private_key, m.bounce_username \
                              FROM mailserver m \
                              LEFT JOIN senders p ON p.id = (SELECT MIN(x.id) FROM senders x WHERE x.mail_server_id = m.id) \
                              WHERE m.id = ?";
@@ -473,6 +475,7 @@ fn aus_zeile(r: &sqlx::mysql::MySqlRow) -> Result<Mailserver, StoreError> {
         default_for_all: r.try_get::<i64, _>("is_installation_default")? != 0,
         updated_at: r.try_get("updated_at")?,
         dkim: signing(r)?,
+        bounce_username: r.try_get("bounce_username")?,
     })
 }
 
@@ -516,6 +519,7 @@ pub fn test_mailserver() -> Mailserver {
         default_for_all: true,
         updated_at: NaiveDateTime::default(),
         dkim: None,
+        bounce_username: None,
     }
 }
 

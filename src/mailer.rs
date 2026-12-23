@@ -282,6 +282,10 @@ pub fn build(
         let name =
             HeaderName::new_from_ascii(k.clone()).map_err(|e| format!("Kopfzeile {k:?}: {e}"))?;
         b = b.raw_header(HeaderValue::new(name, v.clone()));
+        // The mark of a delivery is its Message-ID too: every bounce names that one.
+        if k == crate::bounces::MARK_HEADER {
+            b = b.message_id(Some(format!("<{v}@{}>", from.email.domain())));
+        }
     }
     use lettre::message::{Attachment, MultiPart, SinglePart};
     match &mail.html {
@@ -319,6 +323,9 @@ type Verbindung = (
     lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
 );
 
+/// How long a published DKIM entry is taken as still there.
+const PUBLISHED_FOR: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// How long handing over one mail may take in all. `lettre`'s own timeout only bounds the connection setup, not the
 /// waiting for answers.
 const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -334,6 +341,7 @@ pub struct SmtpMailer {
     aufloeser: Option<Aufloeser>,
     send_timeout: std::time::Duration,
     cache: std::sync::Mutex<std::collections::HashMap<u64, Verbindung>>,
+    published: std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
 }
 
 impl SmtpMailer {
@@ -347,6 +355,7 @@ impl SmtpMailer {
             aufloeser: None,
             send_timeout: SEND_TIMEOUT,
             cache: Default::default(),
+            published: Default::default(),
         }
     }
 
@@ -362,6 +371,34 @@ impl SmtpMailer {
     pub fn with_send_timeout(mut self, limit: std::time::Duration) -> Self {
         self.send_timeout = limit;
         self
+    }
+
+    /// The envelope sender instead of „From“, only while the sender's DKIM entry is published. A confirmed entry is
+    /// remembered for a few minutes, so a large send asks the DNS once.
+    async fn return_path(&self, ms: &Mailserver) -> Option<lettre::Address> {
+        let account = crate::senders::return_address(ms)?;
+        let signing = ms.dkim.as_ref()?;
+        let name = format!(
+            "{}|{}|{}",
+            signing.selector, signing.domain, signing.encrypted_key
+        );
+        let known = self
+            .published
+            .lock()
+            .expect("Cache")
+            .get(&name)
+            .is_some_and(|at| at.elapsed() < PUBLISHED_FOR);
+        if !known {
+            let dns = self.installation.check_dns_server();
+            if !crate::senders::key_published(dns, signing, &self.schluessel).await {
+                return None;
+            }
+            self.published
+                .lock()
+                .expect("Cache")
+                .insert(name, std::time::Instant::now());
+        }
+        Some(account)
     }
 
     fn transport(
@@ -458,7 +495,20 @@ impl Mailer for SmtpMailer {
         let transport = self
             .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
-        let Ok(answer) = tokio::time::timeout(self.send_timeout, transport.send(msg)).await else {
+        // Another envelope sender than „From“ (card A4F0A6C5): bounces go to the mail server's mailbox.
+        let return_path = self.return_path(ms).await;
+        let hand_over = async {
+            match return_path {
+                Some(account) => {
+                    let envelope =
+                        lettre::address::Envelope::new(Some(account), msg.envelope().to().to_vec())
+                            .expect("one recipient");
+                    transport.send_raw(&envelope, &msg.formatted()).await
+                }
+                None => transport.send(msg.clone()).await,
+            }
+        };
+        let Ok(answer) = tokio::time::timeout(self.send_timeout, hand_over).await else {
             self.cache.lock().expect("Cache").remove(&ms.id);
             return Err(SendError::NoAnswer(
                 "SMTP: Versand unterbrochen, keine Antwort vom Mailserver; Zustellung unklar, nicht erneut \

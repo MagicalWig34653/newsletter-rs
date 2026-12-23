@@ -852,6 +852,7 @@ pub async fn schluessel_wechseln(
     let mut n = 0;
     for (tabelle, spalte) in [
         ("mailserver", "passwort"),
+        ("mailserver", "bounce_password"),
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
