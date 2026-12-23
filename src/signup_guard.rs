@@ -61,16 +61,108 @@ impl Way {
     }
 }
 
+/// How strict the check of one way is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "level", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Sensitivity {
+    Relaxed,
+    #[default]
+    Normal,
+    Strict,
+    Custom {
+        bits: u8,
+        /// Shortest time between opening the form and sending it.
+        seconds: f64,
+        /// Attempts of one address in five minutes from which the task gets harder, and from which it is refused.
+        raise_at: u32,
+        reject_at: u32,
+    },
+}
+
+impl Sensitivity {
+    /// The core's settings of this level; the normal level is the core's own.
+    fn settings(self) -> Value {
+        let (bits, seconds, raise_at, reject_at) = match self {
+            Sensitivity::Normal => return json!({}),
+            Sensitivity::Relaxed => (14, 1.0, 80, 256),
+            Sensitivity::Strict => (18, 3.0, 15, 40),
+            Sensitivity::Custom {
+                bits,
+                seconds,
+                raise_at,
+                reject_at,
+            } => (bits, seconds, raise_at, reject_at),
+        };
+        json!({
+            "pow": {"bits": bits},
+            "min_age": {"seconds": seconds},
+            "rate": {"raise_at": raise_at, "reject_at": reject_at},
+        })
+    }
+
+    fn check(self) -> Result<(), String> {
+        let Sensitivity::Custom {
+            bits,
+            seconds,
+            raise_at,
+            reject_at,
+        } = self
+        else {
+            return Ok(());
+        };
+        if !(10..=22).contains(&bits) {
+            return Err("Die Rechenaufgabe muss zwischen 10 und 22 liegen.".into());
+        }
+        if !(0.5..=5.0).contains(&seconds) {
+            return Err("Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into());
+        }
+        if !(1..=100_000).contains(&raise_at) || !(1..=100_000).contains(&reject_at) {
+            return Err("Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into());
+        }
+        if reject_at < raise_at {
+            return Err("„Abweisen ab“ muss mindestens so groß sein wie „Schwerer ab“.".into());
+        }
+        Ok(())
+    }
+}
+
+/// One address or network (`198.51.100.0/24`) as entered; the message is for the person.
+fn normalize_network(input: &str) -> Result<String, String> {
+    let entry = input.trim();
+    let (address, prefix) = match entry.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (entry, None),
+    };
+    let valid = address.parse::<IpAddr>().ok().is_some_and(|ip| {
+        prefix.is_none_or(|p| {
+            p.parse::<u8>()
+                .is_ok_and(|p| p <= if ip.is_ipv4() { 32 } else { 128 } && p >= 8)
+        })
+    });
+    if valid {
+        Ok(entry.to_string())
+    } else {
+        Err(format!(
+            "„{entry}“ ist keine Adresse und kein Netz. Beispiel: 198.51.100.7 oder 198.51.100.0/24."
+        ))
+    }
+}
+
 /// What a customer has switched on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Switches {
     pub enabled: bool,
     pub system: bool,
     pub domain: bool,
+    /// Signups the customer's website sends without naming a form (PHP library).
     pub forms: bool,
     /// The websites the forms are on.
     pub form_hosts: Vec<String>,
+    /// Sensitivity per way (`system`, `domain`, `forms`); a way that is not named keeps its level.
+    pub sensitivity: BTreeMap<String, Sensitivity>,
+    /// Addresses and networks that are never slowed down; `None` keeps the saved ones.
+    pub exempt_ips: Option<Vec<String>>,
 }
 
 impl Default for Switches {
@@ -81,6 +173,8 @@ impl Default for Switches {
             domain: true,
             forms: true,
             form_hosts: Vec::new(),
+            sensitivity: BTreeMap::new(),
+            exempt_ips: None,
         }
     }
 }
@@ -141,6 +235,23 @@ impl Switches {
         if hosts.len() > 20 {
             return Err("Bitte höchstens 20 Websites eintragen.".into());
         }
+        for (way, level) in &self.sensitivity {
+            if !Way::ALL.iter().any(|w| w.key() == way) {
+                return Err(format!("Den Weg „{way}“ gibt es nicht."));
+            }
+            level.check()?;
+        }
+        if let Some(entries) = &self.exempt_ips {
+            let entries = entries
+                .iter()
+                .filter(|e| !e.trim().is_empty())
+                .map(|e| normalize_network(e))
+                .collect::<Result<Vec<_>, _>>()?;
+            if entries.len() > 50 {
+                return Err("Bitte höchstens 50 Ausnahmen eintragen.".into());
+            }
+            self.exempt_ips = Some(entries);
+        }
         if self.enabled && self.forms && hosts.is_empty() {
             return Err(
                 "Für den Schutz der Formulare fehlt die Adresse Ihrer Website, zum Beispiel www.ihre-praxis.de. \
@@ -161,7 +272,13 @@ struct Row {
     domain_on: bool,
     forms_on: bool,
     form_hosts: String,
+    sensitivity: String,
+    exempt_ips: String,
 }
+
+/// The columns of [`Row`], selected `FROM signup_guard_settings`.
+const COLUMNS: &str =
+    "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips";
 
 impl From<Row> for Switches {
     fn from(r: Row) -> Self {
@@ -176,16 +293,23 @@ impl From<Row> for Switches {
                 .filter(|l| !l.is_empty())
                 .map(String::from)
                 .collect(),
+            sensitivity: serde_json::from_str(&r.sensitivity).unwrap_or_default(),
+            exempt_ips: Some(
+                r.exempt_ips
+                    .lines()
+                    .filter(|l| !l.is_empty())
+                    .map(String::from)
+                    .collect(),
+            ),
         }
     }
 }
 
 /// The switches of one customer; without a row nothing is switched on.
 pub async fn switches(st: &Store, customer: u64) -> Result<Switches, StoreError> {
-    let row: Option<Row> = sqlx::query_as(
-        "SELECT mandant_id, enabled, system_on, domain_on, forms_on, form_hosts \
-         FROM signup_guard_settings WHERE mandant_id = ?",
-    )
+    let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM signup_guard_settings WHERE mandant_id = ?"
+    )))
     .bind(customer)
     .fetch_optional(st.pool())
     .await?;
@@ -219,9 +343,11 @@ async fn save_switches(
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     sqlx::query(
-        "INSERT INTO signup_guard_settings (mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), system_on = VALUES(system_on), \
-         domain_on = VALUES(domain_on), forms_on = VALUES(forms_on), form_hosts = VALUES(form_hosts), \
+        "INSERT INTO signup_guard_settings (mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, \
+         sensitivity, exempt_ips, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), \
+         system_on = VALUES(system_on), domain_on = VALUES(domain_on), forms_on = VALUES(forms_on), \
+         form_hosts = VALUES(form_hosts), sensitivity = VALUES(sensitivity), exempt_ips = VALUES(exempt_ips), \
          updated_at = VALUES(updated_at)",
     )
     .bind(customer)
@@ -230,6 +356,8 @@ async fn save_switches(
     .bind(s.domain)
     .bind(s.forms)
     .bind(s.form_hosts.join("\n"))
+    .bind(serde_json::to_string(&s.sensitivity).unwrap_or_default())
+    .bind(s.exempt_ips.clone().unwrap_or_default().join("\n"))
     .bind(now)
     .execute(st.pool())
     .await?;
@@ -461,19 +589,28 @@ impl Module {
             .collect()
     }
 
-    /// Builds the core's settings from every customer's switches. A way without an address it could be on (no own
-    /// domain, no website) is left out: there is nothing to protect.
+    /// Builds the core's settings from every customer's switches and forms. A way without an address it could be on
+    /// (no own domain, no website) is left out: there is nothing to protect.
     pub async fn reload(&self) -> Result<(), StoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT mandant_id, enabled, system_on, domain_on, forms_on, form_hosts \
-             FROM signup_guard_settings WHERE enabled = 1",
+        // nl-frei: one set of settings for the whole installation; each integration carries its customer
+        let with_forms: Vec<u64> = sqlx::query_scalar(
+            "SELECT DISTINCT mandant_id FROM optin_ways WHERE bot_protection = 'torwache'",
         )
+        .fetch_all(self.st.pool())
+        .await?;
+        let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM signup_guard_settings"
+        )))
         .fetch_all(self.st.pool())
         .await?;
         let mut integrations = serde_json::Map::new();
         for row in rows {
             let customer = row.mandant_id;
             let s = Switches::from(row);
+            let form_protected = with_forms.contains(&customer);
+            if !s.enabled && !form_protected {
+                continue;
+            }
             for way in Way::ALL {
                 let hosts = match way {
                     Way::System => vec![self.system_host.clone()],
@@ -483,15 +620,19 @@ impl Module {
                 if hosts.is_empty() {
                     continue;
                 }
+                let on = (s.enabled && s.way(way)) || (way == Way::Forms && form_protected);
                 let name = way.integration(customer);
-                integrations.insert(
-                    name.clone(),
-                    json!({
-                        "sitekey": name,
-                        "hosts": hosts,
-                        "active": if s.way(way) { "on" } else { "off" },
-                    }),
-                );
+                let mut integration = s
+                    .sensitivity
+                    .get(way.key())
+                    .copied()
+                    .unwrap_or_default()
+                    .settings();
+                integration["sitekey"] = json!(name);
+                integration["hosts"] = json!(hosts);
+                integration["active"] = json!(if on { "on" } else { "off" });
+                integration["exempt_ips"] = json!(s.exempt_ips.clone().unwrap_or_default());
+                integrations.insert(name, integration);
             }
         }
         let file: ConfigFile = serde_json::from_value(json!({ "integration": integrations }))
@@ -513,7 +654,25 @@ impl Module {
         by: (Option<u64>, &str),
         now: DateTime<Utc>,
     ) -> Result<Switches, SaveError> {
-        let checked = input.checked().map_err(SaveError::Invalid)?;
+        let mut checked = input.checked().map_err(SaveError::Invalid)?;
+        let saved = switches(&self.st, customer).await?;
+        for (way, level) in saved.sensitivity {
+            checked.sensitivity.entry(way).or_insert(level);
+        }
+        checked.exempt_ips = checked.exempt_ips.or(saved.exempt_ips);
+        // nl-ok: scoped by customer
+        let needs_website: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM optin_ways WHERE mandant_id = ? AND bot_protection = 'torwache'",
+        )
+        .bind(customer)
+        .fetch_one(self.st.pool())
+        .await
+        .map_err(StoreError::from)?;
+        if needs_website > 0 && checked.form_hosts.is_empty() {
+            return Err(SaveError::Invalid(
+                "Mindestens ein Formular nutzt die Torwache. Dafür braucht es die Adresse Ihrer Website.".into(),
+            ));
+        }
         save_switches(&self.st, customer, &checked, now).await?;
         crate::benutzer::protokollieren(
             self.st.pool(),
@@ -528,6 +687,22 @@ impl Module {
         .await?;
         self.reload().await?;
         Ok(checked)
+    }
+
+    /// Counts the answer of one Turnstile check of a form, next to the core's numbers (`c<id>-turnstile`).
+    pub async fn count_turnstile(&self, customer: u64, passed: bool, now: DateTime<Utc>) {
+        let added = sqlx::query(
+            "INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count) \
+             VALUES ('day', ?, ?, ?, 1) ON DUPLICATE KEY UPDATE count = count + 1",
+        )
+        .bind(signed(Resolution::Day.slot(ms(now))))
+        .bind(format!("c{customer}-turnstile"))
+        .bind(if passed { "passed" } else { "turnstile" })
+        .execute(self.st.pool())
+        .await;
+        if let Err(e) = added {
+            tracing::error!("Signup protection: count Turnstile answer: {e}");
+        }
     }
 
     fn state(&self, customer: u64, way: Way) -> Option<bool> {
@@ -610,44 +785,78 @@ impl Module {
         let has_domain = !crate::link_address::hosts(&self.st, customer)
             .await?
             .is_empty();
-        let ways: Vec<Value> = Way::ALL
+        // Which protection the forms of this newsletter use.
+        let chosen: Vec<String> =
+            sqlx::query_scalar("SELECT bot_protection FROM optin_ways WHERE mandant_id = ?")
+                .bind(customer)
+                .fetch_all(self.st.pool())
+                .await?;
+        let uses = |protection: &str| chosen.iter().any(|c| c == protection);
+        let day_of = |i: u64| first_day + i * verification::DAY_MS;
+        let mut ways: Vec<Value> = Way::ALL
             .iter()
             .map(|&way| {
-                let state = match (switches.enabled, self.state(customer, way)) {
-                    (_, Some(true)) => "on",
-                    (_, Some(false)) => "off",
-                    (true, None) if way == Way::Domain && !has_domain => "not_set_up",
-                    (true, None) if way == Way::Forms && switches.form_hosts.is_empty() => {
+                let state = match self.state(customer, way) {
+                    Some(true) => "on",
+                    Some(false) => "off",
+                    None if switches.enabled && way == Way::Domain && !has_domain => "not_set_up",
+                    None if switches.enabled
+                        && way == Way::Forms
+                        && switches.form_hosts.is_empty() =>
+                    {
                         "not_set_up"
                     }
-                    _ => "off",
+                    None => "off",
                 };
                 let shown = numbers.integrations.get(&way.integration(customer));
-                let per_day: BTreeMap<u64, (u64, u64)> = shown
-                    .map(|s| {
-                        s.series
-                            .iter()
-                            .map(|slot| (slot.time, (slot.passed, slot.rejected)))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let days: Vec<Value> = (0..DAYS)
-                    .map(|i| {
-                        let day = first_day + i * verification::DAY_MS;
-                        let (passed, rejected) = per_day.get(&day).copied().unwrap_or_default();
-                        let date = DateTime::<Utc>::from_timestamp_millis(signed(day))
-                            .map(|d| d.format("%Y-%m-%d").to_string())
-                            .unwrap_or_default();
-                        json!({"day": date, "passed": passed, "rejected": rejected})
-                    })
-                    .collect();
-                json!({
-                    "way": way.key(),
-                    "state": state,
-                    "passed": shown.map_or(0, |s| s.passed),
-                    "rejected": shown.map_or(0, |s| s.rejected),
-                    "days": days,
-                })
+                let mut days: BTreeMap<u64, Numbers> = BTreeMap::new();
+                for slot in shown.map(|s| s.series.as_slice()).unwrap_or_default() {
+                    let reasons = slot
+                        .counts
+                        .iter()
+                        .filter(|(name, _)| REASONS.contains(&name.as_str()))
+                        .map(|(name, n)| (name.clone(), *n))
+                        .collect();
+                    days.insert(
+                        slot.time,
+                        Numbers {
+                            passed: slot.passed,
+                            rejected: slot.rejected,
+                            reasons,
+                        },
+                    );
+                }
+                entry(way.key(), state, (0..DAYS).map(day_of), &days)
+            })
+            .collect();
+        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT CAST(time_ms AS SIGNED), name, CAST(count AS SIGNED) FROM signup_guard_counts \
+             WHERE resolution = 'day' AND integration = ? AND time_ms >= ?",
+        )
+        .bind(format!("c{customer}-turnstile"))
+        .bind(signed(first_day))
+        .fetch_all(self.st.pool())
+        .await?;
+        let mut days: BTreeMap<u64, Numbers> = BTreeMap::new();
+        for (time, name, count) in rows {
+            let day = days
+                .entry(u64::try_from(time).unwrap_or_default())
+                .or_default();
+            let count = u64::try_from(count).unwrap_or_default();
+            if name == "passed" {
+                day.passed += count;
+            } else {
+                day.rejected += count;
+                day.reasons.insert(name, count);
+            }
+        }
+        let turnstile = if uses("turnstile") { "on" } else { "off" };
+        ways.push(entry("turnstile", turnstile, (0..DAYS).map(day_of), &days));
+        let levels: BTreeMap<&str, Sensitivity> = Way::ALL
+            .iter()
+            .map(|w| {
+                let level = switches.sensitivity.get(w.key()).copied();
+                (w.key(), level.unwrap_or_default())
             })
             .collect();
         Ok(json!({
@@ -657,9 +866,83 @@ impl Module {
             "forms": switches.forms,
             "form_hosts": switches.form_hosts,
             "has_domain": has_domain,
+            "sensitivity": levels,
+            "exempt_ips": switches.exempt_ips.unwrap_or_default(),
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
         }))
+    }
+}
+
+/// Count names of the core that say why something was turned away.
+const REASONS: [&str; 11] = [
+    "rate_limited",
+    "bad_origin",
+    "expired",
+    "used",
+    "bad_signature",
+    "wrong_action",
+    "bad_secret",
+    "before_start",
+    "too_early",
+    "bad_solution",
+    "unavailable",
+];
+
+/// The numbers of one day of one entry.
+#[derive(Default)]
+struct Numbers {
+    passed: u64,
+    rejected: u64,
+    reasons: BTreeMap<String, u64>,
+}
+
+fn most_common(reasons: &BTreeMap<String, u64>) -> Vec<(&String, &u64)> {
+    let mut list: Vec<_> = reasons.iter().collect();
+    list.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    list
+}
+
+/// One entry of the overview: totals, the reasons (most common first) and every day.
+fn entry(
+    way: &str,
+    state: &str,
+    all_days: impl Iterator<Item = u64>,
+    numbers: &BTreeMap<u64, Numbers>,
+) -> Value {
+    let (mut passed, mut rejected) = (0, 0);
+    let mut totals: BTreeMap<String, u64> = BTreeMap::new();
+    let days: Vec<Value> = all_days
+        .map(|day| {
+            let n = numbers.get(&day);
+            let (p, r) = n.map_or((0, 0), |n| (n.passed, n.rejected));
+            passed += p;
+            rejected += r;
+            for (reason, count) in n.into_iter().flat_map(|n| &n.reasons) {
+                *totals.entry(reason.clone()).or_default() += count;
+            }
+            let date = DateTime::<Utc>::from_timestamp_millis(signed(day))
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default();
+            let top = n.and_then(|n| most_common(&n.reasons).first().map(|(k, _)| (*k).clone()));
+            json!({"day": date, "passed": p, "rejected": r, "top_reason": top})
+        })
+        .collect();
+    let reasons: Vec<Value> = most_common(&totals)
+        .into_iter()
+        .map(|(reason, count)| json!({"reason": reason, "count": count}))
+        .collect();
+    json!({"way": way, "state": state, "passed": passed, "rejected": rejected, "reasons": reasons, "days": days})
+}
+
+/// Puts a form's changed protection in force at once; other replicas follow within seconds.
+pub async fn forms_changed(st: &Store, public_url: &str) {
+    let done = match Module::of(st, public_url).await {
+        Ok(module) => module.reload().await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = done {
+        tracing::error!("Signup protection: {e}");
     }
 }
 

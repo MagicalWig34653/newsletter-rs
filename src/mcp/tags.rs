@@ -382,7 +382,11 @@ impl Server {
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
-                let ts = if w.turnstile { ", mit Turnstile" } else { "" };
+                let ts = match w.bot_protection {
+                    crate::ways::BotProtection::None => ", ohne Bot-Schutz",
+                    crate::ways::BotProtection::Torwache => ", mit Torwache",
+                    crate::ways::BotProtection::Turnstile => ", mit Turnstile",
+                };
                 let status = if w.published {
                     "für alle frei"
                 } else {
@@ -442,8 +446,14 @@ impl Server {
             integration: serde_json::from_value(a["integration"].clone())
                 .map_err(|_| "Bitte wählen Sie `php` oder `domain`.".to_string())?,
             confirmation_mail: super::wahrheit(a, "confirmation_mail")?,
-            turnstile: super::wahrheit(a, "turnstile")?
-                .unwrap_or(old.as_ref().is_some_and(|w| w.turnstile)),
+            bot_protection: match a.get("bot_protection") {
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
+                    "Bitte wählen Sie für `bot_protection` `none`, `torwache` oder `turnstile`."
+                        .to_string()
+                })?),
+                None => None,
+            },
+            turnstile: super::wahrheit(a, "turnstile")?,
             turnstile_site_key: a["turnstile_site_key"]
                 .as_str()
                 .map(String::from)
@@ -464,6 +474,7 @@ impl Server {
                 "form.create",
             ),
         };
+        crate::signup_guard::forms_changed(&self.store, &self.settings.public_url).await;
         self.protokoll(user, action, ("form", id), &e.name).await;
         if super::wahrheit(a, "publish")? == Some(true) {
             self.store
@@ -644,9 +655,9 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "integration": {"type": "string", "enum": ["domain", "php"], "description": "HTML-Code zum Einfügen (domain) oder PHP-Bibliothek (php). Beim Anlegen wählbar."},
                 "confirmation_mail": {"type": "boolean", "description": "Bestätigungs-Mail für dieses Formular verwenden (Vorgabe an)"},
                 "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
-                "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
-                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
-                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
+                "bot_protection": {"type": "string", "enum": ["none", "torwache", "turnstile"], "description": "Genau ein Schutz vor Bots für dieses Formular: keiner, die eingebaute Torwache oder Cloudflare Turnstile. Weggelassen = unverändert. Für torwache braucht es die Adresse der Website (signup_protection_save, form_hosts)"},
+                "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig bei bot_protection turnstile"},
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig bei bot_protection turnstile, wenn noch keiner gespeichert ist"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",

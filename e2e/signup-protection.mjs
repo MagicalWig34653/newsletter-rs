@@ -1,4 +1,5 @@
-// Browser E2E: protection against automated signups (card C613767C). The operator switches it on under "Einstellungen",
+// Browser E2E: protection against automated signups (cards C613767C, 93BCF6BA). The operator sets it up on the page
+// "Schutz vor Bots",
 // a real browser solves the task on the signup page, a program without a solved task is turned away, one way is
 // switched off, and the statistics show accepted and rejected signups. Started by scripts/e2e.sh (own instance; sets
 // BASE, ADMIN_LINK). With PROTECTION_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark).
@@ -80,32 +81,38 @@ await admin.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await admin.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
 
 // ---------------------------------------------------------------- Off: nothing is checked or counted
+// The card is gone from the settings; the page has its own entry in the menu.
 await admin.goto(`${BASE}/admin/settings`);
-const card = admin.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
-await card.waitFor();
-const main = card.getByRole('switch', { name: 'Schutz einschalten' });
-await main.waitFor();
-assert.equal(await main.getAttribute('aria-checked'), 'false');
-await card.getByText('Noch keine Zahlen').waitFor();
-await images(admin, 'settings-off', card);
+await admin.locator('h1').filter({ hasText: 'Einstellungen' }).first().waitFor();
+await admin.getByRole('button', { name: /speichern/i }).first().waitFor();
+assert.equal(await admin.getByText('Schutz vor automatischen Anmeldungen').count(), 0, 'no card left in the settings');
+await admin.getByRole('link', { name: 'Schutz vor Bots' }).first().click();
+await admin.getByText('Noch keine Zahlen').waitFor();
+const tab = (name) => admin.getByRole('tab', { name });
+const entry = (way) => admin.getByTestId(`protection-way-${way}`);
+const save = () => admin.getByRole('button', { name: 'Speichern' }).click();
+const saved = () => admin.getByText('Gespeichert. Gilt ab sofort').waitFor();
+await entry('system').getByText('aus', { exact: true }).waitFor();
+await images(admin, 'overview-off', null);
 
-// ---------------------------------------------------------------- Switch on: the website is needed for forms
-await main.click();
-await card.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).waitFor();
-assert.equal(await card.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).getAttribute('aria-checked'), 'true');
+// ---------------------------------------------------------------- Switch on: the website is needed for its forms
+await tab('Formulare und Seiten').click();
+const systemSwitch = admin.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' });
+assert.equal(await systemSwitch.getAttribute('aria-checked'), 'false');
+await systemSwitch.click();
 // Without an own domain the domain switch cannot be on and says why.
-const domainSwitch = card.getByRole('switch', { name: 'Anmeldeseite unter Ihrer Domain' });
+const domainSwitch = admin.getByRole('switch', { name: 'Anmeldeseite unter Ihrer Domain' });
 assert.equal(await domainSwitch.getAttribute('aria-checked'), 'false');
 assert.ok(await domainSwitch.isDisabled());
-await card.getByText('Noch nicht eingerichtet', { exact: true }).waitFor();
-await card.getByRole('button', { name: 'Schutz speichern' }).click();
-await card.getByRole('alert').getByText('fehlt die Adresse Ihrer Website').waitFor();
-// The message must be in the picture on the phone too: start at the switch for the forms.
-await images(admin, 'settings-website-missing', card.getByRole('switch', { name: 'Formulare auf Ihrer Website' }));
-await card.getByLabel('Adressen Ihrer Website').fill('www.example.test');
-await card.getByRole('button', { name: 'Schutz speichern' }).click();
-await card.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
-await images(admin, 'settings-on', card);
+await admin.getByText('Noch nicht eingerichtet', { exact: true }).waitFor();
+await admin.getByLabel('Schutz für die PHP-Bibliothek ohne Formular').selectOption('torwache');
+await save();
+await admin.getByRole('alert').getByText('fehlt die Adresse Ihrer Website').waitFor();
+await images(admin, 'website-missing', null);
+await admin.getByLabel('Adressen Ihrer Website').fill('www.example.test');
+await save();
+await saved();
+await images(admin, 'forms-and-pages', null);
 
 // ---------------------------------------------------------------- The embed code of a form carries only the protection
 // Card 58A2A8A5: no script, class or site key of Cloudflare Turnstile next to it.
@@ -113,6 +120,15 @@ await admin.goto(`${BASE}/admin/forms`);
 await admin.getByRole('button', { name: 'Neues Formular' }).click();
 const editor = admin.getByRole('dialog');
 await editor.getByLabel('Name', { exact: true }).fill('Fußzeile');
+// Exactly one protection per form; the newsletter's default is preselected.
+const choice = editor.getByRole('group', { name: 'Schutz vor Bots' });
+assert.ok(await choice.getByRole('radio', { name: /^Torwache/ }).isChecked());
+await choice.getByRole('radio', { name: /^Cloudflare Turnstile/ }).check();
+assert.equal(await choice.getByRole('radio', { name: /^Torwache/ }).isChecked(), false);
+await editor.getByLabel('Site Key').waitFor();
+await choice.getByRole('radio', { name: /^Torwache/ }).check();
+assert.equal(await editor.getByLabel('Site Key').count(), 0, 'the keys show only with Turnstile');
+await images(admin, 'form-choice', choice);
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
@@ -278,9 +294,6 @@ await editor.waitFor({ state: 'hidden' });
   rmSync(dir, { recursive: true, force: true });
   server.close();
 }
-await admin.goto(`${BASE}/admin/settings`);
-await card.waitFor();
-
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
 const [, reader] = await newPage();
 await recordMessages(reader);
@@ -368,31 +381,55 @@ const bot = await reader.evaluate(async (base) => {
 assert.equal(bot.status, 422, JSON.stringify(bot));
 assert.equal(bot.body.feld, 'protection');
 
-// ---------------------------------------------------------------- The statistics show both
+// ---------------------------------------------------------------- The statistics show both, per entry and with the reason
+await admin.goto(`${BASE}/admin/bot-protection`);
+await entry('system').getByText('geschützt').waitFor();
+assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
+await entry('forms').getByText('geschützt').waitFor();
+await admin.getByLabel('Eingang').selectOption('system');
+const reasons = admin.getByTestId('reasons');
+await reasons.getByText('Ohne gelöste Aufgabe abgeschickt').waitFor();
+await admin.getByText('Zahlen je Tag').click();
+await admin.getByRole('table').waitFor();
+await images(admin, 'statistics', null);
+
+// ---------------------------------------------------------------- Sensitivity and exceptions are saved
+await tab('Empfindlichkeit').click();
+await admin.getByLabel('Empfindlichkeit: Formulare auf Ihrer Website').selectOption('custom');
+await admin.getByLabel('Abweisen ab').fill('5');
+await admin.getByLabel('Schwerer ab').fill('9');
+await save();
+await admin.getByRole('alert').getByText('mindestens so groß').waitFor();
+await admin.getByLabel('Abweisen ab').fill('90');
+await save();
+await saved();
+await images(admin, 'sensitivity', null);
+await tab('Ausnahmen').click();
+await admin.getByLabel('Adressen ohne Bremse').fill('198.51.100.0/24');
+await save();
+await saved();
+await images(admin, 'exceptions', null);
 await admin.reload();
-await card.waitFor();
-const system = card.getByTestId('protection-way-system');
-await system.getByText('geschützt').waitFor();
-assert.match(await system.innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
-await system.getByText('Zahlen je Tag').click();
-await system.getByRole('table').waitFor();
-await images(admin, 'statistics', card.getByRole('heading', { name: 'Anmeldungen der letzten 30 Tage' }));
+await tab('Ausnahmen').click();
+assert.equal(await admin.getByLabel('Adressen ohne Bremse').inputValue(), '198.51.100.0/24');
+await tab('Empfindlichkeit').click();
+assert.equal(await admin.getByLabel('Abweisen ab').inputValue(), '90');
 
 // ---------------------------------------------------------------- One way off: no task there, still counted
-await card.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
-await card.getByRole('button', { name: 'Schutz speichern' }).click();
-await card.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
+await tab('Formulare und Seiten').click();
+await admin.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
+await save();
+await saved();
 await reader.goto(`${BASE}/subscribe`);
 await reader.fill('#email', 'max.muster@example.test');
 await reader.click('#einwilligung');
 assert.equal(await reader.getByTestId('schutz').count(), 0, 'no task on a way that is off');
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
-await admin.reload();
-await card.waitFor();
-await system.getByText('aus', { exact: true }).waitFor();
-assert.match(await system.innerText(), /2\s*angenommen\s*·\s*1\s*abgewiesen/);
-await images(admin, 'statistics-way-off', card.getByRole('heading', { name: 'Anmeldungen der letzten 30 Tage' }));
+await admin.goto(`${BASE}/admin/bot-protection`);
+await entry('system').getByText('aus', { exact: true }).waitFor();
+assert.match(await entry('system').innerText(), /2\s*angenommen\s*·\s*1\s*abgewiesen/);
+await images(admin, 'statistics-way-off', null);
 
 assert.deepEqual(errors, [], 'no errors in the browser');
 await browser.close();

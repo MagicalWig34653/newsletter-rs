@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 struct Body {
     name: String,
     tag_id: Option<u64>,
-    turnstile: bool,
+    bot_protection: Option<crate::ways::BotProtection>,
+    turnstile: Option<bool>,
     turnstile_site_key: Option<String>,
     /// Pasted secret key; empty or missing keeps the saved one.
     turnstile_secret_key: Option<String>,
@@ -31,6 +32,7 @@ fn input(a: &crate::web::App, b: Body) -> Result<WayInput, Response> {
     let e = WayInput {
         name: b.name,
         tag_id: b.tag_id,
+        bot_protection: b.bot_protection,
         turnstile: b.turnstile,
         turnstile_site_key: b.turnstile_site_key,
         turnstile_secret: crate::ways::seal_secret(
@@ -54,14 +56,17 @@ fn field_error((field, text): (&str, &str)) -> Response {
 fn way_error(what: &str, e: StoreError) -> Response {
     match e {
         StoreError::State(t) => {
-            let field = if t.contains("Tag") {
+            let choice = t == crate::ways::MISSING_WEBSITE || t == crate::ways::NEEDS_CHECK;
+            let field = if choice {
+                "bot_protection"
+            } else if t.contains("Tag") {
                 "tag_id"
             } else if t.contains("Secret Key") {
                 "turnstile_secret"
             } else {
                 "name"
             };
-            let status = if field == "turnstile_secret" {
+            let status = if choice || field == "turnstile_secret" {
                 StatusCode::UNPROCESSABLE_ENTITY
             } else {
                 StatusCode::CONFLICT
@@ -70,6 +75,10 @@ fn way_error(what: &str, e: StoreError) -> Response {
         }
         e => store_fehler(what, e),
     }
+}
+
+async fn forms_changed(a: &crate::web::App) {
+    crate::signup_guard::forms_changed(&a.o.store, &a.o.public_url).await;
 }
 
 /// A way with its embed code, as the UI and MCP show it.
@@ -106,6 +115,7 @@ pub(super) async fn create(State(a): St, h: HeaderMap, body: Bytes) -> Response 
     };
     match a.o.store.fuer(s.mandant).way_create(&e).await {
         Ok(id) => {
+            forms_changed(&a).await;
             log(&a, &s, "form.create", ("form", Some(id)), &e.name).await;
             if publish {
                 if let Err(error) = a.o.store.fuer(s.mandant).way_publish(id).await {
@@ -133,6 +143,7 @@ pub(super) async fn update(
     };
     match a.o.store.fuer(s.mandant).way_update(id, &e).await {
         Ok(()) => {
+            forms_changed(&a).await;
             log(&a, &s, "form.update", ("form", Some(id)), &e.name).await;
             ok(json!({"id": id}))
         }

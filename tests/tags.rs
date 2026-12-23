@@ -2090,7 +2090,7 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
     let l = e.get(Some(&w), "/admin/api/ways").await.ok();
     assert_eq!(l.as_array().unwrap().len(), 2);
     for way in l.as_array().unwrap() {
-        assert_eq!(way["turnstile"], json!(false), "{way}");
+        assert_eq!(way["bot_protection"], json!("none"), "{way}");
         no_turnstile("UI code", way["snippet"].as_str().unwrap());
         no_turnstile(
             "UI instructions",
@@ -4927,7 +4927,8 @@ async fn each_form_has_exactly_one_bot_protection() {
         code.contains("window.nlProtection") && !code.contains("cloudflare"),
         "{code}"
     );
-    let entry = |email: &str, answer: &str| json!({"email": email, "consent": true, "turnstile": answer});
+    let entry =
+        |email: &str, answer: &str| json!({"email": email, "consent": true, "turnstile": answer});
     let (r, _) = way_post(&e, &public, entry("a@example.test", "gut")).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     let token = solved_task(&e, "c1-forms").await;
@@ -5098,7 +5099,12 @@ async fn protection_numbers_per_entry_and_reason_include_turnstile() {
         turnstile["reasons"],
         json!([{"reason": "turnstile", "count": 1}])
     );
-    let today = turnstile["days"].as_array().unwrap().last().unwrap().clone();
+    let today = turnstile["days"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
     assert_eq!(today["top_reason"], "turnstile", "{today}");
 }
 
@@ -5107,7 +5113,8 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     let e = env().await;
     let w = e.verwalter().await;
     let task = || json!({"sitekey": "c1-forms", "action": "signup"});
-    let tight = json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "reject_at": 2});
+    let tight =
+        json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "reject_at": 2});
     e.post(
         Some(&w),
         PROTECTION,
@@ -5162,9 +5169,13 @@ async fn migration_keeps_what_protected_each_form() {
     let w = e.verwalter().await;
     let tag = e.tag(&w, "Shop").await;
     for name in ["Cloudflare", "Ohne"] {
-        e.post(Some(&w), "/admin/api/ways", json!({"name": name, "tag_id": tag}))
-            .await
-            .ok();
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag}),
+        )
+        .await
+        .ok();
     }
     let run = async || {
         let file = std::fs::read_to_string("migrations/0081_bot_protection.sql").unwrap();

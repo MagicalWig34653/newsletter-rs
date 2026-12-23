@@ -27,13 +27,14 @@
     website_key: boolean;
   };
   type Step = 'create' | 'edit' | 'delete' | 'code' | 'test' | 'publish';
+  type Protection = 'none' | 'torwache' | 'turnstile';
   type Way = {
     id: number;
     name: string;
     tag_id: number | null;
     tag_name: string | null;
     integration: Integration;
-    turnstile: boolean;
+    bot_protection: Protection;
     turnstile_site_key: string | null;
     turnstile_secret_set: boolean;
     confirmation_mail: boolean;
@@ -83,7 +84,16 @@
     loadError = true;
     return false;
   }
-  onMount(load);
+  onMount(async () => {
+    await load();
+    if (hasPermission('einstellungen.lesen')) {
+      const r = await request<{ enabled: boolean; forms: boolean }>('GET', 'signup-protection');
+      if (r.status === 200 && r.data.enabled && r.data.forms) protectionDefault = 'torwache';
+    }
+    // "Ändern" on the page "Schutz vor Bots" leads straight to the form.
+    const wanted = ways?.find((w) => w.id === Number(new URLSearchParams(location.search).get('protection')));
+    if (wanted && hasPermission('newsletter.verwalten')) show(wanted, 'edit');
+  });
 
   let open = $state(false);
   let step = $state<Step>('create');
@@ -92,7 +102,9 @@
   let tagId = $state(0);
   let integration = $state<Integration>('domain');
   let confirmationMail = $state(true);
-  let turnstile = $state(false);
+  let protection = $state<Protection>('none');
+  // What a new form gets: the built-in check once the newsletter protects its website.
+  let protectionDefault: Protection = 'none';
   // New forms go live for everyone at once; the test stays a voluntary step.
   let publishNow = $state(true);
   let siteKey = $state('');
@@ -107,6 +119,12 @@
   let busy = $state(false);
   let copied = $state(false);
 
+  const choices = $derived([
+    { value: 'none', label: 'Kein Bot-Schutz', hint: confirmationMail ? 'Nur die Bestätigungs-Mail schützt vor fremden Adressen.' : 'Ohne Bestätigungs-Mail braucht das Formular einen Schutz.', off: !confirmationMail },
+    { value: 'torwache', label: 'Torwache', hint: 'Eigener Schutz: Der Browser löst kurz eine Aufgabe. Keine Daten an Dritte.', off: false },
+    { value: 'turnstile', label: 'Cloudflare Turnstile', hint: !confirmationMail && integration === 'domain' ? 'Nicht möglich bei HTML-Code ohne Bestätigungs-Mail.' : 'Cloudflare prüft, ob ein Mensch ausfüllt. Site Key und Secret Key nötig.', off: !confirmationMail && integration === 'domain' },
+  ] satisfies { value: Protection; label: string; hint: string; off: boolean }[]);
+
   function show(way: Way | null, next: Step) {
     selected = way;
     step = next;
@@ -114,7 +132,7 @@
     tagId = way ? (way.tag_id ?? 0) : 0;
     integration = way?.integration ?? 'domain';
     confirmationMail = way?.confirmation_mail ?? true;
-    turnstile = way?.turnstile ?? false;
+    protection = way?.bot_protection ?? protectionDefault;
     publishNow = true;
     siteKey = way?.turnstile_site_key ?? '';
     secretKey = '';
@@ -195,11 +213,11 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    const configureTurnstile = confirmationMail || integration === 'php';
+    const turnstile = protection === 'turnstile';
     const payload = {
       name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
-      turnstile: configureTurnstile && turnstile, turnstile_site_key: siteKey.trim() || null,
-      turnstile_secret_key: configureTurnstile ? secretKey.trim() || null : null,
+      bot_protection: protection, turnstile_site_key: siteKey.trim() || null,
+      turnstile_secret_key: turnstile ? secretKey.trim() || null : null,
       ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
@@ -297,7 +315,7 @@
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
-              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.bot_protection === 'torwache' ? ' · Torwache' : way.bot_protection === 'turnstile' ? ' · Cloudflare Turnstile' : ' · ohne Bot-Schutz'}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
@@ -414,7 +432,6 @@
               <Input id="form-link-page" class="h-10" maxlength={300} autocomplete="off" spellcheck={false} placeholder="https://www.ihre-praxis.de/newsletter.php" bind:value={linkPage} aria-invalid={fieldErrors.link_page ? 'true' : undefined} aria-describedby={fieldErrors.link_page ? 'form-link-page-hinweis form-link-page-fehler' : 'form-link-page-hinweis'} />
             </Field>
           {/if}
-        {/if}
         {#if step === 'create'}
           <Field id="form-integration" label="Einbau auf Ihrer Website" hint={integration === 'php' ? 'Ihr Website-Server nimmt den Eintrag entgegen und gibt ihn über die PHP-Bibliothek weiter. Sie bekommen den PHP-Code und eine Anleitung dazu.' : 'Sie fügen den fertigen HTML-Code direkt in eine Seite Ihrer Website ein. Sie brauchen dafür keinen eigenen Server-Code.'}>
             <select id="form-integration" class="field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30" bind:value={integration} aria-describedby="form-integration-hinweis">
@@ -435,36 +452,17 @@
           enabledHint={tagId ? 'Die Person bestätigt ihre Anmeldung zum Newsletter über einen Link in der Mail. Der Tag wird danach gesetzt, es kommt nur diese eine Mail. Wer schon angemeldet ist, bekommt den Tag ohne Bestätigung.' : 'Die Person bestätigt ihre Anmeldung über einen Link in der Mail.'}
           disabledHint={tagId ? 'Die Person wird sofort angemeldet und bekommt den Tag. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.' : 'Die Person wird sofort angemeldet. Wer sich früher abgemeldet hat, bestätigt die Anmeldung weiterhin per Mail.'}
         />
-        {#if !confirmationMail}
-          <Alert art="warnung">
-            Ohne Bestätigungs-Mail braucht das Formular eine bestandene Sicherheitsprüfung.
-            Aktivieren Sie in den Einstellungen den Schutz für „Formulare auf Ihrer Website“
-            und übernehmen Sie den neuen Code in Ihre Website.
-            {#if integration === 'php'}Wenn Sie Cloudflare Turnstile für dieses Formular verwenden, kann es die Prüfung übernehmen.{/if}
-          </Alert>
-        {/if}
-        {#if confirmationMail || integration === 'php'}
-          <div class="flex flex-col gap-1.5">
-            <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <span id="form-turnstile-label" class="text-sm font-medium">Sicherheitsprüfung (Cloudflare Turnstile)</span>
-              <span class="flex items-center gap-2">
-                <Switch.Root
-                  id="form-turnstile"
-                  bind:checked={turnstile}
-                  aria-labelledby="form-turnstile-label"
-                  aria-describedby="form-turnstile-hint"
-                  class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
-                >
-                  <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
-                </Switch.Root>
-                <span class="w-8 text-sm" aria-hidden="true">{turnstile ? 'An' : 'Aus'}</span>
-              </span>
-            </div>
-            <p id="form-turnstile-hint" class="m-0 text-xs text-muted-foreground">
-              {turnstile ? 'Cloudflare prüft, ob ein Mensch das Formular ausfüllt. Site Key und Secret Key dazu geben Sie hier ein.' : 'Cloudflare Turnstile ist für dieses Formular ausgeschaltet.'}
-            </p>
-          </div>
-          {#if turnstile}
+        <fieldset class="m-0 grid min-w-0 gap-2 border-0 p-0">
+          <legend class="mb-2 text-sm font-medium">Schutz vor Bots</legend>
+          {#each choices as choice (choice.value)}
+            <label class="flex min-h-11 items-start gap-3 rounded-lg border p-3 {protection === choice.value ? 'border-primary' : ''} {choice.off ? 'opacity-60' : 'cursor-pointer'}">
+              <input type="radio" class="mt-1 accent-primary" name="bot-protection" value={choice.value} bind:group={protection} disabled={choice.off} />
+              <span class="grid min-w-0"><span class="text-sm font-medium">{choice.label}</span><span class="text-xs text-muted-foreground">{choice.hint}</span></span>
+            </label>
+          {/each}
+          {#if fieldErrors.bot_protection}<p class="m-0 text-sm text-destructive" role="alert">{fieldErrors.bot_protection}</p>{/if}
+        </fieldset>
+          {#if protection === 'turnstile'}
             <Field id="form-site-key" label="Site Key" hint="In Cloudflare: Turnstile, Ihr Widget öffnen, „Site Key“ kopieren." error={fieldErrors.turnstile_site_key}>
               <Input id="form-site-key" class="h-10 font-mono" maxlength={100} autocomplete="off" bind:value={siteKey} aria-invalid={fieldErrors.turnstile_site_key ? 'true' : undefined} aria-describedby={fieldErrors.turnstile_site_key ? 'form-site-key-hinweis form-site-key-fehler' : 'form-site-key-hinweis'} />
             </Field>

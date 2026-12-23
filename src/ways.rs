@@ -34,6 +34,41 @@ impl TryFrom<String> for Integration {
     }
 }
 
+/// The one protection against bots a form has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BotProtection {
+    #[default]
+    None,
+    /// The built-in check (torwache core).
+    Torwache,
+    /// Cloudflare Turnstile with the form's own keys.
+    Turnstile,
+}
+
+impl BotProtection {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BotProtection::None => "none",
+            BotProtection::Torwache => "torwache",
+            BotProtection::Turnstile => "turnstile",
+        }
+    }
+}
+
+impl TryFrom<String> for BotProtection {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "none" => Ok(Self::None),
+            "torwache" => Ok(Self::Torwache),
+            "turnstile" => Ok(Self::Turnstile),
+            _ => Err("Invalid bot protection"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Way {
     pub id: u64,
@@ -42,7 +77,8 @@ pub struct Way {
     /// `None`: the form signs up for the newsletter and sets no tag.
     pub tag_id: Option<u64>,
     pub tag_name: Option<String>,
-    pub turnstile: bool,
+    #[sqlx(try_from = "String")]
+    pub bot_protection: BotProtection,
     pub turnstile_site_key: Option<String>,
     /// Encrypted secret key of Turnstile; never leaves the server.
     #[serde(skip)]
@@ -79,7 +115,10 @@ impl Way {
 pub struct WayInput {
     pub name: String,
     pub tag_id: Option<u64>,
-    pub turnstile: bool,
+    /// `None`: keep the form's protection (a new form gets the newsletter's default).
+    pub bot_protection: Option<BotProtection>,
+    /// The former Turnstile switch of older callers; only used without `bot_protection`.
+    pub turnstile: Option<bool>,
     pub turnstile_site_key: Option<String>,
     /// New secret key, already encrypted (see [`seal_secret`]); `None` keeps the saved one.
     pub turnstile_secret: Option<String>,
@@ -102,6 +141,30 @@ pub const MISSING_SECRET: &str =
 /// Field and user-facing message of a rejected input.
 pub type FieldError = (&'static str, &'static str);
 
+/// Shown when the built-in check is chosen and no website is entered.
+pub const MISSING_WEBSITE: &str = "Für die Torwache fehlt die Adresse Ihrer Website. Tragen Sie sie zuerst unter „Schutz vor Bots“ ein.";
+
+/// Without a confirmation mail a form needs a check, and HTML code cannot check a Turnstile answer on its own.
+pub const NEEDS_CHECK: &str = "Ohne Bestätigungs-Mail braucht das Formular einen Schutz: Torwache, bei der PHP-Bibliothek auch Cloudflare Turnstile.";
+
+impl WayInput {
+    /// The protection this input asks for; `None` keeps what the form has.
+    fn chosen(&self, existing: Option<BotProtection>) -> Option<BotProtection> {
+        self.bot_protection.or(match self.turnstile {
+            Some(true) => Some(BotProtection::Turnstile),
+            Some(false) if existing == Some(BotProtection::Turnstile) => Some(BotProtection::None),
+            _ => Option::None,
+        })
+    }
+
+    fn wants_turnstile(&self) -> bool {
+        self.bot_protection
+            .map_or(self.turnstile == Some(true), |p| {
+                p == BotProtection::Turnstile
+            })
+    }
+}
+
 pub fn check(e: &WayInput) -> Result<(), FieldError> {
     let n = e.name.trim();
     if n.is_empty() {
@@ -111,7 +174,7 @@ pub fn check(e: &WayInput) -> Result<(), FieldError> {
         return Err(("name", "Der Name darf höchstens 100 Zeichen lang sein."));
     }
     let key = e.turnstile_site_key.as_deref().unwrap_or_default().trim();
-    if e.turnstile && key.is_empty() {
+    if e.wants_turnstile() && key.is_empty() {
         return Err((
             "turnstile_site_key",
             "Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.",
@@ -146,7 +209,7 @@ const TEST_PROOF: &str = "(EXISTS (
       AND subscription.status = 'subscribed'
 )))";
 
-const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
+const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.bot_protection, \
                        w.turnstile_site_key, w.turnstile_secret AS turnstile_secret_enc, \
                        (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
                        w.integration, w.published, w.test_email, w.link_host, w.link_page";
@@ -237,21 +300,68 @@ impl Store {
         }
     }
 
+    /// Rules of the chosen protection that need the database or the stored form.
+    async fn check_protection(
+        &self,
+        e: &WayInput,
+        chosen: BotProtection,
+        confirmation_mail: bool,
+        integration: Integration,
+    ) -> Result<(), StoreError> {
+        // Only an explicit choice is held to this; signups of older forms are refused when they arrive.
+        let allowed = match chosen {
+            BotProtection::None => confirmation_mail,
+            BotProtection::Turnstile => confirmation_mail || integration == Integration::Php,
+            BotProtection::Torwache => true,
+        };
+        if e.bot_protection.is_some() && !allowed {
+            return Err(StoreError::State(NEEDS_CHECK.into()));
+        }
+        if chosen == BotProtection::Torwache
+            && crate::signup_guard::switches(self, self.mandant())
+                .await?
+                .form_hosts
+                .is_empty()
+        {
+            return Err(StoreError::State(MISSING_WEBSITE.into()));
+        }
+        Ok(())
+    }
+
     pub async fn way_create(&self, e: &WayInput) -> Result<u64, StoreError> {
         self.own_tag(e.tag_id).await?;
-        if e.turnstile && e.turnstile_secret.is_none() {
+        let chosen = match e.chosen(Option::None) {
+            Some(chosen) => chosen,
+            Option::None => {
+                let s = crate::signup_guard::switches(self, self.mandant()).await?;
+                if s.enabled && s.forms {
+                    BotProtection::Torwache
+                } else {
+                    BotProtection::None
+                }
+            }
+        };
+        self.check_protection(
+            e,
+            chosen,
+            e.confirmation_mail.unwrap_or(true),
+            e.integration.unwrap_or_default(),
+        )
+        .await?;
+        if chosen == BotProtection::Turnstile && e.turnstile_secret.is_none() {
             return Err(StoreError::State(MISSING_SECRET.into()));
         }
         let r = sqlx::query(
             "INSERT INTO optin_ways
-             (mandant_id, public_id, name, tag_id, turnstile, turnstile_site_key, turnstile_secret, integration, confirmation_mail, published)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
+             (mandant_id, public_id, name, tag_id, turnstile, bot_protection, turnstile_site_key, turnstile_secret, integration, confirmation_mail, published)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE)",
         )
         .bind(self.mandant())
         .bind(new_public_id())
         .bind(e.name.trim())
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen == BotProtection::Turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(&e.turnstile_secret)
         .bind(e.integration.unwrap_or_default().as_str())
@@ -273,27 +383,41 @@ impl Store {
                 "Die Anbindung eines bestehenden Formulars kann nicht geändert werden. Legen Sie dafür ein neues Formular an.".into(),
             ));
         }
-        if e.turnstile && e.turnstile_secret.is_none() && !existing.turnstile_secret_set {
+        let chosen = e
+            .chosen(Some(existing.bot_protection))
+            .unwrap_or(existing.bot_protection);
+        self.check_protection(
+            e,
+            chosen,
+            e.confirmation_mail.unwrap_or(existing.confirmation_mail),
+            existing.integration,
+        )
+        .await?;
+        if chosen == BotProtection::Turnstile
+            && e.turnstile_secret.is_none()
+            && !existing.turnstile_secret_set
+        {
             return Err(StoreError::State(MISSING_SECRET.into()));
         }
         let r = sqlx::query(
             "UPDATE optin_ways
-             SET test_since = CASE WHEN NOT (tag_id <=> ?) OR turnstile <> ? OR NOT (turnstile_site_key <=> ?)
+             SET test_since = CASE WHEN NOT (tag_id <=> ?) OR bot_protection <> ? OR NOT (turnstile_site_key <=> ?)
                    OR ? OR NOT (confirmation_mail <=> COALESCE(?, confirmation_mail))
                    THEN UTC_TIMESTAMP(3) ELSE test_since END,
-                 name = ?, tag_id = ?, turnstile = ?, turnstile_site_key = ?,
+                 name = ?, tag_id = ?, turnstile = ?, bot_protection = ?, turnstile_site_key = ?,
                  turnstile_secret = COALESCE(?, turnstile_secret),
                  confirmation_mail = COALESCE(?, confirmation_mail)
              WHERE id = ? AND mandant_id = ?",
         )
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(e.turnstile_secret.is_some())
         .bind(e.confirmation_mail)
         .bind(e.name.trim())
         .bind(e.tag_id)
-        .bind(e.turnstile)
+        .bind(chosen == BotProtection::Turnstile)
+        .bind(chosen.as_str())
         .bind(site_key(e))
         .bind(&e.turnstile_secret)
         .bind(e.confirmation_mail)
@@ -424,7 +548,7 @@ macro_rules! classes {
 use classes;
 
 /// Which check a form's embed code carries: none, Cloudflare Turnstile, or the signup protection of this installation
-/// (it replaces Turnstile). Embed code and instructions follow the same answer.
+/// (`protection`: it is running for this newsletter's forms). Embed code and instructions follow the same answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Check {
     Off,
@@ -434,9 +558,9 @@ enum Check {
 
 impl Check {
     fn of(way: &Way, protection: bool) -> Check {
-        if protection {
+        if protection && way.bot_protection == BotProtection::Torwache {
             Check::Protection
-        } else if way.turnstile
+        } else if way.bot_protection == BotProtection::Turnstile
             && way.turnstile_site_key.is_some()
             && (way.confirmation_mail || way.integration == Integration::Php)
         {
@@ -814,7 +938,11 @@ mod protection_tests {
             name: "Website".into(),
             tag_id: Some(1),
             tag_name: Some("Info".into()),
-            turnstile,
+            bot_protection: if turnstile {
+                BotProtection::Turnstile
+            } else {
+                BotProtection::None
+            },
             turnstile_site_key: turnstile.then(|| "cf-key".into()),
             turnstile_secret_enc: None,
             turnstile_secret_set: turnstile,
@@ -828,10 +956,16 @@ mod protection_tests {
         }
     }
 
+    fn torwache(integration: Integration) -> Way {
+        let mut w = way(integration, false);
+        w.bot_protection = BotProtection::Torwache;
+        w
+    }
+
     #[test]
     fn the_signup_protection_replaces_turnstile_in_the_embed_code() {
         let url = "https://news.example.test";
-        let protected = snippet(url, &way(Integration::Domain, true), Some("c1-forms"));
+        let protected = snippet(url, &torwache(Integration::Domain), Some("c1-forms"));
         assert!(
             protected.contains("data-sitekey=\"c1-forms\""),
             "{protected}"
@@ -850,7 +984,7 @@ mod protection_tests {
         let plain = snippet(url, &way(Integration::Domain, true), None);
         assert!(plain.contains("challenges.cloudflare.com") && !plain.contains("/protection/"));
         // the PHP page runs in the reader's browser too; the website's server only hands the answer on
-        let php = snippet(url, &way(Integration::Php, true), Some("c1-forms"));
+        let php = snippet(url, &torwache(Integration::Php), Some("c1-forms"));
         assert!(php.contains("data-sitekey=\"c1-forms\""), "{php}");
         assert!(
             php.contains("/protection/api.js") && !php.contains("challenges.cloudflare.com"),
@@ -897,7 +1031,8 @@ mod protection_tests {
             // Signup protection: only its parts, nothing named after Turnstile or Cloudflare (Lino: "mit Torwache nur
             // Torwache-Teile"), no Cloudflare site key.
             for turnstile in [false, true] {
-                let w = way(integration, turnstile);
+                let mut w = way(integration, turnstile);
+                w.bot_protection = BotProtection::Torwache;
                 let code = snippet(url, &w, Some("c1-forms"));
                 let text = install_instructions(&w, true);
                 assert!(

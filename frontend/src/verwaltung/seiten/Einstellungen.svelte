@@ -12,7 +12,6 @@
   import Laden from '../Laden.svelte';
   import MailSchalter from '../MailSchalter.svelte';
   import Meldung from '../Meldung.svelte';
-  import SignupProtectionCard from '../SignupProtectionCard.svelte';
 
   type Eigene = Record<
     'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'rueckmeldung_an' | 'pruefadressen',
@@ -329,7 +328,6 @@
       </form>
     {/if}
     <LinkAddressCard value={d.link_address} editable={!!d.eigene} saved={() => laden(true)} />
-    <SignupProtectionCard systemUrl={d.kunde.signup_page ? d.kunde.anmeldeseite : '(zurzeit ausgeschaltet)'} />
     {#if app.darf('superadmin')}
       <section class="grid content-start gap-3 rounded-xl border p-5 lg:col-span-2" aria-labelledby="zuweisen">
         <div>
