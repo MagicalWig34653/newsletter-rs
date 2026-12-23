@@ -4,7 +4,7 @@
 use super::*;
 
 #[path = "../gemeinsam/dkim_check.rs"]
-mod dkim_check;
+pub(super) mod dkim_check;
 
 /// Creates a sender on the Mailpit server over the administration and lets this newsletter send as it.
 async fn sender_on_mailpit(
