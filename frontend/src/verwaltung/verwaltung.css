@@ -304,6 +304,8 @@
   .app-main:has(.page-scroll) {
     display: flex;
     flex-direction: column;
+    /* Not stretched by the frame: the height below counts. */
+    flex: none;
     height: 100dvh;
     padding-block: 1.25rem 1rem;
   }
