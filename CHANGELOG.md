@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neues Aussehen der Verwaltung, Teil 1
+- Die Übersicht und der Rahmen (Seitenleiste, Menü am Handy, Knöpfe, Karten) sehen neu aus: helle Karten auf Grau, Orange
+  nur noch für das Wichtigste, eigene Überschriftenschrift, dazu eine dunkle Fassung. Alle Funktionen sind geblieben.
+- „Neuer Entwurf“ steht jetzt oben auf der Übersicht. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen; die
+  Versände vergleichen Sie über „Versände vergleichen“ beim letzten Versand. Läuft gerade ein Versand, steht er oben.
+
 ### Entwurf: Spam-Einschätzung bleibt auffindbar
 - Wer weiter unten in der Spalte „Versand“ die Textfassung ändert, sieht oben eine Zeile „Spam-Einschätzung oben“ samt
   Ergebnis; ein Klick blättert hin.
