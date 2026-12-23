@@ -2870,6 +2870,39 @@ async fn an_own_key_shows_its_entry_and_only_exactly_that_key_is_right() {
     );
 }
 
+/// Rows left behind by the earlier update (own key, no selector) sign again after the update.
+#[tokio::test]
+async fn an_own_key_without_selector_gets_it_back_by_migration() {
+    let e = env().await;
+    for (id, mode, key) in [
+        (901_u64, "own", Some("sealed")),
+        (902, "own", None),
+        (903, "provider", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO senders (id, name, address, reply_to, mail_server_id, dkim_mode, dkim_private_key, \
+             created_at, updated_at) VALUES (?, 'Beispielpraxis', CONCAT(?, '@example.test'), '', 1, ?, ?, NOW(), NOW())",
+        )
+        .bind(id)
+        .bind(id)
+        .bind(mode)
+        .bind(key)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    }
+    sqlx::raw_sql(include_str!("../migrations/0077_own_dkim_selector.sql"))
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let rows: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT dkim_selector FROM senders WHERE id >= 901 ORDER BY id")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(rows, [Some("nl901".to_string()), None, None]);
+}
+
 #[tokio::test]
 async fn spf_is_only_ok_when_the_record_names_the_mail_server() {
     let e = env().await;

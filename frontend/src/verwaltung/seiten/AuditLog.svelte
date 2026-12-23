@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, timeZone, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -143,7 +143,7 @@
     const d = new Date(at);
     if (germanDay(d) === germanDay()) return 'Heute';
     if (germanDay(d) === germanDay(new Date(), 1)) return 'Gestern';
-    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' });
+    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone });
   }
   const days = $derived.by(() => {
     const out: { name: string; entries: Entry[] }[] = [];

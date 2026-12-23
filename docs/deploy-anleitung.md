@@ -559,8 +559,11 @@ gefunden wurde. In einem Ordner mit Quellcode oder ohne `.env` passiert das nie.
 
 `backups/` wächst getrennt davon: Es bleiben die letzten 14 eingebauten Sicherungen. Weniger:
 `deploy/swarm/settings.sh --set NEWSLETTER_BACKUP_KEEP=7` (wirkt bei der nächsten Sicherung).
+Vor dem ersten Start muss nichts eingetragen werden; ein vorhandener Eintrag in `.env` gilt weiter.
 
 ### Update
+
+**git pull ist nicht nötig, update.sh holt alles selbst.**
 
 ```sh
 cd /srv/newsletter

@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 #[tokio::main]
 async fn main() {
+    #[cfg(feature = "e2e")]
+    exit_with_parent();
     // Protokoll nach stderr: stdout gehört den Ausgaben der Unterkommandos (z. B. JSON).
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -26,6 +28,24 @@ fn protokollstufe() -> tracing_subscriber::EnvFilter {
     } else {
         "info".into()
     }
+}
+
+/// Test hook (E2E build only): tests and scripts name their own process here; the program ends when that process is
+/// gone, however it ended, so no test server stays behind.
+#[cfg(feature = "e2e")]
+fn exit_with_parent() {
+    let Some(parent) = std::env::var("NEWSLETTER_EXIT_WITH_PARENT")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+    else {
+        return;
+    };
+    std::thread::spawn(move || {
+        while std::os::unix::process::parent_id() == parent {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        std::process::exit(0);
+    });
 }
 
 type Fehler = Box<dyn std::error::Error>;

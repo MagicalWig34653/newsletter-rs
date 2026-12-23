@@ -164,7 +164,7 @@ async fn same_blocks_from_ui_and_assistant_give_the_same_mail() {
 }
 
 /// A medium of customer 1 written straight into "Medien"; returns its id and token.
-async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
+pub(super) async fn medium(app: &App, filename: &str, data: &[u8], alt: &str) -> (u64, String) {
     let token = newsletter::links::new_token();
     let r = sqlx::query(
         "INSERT INTO media (customer_id, token, filename, mime, width, height, bytes, original_bytes, alt_text, \
@@ -485,7 +485,7 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let mut mcp = app.mcp(&[]);
     let (err, text, data) = mcp.werkzeug("draft_versions", json!({"id": id}));
     assert!(!err, "{text}");
-    assert!(text.contains("16.01.2026 00:30 Uhr"), "{text}");
+    assert!(text.contains("16.01.2026, 00:30 Uhr"), "{text}");
     assert!(text.contains("deutsche Zeit"), "{text}");
     assert!(!text.contains("UTC"), "{text}");
     // The same list as in the UI; the times carry the German offset, so nobody reads them as local UTC.
