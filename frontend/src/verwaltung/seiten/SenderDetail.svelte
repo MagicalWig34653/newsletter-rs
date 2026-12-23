@@ -105,10 +105,13 @@
   <div class="page-scroll grid content-start gap-4">
     <section class="grid gap-2 rounded-xl border bg-card p-4">
       <SenderStatus status={sender.status} domain={sender.domain} />
-      <p class="m-0 text-sm text-muted-foreground">
-        Diese Einträge setzen Sie beim Anbieter der Domain {sender.domain} (dort, wo die Domain gebucht ist, meist unter „DNS“).
-        Bis eine Änderung sichtbar ist, können einige Stunden vergehen. „Erneut prüfen“ fragt die Domain sofort ab.
-      </p>
+      <!-- How to enter the records only while something is still to do (acceptance f-ad93cfa7 N1). -->
+      {#if sender.status.state !== 'ready'}
+        <p class="m-0 text-sm text-muted-foreground" data-testid="dns-howto">
+          Diese Einträge setzen Sie beim Anbieter der Domain {sender.domain} (dort, wo die Domain gebucht ist, meist unter „DNS“).
+          Bis eine Änderung sichtbar ist, können einige Stunden vergehen. „Erneut prüfen“ fragt die Domain sofort ab.
+        </p>
+      {/if}
     </section>
 
     {#if checkError}<Meldung art="fehler">{checkError}</Meldung>{/if}

@@ -339,6 +339,15 @@ async fn connection(
         });
     }
 
+    // A new server has no sender yet: nothing to announce, and the connection itself is fine.
+    if server.absender_adresse.trim().is_empty() {
+        run.skip(
+            "Noch kein Absender nutzt diesen Mailserver. Unter „Absender“ einen anlegen, dann prüft der Test auch \
+             dessen Adresse.",
+        );
+        let _ = within(smtp.quit()).await;
+        return run.steps;
+    }
     // Only the sender is announced and taken back: no recipient, no content, nothing is sent.
     let sender = server.absender_adresse.parse().ok();
     let accepted = sender.is_some()
