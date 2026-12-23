@@ -256,7 +256,7 @@ assert.ok((await warnLine.locator('div').first().boundingBox()).height < 64, 'th
 await p.setViewportSize(DESKTOP);
 assert.match(await warnLine.innerText(), /2 Hinweise/);
 // The closed line says the same number as the opened list (both come from the warning), never "0".
-assert.match(await warnLine.innerText(), /2 Empfänger nicht erreichbar/);
+assert.match(await warnLine.innerText(), /2 Hinweise: 2 Empfänger nicht erreichbar/);
 assert.doesNotMatch(await warnLine.innerText(), /\b0 /);
 await assertFits('two warnings, closed');
 await images('warnings', 'Hier prüfen: Zwei Hinweise stehen in einer Zeile oben; die Diagramme darunter bleiben an ihrem Platz. „Ansehen“ öffnet die Liste.');
@@ -448,12 +448,14 @@ await p.setViewportSize(DESKTOP);
         outside: [...section.querySelectorAll('*')].filter((e) => box(e).right > card.right - 8).map((e) => e.textContent.trim().slice(0, 30)),
         // Next to each other or below each other, but never a few pixels apart.
         offset: Math.abs(report.top - sends.top) > report.height ? 0 : Math.abs(report.top - sends.top),
+        figureRows: new Set([...section.querySelectorAll('dd')].map((e) => Math.round(box(e).top))).size,
         brokenFigures: [...section.querySelectorAll('dd')].filter((e) => e.offsetHeight > 40).map((e) => e.textContent),
       };
     });
     if (m.page > 0) findings.push(`${width} px: the page is ${m.page} px too wide`);
     if (m.outside.length) findings.push(`${width} px: outside of the card: ${m.outside.join(' | ')}`);
     if (m.offset > 1) findings.push(`${width} px: the two links are ${m.offset} px apart in height`);
+    if (m.figureRows !== 1) findings.push(`${width} px: the three figures stand in ${m.figureRows} rows`);
     if (m.brokenFigures.length) findings.push(`${width} px: broken figures: ${m.brokenFigures.join(' | ')}`);
     // The finger still finds a target of 44 px, although the line of text is lower.
     const target = await compare.evaluate((e) => {

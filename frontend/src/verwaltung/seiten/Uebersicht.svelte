@@ -181,7 +181,7 @@
         {@render noticeIcon(Send)}<span class="min-w-0">{list[0].text}</span>
         {#if app.darf('versand.lesen')}<a class="quiet-link ml-auto shrink-0" href={href(`/campaigns/${list[0].versand}`)}>Ansehen</a>{/if}
       {:else}
-        {@render noticeIcon(TriangleAlert)}<span class="min-w-0 sm:truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">: </span><span class="line-clamp-1 text-sm text-muted-foreground sm:inline sm:text-[length:inherit] sm:text-inherit">{list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
+        {@render noticeIcon(TriangleAlert)}<span class="min-w-0 sm:truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">{': '}</span><span class="line-clamp-1 text-sm text-muted-foreground sm:inline sm:text-[length:inherit] sm:text-inherit">{list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
         <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>
@@ -204,8 +204,8 @@
 {/snippet}
 
 {#snippet figureCard(title: string, value: number, text: string, status: string, Icon: typeof Send, main = false, muted = false)}
-  <a class="{card} relative flex flex-col px-[18px] py-[15px] text-muted-foreground hover:bg-muted" href={href(`/recipients?status=${status}`)}>
-    <Icon size={19} class="absolute top-[13px] right-3 sm:top-4 sm:right-4 {main ? 'text-key' : ''}" aria-hidden="true" />
+  <a class="{card} relative flex flex-col px-[18px] py-[15px] max-[359px]:px-3.5 text-muted-foreground hover:bg-muted" href={href(`/recipients?status=${status}`)}>
+    <Icon size={19} class="absolute top-[13px] right-3 max-[359px]:right-2.5 sm:top-4 sm:right-4 {main ? 'text-key' : ''}" aria-hidden="true" />
     <span>{title}</span>
     <b class="figure mt-[3px] mb-1 text-[38px] {muted ? '' : main ? 'text-key' : 'text-foreground'}" data-testid={main ? 'zahl-angemeldet' : undefined}><span class="laden-wert">{zahl(value)}</span></b>
     <span class="text-sm">{text}</span>
@@ -243,7 +243,7 @@
             <p class="m-0 mt-1 text-sm text-muted-foreground"><span class="font-bold text-key-small">{zahl(l.gesendet + l.fehlgeschlagen)}</span> von {zahl(total)} verschickt<span class="progress mt-1" style:--share="{((l.gesendet + l.fehlgeschlagen) / total) * 100}%"></span></p>
           {/if}
           {#if app.darf('versand.lesen')}
-            <p class="m-0 mt-1 flex flex-wrap gap-x-5 gap-y-1 pointer-coarse:gap-y-6">
+            <p class="m-0 mt-1 flex flex-wrap gap-x-5 gap-y-1 pointer-coarse:gap-y-5">
               <a class="laden-wert quiet-link" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
               <button type="button" class="laden-wert quiet-link" aria-haspopup="dialog" data-testid="chart-open-sends" onclick={() => charts?.show('sends')}>Versände vergleichen</button>
             </p>
@@ -251,9 +251,9 @@
         </div>
         <!-- Side by side down to 320 px; a wider font wraps a figure as a whole, never inside the number. -->
         <dl class="m-0 flex flex-wrap justify-between gap-x-2 gap-y-2 whitespace-nowrap sm:gap-x-[26px] sm:col-span-2 xl:col-span-1">
-          <div><dt class="text-sm text-muted-foreground">Zugestellt</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
-          <div><dt class="text-sm text-muted-foreground">Zustellquote</dt><dd class="figure m-0 text-[26px] text-key"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
-          <div><dt class="text-sm text-muted-foreground">Abmeldequote</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
+          <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Zugestellt</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px]"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
+          <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Zustellquote</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px] text-key"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
+          <div><dt class="text-sm max-[359px]:text-[13px] text-muted-foreground">Abmeldequote</dt><dd class="figure m-0 text-[26px] max-[359px]:text-[24px]"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
         </dl>
       </div>
     {:else}

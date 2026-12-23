@@ -245,11 +245,11 @@
   left: 12px;
   border-radius: 20px;
 }
-/* More entries below: a soft edge at the end of the menu. The first layer moves with the entries and covers it at the end. */
+/* More entries below: a thin line at the end of the menu. The first layer moves with the entries and covers it at the end. */
 .app-sidebar nav {
   background:
     linear-gradient(transparent, var(--bar) 60%) bottom / 100% 44px no-repeat local,
-    linear-gradient(transparent, color-mix(in srgb, var(--ink) 16%, transparent)) bottom / 100% 14px no-repeat scroll;
+    linear-gradient(var(--field-line) 0 0) bottom / 100% 1px no-repeat scroll;
 }
 [data-slot='dialog-content'] {
   background: var(--paper);
