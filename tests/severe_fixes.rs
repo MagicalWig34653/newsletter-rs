@@ -209,3 +209,86 @@ async fn send_approved_by_an_older_version_is_signed_for_its_from() {
     st.assign_sender(1, Some(other)).await.unwrap();
     assert_eq!(send_all(&st).await, signed_as_own());
 }
+
+/// A test mail proves one sender. Another default sender needs a new test, the unchanged one does not.
+#[tokio::test]
+async fn a_new_default_sender_requires_a_new_test_mail() {
+    let st = testdb::fresh().await;
+    let m = server(&st, 1025).await;
+    let a = sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    let b = sender(
+        &st,
+        &input("B", "post@b.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    contact(&st, "leser@example.test").await;
+
+    let kept = draft(&st).await;
+    let code = st
+        .mark_tested(&st.campaign(kept).await.unwrap())
+        .await
+        .unwrap();
+    st.sender_make_default(a).await.unwrap();
+    st.approve_tested_campaign(kept, &code, t0()).await.unwrap();
+
+    let switched = draft(&st).await;
+    let code = st
+        .mark_tested(&st.campaign(switched).await.unwrap())
+        .await
+        .unwrap();
+    st.sender_make_default(b).await.unwrap();
+    assert!(
+        st.approve_tested_campaign(switched, &code, t0())
+            .await
+            .is_err()
+    );
+
+    // The same when a newly created sender becomes the default.
+    let code = st
+        .mark_tested(&st.campaign(switched).await.unwrap())
+        .await
+        .unwrap();
+    let mut new = input("C", "post@c.example.test", m, DkimMode::Provider);
+    new.standard = true;
+    sender(&st, &new).await;
+    assert!(
+        st.approve_tested_campaign(switched, &code, t0())
+            .await
+            .is_err()
+    );
+}
+
+/// A newsletter with its own choice does not care about the default.
+#[tokio::test]
+async fn a_new_default_sender_leaves_drafts_with_an_own_choice_tested() {
+    let st = testdb::fresh().await;
+    let m = server(&st, 1025).await;
+    sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    let b = sender(
+        &st,
+        &input("B", "post@b.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    let c = sender(
+        &st,
+        &input("C", "post@c.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    st.assign_sender(1, Some(b)).await.unwrap();
+    contact(&st, "leser@example.test").await;
+    let d = draft(&st).await;
+    let code = st
+        .mark_tested(&st.campaign(d).await.unwrap())
+        .await
+        .unwrap();
+    st.sender_make_default(c).await.unwrap();
+    st.approve_tested_campaign(d, &code, t0()).await.unwrap();
+}
