@@ -261,7 +261,7 @@ ai_assist_browser() {
     { kill "$CLAUDE_PID" 2>/dev/null || true; tail -40 "$TMP/ai-assist.log"; exit 1; }
   kill "$CLAUDE_PID" 2>/dev/null || true
 }
-if [[ -n "${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}" ]]; then ai_assist_browser; echo "E2E (AI help only) green."; exit 0; fi
+if [[ -n "${E2E_ONLY_AI_ASSIST:-}" ]]; then ai_assist_browser; echo "E2E (AI help only) green."; exit 0; fi
 signup_mails_browser() {
   echo "Browser E2E: signup mails …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi

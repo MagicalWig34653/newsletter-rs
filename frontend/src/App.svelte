@@ -119,6 +119,8 @@
   let schutzFeld = $state<HTMLElement | null>(null);
   let schutzToken = '';
   let schutzWartet: (() => void) | null = null;
+  // Set when the check's script did not load: the next attempt to send loads it again.
+  let loadCheckAgain: (() => void) | null = null;
   type Widget = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (el: HTMLElement) => void };
   const widget = () => (window as unknown as { turnstile?: Widget }).turnstile;
   let errorText = $state('');
@@ -266,18 +268,26 @@
       });
     if (widget()) start();
     else {
-      const tag = document.createElement('script');
-      tag.src = `${s.script}?render=explicit`;
-      tag.dataset.apiBase = s.api;
-      tag.onload = start;
-      document.head.append(tag);
+      const load = () => {
+        const tag = document.createElement('script');
+        tag.src = `${s.script}?render=explicit`;
+        tag.dataset.apiBase = s.api;
+        tag.onload = start;
+        tag.onerror = () => {
+          tag.remove();
+          loadCheckAgain = load;
+          schutzWartet?.();
+        };
+        document.head.append(tag);
+      };
+      load();
     }
     return () => observer.disconnect();
   });
 
   /** Waits until the widget has its answer (it is usually ready before the person submits). */
   function schutzBereit(): Promise<void> {
-    if (!schutz || schutzToken) return Promise.resolve();
+    if (!schutz || schutzToken || loadCheckAgain) return Promise.resolve();
     return new Promise((fertig) => {
       const ende = setTimeout(fertig, 60000);
       schutzWartet = () => {
@@ -321,7 +331,16 @@
     // With several newsletters and none chosen, the server says so.
     if (!(mehrere && !gewaehlt.length) && !(await complete(!mehrere))) return;
     sendet = true;
+    // A check that did not load is loaded again, then waited for like the first time.
+    const again = loadCheckAgain;
+    loadCheckAgain = null;
+    again?.();
     await schutzBereit();
+    if (loadCheckAgain) {
+      sendet = false;
+      await showError({ fehler: 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.', feld: '' });
+      return;
+    }
     const antwort = schutzToken;
     // Each answer counts once: after this attempt the widget computes a new one.
     schutzToken = '';
