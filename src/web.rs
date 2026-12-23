@@ -610,7 +610,17 @@ async fn kunden_spa(
     let Some(f) = Assets::get("index.html") else {
         return spa().await;
     };
-    let kennung = m.kennung.unwrap_or_default();
+    let current = m.kennung.unwrap_or_default();
+    // A former address leads to the current one, path below it and token unchanged.
+    if host.is_none() && current != kennung {
+        let rest = uri
+            .path_and_query()
+            .and_then(|p| p.as_str().strip_prefix(&format!("/c/{kennung}")));
+        if let Some(rest) = rest {
+            return Redirect::temporary(&format!("/c/{current}{rest}")).into_response();
+        }
+    }
+    let kennung = current;
     let html = String::from_utf8_lossy(&f.data);
     // On the customer's own address the paths have no `/c/…`; the page learns the customer from the meta tag.
     let html = if host.is_some() {
@@ -1324,12 +1334,12 @@ async fn reader_page(
     kind: crate::signup_mails::Kind,
 ) -> Value {
     let sender = a.absender_name(kunde.id).await;
-    let base = kunde.basis(&a.o.public_url);
+    let signup_url = kunde.signup_url(&a.o.public_url);
     let input = crate::signup_mails::PageInput {
         customer: kunde,
         newsletter,
         sender: &sender,
-        base: &base,
+        signup_url: &signup_url,
     };
     json!(crate::signup_mails::reader_page(&a.o.store.fuer(kunde.id), kind, &input).await)
 }
@@ -1340,13 +1350,13 @@ async fn pending_page(a: &App, kunde: &Mandant, wahl: &[Newsletter]) -> Value {
         [n] => reader_page(a, kunde, Some(n), crate::signup_mails::Kind::PagePending).await,
         _ => {
             let sender = a.absender_name(kunde.id).await;
-            let base = kunde.basis(&a.o.public_url);
+            let signup_url = kunde.signup_url(&a.o.public_url);
             json!(crate::signup_mails::reader_page_several(
                 &crate::signup_mails::PageInput {
                     customer: kunde,
                     newsletter: None,
                     sender: &sender,
-                    base: &base,
+                    signup_url: &signup_url,
                 }
             ))
         }
