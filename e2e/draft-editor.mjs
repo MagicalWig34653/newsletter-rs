@@ -243,7 +243,11 @@ await image('entwurf');
   const column = send.locator('.draft-send-settings');
   await more.click();
   await p.waitForFunction((el) => el.scrollTop > 0, await column.elementHandle());
-  await column.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  // The row that leads back up takes its height from the column, so the end moves once: scroll on until it is reached.
+  await p.waitForFunction((el) => {
+    el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= 4;
+  }, await column.elementHandle(), { polling: 200 });
   await more.waitFor({ state: 'hidden' });
   await column.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
   await p.waitForFunction((el) => el.scrollTop === 0, await column.elementHandle());
