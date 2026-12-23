@@ -25,6 +25,8 @@ const HINTS = {
   editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
   'preview-confirm': 'Hier prüfen: Vorschau der Bestätigungs-Mail; gleich wie die Test-Mail: Logo, Ersatz-Link unter dem Knopf, Fuß in der Karte.',
   'preview-welcome': 'Hier prüfen: Vorschau der Willkommens-Mail; gleich wie die Test-Mail: Logo und Fuß in der Karte.',
+  'preview-text': 'Hier prüfen: Reiter „Text“ der Vorschau mit selbst geschriebener Textfassung; gleich wie der Textteil der Test-Mail.',
+  'test-mail-text': 'Hier prüfen: Textteil der Test-Mail im Postfach; gleich wie der Reiter „Text“ der Vorschau.',
   'test-mail-welcome': 'Hier prüfen: Test-Mail der Willkommens-Mail im Postfach; gleich wie die Vorschau.',
   'field-error': 'Hier prüfen: Fehlt der Bestätigungslink, sperrt die Seite Test-Mail und Übernehmen und sagt am Feld, was hinein muss.',
   draft: 'Hier prüfen: Gespeichert, aber noch nicht übernommen; „Übernehmen“ geht erst nach der Test-Mail.',
@@ -126,13 +128,14 @@ async function shoot(p, name, { foreign = false, show = null, prepare = null, he
 }
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
-async function shootMail(to, subject, name) {
+async function shootMail(to, subject, name, { textPart = false } = {}) {
   if (!IMAGES) return;
   const [id] = await knownMessages(to, subject);
   const mailbox = await browser.newContext();
   const view = await mailbox.newPage();
   await view.goto(`${API}/view/${id}`);
   await view.getByText(subject, { exact: true }).filter({ visible: true }).first().waitFor();
+  if (textPart) await view.getByRole('button', { name: 'Text', exact: true }).or(view.getByRole('tab', { name: 'Text', exact: true })).first().click();
   // Mailpit scrolls the mail inside its own window: tall enough, so the footer is in the image.
   await shoot(view, name, { foreign: true, height: 1500 });
   await mailbox.close();
@@ -163,6 +166,12 @@ async function previewIsTheMail(subject, image) {
     await p.waitForTimeout(250);
   }
   assert.deepEqual(shown, expected, 'preview differs from the sent mail');
+  const tab = (name) => p.getByRole('region', { name: 'Vorschau' }).last().getByRole('button', { name, exact: true });
+  const words = (t) => t.replace(/\s+/g, ' ').trim();
+  await tab('Text').click();
+  const textShown = p.getByRole('region', { name: 'Vorschau' }).last().locator('.preview-text');
+  assert.equal(words(await textShown.innerText()), words(sent.Text), 'text version in the preview differs from the sent mail');
+  await tab('HTML').click();
   // On a phone the whole width of the mail is in the preview, nothing cut off at the right.
   await p.setViewportSize(PHONE);
   const own = p.getByTestId('mail-editor').getByRole('button', { name: 'Vorschau', exact: true });
@@ -185,8 +194,26 @@ async function previewIsTheMail(subject, image) {
       f.scrollIntoView({ block: 'center' });
     });
   };
+  // Back to the canvas after each set: the switch of the phone run would otherwise stay on at desktop width.
+  const canvasAgain = async () => {
+    await p.setViewportSize(DESKTOP);
+    await p.waitForTimeout(400);
+    if (await toggle('Gestalten').isVisible()) await toggle('Gestalten').click();
+  };
   await shoot(p, image, { prepare });
-  if (await toggle('Gestalten').isVisible()) await toggle('Gestalten').click();
+  await canvasAgain();
+  if (image === 'preview-confirm') {
+    await shoot(p, 'preview-text', {
+      prepare: async () => {
+        if (await tab('HTML').isVisible()) await tab('HTML').click();
+        await prepare();
+        await tab('Text').click();
+        await textShown.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      },
+    });
+    await tab('HTML').click();
+    await canvasAgain();
+  }
 }
 
 const p = await newPage();
@@ -259,7 +286,8 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- navigation, loading, error, empty
 const bar = p.getByRole('navigation', { name: 'Hauptnavigation' });
 const items = (await bar.getByRole('link').allInnerTexts()).map((t) => t.trim());
-assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Formulare') + 1, `„Mails an Leser“ is not below „Formulare“: ${items}`);
+// The last entry of the group „E-Mails“ (card 9F055689).
+assert.equal(items.indexOf('Mails an Leser'), items.indexOf('Medien') + 1, `„Mails an Leser“ is not below „Medien“: ${items}`);
 
 const listUrl = (url) => url.pathname.endsWith('/api/signup-mails');
 let release;
@@ -360,6 +388,7 @@ const testMail = await mail('chef@example.test', `[Test] ${subject}`);
 assert.match(testMail, /Der Link gilt 7 Tage\./);
 assert.match(testMail, /Impressum: https:\/\/praxis\.example\.test\/impressum/);
 await shootMail('chef@example.test', `[Test] ${subject}`, 'test-mail');
+await shootMail('chef@example.test', `[Test] ${subject}`, 'test-mail-text', { textPart: true });
 await previewIsTheMail(subject, 'preview-confirm');
 const testLink = link(testMail, '/test-mail');
 const reader = await newPage();
@@ -523,7 +552,12 @@ const version = versions.getByRole('button', { name: /^Fassung / }).filter({ has
 await version.getByText(/ein Klick fehlt noch für den Newsletter von/).waitFor();
 assert.match(await version.innerText(), /Übernommen .* von .*, ersetzt /);
 await version.click();
-await versions.getByRole('region', { name: 'Diese Fassung' }).getByText('Betreff', { exact: true }).waitFor();
+const thisVersion = versions.getByRole('region', { name: 'Diese Fassung' });
+await thisVersion.getByText('Betreff', { exact: true }).waitFor();
+// The text version of an earlier version is its own text, not one rebuilt from the blocks.
+await thisVersion.getByRole('button', { name: 'Text', exact: true }).click();
+await thisVersion.locator('.preview-text').filter({ hasText: 'ein Klick fehlt noch für den Newsletter von' }).waitFor({ timeout: 10000 });
+await thisVersion.getByRole('button', { name: 'HTML', exact: true }).click();
 await shoot(p, 'versions');
 await versions.getByRole('button', { name: 'Vergleich', exact: true }).click();
 await versions.getByTestId('version-diff').locator('ins').first().waitFor();

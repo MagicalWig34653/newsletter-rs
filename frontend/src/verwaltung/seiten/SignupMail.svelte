@@ -43,6 +43,7 @@
   let historyOpen = $state(false);
   // Kept here: the editor is built anew after every save.
   let full = $state(false);
+  let unstored = $state<'typing' | 'failed' | null>(null);
 
   const isPage = $derived(!!mail?.is_page);
   /** The version the fields start from: the open change, otherwise what readers get now. */
@@ -308,7 +309,7 @@
     {#if isPage}
       <PagePreview pfad="signup-mails/{mailKey}/preview" title={subject} {blocks} {width} />
     {:else}
-      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
+      <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} {textManual} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
   <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
@@ -367,7 +368,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
@@ -404,12 +405,13 @@
         {/if}
         <div class="flex flex-wrap gap-2">
           {#if !isPage}
-            <Button type="button" variant="outline" disabled={busy || locked || (mail!.state !== 'draft' && !dirty)} onclick={sendTest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
+            <Button type="button" variant="outline" disabled={busy || locked || !!unstored || (mail!.state !== 'draft' && !dirty)} onclick={sendTest}><Send size={16} aria-hidden="true" />Test-Mail an mich</Button>
           {/if}
-          <Button type="button" class="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={busy || !canPublish} onclick={publish} aria-describedby="publish-hint">Übernehmen</Button>
+          <Button type="button" class="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100" disabled={busy || !!unstored || !canPublish} onclick={publish} aria-describedby="publish-hint">Übernehmen</Button>
         </div>
         <p id="publish-hint" class="m-0 text-xs text-muted-foreground">
-          {#if locked}Erst den Pflicht-Link einfügen.
+          {#if unstored === 'failed'}Erst die Änderung unter „Text ändern“ berichtigen oder zurücknehmen.
+          {:else if locked}Erst den Pflicht-Link einfügen.
           {:else if canPublish}{isPage ? 'Leser sehen ab dann diese Seite.' : `${audience} ab dann diesen Text.`}
           {:else if !isPage && (mail!.state === 'draft' || dirty)}Übernehmen geht erst nach einer Test-Mail mit diesem Stand.
           {:else}Ändern Sie zuerst {isPage ? 'Titel oder Inhalt' : 'Betreff oder Text'}.{/if}

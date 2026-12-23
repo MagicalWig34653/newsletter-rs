@@ -2,8 +2,9 @@
 //! paged read used by the administration and the assistant. Rows are written by `benutzer::protokollieren`;
 //! details never contain addresses of recipients when read here.
 
+use crate::german_time::midnight_utc;
 use crate::store::{Store, StoreError};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::Serialize;
 use sqlx::{MySql, QueryBuilder, Row};
 
@@ -57,7 +58,7 @@ impl Area {
     pub fn label(self) -> &'static str {
         match self {
             Area::Recipients => "Empfänger",
-            Area::Tags => "Tags und Gruppen",
+            Area::Tags => "Tags und Adressgruppen",
             Area::Forms => "Formulare",
             Area::Drafts => "Entwürfe und Versände",
             Area::MailServers => "Mailserver",
@@ -131,25 +132,13 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("tag.anlegen", Area::Tags, "Tag angelegt"),
     ("tag.aendern", Area::Tags, "Tag geändert"),
     ("tag.loeschen", Area::Tags, "Tag gelöscht"),
-    (
-        "contact_group.create",
-        Area::Tags,
-        "Empfängergruppe angelegt",
-    ),
-    (
-        "contact_group.rename",
-        Area::Tags,
-        "Empfängergruppe umbenannt",
-    ),
-    (
-        "contact_group.delete",
-        Area::Tags,
-        "Empfängergruppe gelöscht",
-    ),
+    ("contact_group.create", Area::Tags, "Adressgruppe angelegt"),
+    ("contact_group.rename", Area::Tags, "Adressgruppe umbenannt"),
+    ("contact_group.delete", Area::Tags, "Adressgruppe gelöscht"),
     (
         "contact_group.members",
         Area::Tags,
-        "Mitglieder einer Empfängergruppe geändert",
+        "Mitglieder einer Adressgruppe geändert",
     ),
     ("form.create", Area::Forms, "Formular angelegt"),
     ("form.update", Area::Forms, "Formular geändert"),
@@ -590,7 +579,7 @@ pub fn object_kind(object_type: &str) -> &'static str {
         "role" => "Rolle",
         "tag" => "Tag",
         "form" => "Formular",
-        "contact_group" => "Empfängergruppe",
+        "contact_group" => "Adressgruppe",
         "mailserver" => "Mailserver",
         "sender" => "Absender",
         "media" => "Bild",
@@ -713,14 +702,6 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
     }
 }
 
-/// Midnight of a calendar day in Germany, as stored (UTC).
-fn midnight(day: NaiveDate) -> Option<NaiveDateTime> {
-    chrono_tz::Europe::Berlin
-        .from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
-        .earliest()
-        .map(|t| t.naive_utc())
-}
-
 fn conditions(q: &mut QueryBuilder<MySql>, mandant: u64, f: &Filter) {
     q.push(" WHERE a.mandant_id = ").push_bind(mandant);
     match f.person {
@@ -749,10 +730,10 @@ fn conditions(q: &mut QueryBuilder<MySql>, mandant: u64, f: &Filter) {
             .push(" AND a.object_id = ")
             .push_bind(*id);
     }
-    if let Some(at) = f.from.and_then(midnight) {
+    if let Some(at) = f.from.and_then(midnight_utc) {
         q.push(" AND a.at >= ").push_bind(at);
     }
-    if let Some(at) = f.to.and_then(|d| d.succ_opt()).and_then(midnight) {
+    if let Some(at) = f.to.and_then(|d| d.succ_opt()).and_then(midnight_utc) {
         q.push(" AND a.at < ").push_bind(at);
     }
 }
@@ -1133,6 +1114,9 @@ mod tests {
         };
         assert!(q.filter().is_err());
         let day = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
-        assert_eq!(midnight(day).unwrap().to_string(), "2026-06-30 22:00:00");
+        assert_eq!(
+            midnight_utc(day).unwrap().to_string(),
+            "2026-06-30 22:00:00"
+        );
     }
 }

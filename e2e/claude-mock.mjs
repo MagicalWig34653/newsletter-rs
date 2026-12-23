@@ -33,7 +33,7 @@ const server = createServer(async (req, res) => {
       id: 'msg_test',
       type: 'message',
       role: 'assistant',
-      model: 'claude-sonnet-5-5',
+      model: JSON.parse(body).model,
       content: [{ type: 'text', text: next.text ?? '<result></result>' }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 1, output_tokens: 1 },

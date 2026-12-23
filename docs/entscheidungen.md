@@ -2937,6 +2937,13 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
 - **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
 
+## 2026-12-22 – Menügruppen: feste Gruppen (Variante A, Karte 9F055689)
+
+- **Entscheidung:** Lino 22.12.: Variante A. Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ mit festen
+  Überschriften, nichts zum Einklappen. Eine Gruppe ohne sichtbaren Eintrag zeigt keine Überschrift.
+- **Grund:** Alles bleibt ohne Klick sichtbar. Dass man am Laptop (1280 × 800) weiter scrollen muss, ist in Kauf genommen.
+- **Ersetzt:** „Antwort offen“ vom 21.12.
+
 ## 2026-12-21 – Medien: Ersetzen und Zurückholen sind eine Transaktion (Karte C239C2E6)
 
 - **Entscheidung:** `MediaStorage` arbeitet auf der Verbindung des Aufrufers. Ersetzen und Zurückholen sperren die
@@ -2970,6 +2977,24 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
 - **Prüfung „eigene Hauptanmeldeseite je Newsletter“:** Texte, Akzentfarbe, rechtliche Links und Adresse in E-Mails sind
   je Newsletter änderbar (E2E `signup_page_texts_and_switch_apply_per_newsletter`). Der Pfad `/k/<kennung>/anmelden`
   ist fest (Links in Mails), eine eigene Adresse geht über „Adresse in E-Mails“. Keine Lücke offen.
+
+## 2026-12-22 – Aus Kunden werden Newsletter: die Restteile (Karte 0192E472)
+
+Stand gegen origin/main: Konzeptschritte 1 (Wortwahl, Gruppen), 2 (Rollen), 3 (Verschieben, Stilllegen, Löschen) und der
+Nachtrag (Formular ohne Tag, Verlauf, eine Bestätigung, Notizen) waren gebaut. Gefehlt haben drei Punkte:
+
+- **„Adressgruppe“:** Gruppen von Adressen heißen in Oberfläche, Assistent und Protokoll so. **Grund:** Konzept, „Gruppe“
+  meint nur noch die Newsletter-Gruppe.
+- **Schalter „Bestätigungs-Mail“ am Tag entfernt.** **Grund:** Konzept („entfällt für Tags“); jedes Formular hat den
+  Schalter selbst, ein zweiter am Tag wäre ein doppelter Weg. **Ändert** den Eintrag „Tags haben nie eine eigene
+  Bestätigung“ vom 21.12. (Schalter am Tag aus). Migration 0076 übernimmt den Wert des Tags in Formulare ohne eigene
+  Einstellung; die Spalte bleibt für den Rückweg.
+- **`preregister` aus der PHP-Bibliothek entfernt.** Die Adressen `/api/website/preregister` und `/interesse` bleiben.
+  **Grund:** ältere Kopien der Bibliothek dürfen nie brechen (E6D09A52); sie melden beim Newsletter an und bestätigen per
+  Mail. Ihr Entfernen gehört zum Aufräum-Schritt.
+- **Nicht gebaut:** Schritt 5 (innere Liste, alte Tabellen und Datenbanknamen) laut Konzept „erst nach längerem Betrieb“.
+- **Im Tag-Fenster steht keine Kennung „Für die Website“ mehr** (22.12.). **Grund:** die Website trägt Personen über
+  ein Formular ein; die Kennung wird dort nicht mehr gebraucht. MCP nennt sie weiter.
 
 ## 2026-12-22 – Abgemeldete Adressen wieder anmelden (Karte 3E487ABA)
 
@@ -3342,6 +3367,22 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Test limit:** Headless WebKit does not photograph the new page during a view transition (also not on a minimal
   page), so the mid-change pictures from WebKit only show that the old page is gone.
 
+## 2026-12-22 – „Text ändern“ in Mails aus Bausteinen (Karte BDCDE5EA)
+
+- **Derselbe Reiter, kein zweiter Weg:** Baustein-Mails bekommen „Text ändern“ (dieselbe Oberfläche wie eingefügtes
+  HTML) statt eines zweiten Eingabewegs auf der Fläche von „Gestalten“. Ersetzt „Nicht für Mails aus Bausteinen“ vom
+  21.12. für die Verwaltung; der Assistent ändert Bausteine weiter mit `entwurf_speichern` (`blocks`).
+- **Die Änderung geht in den Baustein, nicht ins HTML:** `campaigns/text-edit` nimmt `blocks`; `src/mail_blocks/places.rs`
+  ersetzt nur die getippte Stelle im Markup, HTML und Textfassung baut der Baukasten wie bisher.
+- **Formatierung bleibt:** Eingaben, die das Markup verändern würden (etwa `**`), und das Leeren einer Stelle werden mit
+  Hinweis abgelehnt. Grund: Fett, Kursiv, Link und Liste dürfen beim Tippen nicht unbemerkt kippen.
+- **Wo:** Entwürfe und Mails unter „Mails an Leser“, nicht die Leserseiten (die ändert man in ihren Bausteinen; 106CCA0B
+  für eingefügtes HTML dort bleibt offen).
+- **Nachbesserung nach der Abnahme:** Das Adressfeld eines Links liegt unter dem Link auf der Mail, Meldungen stehen
+  darunter. **Grund:** Nichts darf die Mail unter der Maus verschieben (Doppelklick).
+- **Abgelehnt heißt nicht gespeichert:** Speichern, Test-Mail, Freigabe und Übernehmen sind gesperrt; Wechsel der Art
+  und Rückgängig fragen vorher. Die übrigen Eingaben einzeln zu übernehmen wäre ein eigener Ausbau und ist nicht gebaut.
+
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 
 - **Entscheidung:** Ein gemeinsames Layout (`src/admin_mail.rs`) auf dem Rahmen der System-Mails: Akzentstrich und
@@ -3363,6 +3404,87 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 
 - **Entscheidung:** PR #275 geht nach `main`. **Grund:** Der Entwurf ist laut Auftrag freigegeben. Die Mails übernehmen
   dabei den inzwischen eingerückten Rahmen der System-Mails; die übrigen Verwaltungsmails folgen getrennt.
+
+## 2026-12-22 – Unterseiten bleiben im Ladezustand: Ursache und Zeitgrenze (Karte 360BE715)
+
+- **Ursache (nachgestellt):** Bricht der Browser eine laufende Anfrage ab (neu laden, Tab schließen, Newsletter
+  wechseln), verwarf der Server sie mitten im Lesen einer Datenbankantwort. Die Verbindung war danach unbrauchbar, und
+  ihr Platz im Vorrat (10) kam nicht zurück. Mit jedem verlorenen Platz warten alle Seiten länger; ohne freien Platz
+  antwortet nichts mehr, bis die Gesundheitsprüfung im Swarm das Programm neu startet. Im Swarm mit 1 ms Weg zur
+  Datenbank reichten 75 abgebrochene Seitenaufrufe. Spur im Log: „error occurred while testing the connection
+  on-release“ und „pool timed out while waiting for an open connection“.
+- **Entscheidung:** Jede Anfrage läuft auf dem Server zu Ende, auch wenn niemand mehr wartet (`run_to_the_end` in
+  `web.rs`, äußerste Schicht); die Prüfung hinter `/ready` ebenso. **Grund:** behebt es für alle Wege an einer Stelle,
+  und eine Änderung bleibt nie halb liegen.
+- **Zweite Ursache (nachgestellt):** Bei schnellem Hin und Zurück lief der ältere Seitenwechsel nach dem neueren und
+  zeigte dauerhaft die falsche Seite. Ein Seitenwechsel liest die Adresse jetzt erst, wenn er wirklich läuft
+  (`showAddress` in `api.svelte.ts`).
+- **Ausgeschlossen:** Leerlauf. Im lokalen Swarm (nginx mit HTTP/2, Routing Mesh) luden alle Seiten nach 17 Minuten
+  Pause in rund 0,2 s; das Programm fragt die Datenbank alle 5 Sekunden, die Verbindungen ruhen also nie lange.
+- **Zeitgrenze:** Lesende Anfragen 10 s, dann genau eine stille Wiederholung, danach Meldung mit „Erneut versuchen“.
+  Wiederholt wird nur, wenn keine brauchbare Antwort kam (Zeit, Verbindung, abgeschnitten, kein JSON); einen Fehler, den
+  der Server selbst nennt, zeigt die Seite sofort. **Ändert** „Kein automatisches Wiederholen“ vom 16.12.
+  (Karte 6665C074), wie auf der Karte gewünscht.
+- **Schreibende Anfragen** werden nie wiederholt und haben keine Zeitgrenze (ein Import dauert Minuten). Ist ihre
+  Antwort unlesbar, bittet die Seite, neu zu laden und nachzusehen, statt „gespeichert“ zu behaupten. Vorschauen
+  (POST, ändern nichts) haben 20 s, ohne Wiederholung.
+- **„Zuletzt benutzt“ einer Sitzung** wird höchstens einmal je Minute gespeichert, vorher bei jeder Anfrage. **Grund:**
+  Alle Anfragen einer Person warteten auf dieselbe Zeile; unter Last gemessen bis 6 s. Die Abmeldung nach 8 Stunden
+  Leerlauf kommt dadurch höchstens eine Minute früher.
+- **Verlassene Seite:** Ihre Leseanfragen werden abgebrochen, damit eine langsame nicht die nächste Seite aufhält.
+
+## 2026-12-22 – Eine Funktion für die deutsche Uhrzeit (Karte 299AC13E)
+
+- **Entscheidung:** `german_time` in `src/german_time.rs` ist die einzige Umrechnung von UTC nach deutscher Zeit
+  (dazu `midnight_utc` für die Gegenrichtung „Tagesbeginn“). Alle Anzeigen und Kalendertage gehen darüber.
+  **Grund:** An sieben Stellen stand die Umrechnung einzeln, zwei hatten sie vergessen.
+- **Verwaltung:** zeigt Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
+  **Grund:** Verwaltung und Assistent nennen für dasselbe Ereignis dieselbe Uhrzeit.
+- **Fassungen beim Assistenten:** Auch die Datenfelder (`edited_at`) tragen die deutsche Zeit mit Abstand zu UTC
+  (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
+- **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
+- Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-22 – KI-Hilfe: Modelle 5.6 und Haiku (Karten 7A49BD4F, B839C706)
+
+- **Entscheidung:** Zur Wahl stehen `claude-sonnet-5-6` (Standard), `claude-opus-5-6` und `claude-haiku-5-5`; das ersetzt
+  die 5.5-Auswahl vom 21.12. **Grund:** Lino (22.12. 22:23); ein Haiku 5.6 gibt es nicht.
+- **Gespeicherte 5.5-Werte** werden beim Lesen auf den Nachfolger abgebildet, ohne Migration. **Grund:** Beim Rückweg
+  auf das vorige Abbild bleibt der Wert dort gültig.
+- **Haiku 5.5 ohne `fallbacks`** und ohne den Beta-Kopf dazu; eine Ablehnung wird wie sonst gemeldet. **Grund:** Für
+  Haiku gibt es keinen serverseitigen Fallback (Skill claude-api). `effort` (`low`/`medium`) gilt für alle drei,
+  `thinking` und Sampling-Parameter werden bei keinem gesendet.
+
+## 2026-12-22 – DKIM-Unterschriften prüft in den Tests ein fremder Prüfer (Karte 5F2552BF)
+
+- **Entscheidung:** `mail-auth` (nur Test-Abhängigkeit) prüft die Unterschrift, auch nach dem SMTP-Weg gegen Mailpit
+  (`tests/gemeinsam/dkim_check.rs`).
+- **Grund:** Der eigene Nachbau im Test hatte denselben Fehler wie die Unterschrift (Leerzeichen am Zeilenanfang
+  entfernt, RFC 6376 §3.4.4 verlangt eines) und war deshalb grün.
+
+## 2026-12-22 – `git pull` im Release-Stand holt den eigenen Tag (Karte CA9FF6D9)
+
+- **Entscheidung:** Steht der Ordner auf `deploy-<Version>`, zeigt `remote.origin.fetch` auf genau diesen Tag, sonst auf
+  den Branch `deploy` (`scripts/pull-deploy.sh`). `git pull` meldet dort „Already up to date“.
+- **Grund:** Der Release-Commit liegt neben dem Branch. Ihn in die Linie von `deploy` zu nehmen hilft nicht: Die
+  Server-Klone sind ohne Geschichte (`--depth 1`), Git kennt die Abstammung dort nicht (im Test nachgestellt).
+- **Grenze:** Ein Server, der noch mit den Skripten bis 0.26.0 auf einem Release steht, meldet es bis zum nächsten
+  `update.sh` weiter; das ändert kein neues Release nachträglich.
+
+## 2026-12-23 – v0.26.1 baut auf v0.26.0 auf, nicht auf main (Karte 5F2552BF)
+
+- **Entscheidung:** Das Patch-Release entsteht auf dem Branch `release/0.26.1` ab `v0.26.0` und enthält nur den
+  DKIM-Fix und den `git pull`-Fix. **Grund:** `main` hat seit v0.26.0 die Migration `0076` (PR #277); ein Patch gegen
+  eine Störung soll die Datenbank nicht umstellen.
+
+## 2026-12-23 – Eigener Schlüssel: nie ohne Unterschrift senden, Selector per Migration 0077 (Karte 5F2552BF)
+
+- **Entscheidung:** Im Weg „eigener Schlüssel“ ist der Selector immer `nl<id>` und bleibt bei jeder Änderung. Fehlen
+  Selector oder Schlüssel, wartet die Mail mit einer Meldung, statt unsigniert rauszugehen. Bestehende Absender
+  repariert die Migration `0077`.
+- **Grund:** Das Ändern eines Absenders leerte den Selector, die Mails gingen ohne Unterschrift raus.
+- **Zu v0.26.1:** Es enthält damit genau eine Migration (`0077`, ändert nur Daten, kein Schema). Die Nummer lässt
+  `0076` von `main` frei; das spätere Update auf `main` spielt `0076` nachträglich ein.
 
 ## 2026-12-22 – Testläufe räumen hinter sich auf (Karte D8A5B081)
 

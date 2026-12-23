@@ -360,7 +360,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
     assert_eq!(
         l[0],
         json!({"id": id, "kennung": "kartenverkauf-fuer-oeffnung", "name": "Kartenverkauf für Öffnung",
-               "anzahl": 0, "bestaetigungsmail": true})
+               "anzahl": 0})
     );
     let r = e
         .post(
@@ -1132,7 +1132,7 @@ async fn mcp_werkzeuge_mit_rechten() {
     // Ein Ding, ein Wort: die Kennung heißt nie „Name“ (Abnahme f-b4957a03, Befund 1).
     assert_eq!(
         text,
-        "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf. Mit ihr trägt die Website Personen ein."
+        "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf."
     );
     let liste = e
         .mcp
@@ -1176,7 +1176,7 @@ async fn mcp_werkzeuge_mit_rechten() {
     let (_, d, _) = e.mcp(None, "tags", json!({})).await;
     assert_eq!(
         d["tags"][0],
-        json!({"id": 1, "name": "Karten", "kennung": "kartenverkauf", "anzahl": 1, "bestaetigungsmail": true})
+        json!({"id": 1, "name": "Karten", "kennung": "kartenverkauf", "anzahl": 1})
     );
     let (_, d, _) = e
         .mcp(None, "interessenten", json!({"tag": "kartenverkauf"}))
@@ -1301,10 +1301,20 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
         .ok();
     assert_eq!(lesen().await, json!(false));
 
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE details LIKE '%Bestätigungs-Mail aus%'")
+            .await,
+        1
+    );
+}
+
+/// Card 0192E472: a tag never decides about the confirmation mail; only the newsletter and each form do.
+#[tokio::test]
+async fn a_tag_has_no_confirmation_switch_of_its_own() {
+    let e = env().await;
+    let w = e.verwalter().await;
     let id = e.tag(&w, "Kurs").await;
-    let an =
-        || async { e.get(Some(&w), "/admin/api/tags").await.ok()[0]["bestaetigungsmail"].clone() };
-    assert_eq!(an().await, json!(true));
+    // An old client that still sends the switch changes nothing.
     e.post(
         Some(&w),
         &format!("/admin/api/tags/{id}"),
@@ -1312,20 +1322,64 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     )
     .await
     .ok();
-    assert_eq!(an().await, json!(false));
-    e.post(
-        Some(&w),
-        &format!("/admin/api/tags/{id}"),
-        json!({"name": "Kurse"}),
-    )
-    .await
-    .ok();
-    assert_eq!(an().await, json!(false));
+    let l = e.get(Some(&w), "/admin/api/tags").await.ok();
+    assert!(l[0].get("bestaetigungsmail").is_none(), "{l}");
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE details LIKE '%Bestätigungs-Mail aus%'")
-            .await,
-        2
+        e.vormerken("new@example.test", "kurs").await.ok(),
+        json!({"ergebnis": "danke"})
     );
+    assert_eq!(e.sent().await.len(), 1, "an unknown address still confirms");
+    let (_, d, text) = e.mcp(None, "tags", json!({})).await;
+    assert!(d["tags"][0].get("bestaetigungsmail").is_none(), "{text}");
+    assert!(!text.contains("Bestätigungs-Mail"), "{text}");
+
+    // A form without confirmation mail decides for itself: subscriber and tag at once, with proof.
+    let (_, form_id) = new_way(
+        &e,
+        &w,
+        json!({"name": "Footer", "tag_id": id, "integration": "php", "publish": true,
+               "confirmation_mail": false, "turnstile": true,
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    )
+    .await;
+    let r = e
+        .signiert(
+            "/api/website/forms",
+            json!({"form_id": form_id, "reader_ip": "198.51.100.8",
+                   "email": "now@example.test", "consent": true, "turnstile": "gut"}),
+        )
+        .await;
+    assert_eq!(r.ok()["immediate"], true);
+    assert_eq!(e.sent().await.len(), 1);
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    assert_eq!(
+        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE ohne_bestaetigung = 1 AND contact_id IS NOT NULL")
+            .await,
+        1
+    );
+}
+
+/// Forms saved before they had their own switch keep what their tag said.
+#[tokio::test]
+async fn a_form_without_own_switch_keeps_what_its_tag_said() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let id = e.tag(&w, "Kurs").await;
+    new_way(&e, &w, json!({"name": "Old", "tag_id": id})).await;
+    for sql in [
+        "UPDATE optin_ways SET confirmation_mail = NULL",
+        "UPDATE tags SET bestaetigungsmail = 0",
+    ] {
+        sqlx::query(sql).execute(e.st.pool()).await.unwrap();
+    }
+    sqlx::raw_sql(include_str!(
+        "../migrations/0076_tag_confirmation_to_forms.sql"
+    ))
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let l = e.get(Some(&w), "/admin/api/ways").await.ok();
+    assert_eq!(l[0]["confirmation_mail"], json!(false), "{l}");
 }
 
 #[tokio::test]
@@ -1411,96 +1465,6 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 2);
 }
 
-#[tokio::test]
-async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
-    let e = env().await;
-    let w = e.verwalter().await;
-    let id = e.tag(&w, "Kurs").await;
-    e.tag(&w, "Fest").await;
-    e.post(
-        Some(&w),
-        &format!("/admin/api/tags/{id}"),
-        json!({"name": "Kurs", "bestaetigungsmail": false}),
-    )
-    .await
-    .ok();
-    for _ in 0..2 {
-        assert_eq!(
-            e.vormerken("a@example.test", "kurs").await.ok(),
-            json!({"ergebnis": "danke", "sofort": true})
-        );
-        e.weiter(Duration::minutes(16));
-    }
-    // Only the second form tells the subscriber, with the short info mail; there is nothing to confirm.
-    let sent = e.sent().await;
-    assert_eq!(sent.len(), 1);
-    assert!(
-        sent[0].body.contains("Sie sind bereits angemeldet"),
-        "{}",
-        sent[0].body
-    );
-    let c = e.st.contact_by_email("a@example.test").await.unwrap();
-    assert_eq!(
-        c.status, "subscribed",
-        "ein Tag-Formular meldet beim Newsletter an"
-    );
-    assert_eq!(c.confirmed_at, None, "nicht als bestätigt ausgeben");
-    assert!(c.unsubscribe_token.is_some(), "Abmelden muss gehen");
-    assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM abos WHERE status = 'subscribed' AND ohne_bestaetigung = 1")
-            .await,
-        1
-    );
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
-    assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM tag_anmeldungen WHERE ohne_bestaetigung = 1 AND confirmed_at IS NULL AND offen IS NULL AND contact_id IS NOT NULL AND tag_name = 'Kurs' AND einwilligung_version = 'v-7' AND einwilligung_text = 'PLATZHALTER_EINWILLIGUNG' AND signup_ip = '198.51.100.7' AND signup_at IS NOT NULL AND quelle = 'shop-seite'")
-            .await,
-        1
-    );
-    let v = e.st.vormerkungen(c.id, &c.email).await.unwrap();
-    assert_eq!(v[0]["ohne_bestaetigung"], json!(true));
-
-    // Der andere Tag behält die Mail (für eine Adresse, die den Newsletter noch nicht abonniert hat).
-    assert_eq!(
-        e.vormerken("b@example.test", "fest").await.ok(),
-        json!({"ergebnis": "danke"})
-    );
-    assert_eq!(e.sent().await.len(), 2);
-
-    // Eine offene Anfrage von vorher wird beim Abschalten sofort wirksam; ihr Link bleibt harmlos.
-    let t = confirm_token(&e.sent().await[1].body);
-    let fest = e.st.tag_finden("fest").await.unwrap().id;
-    e.post(
-        Some(&w),
-        &format!("/admin/api/tags/{fest}"),
-        json!({"name": "Fest", "bestaetigungsmail": false}),
-    )
-    .await
-    .ok();
-    e.vormerken("b@example.test", "fest").await.ok();
-    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
-    e.post(None, "/api/confirm", json!({"token": t})).await;
-
-    // Ausgetragen: zurück nur per Klick.
-    let t = token_aus_austragen(&e, "kurs").await;
-    e.st.austragen(&t, e.t()).await.unwrap();
-    e.weiter(Duration::minutes(16));
-    e.vormerken("a@example.test", "kurs").await.ok();
-    assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM contact_tags").await,
-        1,
-        "a taken-back tag is not set again by a form"
-    );
-    let subjects: Vec<String> = e.sent().await.iter().map(|m| m.subject.clone()).collect();
-    assert!(
-        subjects
-            .iter()
-            .all(|s| !s.contains("Kurs") && !s.contains("Fest")),
-        "no mail for a tag: {subjects:?}"
-    );
-    assert_eq!(subjects.len(), 3, "{subjects:?}");
-}
-
 /// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
 async fn token_aus_austragen(e: &Env, kennung: &str) -> String {
     let tag = e.st.tag_finden(kennung).await.unwrap().id;
@@ -1514,19 +1478,6 @@ async fn token_aus_austragen(e: &Env, kennung: &str) -> String {
 #[tokio::test]
 async fn bestaetigungsmail_im_mcp_einstellbar() {
     let e = env().await;
-    let (err, d, text) = e
-        .mcp(
-            None,
-            "tag_speichern",
-            json!({"name": "Kurs", "bestaetigungsmail": false}),
-        )
-        .await;
-    assert!(!err, "{text}");
-    assert_eq!(d["bestaetigungsmail"], json!(false));
-    assert!(text.contains("ohne Bestätigungs-Mail"), "{text}");
-    let (_, d, _) = e.mcp(None, "tags", json!({})).await;
-    assert_eq!(d["tags"][0]["bestaetigungsmail"], json!(false));
-
     let (err, d, text) = e
         .mcp(
             None,
@@ -1806,7 +1757,6 @@ async fn optin_way_snippet_signup_sets_tag_after_confirmation() {
     )
     .await;
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
-    assert!(e.st.tag(tag).await.unwrap().bestaetigungsmail);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
 
     // Customer separation: another customer's admin does not see or change the way.
@@ -4683,7 +4633,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
         1
     );
 
-    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 09:00:00' WHERE id = ?")
+    sqlx::query("UPDATE contacts SET confirmed_at = '2026-12-01 10:00:00', confirm_ip = '192.0.2.7', unsubscribed_at = '2026-12-19 23:30:00' WHERE id = ?")
         .bind(left)
         .execute(e.st.pool())
         .await
@@ -4703,7 +4653,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     assert_eq!(ip.as_deref(), Some("192.0.2.7"));
     assert_eq!(left_at, None);
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 19.12.2026%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%abgemeldet seit 20.12.2026%'").await,
         1
     );
     assert_eq!(done["skipped"]["undeliverable"], 1, "{done}");

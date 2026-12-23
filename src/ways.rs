@@ -148,7 +148,7 @@ const TEST_PROOF: &str = "(EXISTS (
 
 const COLUMNS: &str = "w.id, w.public_id, w.name, w.tag_id, t.name AS tag_name, w.turnstile, \
                        w.turnstile_site_key, w.turnstile_secret AS turnstile_secret_enc, \
-                       (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, t.bestaetigungsmail, TRUE) AS confirmation_mail, \
+                       (w.turnstile_secret IS NOT NULL AND w.turnstile_secret <> '') AS turnstile_secret_set, COALESCE(w.confirmation_mail, TRUE) AS confirmation_mail, \
                        w.integration, w.published, w.test_email, w.link_host, w.link_page";
 
 fn conflict(e: sqlx::Error) -> StoreError {

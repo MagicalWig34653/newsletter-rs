@@ -1,5 +1,5 @@
 use super::tags::{fehler as tag_error, umfang};
-use super::{Ergebnis, Server};
+use super::{Ergebnis, Server, zeit_de};
 use crate::{
     entries::NOTE_MAX_CHARS,
     rechte::{Umfang, Zugriff},
@@ -39,7 +39,7 @@ impl Server {
         lines.extend(
             entries
                 .iter()
-                .map(|e| format!("{} · {}", e.at.format("%d.%m.%Y %H:%M"), e.text)),
+                .map(|e| format!("{} · {}", zeit_de(e.at), e.text)),
         );
         let history: Vec<Value> = entries
             .iter()
@@ -333,7 +333,7 @@ pub(super) fn tool() -> Value {
     let date = json!({"type":"string","format":"date"});
     json!({
         "name":"contacts","title":"Empfänger filtern",
-        "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Gruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
+        "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Adressgruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
         "inputSchema":{"type":"object","properties":{
             "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "search":{"type":"string"},"campaign":{"type":"integer","minimum":1,"description":"Nummer eines Entwurfs: nur wer ihn bekommt (campaign_part included) oder nicht dabei ist (excluded)"},"campaign_part":{"type":"string","enum":["included","excluded"]},"page":{"type":"integer","minimum":1},

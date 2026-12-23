@@ -332,6 +332,17 @@ pub fn router(o: Options) -> Router {
             crate::legacy_paths::gate,
         ))
         .layer(axum::middleware::map_response(security_headers))
+        // Outermost: everything above may read the database.
+        .layer(axum::middleware::from_fn(run_to_the_end))
+}
+
+/// A request runs to its end even when the browser gives it up (reload, closed tab). Dropped in the middle of an answer
+/// of the database, its connection would never come back to the pool: after ten of them no page loads any more.
+async fn run_to_the_end(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    match tokio::spawn(next.run(req)).await {
+        Ok(res) => res,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
 }
 
 /// Server-to-server API of the customer's website (signed, see [`crate::website`]).
@@ -507,18 +518,19 @@ async fn health() -> Response {
 
 /// Bereit: Datenbank erreichbar und alle Migrationen dieses Programms eingespielt.
 async fn ready(State(a): St) -> Response {
-    let pruefung = async {
+    // As its own task: running out of time must not cut it off while it reads (see `run_to_the_end`).
+    let check = tokio::spawn(async move {
         a.o.store.ping().await?;
         a.o.store.schema_aktuell().await
-    };
-    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), pruefung).await;
+    });
+    let ok = tokio::time::timeout(std::time::Duration::from_secs(2), check).await;
     match ok {
-        Ok(Ok(true)) => (
+        Ok(Ok(Ok(true))) => (
             StatusCode::OK,
             Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})),
         )
             .into_response(),
-        Ok(Ok(false)) => (
+        Ok(Ok(Ok(false))) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"status": "error", "schema": "veraltet"})),
         )
@@ -1928,7 +1940,7 @@ async fn store_interest(
         }
         crate::tags::Entry::Known { .. } | crate::tags::Entry::Nothing => {}
     }
-    Ok(!tag.bestaetigungsmail)
+    Ok(!tag.confirmation_mail)
 }
 
 #[derive(Deserialize, Default)]
@@ -2194,7 +2206,7 @@ async fn submit_way(
         Ok(tag) => tag,
         Err(error) => return failure("Read opt-in form tag", error),
     };
-    tag.bestaetigungsmail = way.confirmation_mail;
+    tag.confirmation_mail = way.confirmation_mail;
     let address = email.clone();
     let wording: String = entry.consent_text.trim().chars().take(1000).collect();
     let record = crate::tags::Vormerkung {

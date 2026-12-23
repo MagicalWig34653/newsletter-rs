@@ -1205,7 +1205,7 @@ async fn cd_mcp_reads_and_sets_form_address() {
 
 impl App {
     /// Signed call as a freshly downloaded page sends it: English header names.
-    async fn website_call(&self, path: &str, key: &str, body: Value) -> (u16, Value) {
+    pub(crate) async fn website_call(&self, path: &str, key: &str, body: Value) -> (u16, Value) {
         let body = body.to_string();
         let time = chrono::Utc::now().timestamp();
         let r = self

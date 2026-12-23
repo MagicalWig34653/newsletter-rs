@@ -14,6 +14,8 @@ mod old_access;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/aborted_requests.rs"]
+mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
 #[path = "e2e_teile/ai_assist.rs"]
@@ -102,12 +104,17 @@ fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} fehlt; bitte über `make e2e` starten"))
 }
 
+/// Below the range the system takes for outgoing connections: a port from there could be taken again before the program
+/// listens on it ("Address already in use").
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let first = 20_000 + (std::process::id() % 20) as u16 * 500;
+    loop {
+        let port = first + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 async fn start() -> App {
@@ -4376,19 +4383,22 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An entry for a tag over the earlier way of the website, which older copies of the PHP library still call. The
+/// library itself has no method for it any more (card 0192E472): a tag comes with a form.
+async fn earlier_tag_entry(app: &App, key: &str, tag: &str, email: &str, ip: &str) -> Value {
+    let body = json!({"tag": tag, "email": email, "consent": true, "consent_version": "PLATZHALTER_VERSION",
+        "consent_text": "PLATZHALTER_EINWILLIGUNG", "website": "", "source": "website", "reader_ip": ip,
+        "turnstile": "gut"});
+    let (status, answer) = app.website_call("preregister", key, body).await;
+    json!({"ok": status == 200, "status": status, "immediate": answer["immediate"] == json!(true)})
+}
+
 /// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
 /// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
 #[tokio::test]
 async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let datei = dir.join("website-key");
-    std::fs::write(&datei, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let datei = datei.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -4405,11 +4415,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert!(!err, "{text}");
     let kennung = d["kennung"].as_str().unwrap().to_string();
     let vormerken = |email: &str, ip: &str| {
-        let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
-        async move {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            php_treiber("e2e_preregister.php", &args).await
-        }
+        let (app, kennung, email, ip) = (&app, kennung.clone(), email.to_string(), ip.to_string());
+        async move { earlier_tag_entry(app, key, &kennung, &email, &ip).await }
     };
     let anzahl = |mcp: &mut Mcp| {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
@@ -4566,9 +4573,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["exception"], "RejectedException", "{r}");
+    assert_eq!(r["status"], 404, "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -6673,10 +6679,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
-    assert!(!err, "{text}");
-    let kennung = d["kennung"].as_str().unwrap().to_string();
-
     // Vorgabe: Mail unterwegs.
     let vorher = unique("mit-mail");
     let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
@@ -6693,12 +6695,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     off["confirmation_code"] = d["confirmation_code"].clone();
     let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
-    let (err, text, _) = mcp.werkzeug(
-        "tag_speichern",
-        json!({"tag": kennung, "name": "Kurs", "bestaetigungsmail": false}),
-    );
-    assert!(!err, "{text}");
-
     let neu = unique("sofort");
     let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut", "").await;
     assert_eq!(
@@ -6710,32 +6706,9 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.91"));
 
-    let vorgemerkt = unique("sofort-vormerkung");
-    let r = php_treiber(
-        "e2e_preregister.php",
-        &[
-            &app.base,
-            datei,
-            &kennung,
-            &vorgemerkt,
-            "198.51.100.92",
-            "gut",
-        ],
-    )
-    .await;
-    assert_eq!(
-        (&r["ok"], &r["immediate"]),
-        (&json!(true), &json!(true)),
-        "{r}"
-    );
-    let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
-    assert!(!err, "{text}");
-    assert_eq!(d["anzahl"], 1);
-
-    // No mail to either of them, also once the outbox is through.
+    // No mail to them, also once the outbox is through.
     app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
-    assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -6947,14 +6920,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
 #[tokio::test]
 async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let file = dir.join("website-key");
-    std::fs::write(&file, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let file = file.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -6982,8 +6948,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .enumerate()
     {
         let ip = format!("198.51.100.{}", 120 + n);
-        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
-        let r = php_treiber("e2e_preregister.php", &args).await;
+        let r = earlier_tag_entry(&app, key, &ids[tag], email, &ip).await;
         assert_eq!(r["ok"], true, "{r}");
         if n == 1 {
             // `both` is a subscriber since the first entry: the second tag comes with an info mail, not a confirmation.

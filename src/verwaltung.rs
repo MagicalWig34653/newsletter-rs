@@ -5,6 +5,7 @@
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::benutzer::{self, Sitzung};
+use crate::german_time::german_time;
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
@@ -830,9 +831,7 @@ impl Anmeldefehler {
             Self::Abgelehnt => (StatusCode::UNAUTHORIZED, falsch),
             Self::Gesperrt { bis, .. } => {
                 // Auf die volle Minute aufgerundet: Zur genannten Uhrzeit geht es wirklich wieder.
-                let bis = (bis + chrono::Duration::seconds(59))
-                    .with_timezone(&chrono_tz::Europe::Berlin)
-                    .format("%H:%M");
+                let bis = german_time(bis + chrono::Duration::seconds(59)).format("%H:%M");
                 return Ok((
                     StatusCode::TOO_MANY_REQUESTS,
                     format!("Zu viele Versuche. Die Anmeldung ist bis {bis} Uhr gesperrt."),
@@ -4795,9 +4794,7 @@ async fn audit_log_export(
     };
     let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
     for e in &entries {
-        let at =
-            e.at.with_timezone(&chrono_tz::Europe::Berlin)
-                .format("%Y-%m-%d %H:%M");
+        let at = german_time(e.at).format("%Y-%m-%d %H:%M");
         let object = match &e.object {
             None => String::new(),
             Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),

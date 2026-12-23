@@ -280,7 +280,10 @@ impl Server {
             .map_err(|e| e.to_string())?;
         let fetched = match (fetches.total, fetches.last_at) {
             (0, _) | (_, None) => "Noch nie abgerufen.".to_string(),
-            (n, Some(at)) => format!("{n} Abrufe, zuletzt {}.", at.format("%d.%m.%Y")),
+            (n, Some(at)) => format!(
+                "{n} Abrufe, zuletzt {}.",
+                crate::german_time::german_time(at).format("%d.%m.%Y")
+            ),
         };
         data["fetches"] = fetches.json();
         Ok((format!("{} {used} {fetched}", line(&data)), data))
