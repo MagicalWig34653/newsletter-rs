@@ -12,6 +12,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - **Im Assistenten:** `freigeben` mit `send_at`, dazu `send_reschedule` und `send_cancel`.
 - **Rückweg:** Eine ältere Version verschickt Geplantes weiter zur gewählten Zeit, zeigt die Zeit aber nicht an.
 
+### Menü in Gruppen
+- Die Einträge stehen jetzt unter „Adressen“ (Empfänger, Tags, Formulare, Import), „E-Mails“ (Entwürfe, Versände,
+  Vorlagen, Medien, Mails an Leser) und „Verwaltung“; „Übersicht“ steht allein oben. Einige Einträge haben dadurch einen
+  neuen Platz. Wer in einer Gruppe nichts sehen darf, sieht auch deren Überschrift nicht.
+
 ### Entwurf: Spam-Einschätzung ganz zu sehen
 - Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
   zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.

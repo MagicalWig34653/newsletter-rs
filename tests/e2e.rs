@@ -142,22 +142,28 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with an empty environment, the only way the tests start it: it ends with this test run, also when
+/// that run is killed.
+fn program_command() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear().env(
+        "NEWSLETTER_EXIT_WITH_PARENT",
+        std::process::id().to_string(),
+    );
+    c
+}
+
 /// The program with the environment every end-to-end start shares; callers add only what differs.
 /// The mail server and the texts are not part of it: they live in the database ([`seed_for`]).
 fn program(db: &str, base: &str) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-    c.env_clear()
-        .env("DATABASE_URL", db)
+    let mut c = program_command();
+    c.env("DATABASE_URL", db)
         .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
         .env("NEWSLETTER_PUBLIC_URL", base)
         // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
         // mail server targets (dedicated tests turn it off).
         .env("NEWSLETTER_MAILSERVER_INTERN", "an")
-        .env("RUST_LOG", "warn")
-        .env(
-            "NEWSLETTER_EXIT_WITH_PARENT",
-            std::process::id().to_string(),
-        );
+        .env("RUST_LOG", "warn");
     c
 }
 
@@ -998,8 +1004,7 @@ fn fixture(name: &str) -> String {
 impl App {
     /// Ruft `newsletter import mailchimp …` auf; liefert Erfolg, Ausgabe und Fehlerausgabe.
     fn import(&self, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        let out = program_command()
             .env("DATABASE_URL", &self.db)
             .env("RUST_LOG", "warn")
             .args(["import", "mailchimp"])
@@ -1276,8 +1281,7 @@ async fn m_import_kaputte_datei_speichert_nichts() {
 /// Startet das Programm mit ungültiger Konfiguration; erwartet Abbruch und liefert die Ausgabe.
 async fn start_scheitert(extra: &[(&str, &str)]) -> String {
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
@@ -2379,8 +2383,7 @@ async fn w_healthcheck_unterkommando() {
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
     let lauf = |listen: String| {
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", listen)
             .arg("healthcheck")
             .output()
@@ -3803,18 +3806,13 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
     let programm = || {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-        c.env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+        let mut c = program_command();
+        c.env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("DATABASE_URL_FILE", &datei)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
             .env("NEWSLETTER_MAILSERVER_INTERN", "an")
-            .env("RUST_LOG", "warn")
-            .env(
-                "NEWSLETTER_EXIT_WITH_PARENT",
-                std::process::id().to_string(),
-            );
+            .env("RUST_LOG", "warn");
         c
     };
     let mut child = Proc(
@@ -3868,19 +3866,14 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
-    let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let hc = program_command()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
         .arg("healthcheck")
         .output()
         .unwrap();
     assert!(hc.status.success(), "{hc:?}");
 
-    let v = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .arg("--version")
-        .output()
-        .unwrap();
+    let v = program_command().arg("--version").output().unwrap();
     assert!(v.status.success(), "{v:?}");
     assert!(
         String::from_utf8_lossy(&v.stdout).starts_with("newsletter "),
@@ -5601,8 +5594,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
         "mysql://alt:alt@127.0.0.1:1/alt?ssl-mode=required\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let out = program_command()
         .env("DB_HOST", url.host_str().unwrap())
         .env("DB_PORT", url.port().unwrap_or(3306).to_string())
         .env("DB_NAME", &name)
