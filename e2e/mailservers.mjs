@@ -250,6 +250,13 @@ const paste = async (text) => {
 async function verdictInSight(name, check, expected) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
+    // The layout moves for a moment after a new window size; a person acts on a page at rest.
+    await probe.evaluate(async (e) => {
+      for (let last = ''; last !== JSON.stringify(e.getBoundingClientRect()); ) {
+        last = JSON.stringify(e.getBoundingClientRect());
+        await new Promise((done) => setTimeout(done, 400));
+      }
+    });
     await p.locator('#probe-mail').fill('x');
     await p.locator('#probe-mail').fill('');
     await atPageEnd();
