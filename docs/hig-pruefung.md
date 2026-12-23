@@ -20,13 +20,13 @@ voll, ladend und mit Fehler; lokal mit Mailpit und `example.test`. Bilder liegen
 |---|---|---|---|
 | K1 | Empfänger | Ohne einen Empfänger steht „Keine Empfänger für diese Auswahl.“ | „Noch keine Empfänger.“ |
 | K2 | Ein Empfänger (Handy) | Adresse bricht mitten in der Domain um | Umbruch vor dem @ |
-| K3 | Entwürfe (Handy) | Langer Betreff abgeschnitten | ganz sichtbar |
+| K3 | Entwürfe (Handy), Vorlagen (alle Größen) | Langer Betreff abgeschnitten | ganz sichtbar |
 | K4 | Protokoll | Kürzel „S(“ für „Server (Befehlszeile)“ | nur Buchstaben |
 
 ### Sichtbare Umbauten, offen (eine Prüfanfrage)
 | Nr. | Seite | Befund | Vorschlag |
 |---|---|---|---|
-| U1 | Formulare, Tags | „Anderem Newsletter zuweisen“ steht auf jeder Zeile, auf dem Handy 3–4 Knöpfe je Eintrag | in „Bearbeiten“ verschieben |
+| U1 | Formulare, Tags | „Anderem Newsletter zuweisen“ steht auf jeder Zeile, auf dem Handy 3–4 Knöpfe je Eintrag; bei „Formulare“ sind es vier Knopfreihen je Karte | in „Bearbeiten“ verschieben |
 | U2 | Personen & Rechte › Rollen (Handy) | alle Häkchen aller Rollen offen, sehr lange Seite | Rollen zugeklappt, je Rolle aufklappen |
 
 U3 („Tags-Tabelle über die volle Breite“) ist zurückgezogen: Am Rechner (1440 px) ist die Tabelle 880 von etwa 1095 px
