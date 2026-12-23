@@ -263,6 +263,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_server_save"
         | "mail_server_delete"
         | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
         | "sender_assign"
         | "sender_save"
         | "sender_default"
@@ -327,7 +329,13 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_test" | "senders" | "sender_dns"
+        "mail_servers"
+        | "mail_server_check"
+        | "mail_server_test"
+        | "senders"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
         | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
@@ -837,6 +845,8 @@ impl Server {
             "mail_server_check" => s.mail_server_check(args, user).await,
             "senders" => s.senders().await,
             "sender_dns" => s.sender_dns(args, user).await,
+            "sender_test" => s.sender_test(args, user).await,
+            "sender_signature_check" => s.sender_signature_check(args, user).await,
             "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,

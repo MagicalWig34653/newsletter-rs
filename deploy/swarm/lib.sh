@@ -58,7 +58,7 @@ offer_cleanup() { # ENV_FILE SETTINGS_SH
     hinweis "In der .env stehen $n alte Zeile(n) ohne Wirkung. Aufräumen: $2, Menüpunkt „Alte Zeilen aufräumen“."
     return 0
   fi
-  if ui_yesno "Alte Zeilen aufräumen" "In der .env stehen $n Zeile(n), die nicht mehr gebraucht werden. Jetzt aufräumen? Vorher wird eine Sicherung angelegt." --defaultyes; then
+  if ui_yesno "Alte Zeilen aufräumen" "In der .env stehen $n Zeile(n), die nicht mehr gebraucht werden. Zeilen mit Passwörtern oder Schlüsseln werden gelöscht, die übrigen auskommentiert; vorher wird eine Sicherung angelegt. Jetzt aufräumen?" --defaultyes; then
     ! declare -F sperre_geben >/dev/null || sperre_geben # settings.sh takes the deploy lock itself
     "$BASH" "$2" --env "$1" --cleanup || warn "nicht aufgeräumt; später: $2, Menüpunkt „Alte Zeilen aufräumen“"
   else
