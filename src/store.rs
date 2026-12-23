@@ -719,9 +719,8 @@ pub mod testdb {
         let _ = sqlx::query("SET SESSION lock_wait_timeout = 10")
             .execute(&mut conn)
             .await;
-        sweep_runs(&mut conn).await;
+        sweep_dead_runs(&mut conn).await;
         sweep_unnamed(&mut conn, "t\\_%", UNNAMED_RUN_MIN_AGE).await;
-        sweep_folders(&std::env::temp_dir());
         let _ = ready.send(());
 
         let mut pinged = Instant::now();
@@ -737,6 +736,13 @@ pub mod testdb {
         }
         let _ = std::fs::remove_dir_all(folder);
         FINISHED.store(true, Ordering::SeqCst);
+    }
+
+    /// Removes databases and temporary folders of runs that are gone. Every run does this when it starts; a test
+    /// that kills a run itself calls it right away.
+    pub async fn sweep_dead_runs(conn: &mut MySqlConnection) {
+        sweep_runs(conn).await;
+        sweep_folders(&std::env::temp_dir());
     }
 
     fn lock_name(id: &str) -> String {

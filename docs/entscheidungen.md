@@ -3530,3 +3530,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Geprüft wird mit `mail-auth` (jetzt Laufzeit-Abhängigkeit, Backend `rust-crypto`), nicht mit dem
   eigenen Signierer. **Grund:** Ein Nachbau hätte denselben Fehler wie die Unterschrift (siehe 5F2552BF).
 - Die Erklärung „An einer echten Mail prüfen“ bleibt nur beim Schlüssel des Mail-Anbieters.
+
+## 2026-12-23 – Tests starten das Programm nur an einer Stelle (Karte D8A5B081, Abnahme)
+
+- **Entscheidung:** Die E2E-Tests starten das Programm ausschließlich über `program_command()`; ein Test prüft das.
+  Wer selbst einen Testlauf abbricht, räumt danach sofort auf (`testdb::sweep_dead_runs`). **Grund:** Ein zweiter
+  Startweg ohne Elternprozess ließ nach `kill -9` einen Server zurück, und der Abbruchtest selbst einen Rest.
