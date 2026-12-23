@@ -5358,8 +5358,7 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     let e = env().await;
     let w = e.verwalter().await;
     let task = || json!({"sitekey": "c1-forms", "action": "signup"});
-    let tight =
-        json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "slow_at": 2});
+    let tight = json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "slow_at": 2});
     e.post(
         Some(&w),
         PROTECTION,
@@ -5391,7 +5390,10 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     assert_eq!(shown["sensitivity"]["system"]["level"], "normal", "{shown}");
     assert_eq!(shown["exempt_ips"], json!(["198.51.100.0/24"]));
     let exempted = widget(&e, "/protection/v1/challenge", task()).await.ok();
-    assert_eq!(exempted["bits"], 10, "an exempt address is never slowed down");
+    assert_eq!(
+        exempted["bits"], 10,
+        "an exempt address is never slowed down"
+    );
     for wrong in [
         json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
         json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "slow_at": 3}}}),

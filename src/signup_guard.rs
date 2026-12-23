@@ -120,7 +120,9 @@ impl Sensitivity {
             return Err("Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into());
         }
         if slow_at < raise_at {
-            return Err("„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into());
+            return Err(
+                "„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into(),
+            );
         }
         Ok(())
     }
