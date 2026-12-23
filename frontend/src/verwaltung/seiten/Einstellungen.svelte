@@ -261,7 +261,7 @@
               <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
             </Feld>
           </div>
-          <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden. Leer: kein Link." fehler={datenschutzfehler}>
+          <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden, außerdem im Code der Formulare ohne eigene Adresse (nach einer Änderung neu einsetzen). Leer: kein Link." fehler={datenschutzfehler}>
             <Input id="datenschutz" type="url" autocomplete="off" placeholder="https://" bind:value={f.datenschutz_url} aria-invalid={datenschutzfehler ? 'true' : undefined} />
           </Feld>
           <Feld id="impressum" titel="Link zum Impressum" hinweis="Steht an derselben Stelle. Leer: kein Link." fehler={impressumfehler}>

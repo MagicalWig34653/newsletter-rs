@@ -4845,3 +4845,241 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     .unwrap();
     assert_eq!(logged, 1);
 }
+
+/// Card 83A29B69: the whole privacy markup of a snippet, or `None`.
+fn privacy_markup(snippet: &str) -> Option<&str> {
+    let start = snippet.find(r#"<div class="nl-privacy">"#)?;
+    let rest = &snippet[start..];
+    Some(&rest[..rest.find("</div>")? + "</div>".len()])
+}
+
+/// The forms of the newsletter as the admin UI and MCP read them; both must agree.
+async fn forms_in_ui_and_mcp(e: &Env, w: &Wer) -> (Vec<Value>, String) {
+    let ui = e.get(Some(w), "/admin/api/ways").await.ok();
+    let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
+    assert!(!err, "{text}");
+    let ui = ui.as_array().unwrap().clone();
+    for (a, b) in ui.iter().zip(d["ways"].as_array().unwrap()) {
+        for key in ["snippet", "privacy_url", "privacy_link"] {
+            assert_eq!(a[key], b[key], "{key}");
+        }
+    }
+    (ui, text)
+}
+
+/// Card 83A29B69: under the consent every embed code links the privacy page, the form's own address first, else the
+/// newsletter's. The consent sentence that is sent as proof stays as it was.
+#[tokio::test]
+async fn embed_code_links_the_privacy_page_under_the_consent() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for (name, integration, turnstile) in [
+        ("A domain", "domain", false),
+        ("B domain check", "domain", true),
+        ("C php", "php", false),
+        ("D php check", "php", true),
+    ] {
+        e.post(
+            Some(&w),
+            "/admin/api/ways",
+            json!({"name": name, "tag_id": tag, "integration": integration, "turnstile": turnstile,
+                   "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+        )
+        .await
+        .ok();
+    }
+
+    // No address anywhere: no link, and both the UI data and MCP say so.
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    assert_eq!(forms.len(), 4);
+    for way in &forms {
+        assert_eq!(
+            privacy_markup(way["snippet"].as_str().unwrap()),
+            None,
+            "{way}"
+        );
+        assert_eq!(way["privacy_link"], Value::Null, "{way}");
+    }
+    assert!(text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The newsletter's address: every variant links it, in a new tab, right under the consent.
+    sqlx::query("UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy?a=1&b=2' WHERE id = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy?a=1&amp;b=2\" \
+                           target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let check = |forms: &[Value]| {
+        for way in forms {
+            let code = way["snippet"].as_str().unwrap();
+            assert_eq!(privacy_markup(code), Some(newsletter_link), "{way}");
+            let consent = code.split_once("<label class=\"nl-consent\">").unwrap().1;
+            let (label, after) = consent.split_once("</label>").unwrap();
+            assert!(
+                after.trim_start().starts_with("<div class=\"nl-privacy\">"),
+                "{code}"
+            );
+            // The script sends the label's text: nothing of the link is in it.
+            assert!(
+                !label.contains("<a ") && !label.contains("Datenschutz"),
+                "{label}"
+            );
+            assert_eq!(
+                way["privacy_link"],
+                "https://www.example.test/privacy?a=1&b=2"
+            );
+        }
+    };
+    let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
+    check(&forms);
+    assert!(!text.contains("ohne Datenschutz-Link"), "{text}");
+
+    // The signup protection replaces Turnstile; the link stays.
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"enabled": true, "forms": true, "form_hosts": ["www.example.test"]}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let (forms, _) = forms_in_ui_and_mcp(&e, &w).await;
+    assert!(forms[0]["snippet"].as_str().unwrap().contains("nl-check"));
+    check(&forms);
+}
+
+/// Card 83A29B69: a form may name its own privacy address: a whole `https://` address (new tab) or an anchor on the
+/// page of the form (same tab, exactly `href="#name"`). Empty goes back to the newsletter's.
+#[tokio::test]
+async fn a_form_has_its_own_privacy_address() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    sqlx::query(
+        "UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy' WHERE id = 1",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy\" target=\"_blank\" \
+                           rel=\"noopener\">Datenschutzerklärung</a></div>";
+    let anchor =
+        "<div class=\"nl-privacy\"><a href=\"#datenschutz_text\">Datenschutzerklärung</a></div>";
+
+    for integration in ["domain", "php"] {
+        let (id, _) = new_way(
+            &e,
+            &w,
+            json!({"name": integration, "integration": integration, "privacy_url": " #datenschutz_text "}),
+        )
+        .await;
+        let way = async |e: &Env, w: &Wer| {
+            let (forms, _) = forms_in_ui_and_mcp(e, w).await;
+            forms.into_iter().find(|f| f["id"] == json!(id)).unwrap()
+        };
+        let saved = way(&e, &w).await;
+        assert_eq!(saved["privacy_url"], "#datenschutz_text");
+        assert_eq!(
+            privacy_markup(saved["snippet"].as_str().unwrap()),
+            Some(anchor)
+        );
+
+        // Saving without the field keeps it, in the UI's request as in MCP.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration}),
+        )
+        .await
+        .ok();
+        let (err, _, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(way(&e, &w).await["privacy_url"], "#datenschutz_text");
+
+        // A whole address, through MCP.
+        let (err, d, text) = e
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration, "privacy_url": "https://shop.example.test/datenschutz"}),
+            )
+            .await;
+        assert!(!err, "{text}");
+        assert_eq!(
+            privacy_markup(d["snippet"].as_str().unwrap()),
+            Some(
+                "<div class=\"nl-privacy\"><a href=\"https://shop.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>"
+            )
+        );
+
+        // Invalid values are refused by both, and nothing changes.
+        for bad in [
+            "javascript:alert(1)",
+            "http://shop.example.test/datenschutz",
+            "datenschutz.html",
+            "/datenschutz",
+            "#",
+            "##",
+            "https://",
+            "https://shop.example.test/daten schutz",
+            "#daten schutz",
+            "#a\"><script>",
+            "data:text/html,x",
+        ] {
+            let r = e
+                .post(
+                    Some(&w),
+                    &format!("/admin/api/ways/{id}"),
+                    json!({"name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}: {}",
+                r.body
+            );
+            assert_eq!(r.json()["field"], "privacy_url", "{bad}");
+            let (err, _, text) = e
+                .mcp(
+                    Some(w.id),
+                    "optin_way_save",
+                    json!({"way": integration, "name": integration, "privacy_url": bad}),
+                )
+                .await;
+            assert!(
+                err && text.contains("https://") && text.contains('#'),
+                "{bad}: {text}"
+            );
+        }
+        assert_eq!(
+            way(&e, &w).await["privacy_url"],
+            "https://shop.example.test/datenschutz"
+        );
+
+        // Empty: the newsletter's address again.
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration, "privacy_url": "  "}),
+        )
+        .await
+        .ok();
+        let empty = way(&e, &w).await;
+        assert_eq!(empty["privacy_url"], Value::Null);
+        assert_eq!(
+            privacy_markup(empty["snippet"].as_str().unwrap()),
+            Some(newsletter_link)
+        );
+    }
+
+    // The forms page shows the newsletter's address as the placeholder, also before there is a form.
+    let address = e.get(Some(&w), "/admin/api/link-address").await.ok();
+    assert_eq!(address["privacy_url"], "https://www.example.test/privacy");
+}

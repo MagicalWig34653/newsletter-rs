@@ -397,8 +397,12 @@ impl Server {
                     Some(tag) => format!("setzt Tag „{tag}“"),
                     None => "Newsletter-Anmeldung ohne Tag".into(),
                 };
+                let privacy = match w.privacy_link() {
+                    Some(link) => format!("Datenschutz-Link: {link}"),
+                    None => "ohne Datenschutz-Link (Adresse am Formular oder in den Einstellungen eintragen und den Code neu einsetzen)".into(),
+                };
                 format!(
-                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}",
+                    "{}: {status}, {effect}{ts}, Adresse für Bestätigungen: {address}, {privacy}",
                     w.name
                 )
             })
@@ -452,6 +456,7 @@ impl Server {
                 &self.key,
                 a["turnstile_secret_key"].as_str(),
             ),
+            privacy_url: a["privacy_url"].as_str().map(String::from),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -491,9 +496,14 @@ impl Server {
             &w,
             protection.as_deref(),
         );
+        let privacy = if w.privacy_link().is_some() {
+            ""
+        } else {
+            " Der Code ist ohne Datenschutz-Link: Tragen Sie privacy_url am Formular oder in den Einstellungen des Newsletters ein und setzen Sie den Code neu ein."
+        };
         Ok((
             format!(
-                "Formular „{}“ gespeichert. {} {}\n\n{}",
+                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
                 w.name,
                 match &w.tag_name {
                     Some(tag) => format!("Es setzt den Tag „{tag}“."),
@@ -630,7 +640,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "optin_ways", "title": "Formulare auflisten",
-            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile und dem Code zum Einbauen.",
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
@@ -646,7 +656,8 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "publish": {"type": "boolean", "description": "true: das Formular gleich für alle freischalten, ohne Test (Vorgabe: bleibt im Test, bis optin_way_publish)"},
                 "turnstile": {"type": "boolean", "description": "Sicherheitsprüfung Cloudflare Turnstile verlangen (Vorgabe aus)"},
                 "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig, wenn turnstile an ist"},
-                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"}
+                "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig, wenn turnstile an ist und noch keiner gespeichert ist"},
+                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen."}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
