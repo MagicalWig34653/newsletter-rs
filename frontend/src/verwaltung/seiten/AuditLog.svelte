@@ -262,7 +262,7 @@
                   <time class="block text-xs tabular-nums text-muted-foreground sm:hidden" datetime={e.at}>{uhrzeit(new Date(e.at))} Uhr</time>
                 </p>
                 <button
-                  class="grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent"
+                  class="grid size-9 shrink-0 pointer-coarse:w-11 place-items-center rounded-md hover:bg-accent"
                   aria-expanded={opened === e.id}
                   aria-label={`Einzelheiten: ${e.text}, ${uhrzeit(new Date(e.at))} Uhr`}
                   onclick={() => (opened = opened === e.id ? null : e.id)}
