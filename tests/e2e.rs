@@ -66,6 +66,8 @@ mod recipient_tools;
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/scheduled_send.rs"]
+mod scheduled_send;
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
