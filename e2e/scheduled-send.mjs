@@ -55,7 +55,7 @@ async function image(name, check, { full = false, devices = ['rechner', 'handy']
 }
 
 const releaseBar = p.getByRole('region', { name: 'Test und Freigabe' });
-const later = p.getByRole('radio', { name: 'Am … um … Uhr' });
+const later = p.getByRole('radio', { name: 'Später' });
 const day = p.getByLabel('Tag', { exact: true });
 const time = p.getByLabel('Uhrzeit', { exact: true });
 const planned = p.getByTestId('planned-send');
@@ -86,7 +86,7 @@ await image('zeit-vorbei', 'Eine vergangene Zeit sperrt den Knopf und sagt warum
 const [nextDay] = germanParts(new Date(Date.now() + 5 * 86_400_000));
 await day.fill(nextDay);
 await time.fill('08:00');
-await image('freigeben', 'Beim Freigeben „Jetzt“ oder „Am … um … Uhr“ (Entwurf, unten rechts).', { target: () => releaseBar });
+await image('freigeben', 'Beim Freigeben „Jetzt“ oder „Später“ (Entwurf, unten rechts).', { target: () => releaseBar });
 await releaseBar.getByRole('button', { name: /^Für .*08:00 Uhr planen$/ }).click();
 
 await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
@@ -105,7 +105,7 @@ assert.equal(await dialog.getByLabel('Uhrzeit').inputValue(), '08:00');
 await dialog.getByRole('radio', { name: 'Jetzt versenden' }).check();
 await dialog.getByRole('button', { name: 'Jetzt an 3 Empfänger versenden' }).waitFor();
 await image('jetzt-versenden', 'Der Dialog sagt vorher, dass sofort an alle verschickt wird.');
-await dialog.getByRole('radio', { name: 'Am … um … Uhr' }).check();
+await dialog.getByRole('radio', { name: 'Später' }).check();
 await dialog.getByLabel('Uhrzeit').fill('10:30');
 await image('zeit-aendern', 'Zeit ändern braucht keinen neuen Code.');
 await dialog.getByRole('button', { name: 'Zeit speichern' }).click();

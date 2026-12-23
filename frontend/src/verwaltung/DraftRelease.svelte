@@ -58,6 +58,10 @@
   ]);
 </script>
 
+{#snippet codeInput(width: string)}
+  <Input id="code" class={width} inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
+{/snippet}
+
 <section class="draft-release flex flex-col gap-3 border-t p-4" aria-labelledby="release-title">
   <h3 id="release-title" class="sr-only">{resume ? 'Test und Fortsetzen' : 'Test und Freigabe'}</h3>
   <!-- After the test mail its confirmation stands as one line below, so the spam check above stays in view. -->
@@ -94,9 +98,14 @@
   {#if app.darf('versand.freigeben')}
     <form class="flex flex-col gap-3" onsubmit={onrelease} novalidate>
       <Feld id="code" titel="Code aus der Test-Mail">
-        <Input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength={6} bind:value={code} disabled={!tested || blocked} />
+        {#if resume}
+          {@render codeInput('')}
+        {:else}
+          <WhenFields bind:value={sendTime}>
+            {#snippet lead()}{@render codeInput('w-24')}{/snippet}
+          </WhenFields>
+        {/if}
       </Feld>
-      {#if !resume}<WhenFields bind:value={sendTime} />{/if}
       <Button type="submit" class="h-auto min-h-9 py-1.5 whitespace-normal" disabled={busy || blocked || !tested || (nobody && !resume) || code.trim().length !== 6 || (!resume && !usable(sendTime))}>{resume || sendTime.when === 'now' ? label : pastTime(sendTime) || !usable(sendTime) ? 'Für später planen' : `Für ${spoken(sendTime)} planen`}</Button>
     </form>
   {:else}
