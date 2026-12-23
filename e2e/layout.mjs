@@ -376,6 +376,7 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByText('Noch keine Empfänger.').count() === 1, 'no empty state for a newsletter without recipients');
   await page.unroute('**/admin/api/recipients?**');
 
+  // Text links (.quiet-link) are lower and have a larger touch area; overview.mjs checks that.
   // Every page on phone and tablet: each button, field and tab is at least 44 px, and no label spills over its button.
   await post('templates', { campaign: draft, name: 'Monatsbrief' });
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 120 } });
@@ -392,7 +393,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const bad = await page.evaluate(() => {
         const list = [];
         for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
-          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
+          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, .quiet-link, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
           const box = e.getBoundingClientRect();
           if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
           const name = (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.tagName).trim().slice(0, 40);

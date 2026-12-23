@@ -249,6 +249,11 @@ await p.route(/\/admin\/api\/overview(\?|$)/, async (route) => {
 await openOverview();
 const warnLine = p.getByTestId('warnings');
 await warnLine.getByText('2 Hinweise').waitFor();
+// A phone names the reason too, not only the number.
+await p.setViewportSize(PHONE);
+assert.ok(await warnLine.getByText('2 Empfänger nicht erreichbar').isVisible(), 'the phone shows only the number of warnings');
+assert.ok((await warnLine.locator('div').first().boundingBox()).height < 64, 'the warnings are one line high on the phone');
+await p.setViewportSize(DESKTOP);
 assert.match(await warnLine.innerText(), /2 Hinweise/);
 // The closed line says the same number as the opened list (both come from the warning), never "0".
 assert.match(await warnLine.innerText(), /2 Empfänger nicht erreichbar/);
@@ -421,6 +426,53 @@ for (const which of ['subscribers', 'changes', 'sends']) {
   await phoneDialog.waitFor({ state: 'detached' });
 }
 await p.setViewportSize(DESKTOP);
+
+// ---------------------------------------------------------------- Touch: the card of the last send, down to 320 px
+{
+  const touch = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: PHONE, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
+  const page = await touch.newPage();
+  const findings = [];
+  for (const width of [320, 360, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openOverview(page);
+    const compare = page.getByTestId('chart-open-sends');
+    await compare.waitFor();
+    const m = await page.getByTestId('last-send').evaluate((section) => {
+      const card = section.getBoundingClientRect();
+      const box = (e) => e.getBoundingClientRect();
+      const [report, sends] = [...section.querySelectorAll('.quiet-link')].map(box);
+      return {
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        outside: [...section.querySelectorAll('*')].filter((e) => box(e).right > card.right - 8).map((e) => e.textContent.trim().slice(0, 30)),
+        // Next to each other or below each other, but never a few pixels apart.
+        offset: Math.abs(report.top - sends.top) > report.height ? 0 : Math.abs(report.top - sends.top),
+        brokenFigures: [...section.querySelectorAll('dd')].filter((e) => e.offsetHeight > 40).map((e) => e.textContent),
+      };
+    });
+    if (m.page > 0) findings.push(`${width} px: the page is ${m.page} px too wide`);
+    if (m.outside.length) findings.push(`${width} px: outside of the card: ${m.outside.join(' | ')}`);
+    if (m.offset > 1) findings.push(`${width} px: the two links are ${m.offset} px apart in height`);
+    if (m.brokenFigures.length) findings.push(`${width} px: broken figures: ${m.brokenFigures.join(' | ')}`);
+    // The finger still finds a target of 44 px, although the line of text is lower.
+    const target = await compare.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      e.scrollIntoView({ block: 'center' });
+      const c = e.getBoundingClientRect();
+      const hit = (y) => e.contains(document.elementFromPoint(c.left + r.width / 2, y));
+      return hit(c.top + c.height / 2 - 21) && hit(c.top + c.height / 2 + 21);
+    });
+    if (!target) findings.push(`${width} px: the touch target of the comparison is lower than 44 px`);
+    if (IMAGES && [320, 390].includes(width)) {
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(page, mode);
+        await foto(page, `${IMAGES}/touch-${width}-${mode}.png`, { voll: true, handy: true, caption: 'Hier prüfen: In „Letzter Versand“ stehen die Links gerade und alles bleibt in der Karte.' });
+      }
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  }
+  await touch.close();
+  assert.deepEqual(findings, [], 'the card of the last send on touch devices');
+}
 
 assert.deepEqual(misfits, [], 'the overview does not fit the screen');
 assert.deepEqual(errors, [], `console errors: ${errors.join(' | ')}`);
