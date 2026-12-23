@@ -467,6 +467,15 @@ impl Mailer for SmtpMailer {
             ));
         };
         answer.map(|_| ()).map_err(|e| {
+            // A refused login says nothing about the recipient: the send waits for the password.
+            let code = e.status().map(|c| c.to_string());
+            if matches!(code.as_deref(), Some("530" | "534" | "535" | "538")) {
+                return SendError::Wartet(format!(
+                    "Der Mailserver „{}“ hat die Anmeldung abgelehnt. Bitte unter „Mailserver“ Benutzername und \
+                     Passwort prüfen.",
+                    ms.bezeichnung
+                ));
+            }
             // 5xx und unverständliche Antworten: endgültig (ob die Mail raus ist, ist unklar, nicht wiederholen);
             // 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
             if e.is_permanent() || e.is_response() {
