@@ -379,11 +379,15 @@ if (!LAYOUT_REPORT_ONLY) {
   await post('templates', { campaign: draft, name: 'Monatsbrief' });
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 120 } });
   const medium = await post('media', { filename: 'praxis.png', data: picture.toString('base64'), alt_text: 'Empfang der Beispielpraxis' });
-  const pages = [...ROUTES.map(([, path]) => path), 'templates', `media/${medium.id}`, 'reader-mails', 'reader-mails/confirm'];
+  // The key of a reader mail carries the newsletter, so the list names it.
+  await open('reader-mails');
+  const readerMail = (await page.locator('main a[href*="reader-mails/"]').first().getAttribute('href')).split('/admin/')[1];
+  const pages = [...ROUTES.map(([, path]) => path), 'templates', `media/${medium.id}`, 'reader-mails', readerMail];
   for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
     await page.setViewportSize(size);
     for (const path of pages) {
       await open(path);
+      check(await page.getByText('gibt es nicht').count() === 0, `${path}: the page was not found`);
       const bad = await page.evaluate(() => {
         const list = [];
         for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
