@@ -27,6 +27,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hickory-resolver = "0.26.4"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+# A foreign DKIM verifier for the probe on the page „Absender“ (and the tests): never our own signer's twin.
+mail-auth = { version = "0.17", default-features = false, features = ["rust-crypto", "dns-hickory"] }
 lettre = { version = "0.11.25", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls", "hostname"] }
 mime_guess = "2"
 p256 = { version = "0.14.0", features = ["ecdsa"] }
@@ -55,7 +57,6 @@ newsletter = { path = ".", features = ["testhilfen"] }
 http-body-util = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tower = { version = "0.5", features = ["util"] }
-mail-auth = { version = "0.17", default-features = false, features = ["rust-crypto", "dns-hickory"] }
 
 [profile.release]
 strip = true

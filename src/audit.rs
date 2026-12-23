@@ -217,6 +217,16 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("sender.check", Area::MailServers, "DNS-Einträge geprüft"),
     (
+        "sender.test",
+        Area::MailServers,
+        "Test-Mail eines Absenders verschickt",
+    ),
+    (
+        "sender.signature_check",
+        Area::MailServers,
+        "Unterschrift einer angekommenen Mail geprüft",
+    ),
+    (
         "adresse_in_mails",
         Area::Website,
         "Adresse in E-Mails geändert",

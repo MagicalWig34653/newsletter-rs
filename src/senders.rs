@@ -456,6 +456,40 @@ mod dkim {
     }
 }
 
+/// The server a sender goes out over, sending as exactly this sender (not the server's first one).
+pub fn outgoing(mut server: Mailserver, sender: &Sender) -> Mailserver {
+    server.absender_name = sender.name.clone();
+    server.absender_adresse = sender.address.clone();
+    server.antwort_an = sender.reply_to.clone();
+    server.dkim = match (&sender.dkim_mode, &sender.dkim_private_key) {
+        (DkimMode::Own, Some(key)) => Some(Signing {
+            selector: own_selector(sender.id),
+            domain: sender.domain(),
+            encrypted_key: key.clone(),
+        }),
+        _ => None,
+    };
+    server
+}
+
+/// The test mail of the page „Absender“: its original is handed back to check the signature.
+pub fn probe_mail(sender: &Sender, to: &str) -> crate::mailer::Mail {
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: format!("Test-Mail von „{}“", sender.name),
+        body: format!(
+            "Guten Tag,\n\ndiese Test-Mail prüft die Unterschrift des Absenders {} <{}>.\n\n\
+             So geht es weiter: Wählen Sie bei dieser Mail „Original anzeigen“ und speichern Sie sie als Datei \
+             oder kopieren Sie den ganzen Text. Geben Sie ihn in der Verwaltung unter „Absender“ zur Prüfung \
+             zurück.\n",
+            sender.name, sender.address
+        ),
+        headers: vec![],
+        html: None,
+        inline: vec![],
+    }
+}
+
 /// The DNS check of a sender: the records and the resulting state, stored for lists and the send warning.
 pub async fn check_dns(
     store: &Store,

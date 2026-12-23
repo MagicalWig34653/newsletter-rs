@@ -411,6 +411,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             post(senders::make_default),
         )
         .route("/admin/api/senders/{id}/check", post(senders::check))
+        .route("/admin/api/senders/{id}/test", post(senders::test))
+        .route(
+            "/admin/api/senders/{id}/signature",
+            post(senders::signature),
+        )
         .route(
             "/admin/api/media",
             get(media::list)

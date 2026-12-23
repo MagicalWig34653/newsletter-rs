@@ -3507,6 +3507,17 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Prozess weg, endet das Programm. Nur im E2E-Bau. **Grund:** Nach `kill -9` läuft kein Aufräumen im Aufrufer mehr,
   Server liefen tagelang weiter.
 
+## 2026-12-23 – Probe der eigenen DKIM-Unterschrift unter „Absender“ (Karte F3B00450)
+
+- **Entscheidung:** Die Seite eines Absenders mit eigenem Schlüssel schickt eine Test-Mail an die angemeldete Person
+  und prüft die zurückgegebene Original-Mail (Datei oder eingefügt) gegen den bei der Domain veröffentlichten
+  Schlüssel. Es wird nichts gespeichert. **Grund:** Lino 22.12.: „Jetzt umsetzen“. Das Programm liest noch kein
+  Postfach; die angenommene Prüf-Mail mit Abruf per IMAP (19.12., Paket C) setzt den ungebauten Abruf voraus. Wird er
+  gebaut, ersetzt er das Zurückgeben an derselben Stelle, ein zweiter Prüfweg entsteht nicht.
+- **Entscheidung:** Geprüft wird mit `mail-auth` (jetzt Laufzeit-Abhängigkeit, Backend `rust-crypto`), nicht mit dem
+  eigenen Signierer. **Grund:** Ein Nachbau hätte denselben Fehler wie die Unterschrift (siehe 5F2552BF).
+- Die Erklärung „An einer echten Mail prüfen“ bleibt nur beim Schlüssel des Mail-Anbieters.
+
 ## 2026-12-22 – Adresse der Anmeldeseite änderbar, frühere gelten weiter (Karte 088F4FEA)
 
 - **Angenommen:** `docs/konzept/address-and-paths.md` (Branch `brain/address-concept-088f4fea`), laut Auftrag am 20.12. von
