@@ -98,7 +98,6 @@ for (const [label, scheme] of Object.entries(schemes)) {
 
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
   await p.locator('#error p').waitFor();
   await bild(p, `anmelden-fehler-${label}`, 'Newsletter');

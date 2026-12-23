@@ -24,6 +24,8 @@ struct Body {
     turnstile_secret_key: Option<String>,
     integration: Option<Integration>,
     confirmation_mail: Option<bool>,
+    /// Missing keeps the saved address, empty removes it.
+    privacy_url: Option<String>,
     /// Free the new form for everyone right away, without the test.
     publish: bool,
 }
@@ -41,6 +43,7 @@ fn input(a: &crate::web::App, b: Body) -> Result<WayInput, Response> {
         ),
         integration: b.integration,
         confirmation_mail: b.confirmation_mail,
+        privacy_url: b.privacy_url,
     };
     crate::ways::check(&e).map_err(field_error)?;
     Ok(e)
@@ -88,6 +91,7 @@ pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&st
     v["snippet"] = json!(crate::ways::snippet(public_url, w, protection));
     v["install_instructions"] = json!(crate::ways::install_instructions(w, protection.is_some()));
     v["status"] = json!(w.status());
+    v["privacy_link"] = json!(w.privacy_link());
     v
 }
 

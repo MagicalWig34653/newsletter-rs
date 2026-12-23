@@ -42,6 +42,7 @@ pub(crate) async fn state(a: &App, k: &Mandant) -> Result<Value, StoreError> {
         "earlier_hosts": earlier,
         "website_url": k.link_url.as_deref().filter(|_| k.link_mode == MODE_WEBSITE),
         "website_key": k.website_schluessel.is_some(),
+        "privacy_url": k.datenschutz_url,
     }))
 }
 
