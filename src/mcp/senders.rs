@@ -44,10 +44,10 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "sender_save",
             "title": "Create or change a sender",
-            "description": "Only for people who manage all newsletters. Creates a sender, or changes the one named by \
-                            id. dkim: 'own' = the newsletter system signs with its own key (the DNS entry comes from \
+            "description": "Only for people who manage all newsletters. Creates a sender (name, address and mail_server \
+                            needed), or changes the one named by id; a change keeps what is not given. dkim: 'own' = the newsletter system signs with its own key (the DNS entry comes from \
                             sender_dns), 'provider' = the mail provider signs, optionally with its selector.",
-            "inputSchema": {"type": "object", "required": ["name", "address", "mail_server"], "properties": {
+            "inputSchema": {"type": "object", "properties": {
                 "id": {"type": "integer", "description": "Sender to change; without it a new one is created"},
                 "name": {"type": "string", "description": "Name shown in the inbox, e.g. „Praxis Muster“"},
                 "address": address,
@@ -237,17 +237,34 @@ impl Server {
 
     pub(super) async fn sender_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
+        // A change keeps every field the call does not name; an empty text clears it.
+        let old = match a["id"].as_u64() {
+            Some(id) => Some(self.store.sender(id).await.map_err(message)?),
+            None => None,
+        };
+        let text = |key: &str, kept: Option<&str>| -> String {
+            a[key].as_str().or(kept).unwrap_or_default().into()
+        };
+        let old = old.as_ref();
+        let dkim_mode = match a["dkim"].as_str() {
+            Some("own") => DkimMode::Own,
+            Some(_) => DkimMode::Provider,
+            None => old.map(|s| s.dkim_mode).unwrap_or(DkimMode::Provider),
+        };
+        // The selector belongs to its signature way: the own one means nothing at the mail provider.
+        let selector = old
+            .filter(|s| s.dkim_mode == dkim_mode)
+            .and_then(|s| s.dkim_selector.as_deref());
         let input = Input {
-            name: a["name"].as_str().unwrap_or_default().into(),
-            address: a["address"].as_str().unwrap_or_default().into(),
-            reply_to: a["reply_to"].as_str().unwrap_or_default().into(),
-            mail_server: a["mail_server"].as_u64().unwrap_or_default(),
-            dkim_mode: if a["dkim"].as_str() == Some("own") {
-                DkimMode::Own
-            } else {
-                DkimMode::Provider
-            },
-            dkim_selector: a["dkim_selector"].as_str().unwrap_or_default().into(),
+            name: text("name", old.map(|s| s.name.as_str())),
+            address: text("address", old.map(|s| s.address.as_str())),
+            reply_to: text("reply_to", old.map(|s| s.reply_to.as_str())),
+            mail_server: a["mail_server"]
+                .as_u64()
+                .or(old.map(|s| s.mail_server_id))
+                .unwrap_or_default(),
+            dkim_mode,
+            dkim_selector: text("dkim_selector", selector),
             standard: a["default"].as_bool().unwrap_or(false),
         };
         let id = match a["id"].as_u64() {
