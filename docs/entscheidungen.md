@@ -2840,6 +2840,26 @@ Inputs sollen als Placeholder. Gibt es einen guten Grund für die Labels?“
 - **Grund:** Ohne Bestätigungs-Mail wird die Adresse sofort eingetragen. Die vorhandene Prüfung verhindert
   automatische Einträge und braucht keine zweite Konfiguration für dieselbe Seite.
 
+## 2026-12-21 – Mails und Seiten an Leser im Design eines Kunden: nur Daten, kein Code (Karte 4921AD02)
+
+- **Entscheidung:** Ein Kundendesign für Systemmails und Bestätigungsseiten entsteht nur über die vorhandenen Wege
+  (`signup_mail_save` als offene Änderung, Test-Mail bzw. Vorschau, `signup_mail_publish` erst nach Ja). Mails
+  bekommen eine eigene HTML-Fassung, Seiten nur Bausteine; Farbe und Rahmen der Seiten kommen aus der Akzentfarbe.
+  Kein zweiter Mechanismus für Kundendesigns.
+- **Logo:** Ist die Bildübernahme (`NEWSLETTER_FOTO_QUELLEN`) nicht eingerichtet, zeigt die HTML-Fassung das Logo über
+  einen `https://`-Link auf die Website des Kunden (wie Fotos im ersten Versand, Eintrag 4.12.). Auf Seiten erscheint
+  ein Logo nur aus „Medien“, weil ihre Richtlinie fremde Bilder sperrt.
+- **Absendername:** `{{customer}}` ist der Absendername des Mailservers. Teilen sich mehrere Newsletter einen
+  Mailserver, steht der Name des Newsletters deshalb ausgeschrieben im Text; den Fuß setzt das Programm weiter mit dem
+  Absendernamen.
+- **Farbe (Lino 21.12., Review 6F8341A2):** Akzentfarbe ist die Hauptfarbe der Kunden-Website, nicht die Logofarbe.
+  Trägt sie weiße Schrift nicht mit 4,5 : 1, dunkelt das Programm sie für die Seiten selbst ab (`src/theme.rs`); die
+  HTML-Fassung der Mails nimmt dieselben Werte (hell der abgedunkelte Ton mit weißer Schrift, dunkel der Originalton
+  mit dunkler Schrift). Was in der Mail wichtig ist, steht inline: Webmailer schreiben `body`-Selektoren um, sodass
+  Regeln für den angehängten Fuß dort nicht greifen.
+- **Grund:** Alles Kundenspezifische ist Konfiguration (Leitplanke des Repos); die Wege für Änderung, Prüfung und
+  Übernahme gibt es schon (Karten DD603CB1, 336C5489).
+
 ## 2026-12-21 – Tags haben nie eine eigene Bestätigung (Nachforderung der Abnahme f-52a053f2, Karte 2C527233)
 
 Nachforderung der Abnahme: Linos Wunsch 3 („Eine Adresse soll pro Newsletter nur eine Bestätigung bekommen. Also keine
