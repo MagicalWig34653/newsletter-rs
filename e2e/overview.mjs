@@ -80,7 +80,11 @@ async function assertFits(name, { setupOpen = false, chartsOnly = false } = {}) 
 async function images(name, caption, { voll = true, before = null } = {}) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await p.setViewportSize(viewport);
-    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    // The charts take their new width one frame after the window changed; what is still too wide then really is.
+    await p.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth, null, { timeout: 2000 }).catch(() => {});
+    const wide = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth ? [] :
+      [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).map((e) => `${e.tagName} ${e.getAttribute('class') ?? ''} ${e.textContent.trim().slice(0, 40)}`));
+    assert.deepEqual(wide, [], `${name} scrolls sideways on ${device}`);
     // Nothing on the page ends in "…" (a text cut off by the width), on any device and in any state.
     const cut = await p.locator('main .truncate:visible').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent.trim().slice(0, 40)));
     assert.deepEqual(cut, [], `${name} on ${device}: text is cut off`);

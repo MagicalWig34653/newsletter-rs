@@ -120,10 +120,10 @@
   });
 
   const card = 'rounded-xl border bg-card dark:border-transparent';
-  const notice = 'flex min-h-[60px] items-center gap-2.5 rounded-xl border bg-card dark:border-transparent py-[11px] pr-5 pl-3.5';
+  const notice = 'flex min-h-[62px] items-center gap-2.5 rounded-xl border bg-card dark:border-transparent py-2 pr-5 pl-3.5';
   const subject = 'm-0 font-heading text-[22px] leading-[1.2] font-bold';
   // As high with a send as without one, so the line below stays where it is.
-  const sendCard = 'min-h-[360px] sm:min-h-[159px]';
+  const sendCard = 'min-h-[360px] sm:min-h-[224px] xl:min-h-[161px]';
   // Beispielwerte für den Platzhalter (Laden.svelte): nur die Länge zählt, sie erscheinen nie als Text.
   const BEISPIEL: Daten = {
     angemeldet: 1234,
@@ -227,11 +227,11 @@
     {/if}
   </div>
 
-  <section class="{card} {sendCard} mt-4 flex flex-col justify-center px-5 py-[18px]" aria-labelledby="last-send-title" data-testid="last-send">
+  <section class="{card} {sendCard} mt-4 flex flex-col justify-center px-5 py-[18px] sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
     {#if d.letzter_versand}
       {@const l = d.letzter_versand}
       {@const total = l.gesendet + l.offen + l.fehlgeschlagen}
-      <div class="grid items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] lg:grid-cols-[190px_minmax(0,1fr)_auto]">
+      <div class="grid items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]">
         <Envelope subject={loadingCharts ? '' : l.betreff} sender={app.sitzung?.mandant.name} stamp={l.id} />
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert">{l.zustand}</span></h2>
@@ -247,7 +247,7 @@
             </p>
           {/if}
         </div>
-        <dl class="m-0 flex justify-between gap-x-[26px] gap-y-2 sm:col-span-2 lg:col-span-1">
+        <dl class="m-0 flex justify-between gap-x-[26px] gap-y-2 sm:col-span-2 xl:col-span-1">
           <div><dt class="text-sm text-muted-foreground">Zugestellt</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
           <div><dt class="text-sm text-muted-foreground">Zustellquote</dt><dd class="figure m-0 text-[26px] text-key"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
           <div><dt class="text-sm text-muted-foreground">Abmeldequote</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>

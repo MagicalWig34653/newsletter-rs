@@ -349,7 +349,7 @@
   <div class="page-fill inhalt-ein" aria-busy={refreshing} inert={refreshing}>
   {#if d.sentence}<p class="mb-1 text-sm font-medium [overflow-wrap:anywhere]">{d.sentence}</p>{/if}
   <div class="mb-3 flex items-center justify-between gap-3">
-    <p class="m-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>
+    <p class="m-0 shrink-0 text-sm text-muted-foreground" role="status" aria-live="polite">{zahl(d.gesamt)} Empfänger</p>
     {#if mayAssign && d.empfaenger.length}
       <label class="-my-2.5 flex min-h-10 cursor-pointer items-center gap-2 text-sm md:hidden">
         Alle auf dieser Seite auswählen<Checkbox checked={everyHit || pageSelected} onCheckedChange={togglePage} />
