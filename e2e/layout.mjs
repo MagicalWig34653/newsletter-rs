@@ -403,6 +403,12 @@ if (!LAYOUT_REPORT_ONLY) {
       for (const b of bad.slice(0, 4)) check(false, `${path} at ${size.width}: ${b}`);
     }
   }
+  // Phone: name and subject on a template card are readable as a whole.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open('templates');
+  const onCard = page.locator('[data-testid="template-card"]').getByText(subject).first();
+  check(await onCard.evaluate((e) => e.scrollWidth <= e.clientWidth), 'the subject is cut off on the phone card of a template');
+  await page.setViewportSize({ width: 820, height: 1180 });
   // Tablet: the row buttons of forms and tags leave the name its room.
   await open('forms');
   check(await page.locator('.list-row > div:first-child').first().evaluate((e) => e.clientWidth) >= 300, 'forms on the tablet: name and description are squeezed');
