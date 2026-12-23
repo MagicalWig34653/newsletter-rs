@@ -224,6 +224,7 @@ async fn bn_return_address_needs_the_matching_dkim_entry() {
     // And the sender domain needs no SPF entry any more.
     let spf = record(&t.records().await, "spf");
     assert_eq!(spf["optional"], true, "{spf}");
+    assert_eq!(spf["status"], "skipped", "{spf}");
     assert!(spf["message"].as_str().unwrap().contains(MAILBOX), "{spf}");
 }
 

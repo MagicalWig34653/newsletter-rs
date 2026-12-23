@@ -587,6 +587,9 @@ pub async fn check_dns(
             match r.id {
                 "spf" if signed => {
                     r.optional = true;
+                    if r.status != crate::mail_check::Status::Ok {
+                        r.status = crate::mail_check::Status::Skipped;
+                    }
                     r.message = format!(
                         "Nicht nötig: Rückläufer gehen an das Postfach des Mailservers ({account}), die \
                          Unterschrift genügt."

@@ -31,6 +31,9 @@
   };
   const WORD: Record<RecordStatus, string> = { ok: 'in Ordnung', warning: 'bitte prüfen', failed: 'falsch', missing: 'fehlt', unknown: 'offen', skipped: 'nicht geprüft' };
 
+  /** An entry the program says it can do without (not one that just was not checked). */
+  const notNeeded = (r: { status: RecordStatus; optional: boolean }) => r.optional && r.status === 'skipped';
+
   async function load() {
     loadError = null;
     const r = await anfrage<Sender>('GET', `senders/${id}`);
@@ -116,11 +119,11 @@
       <ul class="m-0 grid list-none gap-3 p-0" aria-busy={checking} aria-live="polite">
         {#each report.records as record (record.id)}
           <li class="flex gap-3 rounded-xl border p-4" data-testid="dns-record-{record.id}" data-status={record.status}>
-            {@render icon(record.status)}
+            {@render icon(notNeeded(record) ? 'ok' : record.status)}
             <div class="min-w-0 flex-1">
               <p class="m-0 flex flex-wrap items-baseline gap-x-2 font-medium">
                 {record.title}
-                <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{WORD[record.status]}{record.optional ? ' · freiwillig' : ''}</span>
+                <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{notNeeded(record) ? 'nicht nötig' : WORD[record.status] + (record.optional ? ' · freiwillig' : '')}</span>
               </p>
               <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>
               {#if record.entry}
