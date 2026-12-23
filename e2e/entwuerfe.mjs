@@ -596,7 +596,7 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
 // With REPORT_IMAGES=<dir> the report is also written as images (with and without the right).
 {
   const addresses = [leserAdresse, `voll-${tag}@example.test`, `weg-${tag}@example.test`];
-  const reasons = ['550 5.1.1 user unknown', '452 4.2.2 mailbox full', '550 5.1.2 bad destination system'];
+  const reasons = ['permanent error (550): 5.1.1 user unknown', 'transient error (452): 4.2.2 mailbox full', 'permanent error (550): 5.1.2 bad destination system'];
   for (const email of addresses.slice(1))
     sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
       VALUES ('${email}', 'subscribed', 'website', NOW(), NOW(), UUID(), 'v1')`);
@@ -617,6 +617,8 @@ await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
       for (const colorScheme of ['light', 'dark']) {
         await s.setViewportSize(size);
         await setScreenshotColorScheme(s, colorScheme);
+        // The preview beside the report has loaded (on the phone it is behind „Vorschau“).
+        if (device === 'desktop') await s.getByText('Betreff', { exact: true }).first().waitFor();
         await list(s).scrollIntoViewIfNeeded();
         await foto(s, `${process.env.REPORT_IMAGES}/${name}-${device}-${colorScheme}.png`, { handy: device === 'phone', caption });
       }

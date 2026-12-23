@@ -162,9 +162,9 @@
               <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4">
                 {#if f.recipient_id}
                   <!-- On the phone the link is as tall as a finger needs. -->
-                  <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
+                  <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:max-w-1/2 sm:shrink-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
                 {:else}
-                  <span class="font-medium break-all">{f.email}</span>
+                  <span class="font-medium break-all sm:max-w-1/2 sm:shrink-0">{f.email}</span>
                 {/if}
                 <span class="text-muted-foreground">{f.grund}</span>
               </li>

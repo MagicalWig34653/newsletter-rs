@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Versandbericht: von der Adresse direkt zum Empfänger
+- Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
+  wie bisher als Text.
+
 ### Der Assistent trägt Adressen ein und ändert sie
 - **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
   mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
