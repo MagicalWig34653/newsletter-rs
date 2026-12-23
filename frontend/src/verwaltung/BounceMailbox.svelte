@@ -85,7 +85,7 @@
           <option value="none">Keine (nur für Testserver)</option>
         </select>
       </Feld>
-      <Feld id="bounce-username" titel="Benutzername" hinweis="Meist die E-Mail-Adresse des Postfachs, über das verschickt wird.">
+      <Feld id="bounce-username" titel="Benutzername" hinweis="Das Postfach, in dem die Meldungen ankommen: bei einer fremden Absender-Domain das, über das verschickt wird, sonst meist das der Absenderadresse.">
         <Input id="bounce-username" autocomplete="off" bind:value={username} aria-describedby="bounce-username-hinweis" />
       </Feld>
       <Feld id="bounce-password" titel="Passwort" hinweis={server?.bounces?.password_saved ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.' : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'}>
