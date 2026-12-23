@@ -128,6 +128,8 @@ impl Server {
             "form_hosts",
             "sensitivity",
             "exempt_ips",
+            "blocked_ips",
+            "public_lists",
         ] {
             if let Some(v) = args.get(key) {
                 merged[key] = v.clone();
@@ -137,7 +139,7 @@ impl Server {
         let now = chrono::Utc::now();
         match module.save(customer, input, (user, "mcp"), now).await {
             Ok(_) => {}
-            Err(SaveError::Invalid(t)) => return Err(t),
+            Err(SaveError::Invalid(t) | SaveError::Field(_, t)) => return Err(t),
             Err(SaveError::Store(e)) => return Err(e.to_string()),
         }
         let v = module
@@ -156,7 +158,7 @@ impl Server {
         let now = chrono::Utc::now();
         match crate::status_line::save(&self.store, &change, (user, "mcp"), now).await {
             Ok(()) => {}
-            Err(SaveError::Invalid(t)) => return Err(t),
+            Err(SaveError::Invalid(t) | SaveError::Field(_, t)) => return Err(t),
             Err(SaveError::Store(e)) => return Err(e.to_string()),
         }
         let v = crate::status_line::overview(&self.store)
@@ -190,6 +192,10 @@ pub(super) fn tools() -> Vec<Value> {
                 "sensitivity": {"type": "object", "description": "Empfindlichkeit je Weg (system, domain, forms), nur genannte Wege ändern sich: {\"level\": \"relaxed\" | \"normal\" | \"strict\"} oder {\"level\": \"custom\", \"bits\": 10–22, \"seconds\": 0.5–5, \"raise_at\": n, \"slow_at\": m}"},
                 "exempt_ips": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen oder Netze, die nie gebremst werden, z. B. 198.51.100.0/24"},
+                "blocked_ips": {"type": "array", "items": {"type": "string"},
+                    "description": "Adressen oder Netze, von denen nichts angenommen wird (nur Eingänge mit Torwache)"},
+                "public_lists": {"type": "array", "items": {"type": "string", "enum": ["tor", "spamhaus_drop", "datacenter"]},
+                    "description": "Öffentliche Listen, deren Adressen eine schwerere Aufgabe bekommen (Tor-Netz, bekannte Spam-Netze, Rechenzentren); leer: keine"},
                 "form_hosts": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen der Website mit den Formularen, z. B. www.example.org"}
             }},

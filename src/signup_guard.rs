@@ -5,6 +5,7 @@
 //! one integration of the core (`c<id>-<way>`); the core decides, counts and sums, this module only keeps its rows
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
+use crate::signup_lists;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Sha256;
+use verification::settings::{IpList, Mode, Network};
 use verification::settings::{self, ConfigFile};
 use verification::{
     BrowserAnswer, Count, Guard, Reason, Resolution, Settings, SigningKey, StatisticsQuery,
@@ -100,7 +102,7 @@ impl Sensitivity {
         })
     }
 
-    fn check(self) -> Result<(), String> {
+    fn check(self) -> Result<(), (&'static str, String)> {
         let Sensitivity::Custom {
             bits,
             seconds,
@@ -111,18 +113,19 @@ impl Sensitivity {
             return Ok(());
         };
         if !(10..=22).contains(&bits) {
-            return Err("Die Rechenaufgabe muss zwischen 10 und 22 liegen.".into());
+            return Err(("bits", "Die Rechenaufgabe muss zwischen 10 und 22 liegen.".into()));
         }
         if !(0.5..=5.0).contains(&seconds) {
-            return Err("Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into());
+            return Err(("seconds", "Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into()));
         }
-        if !(1..=100_000).contains(&raise_at) || !(1..=100_000).contains(&slow_at) {
-            return Err("Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into());
+        if !(1..=100_000).contains(&raise_at) {
+            return Err(("raise_at", "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into()));
+        }
+        if !(1..=100_000).contains(&slow_at) {
+            return Err(("slow_at", "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into()));
         }
         if slow_at < raise_at {
-            return Err(
-                "„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into(),
-            );
+            return Err(("slow_at", "„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into()));
         }
         Ok(())
     }
@@ -150,6 +153,27 @@ fn normalize_network(input: &str) -> Result<String, String> {
     }
 }
 
+/// One list of addresses and networks as entered, checked; blank lines fall away.
+fn networks(
+    field: &str,
+    entries: Option<Vec<String>>,
+    what: &str,
+) -> Result<Option<Vec<String>>, (String, String)> {
+    let Some(entries) = entries else {
+        return Ok(None);
+    };
+    let entries = entries
+        .iter()
+        .filter(|e| !e.trim().is_empty())
+        .map(|e| normalize_network(e))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|m| (field.to_string(), m))?;
+    if entries.len() > 50 {
+        return Err((field.into(), format!("Bitte höchstens 50 {what} eintragen.")));
+    }
+    Ok(Some(entries))
+}
+
 /// What a customer has switched on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -165,6 +189,10 @@ pub struct Switches {
     pub sensitivity: BTreeMap<String, Sensitivity>,
     /// Addresses and networks that are never slowed down; `None` keeps the saved ones.
     pub exempt_ips: Option<Vec<String>>,
+    /// Addresses and networks nothing is accepted from; `None` keeps the saved ones.
+    pub blocked_ips: Option<Vec<String>>,
+    /// Public lists (`tor`, `spamhaus_drop`, `datacenter`) whose addresses get a harder task; `None` keeps them.
+    pub public_lists: Option<Vec<String>>,
 }
 
 impl Default for Switches {
@@ -177,6 +205,8 @@ impl Default for Switches {
             form_hosts: Vec::new(),
             sensitivity: BTreeMap::new(),
             exempt_ips: None,
+            blocked_ips: None,
+            public_lists: None,
         }
     }
 }
@@ -226,40 +256,39 @@ pub fn normalize_form_host(input: &str) -> Result<String, String> {
 
 impl Switches {
     /// Checks the input as the settings page and MCP send it; the message is for the person.
-    pub fn checked(mut self) -> Result<Self, String> {
+    pub fn checked(mut self) -> Result<Self, (String, String)> {
         let mut hosts = Vec::new();
         for h in &self.form_hosts {
-            let h = normalize_form_host(h)?;
+            let h = normalize_form_host(h).map_err(|m| ("form_hosts".to_string(), m))?;
             if !hosts.contains(&h) {
                 hosts.push(h);
             }
         }
         if hosts.len() > 20 {
-            return Err("Bitte höchstens 20 Websites eintragen.".into());
+            return Err(("form_hosts".into(), "Bitte höchstens 20 Websites eintragen.".into()));
         }
         for (way, level) in &self.sensitivity {
             if !Way::ALL.iter().any(|w| w.key() == way) {
-                return Err(format!("Den Weg „{way}“ gibt es nicht."));
+                return Err(("sensitivity".into(), format!("Den Weg „{way}“ gibt es nicht.")));
             }
-            level.check()?;
+            level.check().map_err(|(f, m)| (format!("sensitivity.{way}.{f}"), m))?;
         }
-        if let Some(entries) = &self.exempt_ips {
-            let entries = entries
-                .iter()
-                .filter(|e| !e.trim().is_empty())
-                .map(|e| normalize_network(e))
-                .collect::<Result<Vec<_>, _>>()?;
-            if entries.len() > 50 {
-                return Err("Bitte höchstens 50 Ausnahmen eintragen.".into());
+        self.exempt_ips = networks("exempt_ips", self.exempt_ips.take(), "Ausnahmen")?;
+        self.blocked_ips = networks("blocked_ips", self.blocked_ips.take(), "gesperrte Adressen")?;
+        if let Some(lists) = &self.public_lists {
+            for name in lists {
+                if !signup_lists::ALL.iter().any(|l| signup_lists::key(*l) == name) {
+                    return Err(("public_lists".into(), format!("Die Liste „{name}“ gibt es nicht.")));
+                }
             }
-            self.exempt_ips = Some(entries);
         }
         if self.enabled && self.forms && hosts.is_empty() {
-            return Err(
+            return Err((
+                "form_hosts".into(),
                 "Für den Schutz der Formulare fehlt die Adresse Ihrer Website, zum Beispiel www.ihre-praxis.de. \
                  Oder wählen Sie bei den Formularen einen anderen Schutz als die Torwache."
                     .into(),
-            );
+            ));
         }
         self.form_hosts = hosts;
         Ok(self)
@@ -276,11 +305,23 @@ struct Row {
     form_hosts: String,
     sensitivity: String,
     exempt_ips: String,
+    blocked_ips: String,
+    public_lists: String,
 }
 
 /// The columns of [`Row`], selected `FROM signup_guard_settings`.
 const COLUMNS: &str =
-    "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips";
+    "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips, blocked_ips, \
+     public_lists";
+
+/// The lines of a stored list.
+fn entries(stored: &str) -> Vec<String> {
+    stored
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect()
+}
 
 impl From<Row> for Switches {
     fn from(r: Row) -> Self {
@@ -296,13 +337,9 @@ impl From<Row> for Switches {
                 .map(String::from)
                 .collect(),
             sensitivity: serde_json::from_str(&r.sensitivity).unwrap_or_default(),
-            exempt_ips: Some(
-                r.exempt_ips
-                    .lines()
-                    .filter(|l| !l.is_empty())
-                    .map(String::from)
-                    .collect(),
-            ),
+            exempt_ips: Some(entries(&r.exempt_ips)),
+            blocked_ips: Some(entries(&r.blocked_ips)),
+            public_lists: Some(entries(&r.public_lists)),
         }
     }
 }
@@ -346,11 +383,11 @@ async fn save_switches(
 ) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO signup_guard_settings (mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, \
-         sensitivity, exempt_ips, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), \
+         sensitivity, exempt_ips, blocked_ips, public_lists, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), \
          system_on = VALUES(system_on), domain_on = VALUES(domain_on), forms_on = VALUES(forms_on), \
          form_hosts = VALUES(form_hosts), sensitivity = VALUES(sensitivity), exempt_ips = VALUES(exempt_ips), \
-         updated_at = VALUES(updated_at)",
+         blocked_ips = VALUES(blocked_ips), public_lists = VALUES(public_lists), updated_at = VALUES(updated_at)",
     )
     .bind(customer)
     .bind(s.enabled)
@@ -360,6 +397,8 @@ async fn save_switches(
     .bind(s.form_hosts.join("\n"))
     .bind(serde_json::to_string(&s.sensitivity).unwrap_or_default())
     .bind(s.exempt_ips.clone().unwrap_or_default().join("\n"))
+    .bind(s.blocked_ips.clone().unwrap_or_default().join("\n"))
+    .bind(s.public_lists.clone().unwrap_or_default().join("\n"))
     .bind(now)
     .execute(st.pool())
     .await?;
@@ -478,6 +517,8 @@ pub enum Verdict {
 
 /// One per installation, shared by the pages and MCP (it hangs on the [`Store`]).
 pub struct Module {
+    /// When each public list is fetched again, in milliseconds.
+    next_fetch: std::sync::Mutex<BTreeMap<&'static str, u64>>,
     guard: Guard,
     st: Store,
     /// Derives the secret of each way; never leaves the program.
@@ -525,9 +566,10 @@ impl Module {
                 let empty = Settings::new(BTreeMap::new(), |_, _| Ok(Vec::new()))
                     .map_err(StoreError::State)?;
                 let module = Arc::new(Module {
-                    guard: Guard::new(signing, empty, &[], Box::new(rows)),
+                    guard: Guard::new(signing, empty, &signup_lists::ALL, Box::new(rows)),
                     st: st.fuer(crate::mailserver::MANDANT),
                     secret_key: key,
+                    next_fetch: std::sync::Mutex::default(),
                     system_host: crate::host_routing::system_host(public_url),
                 });
                 module.reload().await?;
@@ -550,6 +592,7 @@ impl Module {
                 if let Err(e) = module.reload().await {
                     tracing::error!("Signup protection: read settings: {e}");
                 }
+                module.fetch_lists().await;
                 let now = ms(Utc::now());
                 let done = module
                     .blocking(move |g| g.flush().and_then(|()| g.prune(now)))
@@ -566,6 +609,52 @@ impl Module {
                 }
             }
         });
+    }
+
+    /// Fetches the public lists that are switched on and due: daily, after a failure again in an hour.
+    async fn fetch_lists(self: &Arc<Self>) {
+        let settings = self.guard.settings();
+        for list in signup_lists::ALL {
+            let wanted = settings.integrations().values().any(|i| {
+                let signal = match list {
+                    IpList::Tor => i.tor,
+                    IpList::SpamhausDrop => i.spamhaus_drop,
+                    IpList::Datacenter => i.datacenter,
+                };
+                signal.mode.value == Mode::Raise
+            });
+            let now = ms(Utc::now());
+            let due = self
+                .next_fetch
+                .lock()
+                .expect("fetch times")
+                .get(signup_lists::key(list))
+                .is_none_or(|next| now >= *next);
+            if !wanted || !due {
+                continue;
+            }
+            let taken = match signup_lists::fetch(list).await {
+                Ok(files) => self
+                    .guard
+                    .update_list(list, &files, now)
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e),
+            };
+            let hours = match taken {
+                Ok(entries) => {
+                    tracing::info!("IP list {}: {entries} entries", signup_lists::key(list));
+                    24
+                }
+                Err(e) => {
+                    tracing::error!("IP list {}: not updated: {e}", signup_lists::key(list));
+                    1
+                }
+            };
+            self.next_fetch
+                .lock()
+                .expect("fetch times")
+                .insert(signup_lists::key(list), now + hours * 3_600_000);
+        }
     }
 
     /// Runs a call of the guard that may reach the database.
@@ -634,13 +723,23 @@ impl Module {
                 integration["hosts"] = json!(hosts);
                 integration["active"] = json!(if on { "on" } else { "off" });
                 integration["exempt_ips"] = json!(s.exempt_ips.clone().unwrap_or_default());
+                let chosen = s.public_lists.clone().unwrap_or_default();
+                for list in signup_lists::ALL {
+                    let name = signup_lists::key(list);
+                    let mode = if chosen.iter().any(|c| c == name) {
+                        "raise"
+                    } else {
+                        "off"
+                    };
+                    integration["ip_lists"][name] = json!(mode);
+                }
                 integrations.insert(name, integration);
             }
         }
         let file: ConfigFile = serde_json::from_value(json!({ "integration": integrations }))
             .map_err(|e| StoreError::State(e.to_string()))?;
         let resolved =
-            settings::resolve_all(&file, &[]).map_err(|e| StoreError::State(e.to_string()))?;
+            settings::resolve_all(&file, &signup_lists::ALL).map_err(|e| StoreError::State(e.to_string()))?;
         let settings = Settings::new(resolved, |name, _| Ok(self.secret(name).into_bytes()))
             .map_err(StoreError::State)?;
         self.guard.replace(settings);
@@ -656,12 +755,16 @@ impl Module {
         by: (Option<u64>, &str),
         now: DateTime<Utc>,
     ) -> Result<Switches, SaveError> {
-        let mut checked = input.checked().map_err(SaveError::Invalid)?;
+        let mut checked = input
+            .checked()
+            .map_err(|(field, message)| SaveError::Field(field, message))?;
         let saved = switches(&self.st, customer).await?;
         for (way, level) in saved.sensitivity {
             checked.sensitivity.entry(way).or_insert(level);
         }
         checked.exempt_ips = checked.exempt_ips.or(saved.exempt_ips);
+        checked.blocked_ips = checked.blocked_ips.or(saved.blocked_ips);
+        checked.public_lists = checked.public_lists.or(saved.public_lists);
         // nl-ok: scoped by customer
         let needs_website: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM optin_ways WHERE mandant_id = ? AND bot_protection = 'torwache'",
@@ -671,7 +774,8 @@ impl Module {
         .await
         .map_err(StoreError::from)?;
         if needs_website > 0 && checked.form_hosts.is_empty() {
-            return Err(SaveError::Invalid(
+            return Err(SaveError::Field(
+                "form_hosts".into(),
                 "Mindestens ein Formular nutzt die Torwache. Dafür braucht es die Adresse Ihrer Website.".into(),
             ));
         }
@@ -768,11 +872,25 @@ impl Module {
         customer: u64,
         way: Way,
         token: &str,
+        ip: &str,
         now: DateTime<Utc>,
     ) -> Verdict {
         let name = way.integration(customer);
         if self.state(customer, way).is_none() {
             return Verdict::NotProtected;
+        }
+        match self.blocked(customer, ip).await {
+            Ok(false) => {}
+            Ok(true) => {
+                if self.state(customer, way) == Some(true) {
+                    self.count_own(customer, way.key(), "blocked", now).await;
+                    return Verdict::Rejected;
+                }
+            }
+            Err(e) => {
+                tracing::error!("Signup protection: read the block list: {e}");
+                return Verdict::Unavailable;
+            }
         }
         let secret = self.secret(&name);
         let token = token.trim().to_string();
@@ -786,6 +904,17 @@ impl Module {
             Err(Reason::Unavailable) => Verdict::Unavailable,
             Err(_) => Verdict::Rejected,
         }
+    }
+
+    async fn blocked(&self, customer: u64, ip: &str) -> Result<bool, StoreError> {
+        let list = switches(&self.st, customer).await?.blocked_ips;
+        let Ok(ip) = ip.parse::<IpAddr>() else {
+            return Ok(false);
+        };
+        Ok(list
+            .unwrap_or_default()
+            .iter()
+            .any(|entry| Network::parse(entry).is_some_and(|net| net.contains(ip))))
     }
 
     pub fn challenge(
@@ -828,6 +957,12 @@ impl Module {
         let has_domain = !crate::link_address::hosts(&self.st, customer)
             .await?
             .is_empty();
+        // The newsletter's former Turnstile key still checks signups without a form while the built-in check is off.
+        let own_key: Option<String> =
+            sqlx::query_scalar("SELECT turnstile_secret FROM mandanten WHERE id = ?")
+                .bind(customer)
+                .fetch_one(self.st.pool())
+                .await?;
         // Which protection the forms of this newsletter use.
         let chosen: Vec<String> =
             sqlx::query_scalar("SELECT bot_protection FROM optin_ways WHERE mandant_id = ?")
@@ -860,11 +995,13 @@ impl Module {
                         .filter(|(name, _)| REASONS.contains(&name.as_str()))
                         .map(|(name, n)| (name.clone(), *n))
                         .collect();
+                    // The block list is this program's own reason; the core does not count it as rejected.
+                    let blocked = slot.counts.get("blocked").copied().unwrap_or_default();
                     days.insert(
                         slot.time,
                         Numbers {
                             passed: slot.passed,
-                            rejected: slot.rejected,
+                            rejected: slot.rejected + blocked,
                             reasons,
                         },
                     );
@@ -901,6 +1038,14 @@ impl Module {
             "has_domain": has_domain,
             "sensitivity": levels,
             "exempt_ips": switches.exempt_ips.unwrap_or_default(),
+            "blocked_ips": switches.blocked_ips.unwrap_or_default(),
+            "public_lists": switches.public_lists.unwrap_or_default(),
+            "lists_loaded": signup_lists::ALL
+                .into_iter()
+                .filter(|l| self.guard.fetched_ms(*l).is_some())
+                .map(signup_lists::key)
+                .collect::<Vec<_>>(),
+            "own_turnstile_key": own_key.is_some_and(|k| !k.is_empty()),
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
         }))
@@ -908,7 +1053,8 @@ impl Module {
 }
 
 /// Count names of the core that say why something was turned away.
-const REASONS: [&str; 11] = [
+const REASONS: [&str; 12] = [
+    "blocked",
     "rate_limited",
     "bad_origin",
     "expired",
@@ -994,6 +1140,8 @@ pub async fn forms_sitekey(st: &Store, public_url: &str, customer: u64) -> Optio
 pub enum SaveError {
     /// The input is wrong; the message is for the person.
     Invalid(String),
+    /// The same with the field the message belongs to.
+    Field(String, String),
     Store(StoreError),
 }
 
