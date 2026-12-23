@@ -1037,6 +1037,7 @@ pub fn fehler_einfach(roh: &str) -> String {
          (üblich: STARTTLS mit Port 587 oder TLS mit Port 465)."
             .into()
     } else if hat(&[
+        "keine antwort",
         "connection",
         "network",
         "timed out",
