@@ -5,6 +5,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
+- **Wichtig: Den Code einmal neu einsetzen.** Schon eingebaute Formulare bleiben, wie sie sind, bis Sie unter
+  „Formulare“ den Code neu kopieren und auf Ihrer Website ersetzen.
+- Unter der Einwilligung steht jetzt ein Link „Datenschutzerklärung“. Jedes Formular kann eine eigene Adresse haben
+  (ganze Adresse mit `https://` oder ein Anker auf derselben Seite wie `#datenschutz`); ohne eigene gilt die aus den
+  Einstellungen. Ist nirgends eine eingetragen, hat der Code keinen Link; Verwaltung und Assistent weisen darauf hin.
+- Bei Fehlern steht genau eine deutsche Meldung unter dem Knopf, nicht mehr zusätzlich eine Sprechblase des Browsers.
+  Das gilt auch für die eigene Anmelde- und Abmeldeseite.
+- Lädt die Sicherheitsprüfung nicht, steht statt „Einen Moment …“ eine verständliche Meldung da.
+- **Vor dem Update wissen:** Neue Spalte in der Datenbank (Migration 0081).
+
 ### Rückläufer in der Verwaltung
 - Unter „Mailserver“ lässt sich das Postfach eintragen, in dem Unzustellbar-Meldungen ankommen („Rückläufer abholen“,
   IMAP). Es wird nur gelesen. Betroffene Empfänger stehen im Bericht des Versands unter „Nicht zustellbar“, mit Grund.
