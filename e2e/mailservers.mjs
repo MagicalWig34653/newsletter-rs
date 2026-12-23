@@ -237,7 +237,10 @@ await mail('chef@example.test', 'Test-Mail von');
 const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('to:"chef@example.test" subject:"Test-Mail von"')}`)).json();
 const raw = await (await fetch(`${API}/api/v1/message/${found.messages[0].ID}/raw`)).text();
 const upload = () => probe.locator('input[type="file"]').setInputFiles({ name: 'test-mail.eml', mimeType: 'message/rfc822', buffer: Buffer.from(raw) });
-const atPageEnd = () => probe.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+/** As far down as a person can scroll. */
+const atPageEnd = () => probe.evaluate((e) => {
+  for (let box = e.parentElement; box; box = box.parentElement) box.scrollTop = box.scrollHeight;
+});
 const paste = async (text) => {
   await p.locator('#probe-mail').fill(text);
   await atPageEnd();
