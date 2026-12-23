@@ -120,6 +120,11 @@
     font-size: 15px;
     font-weight: 600;
   }
+  @media (max-width: 1023px) {
+    .segmented > button {
+      min-height: 40px;
+    }
+  }
   .segmented > button[aria-pressed='true'] {
     background: var(--paper);
     color: var(--ink);

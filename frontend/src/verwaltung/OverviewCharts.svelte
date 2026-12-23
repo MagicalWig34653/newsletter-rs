@@ -139,7 +139,7 @@
   {@const key = which as 'subscribers' | 'changes'}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
-    class="relative min-w-0 rounded-xl border bg-card px-5 pt-[18px] pb-[18px]"
+    class="relative min-w-0 rounded-xl border bg-card dark:border-transparent px-5 pt-[18px] pb-[18px]"
     aria-labelledby="chart-title-{which}"
     data-testid="chart-{which}"
     onpointermove={(e) => chart[which]?.mark(e)}
@@ -150,7 +150,7 @@
       <h2 id="chart-title-{which}" class="m-0">
         {#if which === 'changes'}<span class="text-key">Neu</span> und <span class="text-chart-2">abgemeldet</span>{:else}{titles[which]}{/if}
       </h2>
-      <div class="min-h-[22px] text-[15px] font-semibold text-key-small" data-testid="chart-readout">
+      <div class="min-h-[22px] text-[15px] font-semibold text-muted-foreground" data-testid="chart-readout">
         {#if loading}
           <span class="laden-wert">+12 in 30 Tagen</span>
         {:else if series && !isEmpty(which, series)}{readout(key, series)}{/if}

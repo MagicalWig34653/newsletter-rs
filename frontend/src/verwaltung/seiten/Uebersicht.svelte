@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
-  import { anfrage, app, datum, href, prozent, zahl } from '../api.svelte';
+  import { anfrage, app, href, prozent, zahl, zeit } from '../api.svelte';
   import Envelope from '../Envelope.svelte';
   import Kopf from '../Kopf.svelte';
   import OverviewCharts from '../OverviewCharts.svelte';
@@ -119,8 +119,8 @@
     loadSeries();
   });
 
-  const card = 'rounded-xl border bg-card';
-  const notice = 'flex min-h-[60px] items-center gap-2.5 rounded-xl border bg-card py-[11px] pr-5 pl-3.5';
+  const card = 'rounded-xl border bg-card dark:border-transparent';
+  const notice = 'flex min-h-[60px] items-center gap-2.5 rounded-xl border bg-card dark:border-transparent py-[11px] pr-5 pl-3.5';
   const subject = 'm-0 font-heading text-[22px] leading-[1.2] font-bold';
   // As high with a send as without one, so the line below stays where it is.
   const sendCard = 'min-h-[360px] sm:min-h-[159px]';
@@ -159,7 +159,7 @@
     </div>
     {#if app.darf('versand.bearbeiten')}
       <!-- Without a mail server, setting one up is the main action of the page. -->
-      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
+      <Button variant={d?.setup_tasks?.includes('mail_server') ? 'outline' : 'default'} class="max-lg:h-11 max-sm:flex-1" href={href('/drafts/new')}>Neuer Entwurf</Button>
     {/if}
   {/snippet}
 </Kopf>
@@ -234,9 +234,9 @@
       <div class="grid items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] lg:grid-cols-[190px_minmax(0,1fr)_auto]">
         <Envelope subject={loadingCharts ? '' : l.betreff} sender={app.sitzung?.mandant.name} stamp={l.id} />
         <div class="min-w-0">
-          <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand</h2>
+          <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert">{l.zustand}</span></h2>
           <p class="{subject} truncate"><span class="laden-wert">{l.betreff}</span></p>
-          <p class="m-0">Freigegeben am <span class="laden-wert">{datum(l.freigegeben)} · {l.zustand}</span></p>
+          <p class="m-0">Freigegeben am <span class="laden-wert">{zeit(l.freigegeben)}</span></p>
           {#if l.status === 'sending' && l.offen}
             <p class="m-0 mt-1 text-sm text-muted-foreground"><span class="font-bold text-key-small">{zahl(l.gesendet + l.fehlgeschlagen)}</span> von {zahl(total)} verschickt<span class="progress mt-1" style:--share="{((l.gesendet + l.fehlgeschlagen) / total) * 100}%"></span></p>
           {/if}
@@ -283,7 +283,7 @@
       <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={setupOpen} aria-controls="setup-list" onclick={() => (setupOpen = !setupOpen)}>{setupOpen ? 'Zuklappen' : 'Alle anzeigen'}</button>
     </div>
     {#if setupOpen}
-      <ul id="setup-list" class="m-0 mt-2 list-none divide-y rounded-xl border bg-card px-4 sm:px-5">
+      <ul id="setup-list" class="m-0 mt-2 list-none divide-y rounded-xl border bg-card px-4 dark:border-transparent sm:px-5">
         {#each pendingTasks as task (task)}
           {@const details = setupTasks[task]}
           <li class="py-3 text-sm lg:flex lg:items-center lg:justify-between lg:gap-4 lg:py-1.5">
