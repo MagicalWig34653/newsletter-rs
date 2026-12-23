@@ -384,8 +384,8 @@ fn readme_nennt_keine_unbekannte_einstellung() {
         &namen(&lies("README.md"), PRAEFIXE),
         &bekannt,
         &[(
-            "read by update.sh only, not needed before the first start",
-            &["NEWSLETTER_RELEASE_CHANNEL"],
+            "read by the update and backup scripts only, not needed before the first start",
+            &["NEWSLETTER_RELEASE_CHANNEL", "NEWSLETTER_BACKUP_KEEP"],
         )],
     );
 }

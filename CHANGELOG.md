@@ -5,6 +5,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Kürzere `.env`-Vorlage
+- `NEWSLETTER_BACKUP_KEEP` steht nicht mehr in `.env.example`. Es bleiben weiter 14 Sicherungen, vorhandene Einträge in
+  `.env` gelten weiter, ändern mit `settings.sh --set`.
+
+### KI-Hilfe: neue Modelle
+- Unter „Server“ stehen **Claude Sonnet 5.6** (Standard), **Opus 5.6** und **Haiku 5.5** zur Wahl. Wer 5.5 gewählt
+  hatte, nutzt ohne Zutun den Nachfolger 5.6.
+
 ### „Text ändern“ auch in Mails aus Bausteinen
 - **Tippfehler direkt in der Mail verbessern:** Überschrift, Text, Knopf-Beschriftung und Link-Adressen lassen sich in
   Entwürfen und „Mails an Leser“ in der Mail ändern. Die Änderung steht im Baustein; fett, kursiv, Links und Listen
@@ -23,11 +31,30 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
 - **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
 
-### Wer sieht was beim Sortieren der Newsletter
-- „Gruppe ändern“ sagt vor dem Speichern, wer dadurch Zugriff auf den Newsletter und seine Adressen bekommt oder
-  verliert. Der Assistent nennt dieselben Personen.
-- Die Seite „Newsletter“ zeigt je Newsletter, wie viele angemeldet sind und wie viele Personen Zugriff haben.
-- Behoben: Beim Zuweisen an einen anderen Newsletter stand statt seines Namens „Newsletter 1“.
+### Außerdem behoben
+- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
+  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
+  Seite mehr, bis das Programm neu gestartet wurde.
+- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
+- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
+- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
+
+## [0.26.1] – 2026-12-23
+
+### Neu
+- Nichts Neues in der Bedienung: ein Reparatur-Release.
+
+### Verbessert
+- `update.sh` sagt dazu: „git pull ist nicht nötig, update.sh holt alles selbst.“
+
+### Behoben
+- **Eigener DKIM-Schlüssel:** Mails hatten beim Empfänger eine ungültige Unterschrift („body hash did not verify“),
+  sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
+- **Eigener DKIM-Schlüssel:** Wurde ein Absender geändert (Name, Adresse oder Antwortadresse), gingen seine Mails
+  danach ohne Unterschrift raus, obwohl die DNS-Prüfung grün blieb. Das Update repariert betroffene Absender selbst;
+  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas, geht jetzt keine Mail mehr unbemerkt ohne sie raus,
+  sondern sie wartet und die Verwaltung sagt, was zu tun ist.
+- **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 
 ## [0.26.0] – 2026-12-22
 
@@ -62,12 +89,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   dem neuen Stand nicht widersprechen. Installationen von vorher im Kanal `rolling`: einmal `scripts/pull-deploy.sh`.
 
 ### Behoben
-- **Seiten der Verwaltung blieben manchmal im Ladezustand hängen.** Wurde eine ladende Seite abgebrochen (neu laden, Tab
-  schließen, Newsletter wechseln), konnte der Server eine Datenbankverbindung verlieren; nach einigen davon lud keine
-  Seite mehr, bis das Programm neu gestartet wurde.
-- Kommt trotzdem einmal keine Antwort, steht nach spätestens 20 Sekunden eine Meldung mit „Erneut versuchen“ da.
-- Schnelles Hin und Zurück zwischen zwei Seiten zeigt immer die Seite, deren Adresse oben steht.
-- „Mails an Leser“: Der Reiter „Text“ der Vorschau zeigt wieder die selbst geschriebene Textfassung, so wie sie rausgeht.
+
 - „Mails an Leser“: Die Vorschau ist jetzt dieselbe Mail wie Test-Mail und Versand (Logo, Ersatz-Link unter dem Knopf,
   Fuß in der Karte); am Handy wird sie verkleinert statt rechts abgeschnitten. Platzhalter stehen auf der
   Gestaltungsfläche als benannte Marken statt als Codes.

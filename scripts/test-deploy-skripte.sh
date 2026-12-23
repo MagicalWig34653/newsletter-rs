@@ -144,7 +144,7 @@ pruefe "keine Variable steht in beiden Tabellen oder doppelt" \
   awk -F'\t' '!/^#/ && NF && n[$1]++ { print $1; bad = 1 } END { exit bad }' "$P"/deploy/swarm/config-{registry,extra}.tsv
 pruefe "Tabelle kennt nur Variablen der Vorlage und der Stacks (außer Geheimnisse und Zustand von update.sh)" \
   bash -c 'for k in $(awk -F"\t" "!/^#/ && NF { print \$1 }" "$1"/deploy/swarm/config-{registry,extra}.tsv); do
-             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
+             [ "$k" = DATABASE_URL ] || [ "$k" = DB_PASSWORD ] || [ "$k" = NEWSLETTER_IMAGE_TAG_PREVIOUS ] || [ "$k" = ENCRYPTION_KEY_OLD_SECRET ] || [ "$k" = NEWSLETTER_RELEASE_CHANNEL ] || [ "$k" = NEWSLETTER_BACKUP_KEEP ] || grep -q "^$k=" "$1/.env.example" || grep -qw "$k" "$1/deploy/swarm/stack.yaml" "$1/deploy/swarm/stack.node.yaml" "$1/deploy/compose/compose.yaml" || { echo "$k"; exit 1; }
            done' _ "$P"
 
 echo "== settings.sh --set"
@@ -869,6 +869,8 @@ pruefe "  Passwort nie als Argument an docker" bash -c '! grep -q "pw1\|pw2" "$1
 for i in 1 2 3; do mkdir "$CP/backups/newsletter-20200101-00000$i"; done
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" --keep 2 > /dev/null 2>&1 </dev/null
 pruefe "  --keep 2 räumt ältere weg" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 2
+pruefe ".env.example leaves the retention to its default" nicht grep -q 'NEWSLETTER_BACKUP_KEEP' "$QUELLE/.env.example"
+# An .env from before that change still carries the line and keeps working.
 cp "$CP/.env" "$WORK/env.before-keep"; echo NEWSLETTER_BACKUP_KEEP=1 >> "$CP/.env"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
 pruefe "NEWSLETTER_BACKUP_KEEP from .env limits the backups" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 1
@@ -877,6 +879,12 @@ pruefe "  --keep wins over .env" gleich "$(ls -d "$CP"/backups/newsletter-* | wc
 pruefe "  settings.sh stores it" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=5
 pruefe "  settings.sh rejects 0" nicht "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=0
 cp "$WORK/env.before-keep" "$CP/.env"
+pruefe "  settings.sh adds it to an .env without the line" "$B" "$CP/deploy/swarm/settings.sh" --env "$CP/.env" --set NEWSLETTER_BACKUP_KEEP=7
+pruefe "  and the line is there" grep -qx 'NEWSLETTER_BACKUP_KEEP=7' "$CP/.env"
+for i in $(seq -w 1 15); do mkdir -p "$CP/backups/newsletter-20200102-0000$i"; done
+cp "$WORK/env.before-keep" "$CP/.env"
+PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/backup.sh" > /dev/null 2>&1 </dev/null
+pruefe "without the line 14 backups stay" gleich "$(ls -d "$CP"/backups/newsletter-* | wc -l | tr -d ' ')" 14
 BK="$(ls -d "$CP"/backups/newsletter-* | tail -1)"
 : > "$STUB_LOG"
 PATH="$BIN2:$PATH" "$B" "$CP/deploy/compose/restore.sh" "$BK" > "$WORK/restore.out" 2>&1 </dev/null; rc=$?
@@ -2395,6 +2403,49 @@ pruefe "  newest operating files" at_upstream "$HALF2"
 g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/origin/main
 pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
   '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"
+
+# ---------------------------------------------------------------- git pull on a release state (card CA9FF6D9)
+# Real git: a release commit beside the branch as deploy-branch.yml makes it, shallow server clones as documented.
+echo "== git pull on a release state"
+RP="$WORK/release-pull"; RO="$RP/origin.git"; RD="$RP/deploy"; mkdir -p "$RP"
+g init -q --bare "$RO"; g init -q -b deploy "$RD"; g -C "$RD" remote add origin "file://$RO"
+"$B" "$QUELLE/deploy/branch/export.sh" "$RD"
+g -C "$RD" add -A; g -C "$RD" commit -qm "deploy 1"
+echo "# 1.0.0" >> "$RD/README.md"; g -C "$RD" commit -qam "deploy: Release v1.0.0"; g -C "$RD" tag deploy-1.0.0
+g -C "$RD" reset -q --hard HEAD~1; echo "# main moved on" >> "$RD/CHANGELOG.md"; g -C "$RD" commit -qam "deploy 2"
+g -C "$RD" push -q origin deploy deploy-1.0.0
+plain_git() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
+pull_ok() { plain_git -C "$1" pull > "$RP/git.out" 2>&1 && ! grep -qiE "divergent|fatal|error|conflict" "$RP/git.out"; }
+release_server() { # DIR CHANNEL: documented clone of branch deploy
+  g clone -q --depth 1 --single-branch -b deploy "file://$RO" "$1" 2>/dev/null
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=%s\n' "$2" > "$1/.env"
+}
+to_release() { "$B" "$1/scripts/pull-deploy.sh" --tag deploy-1.0.0 > "$RP/pull.out" 2>&1; }
+run_update() { # DIR WAY [env...]
+  local d="$1" way="$2"; shift 2
+  env "$@" "$B" "$d/deploy/$way/update.sh" --tag sha-aaaaaaa --yes > "$RP/update.out" 2>&1 </dev/null &&
+    ! grep -q "kein Betriebs-Checkout" "$RP/update.out"
+}
+for way in swarm compose; do
+  # As a release script before this rule left the folder: on the tag, git pull still aimed at the branch.
+  S="$RP/$way-old"; release_server "$S" stable; to_release "$S"
+  g -C "$S" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+  pruefe "$way: left by an older script, git pull reports diverged branches" nicht pull_ok "$S"
+  g -C "$S" checkout -q deploy-1.0.0
+  pruefe "  the new script, restarted by the old one, finishes the switch" run_update "$S" "$way" NEWSLETTER_SKRIPTE_GEWECHSELT=1
+  pruefe "  git pull then ends cleanly" pull_ok "$S"
+  for channel in stable rolling; do
+    S="$RP/$way-$channel"; release_server "$S" "$channel"
+    pruefe "$way, $channel: switch to the release state" to_release "$S"
+    pruefe "  git pull ends cleanly" pull_ok "$S"
+    pruefe "  again: still clean" pull_ok "$S"
+    pruefe "  update.sh afterwards works" run_update "$S" "$way"
+    pruefe "  and git pull is still clean" pull_ok "$S"
+  done
+  pruefe "$way, rolling: update.sh went back to the branch" \
+    gleich "$(g -C "$RP/$way-rolling" symbolic-ref --short HEAD)" deploy
+  pruefe "  and says that git pull is not needed" grep -qF "git pull ist nicht nötig" "$RP/update.out"
+done
 
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"

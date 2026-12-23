@@ -311,6 +311,7 @@ if (IMAGES) await image('bausteine-liste', [['rechner', DESKTOP]], changes);
 await frame.getByRole('link', { name: 'Termin buchen' }).click();
 await p.getByLabel('Link-Adresse von „Termin buchen“').fill('https://example.test/termine');
 await changes.getByText('Geändert: 5 Texte, 1 Link').waitFor();
+await image('bausteine-link', undefined, p.getByLabel('Link-Adresse von „Termin buchen“'));
 await p.getByRole('button', { name: 'Fertig' }).click();
 await saved();
 
@@ -348,6 +349,11 @@ assert.ok(await testButton.isDisabled(), 'no test mail while a change is not sto
 assert.ok(await p.getByLabel('Code aus der Test-Mail').isDisabled(), 'no release while a change is not stored');
 await release.getByText('unter „Text ändern“').waitFor({ timeout: 3000 });
 await state.filter({ hasText: 'Nicht gespeichert' }).waitFor({ timeout: 3000 });
+// The save bar of a phone covers what scrolls behind it.
+await p.setViewportSize(PHONE);
+await warte(600); // the button fades between its looks
+assert.equal(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).evaluate((b) => getComputedStyle(b).opacity), '1');
+await p.setViewportSize(DESKTOP);
 assert.ok(await p.getByTestId('mail-editor').getByRole('button', { name: 'Nicht gespeichert' }).isDisabled());
 await image('bausteine-abgelehnt', undefined, editRegion, 'start');
 if (IMAGES) await image('bausteine-abgelehnt-versand', [['handy', PHONE]], release);
