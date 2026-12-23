@@ -448,6 +448,14 @@ fn fehler_zurueck(f: AnfrageFehler, issuer: &str) -> Response {
     }
 }
 
+/// The general policy plus the own heading font.
+fn oauth_csp() -> String {
+    crate::web::CSP.replace(
+        "img-src 'self' data:;",
+        "img-src 'self' data:; font-src 'self';",
+    )
+}
+
 fn html_antwort(status: StatusCode, html: String) -> Response {
     let mut r = (status, Html(html)).into_response();
     let h = r.headers_mut();
@@ -456,6 +464,9 @@ fn html_antwort(status: StatusCode, html: String) -> Response {
     // Bei „no-referrer“ schicken Browser für das Formular `Origin: null` und die Prüfung in `authorize_post`
     // lehnt ab. „same-origin“ nennt den Ursprung nur der eigenen Seite.
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
+    if let Ok(v) = HeaderValue::from_str(&oauth_csp()) {
+        h.insert(header::CONTENT_SECURITY_POLICY, v);
+    }
     r
 }
 
@@ -468,12 +479,12 @@ fn formular_antwort(status: StatusCode, html: String, an: &Anfrage) -> Response 
         .map(|u| u.origin().ascii_serialization())
         .unwrap_or_default();
     let csp = if ziel.starts_with("http") {
-        crate::web::CSP.replace(
+        oauth_csp().replace(
             "form-action 'self';",
             &format!("form-action 'self' {ziel};"),
         )
     } else {
-        crate::web::CSP.to_string()
+        oauth_csp()
     };
     if let Ok(v) = HeaderValue::from_str(&csp) {
         r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, v);
@@ -780,6 +791,20 @@ const WARNUNG: &str = "<svg class=\"fehler-symbol\" aria-hidden=\"true\" width=\
 /// Gestaltung der OAuth-Seiten wie die Anmeldung der Verwaltung (Karte, Knöpfe, hell und dunkel).
 /// Eigene Datei, weil die CSP eingebettete Stile verbietet.
 const STIL_CSS: &str = include_str!("oauth.css");
+
+const HEADING_FONT: &[u8] =
+    include_bytes!("../frontend/src/verwaltung/fonts/national-park-latin-wght-normal.woff2");
+
+pub(crate) async fn heading_font() -> Response {
+    let mut r = HEADING_FONT.into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("font/woff2"));
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("max-age=86400"),
+    );
+    r
+}
 
 pub(crate) async fn stil_css() -> Response {
     let mut r = STIL_CSS.into_response();
