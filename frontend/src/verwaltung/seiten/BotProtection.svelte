@@ -15,7 +15,7 @@
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
   type Day = { day: string; passed: number; rejected: number; top_reason: string | null };
   type Way = { way: WayKey; state: 'on' | 'off' | 'not_set_up' | 'unprotected'; passed: number; rejected: number; reasons: { reason: string; count: number }[]; days: Day[] };
-  type Level = { level: 'relaxed' | 'normal' | 'strict' | 'custom'; bits?: number; seconds?: number; raise_at?: number; reject_at?: number };
+  type Level = { level: 'relaxed' | 'normal' | 'strict' | 'custom'; bits?: number; seconds?: number; raise_at?: number; slow_at?: number };
   type Gate = 'system' | 'domain' | 'forms';
   type Data = {
     enabled: boolean;
@@ -60,9 +60,9 @@
   };
   const CHOICE: Record<Protection, string> = { none: 'Kein Bot-Schutz', torwache: 'Torwache', turnstile: 'Cloudflare Turnstile' };
   const LEVELS = [
-    ['relaxed', 'Locker', 'Kurze Aufgabe, ab 80 Versuchen in 5 Minuten schwerer, ab 256 abweisen.'],
-    ['normal', 'Normal (empfohlen)', 'Ab 40 Versuchen in 5 Minuten schwerer, ab 128 abweisen. Mindestens 1,5 Sekunden vor dem Absenden.'],
-    ['strict', 'Streng', 'Längere Aufgabe, ab 15 Versuchen in 5 Minuten schwerer, ab 40 abweisen. Mindestens 3 Sekunden.'],
+    ['relaxed', 'Locker', 'Kurze Aufgabe, ab 80 Versuchen in 5 Minuten schwerer, ab 256 deutlich schwerer.'],
+    ['normal', 'Normal (empfohlen)', 'Ab 40 Versuchen in 5 Minuten schwerer, ab 128 deutlich schwerer. Mindestens 1,5 Sekunden vor dem Absenden.'],
+    ['strict', 'Streng', 'Längere Aufgabe, ab 15 Versuchen in 5 Minuten schwerer, ab 40 deutlich schwerer. Mindestens 3 Sekunden.'],
     ['custom', 'Eigene Werte', 'Sie legen die Zahlen selbst fest.'],
   ] as const;
   const GATES: [Gate, string][] = [
@@ -130,7 +130,7 @@
   const lines = (text: string) => text.split(/[\s,]+/).filter((l) => l !== '');
 
   function custom(gate: Gate, value: string) {
-    levels[gate] = value === 'custom' ? { level: 'custom', bits: 16, seconds: 1.5, raise_at: 40, reject_at: 128 } : { level: value as Level['level'] };
+    levels[gate] = value === 'custom' ? { level: 'custom', bits: 16, seconds: 1.5, raise_at: 40, slow_at: 128 } : { level: value as Level['level'] };
   }
 
   /** Saves one tab; the switches the tab does not show are sent as they are saved. */
@@ -350,7 +350,7 @@
               </Field>
               <Field id="{key}-seconds" label="Mindestzeit (Sekunden)" hint="Zwischen Öffnen und Absenden, 0,5 bis 5."><Input id="{key}-seconds" type="number" min="0.5" max="5" step="0.5" class="h-10" bind:value={levels[key].seconds} disabled={!editable} /></Field>
               <Field id="{key}-raise" label="Schwerer ab (Versuche in 5 Minuten)" hint="Je IP-Adresse."><Input id="{key}-raise" type="number" min="1" class="h-10" bind:value={levels[key].raise_at} disabled={!editable} /></Field>
-              <Field id="{key}-reject" label="Abweisen ab (Versuche in 5 Minuten)" hint="Mindestens so groß wie „Schwerer ab“."><Input id="{key}-reject" type="number" min="1" class="h-10" bind:value={levels[key].reject_at} disabled={!editable} /></Field>
+              <Field id="{key}-slow" label="Deutlich schwerer ab (Versuche in 5 Minuten)" hint="Mindestens so groß wie „Schwerer ab“."><Input id="{key}-slow" type="number" min="1" class="h-10" bind:value={levels[key].slow_at} disabled={!editable} /></Field>
             {/if}
           </section>
         {/each}

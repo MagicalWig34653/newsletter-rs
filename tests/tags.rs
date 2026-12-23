@@ -5359,7 +5359,7 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     let w = e.verwalter().await;
     let task = || json!({"sitekey": "c1-forms", "action": "signup"});
     let tight =
-        json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "reject_at": 2});
+        json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "slow_at": 2});
     e.post(
         Some(&w),
         PROTECTION,
@@ -5367,11 +5367,17 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     )
     .await
     .ok();
-    let mut last = StatusCode::OK;
-    for _ in 0..4 {
-        last = widget(&e, "/protection/v1/challenge", task()).await.status;
+    let bits = async || {
+        widget(&e, "/protection/v1/challenge", task()).await.ok()["bits"]
+            .as_u64()
+            .unwrap()
+    };
+    // Nobody is refused for the number of attempts; the task only gets harder.
+    let first = bits().await;
+    for _ in 0..3 {
+        bits().await;
     }
-    assert_ne!(last, StatusCode::OK, "the own limit rejects");
+    assert!(bits().await > first, "the own limit makes the task harder");
     // Saving the switches alone keeps the sensitivity.
     e.post(
         Some(&w),
@@ -5384,10 +5390,11 @@ async fn sensitivity_and_exempt_addresses_reach_the_protection() {
     assert_eq!(shown["sensitivity"]["forms"], tight, "{shown}");
     assert_eq!(shown["sensitivity"]["system"]["level"], "normal", "{shown}");
     assert_eq!(shown["exempt_ips"], json!(["198.51.100.0/24"]));
-    widget(&e, "/protection/v1/challenge", task()).await.ok();
+    let exempted = widget(&e, "/protection/v1/challenge", task()).await.ok();
+    assert_eq!(exempted["bits"], 10, "an exempt address is never slowed down");
     for wrong in [
-        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "reject_at": 3}}}),
-        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "reject_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "slow_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "slow_at": 3}}}),
         json!({"sensitivity": {"forms": {"level": "gentle"}}}),
         json!({"exempt_ips": ["not an address"]}),
     ] {

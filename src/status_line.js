@@ -37,7 +37,9 @@
     tidy();
   }
 
-  widget.render = (target, options = {}) => {
+  widget.render = (target, given = {}) => {
+    // The core can draw a seal into the submit button. That is a new look and not switched on yet (card 29214EA5).
+    const options = { seal: "off", ...given };
     const element = typeof target === "string" ? document.querySelector(target) : target;
     const form = element?.closest("form.nl-form[id^='nl-']");
     // Only embed codes of forms; the signup page brings its setting along itself.

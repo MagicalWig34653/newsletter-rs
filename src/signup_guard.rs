@@ -73,16 +73,16 @@ pub enum Sensitivity {
         bits: u8,
         /// Shortest time between opening the form and sending it.
         seconds: f64,
-        /// Attempts of one address in five minutes from which the task gets harder, and from which it is refused.
+        /// Attempts of one address in five minutes from which the task gets harder, and from which it gets far harder; nobody is refused.
         raise_at: u32,
-        reject_at: u32,
+        slow_at: u32,
     },
 }
 
 impl Sensitivity {
     /// The core's settings of this level; the normal level is the core's own.
     fn settings(self) -> Value {
-        let (bits, seconds, raise_at, reject_at) = match self {
+        let (bits, seconds, raise_at, slow_at) = match self {
             Sensitivity::Normal => return json!({}),
             Sensitivity::Relaxed => (14, 1.0, 80, 256),
             Sensitivity::Strict => (18, 3.0, 15, 40),
@@ -90,13 +90,13 @@ impl Sensitivity {
                 bits,
                 seconds,
                 raise_at,
-                reject_at,
-            } => (bits, seconds, raise_at, reject_at),
+                slow_at,
+            } => (bits, seconds, raise_at, slow_at),
         };
         json!({
             "pow": {"bits": bits},
             "min_age": {"seconds": seconds},
-            "rate": {"raise_at": raise_at, "reject_at": reject_at},
+            "rate": {"raise_at": raise_at, "slow_at": slow_at},
         })
     }
 
@@ -105,7 +105,7 @@ impl Sensitivity {
             bits,
             seconds,
             raise_at,
-            reject_at,
+            slow_at,
         } = self
         else {
             return Ok(());
@@ -116,11 +116,11 @@ impl Sensitivity {
         if !(0.5..=5.0).contains(&seconds) {
             return Err("Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into());
         }
-        if !(1..=100_000).contains(&raise_at) || !(1..=100_000).contains(&reject_at) {
+        if !(1..=100_000).contains(&raise_at) || !(1..=100_000).contains(&slow_at) {
             return Err("Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into());
         }
-        if reject_at < raise_at {
-            return Err("„Abweisen ab“ muss mindestens so groß sein wie „Schwerer ab“.".into());
+        if slow_at < raise_at {
+            return Err("„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into());
         }
         Ok(())
     }

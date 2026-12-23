@@ -187,7 +187,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "system": switch("Anmeldeseite unter der Systemadresse"),
                 "domain": switch("Anmeldeseite unter der eigenen Domain"),
                 "forms": switch("Anmeldungen der Website ohne Formular (PHP-Bibliothek)"),
-                "sensitivity": {"type": "object", "description": "Empfindlichkeit je Weg (system, domain, forms), nur genannte Wege ändern sich: {\"level\": \"relaxed\" | \"normal\" | \"strict\"} oder {\"level\": \"custom\", \"bits\": 10–22, \"seconds\": 0.5–5, \"raise_at\": n, \"reject_at\": m}"},
+                "sensitivity": {"type": "object", "description": "Empfindlichkeit je Weg (system, domain, forms), nur genannte Wege ändern sich: {\"level\": \"relaxed\" | \"normal\" | \"strict\"} oder {\"level\": \"custom\", \"bits\": 10–22, \"seconds\": 0.5–5, \"raise_at\": n, \"slow_at\": m}"},
                 "exempt_ips": {"type": "array", "items": {"type": "string"},
                     "description": "Adressen oder Netze, die nie gebremst werden, z. B. 198.51.100.0/24"},
                 "form_hosts": {"type": "array", "items": {"type": "string"},

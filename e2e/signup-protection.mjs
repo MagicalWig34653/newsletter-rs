@@ -262,6 +262,7 @@ await editor.waitFor({ state: 'hidden' });
   };
   await solved();
   assert.equal(await visibleTexts(DONE), 0, 'hidden unless set');
+  assert.equal(await site.locator('.torwache-seal').count(), 0, 'no seal in the form button');
   await images(site, 'embed-status-line-hidden', null, true, { caption: 'Website, Formular „Fußzeile“, Statuszeile versteckt (Vorgabe). Hier prüfen: unter dem Formular steht keine Meldung zur Sicherheitsprüfung.' });
   assistant('status_line_save', { value: 'visible' });
   await solved();
@@ -336,6 +337,7 @@ assert.equal((await checkLine.textContent()).trim(), 'Sicherheitsprüfung abgesc
 assert.equal(await checkLine.getAttribute('aria-live'), 'off');
 assert.equal((await reader.getByTestId('check-done').textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
 assert.ok((await checkLine.boundingBox()).width <= 1, 'the success line is not visible');
+assert.equal(await reader.locator('.torwache-seal').count(), 0, 'no seal in the button of the signup page');
 await images(reader, 'signup-page-solved', null, true);
 // A message of the page (consent missing) goes into the same element, the form keeps its height.
 await reader.click('button[type=submit]');
@@ -416,11 +418,11 @@ await images(admin, 'statistics', null);
 // ---------------------------------------------------------------- Sensitivity and exceptions are saved
 await tab('Empfindlichkeit').click();
 await admin.getByLabel('Empfindlichkeit: Formulare auf Ihrer Website').selectOption('custom');
-await admin.getByLabel('Abweisen ab').fill('5');
+await admin.getByLabel('Deutlich schwerer ab').fill('5');
 await admin.getByLabel('Schwerer ab').fill('9');
 await save();
 await admin.getByRole('alert').getByText('mindestens so groß').waitFor();
-await admin.getByLabel('Abweisen ab').fill('90');
+await admin.getByLabel('Deutlich schwerer ab').fill('90');
 await save();
 await saved();
 await images(admin, 'sensitivity', null);
@@ -433,7 +435,7 @@ await admin.reload();
 await tab('Ausnahmen').click();
 assert.equal(await admin.getByLabel('Adressen ohne Bremse').inputValue(), '198.51.100.0/24');
 await tab('Empfindlichkeit').click();
-assert.equal(await admin.getByLabel('Abweisen ab').inputValue(), '90');
+assert.equal(await admin.getByLabel('Deutlich schwerer ab').inputValue(), '90');
 
 // ---------------------------------------------------------------- One way off: no task there, still counted
 await tab('Formulare und Seiten').click();
