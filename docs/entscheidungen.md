@@ -3378,6 +3378,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Hinweis abgelehnt. Grund: Fett, Kursiv, Link und Liste dürfen beim Tippen nicht unbemerkt kippen.
 - **Wo:** Entwürfe und Mails unter „Mails an Leser“, nicht die Leserseiten (die ändert man in ihren Bausteinen; 106CCA0B
   für eingefügtes HTML dort bleibt offen).
+- **Nachbesserung nach der Abnahme:** Das Adressfeld eines Links liegt unter dem Link auf der Mail, Meldungen stehen
+  darunter. **Grund:** Nichts darf die Mail unter der Maus verschieben (Doppelklick).
+- **Abgelehnt heißt nicht gespeichert:** Speichern, Test-Mail, Freigabe und Übernehmen sind gesperrt; Wechsel der Art
+  und Rückgängig fragen vorher. Die übrigen Eingaben einzeln zu übernehmen wäre ein eigener Ausbau und ist nicht gebaut.
 
 ## 2026-12-22 – Verwaltungsmails gestaltet: erst Entwurf (Karte 4CCE1B92)
 
@@ -3442,3 +3446,44 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Einzelne Versände** in der Übersicht stehen unter dem deutschen Tag; nur die Summen je Tag bleiben UTC.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
+
+## 2026-12-22 – KI-Hilfe: Modelle 5.6 und Haiku (Karten 7A49BD4F, B839C706)
+
+- **Entscheidung:** Zur Wahl stehen `claude-sonnet-5-6` (Standard), `claude-opus-5-6` und `claude-haiku-5-5`; das ersetzt
+  die 5.5-Auswahl vom 21.12. **Grund:** Lino (22.12. 22:23); ein Haiku 5.6 gibt es nicht.
+- **Gespeicherte 5.5-Werte** werden beim Lesen auf den Nachfolger abgebildet, ohne Migration. **Grund:** Beim Rückweg
+  auf das vorige Abbild bleibt der Wert dort gültig.
+- **Haiku 5.5 ohne `fallbacks`** und ohne den Beta-Kopf dazu; eine Ablehnung wird wie sonst gemeldet. **Grund:** Für
+  Haiku gibt es keinen serverseitigen Fallback (Skill claude-api). `effort` (`low`/`medium`) gilt für alle drei,
+  `thinking` und Sampling-Parameter werden bei keinem gesendet.
+
+## 2026-12-22 – DKIM-Unterschriften prüft in den Tests ein fremder Prüfer (Karte 5F2552BF)
+
+- **Entscheidung:** `mail-auth` (nur Test-Abhängigkeit) prüft die Unterschrift, auch nach dem SMTP-Weg gegen Mailpit
+  (`tests/gemeinsam/dkim_check.rs`).
+- **Grund:** Der eigene Nachbau im Test hatte denselben Fehler wie die Unterschrift (Leerzeichen am Zeilenanfang
+  entfernt, RFC 6376 §3.4.4 verlangt eines) und war deshalb grün.
+
+## 2026-12-22 – `git pull` im Release-Stand holt den eigenen Tag (Karte CA9FF6D9)
+
+- **Entscheidung:** Steht der Ordner auf `deploy-<Version>`, zeigt `remote.origin.fetch` auf genau diesen Tag, sonst auf
+  den Branch `deploy` (`scripts/pull-deploy.sh`). `git pull` meldet dort „Already up to date“.
+- **Grund:** Der Release-Commit liegt neben dem Branch. Ihn in die Linie von `deploy` zu nehmen hilft nicht: Die
+  Server-Klone sind ohne Geschichte (`--depth 1`), Git kennt die Abstammung dort nicht (im Test nachgestellt).
+- **Grenze:** Ein Server, der noch mit den Skripten bis 0.26.0 auf einem Release steht, meldet es bis zum nächsten
+  `update.sh` weiter; das ändert kein neues Release nachträglich.
+
+## 2026-12-23 – v0.26.1 baut auf v0.26.0 auf, nicht auf main (Karte 5F2552BF)
+
+- **Entscheidung:** Das Patch-Release entsteht auf dem Branch `release/0.26.1` ab `v0.26.0` und enthält nur den
+  DKIM-Fix und den `git pull`-Fix. **Grund:** `main` hat seit v0.26.0 die Migration `0076` (PR #277); ein Patch gegen
+  eine Störung soll die Datenbank nicht umstellen.
+
+## 2026-12-23 – Eigener Schlüssel: nie ohne Unterschrift senden, Selector per Migration 0077 (Karte 5F2552BF)
+
+- **Entscheidung:** Im Weg „eigener Schlüssel“ ist der Selector immer `nl<id>` und bleibt bei jeder Änderung. Fehlen
+  Selector oder Schlüssel, wartet die Mail mit einer Meldung, statt unsigniert rauszugehen. Bestehende Absender
+  repariert die Migration `0077`.
+- **Grund:** Das Ändern eines Absenders leerte den Selector, die Mails gingen ohne Unterschrift raus.
+- **Zu v0.26.1:** Es enthält damit genau eine Migration (`0077`, ändert nur Daten, kein Schema). Die Nummer lässt
+  `0076` von `main` frei; das spätere Update auf `main` spielt `0076` nachträglich ein.
