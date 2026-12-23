@@ -1467,7 +1467,7 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     );
     assert_eq!(e.sent().await.len(), 2);
 
-    // Eine offene Anfrage von vorher wird beim Abschalten sofort wirksam; ihr Link bleibt harmlos.
+    // Whoever never confirmed stays unconfirmed when the switch goes off: only the link from the mail counts.
     let t = confirm_token(&e.sent().await[1].body);
     let fest = e.st.tag_finden("fest").await.unwrap().id;
     e.post(
@@ -1478,8 +1478,11 @@ async fn vormerken_ohne_bestaetigungsmail_setzt_den_tag_mit_nachweis() {
     .await
     .ok();
     e.vormerken("b@example.test", "fest").await.ok();
+    assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 1);
+    e.post(None, "/api/confirm", json!({"token": t}))
+        .await
+        .ok();
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contact_tags").await, 2);
-    e.post(None, "/api/confirm", json!({"token": t})).await;
 
     // Ausgetragen: zurück nur per Klick.
     let t = token_aus_austragen(&e, "kurs").await;
