@@ -11,6 +11,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
   Update übernommen.
 - Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
 - **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit und Ausnahmen
   gelten dort nicht.
 

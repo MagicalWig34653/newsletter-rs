@@ -94,6 +94,14 @@ const save = () => admin.getByRole('button', { name: 'Speichern' }).click();
 const saved = () => admin.getByText('Gespeichert. Gilt ab sofort').waitFor();
 await entry('system').getByText('aus', { exact: true }).waitFor();
 await images(admin, 'overview-off', null);
+// The tabs follow the tab pattern: arrow keys move between them, the panel is named by the open one.
+await tab('Überblick').focus();
+await admin.keyboard.press('ArrowRight');
+assert.equal(await tab('Formulare und Seiten').getAttribute('aria-selected'), 'true');
+await admin.getByRole('tabpanel', { name: 'Formulare und Seiten' }).waitFor();
+await admin.keyboard.press('ArrowLeft');
+await admin.getByRole('button', { name: 'Schutz einrichten' }).click();
+assert.equal(await tab('Formulare und Seiten').getAttribute('aria-selected'), 'true', 'the empty state leads to the setup');
 
 // ---------------------------------------------------------------- Switch on: the website is needed for its forms
 await tab('Formulare und Seiten').click();
@@ -129,6 +137,18 @@ await editor.getByRole('textbox', { name: 'Site Key' }).waitFor();
 await choice.getByRole('radio', { name: /^Torwache/ }).check();
 assert.equal(await editor.getByRole('textbox', { name: 'Site Key' }).count(), 0, 'the keys show only with Turnstile');
 await images(admin, 'form-choice', choice);
+await choice.getByRole('radio', { name: /^Cloudflare Turnstile/ }).check();
+await editor.getByRole('textbox', { name: 'Site Key' }).fill('0x4AAAA-beispiel');
+await images(admin, 'form-choice-turnstile', editor.getByRole('textbox', { name: 'Site Key' }));
+// Without a confirmation mail every field stays, and "no protection" cannot be chosen.
+await choice.getByRole('radio', { name: /^Torwache/ }).check();
+const mail = editor.getByRole('switch', { name: 'Bestätigungs-Mail', exact: true });
+await mail.click();
+assert.equal(await mail.getAttribute('aria-checked'), 'false');
+await editor.getByLabel('Tag', { exact: true }).waitFor();
+assert.ok(await choice.getByRole('radio', { name: /^Kein Bot-Schutz/ }).isDisabled());
+await images(admin, 'form-without-mail', mail);
+await mail.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Fußzeile“').waitFor();
 const protectedCode = await editor.getByLabel('Code für die Website').inputValue();
@@ -430,6 +450,55 @@ await admin.goto(`${BASE}/admin/bot-protection`);
 await entry('system').getByText('aus', { exact: true }).waitFor();
 assert.match(await entry('system').innerText(), /2\s*angenommen\s*·\s*1\s*abgewiesen/);
 await images(admin, 'statistics-way-off', null);
+
+// ---------------------------------------------------------------- A form without protection is not hidden
+await admin.goto(`${BASE}/admin/forms`);
+await admin.getByRole('button', { name: 'Neues Formular' }).click();
+await editor.getByLabel('Name', { exact: true }).fill('Seitenleiste');
+await choice.getByRole('radio', { name: /^Kein Bot-Schutz/ }).check();
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByText('Code für „Seitenleiste“').waitFor();
+const openCode = await editor.getByLabel('Code für die Website').inputValue();
+const action = openCode.match(/https?:\/\/[^"' ]+\/api\/ways\/[A-Za-z0-9_-]+/)[0];
+const entered = await admin.request.post(action, { data: { email: 'offen@example.test', consent: true }, headers: { Origin: 'https://www.example.test' } });
+assert.ok(entered.ok(), await entered.text());
+await admin.goto(`${BASE}/admin/bot-protection`);
+await entry('unprotected').getByText('nichts geprüft').waitFor();
+assert.match(await entry('unprotected').innerText(), /1\s*angenommen\s*·\s*0\s*abgewiesen/);
+await images(admin, 'overview-unprotected', null);
+await entry('unprotected').getByRole('button', { name: 'Formulare ansehen' }).click();
+await admin.getByRole('link', { name: 'Schutz von „Seitenleiste“ ändern' }).waitFor();
+await images(admin, 'forms-list', null);
+
+// ---------------------------------------------------------------- Loading, load error, and looking without the right to change
+const settings = '**/admin/api/signup-protection';
+let finish;
+const held = new Promise((resolve) => (finish = resolve));
+await admin.route(settings, async (route) => {
+  await held;
+  await route.fulfill({ status: 500, json: {} });
+});
+await admin.goto(`${BASE}/admin/bot-protection`);
+await admin.getByLabel('Wird geladen').waitFor();
+await images(admin, 'loading', null);
+finish();
+await admin.getByText('Die Seite lässt sich gerade nicht laden.').waitFor();
+await images(admin, 'load-error', null);
+await admin.unroute(settings);
+await admin.getByRole('button', { name: 'Erneut versuchen' }).click();
+await entry('system').waitFor();
+// What a person without the right to change sees (the server refuses the change itself, tested in Rust).
+await admin.route('**/admin/api/session', async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  await route.fulfill({ response, json: { ...session, superadmin: false, rechte: session.rechte.filter((r) => r !== 'kunde.verwalten') } });
+});
+await admin.goto(`${BASE}/admin/bot-protection`);
+await tab('Formulare und Seiten').click();
+await admin.getByText('Sie können alles ansehen.').waitFor();
+assert.equal(await admin.getByRole('button', { name: 'Speichern' }).count(), 0);
+await images(admin, 'read-only', null);
+await admin.unroute('**/admin/api/session');
 
 assert.deepEqual(errors, [], 'no errors in the browser');
 await browser.close();

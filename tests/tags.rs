@@ -5463,3 +5463,49 @@ async fn migration_keeps_what_protected_each_form() {
     run().await;
     assert_eq!(chosen().await, both("torwache", "torwache"));
 }
+
+/// Entries without any check show as their own entry, so the sum of all entries is complete (card 93BCF6BA).
+#[tokio::test]
+async fn forms_without_protection_show_and_count_as_their_own_entry() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    // Nothing set up yet: the own domain says so from the start, and there is no entry for unprotected forms.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["ways"][1]["state"], "not_set_up", "{shown}");
+    assert_eq!(shown["ways"].as_array().unwrap().len(), 4, "{shown}");
+
+    e.post(
+        Some(&w),
+        "/admin/api/ways",
+        json!({"name": "Offen", "tag_id": tag, "bot_protection": "none", "publish": true}),
+    )
+    .await
+    .ok();
+    let public = e.get(Some(&w), "/admin/api/ways").await.ok()[0]["public_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    way_post(
+        &e,
+        &public,
+        json!({"email": "a@example.test", "consent": true}),
+    )
+    .await
+    .0
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let open = &shown["ways"][4];
+    assert_eq!(
+        (&open["way"], &open["state"]),
+        (&json!("unprotected"), &json!("unprotected")),
+        "{shown}"
+    );
+    assert_eq!(
+        (&open["passed"], &open["rejected"]),
+        (&json!(1), &json!(0)),
+        "{open}"
+    );
+    let (err, _, text) = e.mcp(Some(w.id), "signup_protection", json!({})).await;
+    assert!(!err && text.contains("Formulare ohne Schutz"), "{text}");
+}

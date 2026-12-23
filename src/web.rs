@@ -1697,6 +1697,9 @@ async fn website_check(
         {
             return Ok(());
         }
+        if z.turnstile_secret.is_empty() {
+            count_unprotected(a, customer.id, now).await;
+        }
         return turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await;
     }
     let way = match a.o.store.fuer(customer.id).way_find(form).await {
@@ -1707,7 +1710,10 @@ async fn website_check(
         Err(error) => return Err(failure("Read form", error)),
     };
     match way.bot_protection {
-        BotProtection::None => Ok(()),
+        BotProtection::None => {
+            count_unprotected(a, customer.id, now).await;
+            Ok(())
+        }
         BotProtection::Torwache => {
             if torwache_check(a, customer.id, answer, disturbed, now).await? {
                 Ok(())
@@ -1724,6 +1730,13 @@ async fn website_check(
                 .unwrap_or_default();
             turnstile_tor(a, customer.id, &z, answer, ip, disturbed, now).await
         }
+    }
+}
+
+async fn count_unprotected(a: &App, customer: u64, now: DateTime<Utc>) {
+    // Numbers only: a signup never fails because counting does.
+    if let Ok(module) = a.protection().await {
+        module.count_unprotected(customer, now).await;
     }
 }
 
@@ -2206,7 +2219,7 @@ async fn submit_way(
         return form_error(StatusCode::SERVICE_UNAVAILABLE, VORMERKEN_GESTOERT);
     }
     match protection {
-        BotProtection::None => {}
+        BotProtection::None => count_unprotected(a, customer.id, now).await,
         BotProtection::Torwache => {
             match torwache_check(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
                 Ok(true) => {}

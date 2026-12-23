@@ -691,18 +691,59 @@ impl Module {
 
     /// Counts the answer of one Turnstile check of a form, next to the core's numbers (`c<id>-turnstile`).
     pub async fn count_turnstile(&self, customer: u64, passed: bool, now: DateTime<Utc>) {
+        let name = if passed { "passed" } else { "turnstile" };
+        self.count_own(customer, "turnstile", name, now).await;
+    }
+
+    /// Counts an entry that nothing checked (`c<id>-unprotected`).
+    pub async fn count_unprotected(&self, customer: u64, now: DateTime<Utc>) {
+        self.count_own(customer, "unprotected", "passed", now).await;
+    }
+
+    async fn count_own(&self, customer: u64, way: &str, name: &str, now: DateTime<Utc>) {
         let added = sqlx::query(
             "INSERT INTO signup_guard_counts (resolution, time_ms, integration, name, count) \
              VALUES ('day', ?, ?, ?, 1) ON DUPLICATE KEY UPDATE count = count + 1",
         )
         .bind(signed(Resolution::Day.slot(ms(now))))
-        .bind(format!("c{customer}-turnstile"))
-        .bind(if passed { "passed" } else { "turnstile" })
+        .bind(format!("c{customer}-{way}"))
+        .bind(name)
         .execute(self.st.pool())
         .await;
         if let Err(e) = added {
-            tracing::error!("Signup protection: count Turnstile answer: {e}");
+            tracing::error!("Signup protection: count {way}: {e}");
         }
+    }
+
+    /// The numbers written by [`Self::count_own`], per day.
+    async fn own_days(
+        &self,
+        customer: u64,
+        way: &str,
+        first_day: u64,
+    ) -> Result<BTreeMap<u64, Numbers>, StoreError> {
+        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT CAST(time_ms AS SIGNED), name, CAST(count AS SIGNED) FROM signup_guard_counts \
+             WHERE resolution = 'day' AND integration = ? AND time_ms >= ?",
+        )
+        .bind(format!("c{customer}-{way}"))
+        .bind(signed(first_day))
+        .fetch_all(self.st.pool())
+        .await?;
+        let mut days: BTreeMap<u64, Numbers> = BTreeMap::new();
+        for (time, name, count) in rows {
+            let day = days
+                .entry(u64::try_from(time).unwrap_or_default())
+                .or_default();
+            let count = u64::try_from(count).unwrap_or_default();
+            if name == "passed" {
+                day.passed += count;
+            } else {
+                day.rejected += count;
+                day.reasons.insert(name, count);
+            }
+        }
+        Ok(days)
     }
 
     fn state(&self, customer: u64, way: Way) -> Option<bool> {
@@ -799,7 +840,7 @@ impl Module {
                 let state = match self.state(customer, way) {
                     Some(true) => "on",
                     Some(false) => "off",
-                    None if switches.enabled && way == Way::Domain && !has_domain => "not_set_up",
+                    None if way == Way::Domain && !has_domain => "not_set_up",
                     None if switches.enabled
                         && way == Way::Forms
                         && switches.form_hosts.is_empty() =>
@@ -829,29 +870,19 @@ impl Module {
                 entry(way.key(), state, (0..DAYS).map(day_of), &days)
             })
             .collect();
-        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
-            "SELECT CAST(time_ms AS SIGNED), name, CAST(count AS SIGNED) FROM signup_guard_counts \
-             WHERE resolution = 'day' AND integration = ? AND time_ms >= ?",
-        )
-        .bind(format!("c{customer}-turnstile"))
-        .bind(signed(first_day))
-        .fetch_all(self.st.pool())
-        .await?;
-        let mut days: BTreeMap<u64, Numbers> = BTreeMap::new();
-        for (time, name, count) in rows {
-            let day = days
-                .entry(u64::try_from(time).unwrap_or_default())
-                .or_default();
-            let count = u64::try_from(count).unwrap_or_default();
-            if name == "passed" {
-                day.passed += count;
-            } else {
-                day.rejected += count;
-                day.reasons.insert(name, count);
-            }
-        }
+        let days = self.own_days(customer, "turnstile", first_day).await?;
         let turnstile = if uses("turnstile") { "on" } else { "off" };
         ways.push(entry("turnstile", turnstile, (0..DAYS).map(day_of), &days));
+        // Only there when something is open: a form without protection, or such entries in the last 30 days.
+        let days = self.own_days(customer, "unprotected", first_day).await?;
+        if uses("none") || !days.is_empty() {
+            ways.push(entry(
+                "unprotected",
+                "unprotected",
+                (0..DAYS).map(day_of),
+                &days,
+            ));
+        }
         let levels: BTreeMap<&str, Sensitivity> = Way::ALL
             .iter()
             .map(|w| {

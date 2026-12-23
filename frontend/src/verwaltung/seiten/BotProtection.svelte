@@ -12,9 +12,9 @@
   import Alert from '../Meldung.svelte';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
-  type WayKey = 'system' | 'domain' | 'forms' | 'turnstile';
+  type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
   type Day = { day: string; passed: number; rejected: number; top_reason: string | null };
-  type Way = { way: WayKey; state: 'on' | 'off' | 'not_set_up'; passed: number; rejected: number; reasons: { reason: string; count: number }[]; days: Day[] };
+  type Way = { way: WayKey; state: 'on' | 'off' | 'not_set_up' | 'unprotected'; passed: number; rejected: number; reasons: { reason: string; count: number }[]; days: Day[] };
   type Level = { level: 'relaxed' | 'normal' | 'strict' | 'custom'; bits?: number; seconds?: number; raise_at?: number; reject_at?: number };
   type Gate = 'system' | 'domain' | 'forms';
   type Data = {
@@ -41,8 +41,9 @@
     domain: 'Anmeldeseite, eigene Domain',
     forms: 'Website mit Torwache',
     turnstile: 'Website mit Cloudflare Turnstile',
+    unprotected: 'Formulare ohne Schutz',
   };
-  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'aus', not_set_up: 'noch nicht eingerichtet' };
+  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'aus', not_set_up: 'noch nicht eingerichtet', unprotected: 'nichts geprüft' };
   const REASONS: Record<string, string> = {
     bad_signature: 'Ohne gelöste Aufgabe abgeschickt',
     bad_solution: 'Aufgabe falsch gelöst',
@@ -110,6 +111,21 @@
     take(r.data);
   }
   onMount(() => void load());
+
+  function open(key: (typeof TABS)[number][0]) {
+    tab = key;
+    message = null;
+  }
+
+  /** Arrow keys, Home and End move between the tabs, as screen readers expect. */
+  function arrows(event: KeyboardEvent) {
+    const at = TABS.findIndex(([key]) => key === tab);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    open(TABS[(to + TABS.length) % TABS.length][0]);
+    document.getElementById(`bot-tab-${tab}`)?.focus();
+  }
 
   const lines = (text: string) => text.split(/[\s,]+/).filter((l) => l !== '');
 
@@ -185,9 +201,11 @@
 
 <div class="mb-5 flex flex-wrap gap-1 border-b" role="tablist" aria-label="Bereiche">
   {#each TABS as [key, label] (key)}
-    <button type="button" role="tab" aria-selected={tab === key} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => ((tab = key), (message = null))}>{label}</button>
+    <button type="button" role="tab" id="bot-tab-{key}" aria-controls="bot-panel" aria-selected={tab === key} tabindex={tab === key ? 0 : -1} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => open(key)} onkeydown={arrows}>{label}</button>
   {/each}
 </div>
+
+<div id="bot-panel" role="tabpanel" aria-labelledby="bot-tab-{tab}">
 
 {#if failed}
   <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="underline" onclick={load}>Erneut versuchen</button></Alert>
@@ -202,12 +220,13 @@
   {/if}
   {#if tab === 'overview'}
     <div class="grid gap-5" data-testid="overview">
-      <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-4" aria-label="Eingänge, letzte 30 Tage">
+      <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 {d.ways.length > 4 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}" aria-label="Eingänge, letzte 30 Tage">
         {#each d.ways as w (w.way)}
           <li class="grid content-start gap-2 rounded-xl border p-4" data-testid="protection-way-{w.way}">
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
             <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{STATE[w.state]}</span>
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
+            {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
           </li>
         {/each}
       </ul>
@@ -221,7 +240,10 @@
         </label>
       </div>
       {#if shown.passed + shown.rejected === 0}
-        <p class="m-0 rounded-xl border p-5 text-sm text-muted-foreground">Noch keine Zahlen. Gezählt wird, sobald bei einem Formular oder einer Anmeldeseite ein Schutz eingeschaltet ist.</p>
+        <div class="grid gap-3 rounded-xl border p-5">
+          <p class="m-0 text-sm text-muted-foreground">Noch keine Zahlen. Gezählt wird, sobald sich jemand über ein Formular oder eine geschützte Anmeldeseite einträgt.</p>
+          {#if editable}<div><Button variant="outline" onclick={() => open('forms')}>Schutz einrichten</Button></div>{/if}
+        </div>
       {:else}
         <div class="grid gap-4 lg:grid-cols-3">
           <section class="grid min-w-0 content-start gap-3 rounded-xl border p-5 lg:col-span-2">
@@ -347,11 +369,12 @@
     </form>
   {/if}
 {/if}
+</div>
 
 <style>
   :global(:root) {
     --series-passed: #257de0;
-    --series-rejected: #f47230;
+    --series-rejected: #d95d0f;
   }
   :global(.dark) {
     --series-passed: #338ced;

@@ -9,6 +9,7 @@ fn way_label(way: &str) -> &'static str {
         "system" => "Anmeldeseite unter der Systemadresse",
         "domain" => "Anmeldeseite unter Ihrer Domain",
         "turnstile" => "Formulare mit Cloudflare Turnstile",
+        "unprotected" => "Formulare ohne Schutz",
         _ => "Formulare auf Ihrer Website",
     }
 }
@@ -17,6 +18,7 @@ fn state_label(state: &str) -> &'static str {
     match state {
         "on" => "geschützt",
         "not_set_up" => "noch nicht eingerichtet",
+        "unprotected" => "ohne Schutz",
         _ => "aus",
     }
 }
@@ -29,7 +31,12 @@ fn summary(v: &Value) -> String {
         .into_iter()
         .flatten()
         .any(|w| w["state"] == "on");
-    if v["enabled"] != true && !used {
+    let open = v["ways"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|w| w["way"] == "unprotected");
+    if v["enabled"] != true && !used && !open {
         return format!("Der Anmeldeschutz ist aus.\n{status_line}");
     }
     let lines: Vec<String> = v["ways"]
@@ -46,8 +53,13 @@ fn summary(v: &Value) -> String {
             )
         })
         .collect();
+    let head = if v["enabled"] == true || used {
+        "an"
+    } else {
+        "aus"
+    };
     format!(
-        "Der Anmeldeschutz ist an.\n{}\n{status_line}",
+        "Der Anmeldeschutz ist {head}.\n{}\n{status_line}",
         lines.join("\n")
     )
 }
