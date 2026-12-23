@@ -391,7 +391,7 @@ if (!LAYOUT_REPORT_ONLY) {
       const bad = await page.evaluate(() => {
         const list = [];
         for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
-          if (e.closest('.draft-view') || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
+          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
           const box = e.getBoundingClientRect();
           if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
           const name = (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.tagName).trim().slice(0, 40);

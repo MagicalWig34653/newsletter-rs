@@ -34,6 +34,8 @@ breit, nicht halb so breit; 880 px sind die gewollte, getestete Höchstbreite.
 
 ### Nur notiert: Editor (Karten 7A0B5C05, BDCDE5EA)
 - Werkzeugleiste (Rückgängig, Wiederholen, Handy/Rechner, Ansichten) 32 px hoch, auf dem Handy auf drei Zeilen verteilt.
+- Dieselbe Leiste in „Mails an Leser“ (Detailseite): durch die 44-px-Regel 44 px hoch, Rückgängig, Wiederholen, Handy und
+  Rechner aber nur 32 px breit. Nicht geändert (Editor).
 - „Neuer Entwurf“ (Handy, Tablet): Die Tag-Liste steht vor dem Editor und schiebt ihn bei vielen Tags weit nach unten.
 
 ### Nur notiert: Menü (Karte BB05585F)
