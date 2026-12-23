@@ -390,10 +390,10 @@
         {/if}
         {#if current && current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
       {:else if admin && current}
-        <p class="m-0 text-sm break-words text-muted-foreground">
+        <p class="m-0 text-sm text-muted-foreground">
           {current.link_mode === 'subdomain'
             ? 'Der erste Newsletter hat eine eigene Domain. Seine Anmeldeseite: '
-            : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}{current.anmeldeseite}
+            : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}<span class="break-all">{current.anmeldeseite}</span>
         </p>
         {#if current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
       {/if}
