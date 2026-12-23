@@ -3676,3 +3676,9 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   Mit `--tag` bleibt die bisherige Meldung, denn ein vertippter Tag wird nie gebaut.
 - **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
   „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
+
+## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
+Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
+mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
+abgeschaltet (`seal: "off"` im ausgelieferten Skript).
+Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und kommt erst nach Linos Ja.
