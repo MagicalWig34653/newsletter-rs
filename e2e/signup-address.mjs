@@ -136,6 +136,8 @@ await p.reload();
 await open(first.name);
 await shows(`Der erste Newsletter hat eine eigene Domain. Seine Anmeldeseite: https://${FIRST_HOST}/subscribe`);
 assert.equal(await p.getByText('nutzt die Hauptadresse').count(), 0, 'own domain called the main address');
+const wordBreak = await p.getByText('Der erste Newsletter hat eine eigene Domain').evaluate((e) => getComputedStyle(e).wordBreak);
+assert.equal(wordBreak, 'normal', 'the sentence about the own domain is split inside words');
 await images('first-own-domain', 'Der erste Newsletter mit eigener Domain: die Adresse heißt auch so.');
 await button('Abbrechen', dialog()).click();
 
