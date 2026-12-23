@@ -234,10 +234,8 @@
         <strong>{k.name}</strong>
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
         {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
+        {#if k.subscribers !== null}<span class="text-sm text-muted-foreground">{k.subscribers.toLocaleString('de-DE')} angemeldet · Zugriff: {persons(k.access_people ?? 0)}</span>{/if}
       </div>
-      {#if k.subscribers !== null}
-        <div class="text-sm text-muted-foreground">{k.subscribers.toLocaleString('de-DE')} angemeldet · Zugriff: {persons(k.access_people ?? 0)}</div>
-      {/if}
       <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -264,7 +262,7 @@
 {/snippet}
 
 <Kopf titel="Newsletter" text={admin
-  ? 'Jeder Newsletter hat eigene Empfänger, Entwürfe, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles. Beim Zugriff zählen die Personen mit einer Rolle; wer alle Newsletter verwaltet, sieht ohnehin jeden.'
+  ? 'Jeder Newsletter hat eigene Empfänger, Entwürfe, Mailserver, Personen und eine eigene Anmeldeseite. „Stilllegen“ hält Anmeldung und Versand an, die Daten bleiben; „Endgültig löschen“ entfernt alles.'
   : 'Hier ändern Sie die Namen Ihrer Newsletter. Anlegen, stilllegen und löschen kann nur eine Person, die alles verwalten darf.'}>
   {#snippet aktionen()}
     {#if admin}
