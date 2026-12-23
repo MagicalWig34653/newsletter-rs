@@ -38,6 +38,13 @@ async function images(name, check, page = p) {
     const box = page.getByRole('dialog');
     const isOpen = (await box.count()) > 0;
     if (isOpen) assert.ok(await box.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    if (isOpen) {
+      const cutOff = await box.evaluate((d) => {
+        const edge = d.getBoundingClientRect().right;
+        return [...d.querySelectorAll('p, span, input, button')].filter((e) => e.getBoundingClientRect().right > edge + 1).length;
+      });
+      assert.equal(cutOff, 0, `${name}: dialog content is cut off on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       // The public signup page has no theme class to wait for.
