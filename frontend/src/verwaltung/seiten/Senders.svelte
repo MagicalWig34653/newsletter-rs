@@ -200,8 +200,8 @@
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <strong class="truncate">{s.name}</strong>
-              {#if s.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
-              {#if s.used_here && list.length > 1}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
+              {#if s.standard}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
+              {#if s.used_here && list.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
             <div class="truncate text-sm text-muted-foreground">{s.address}</div>
           </div>

@@ -135,8 +135,8 @@
             <Button variant="outline" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
           {/if}
         </div>
-        <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
-          <div class="h-full rounded-full bg-chart-1 transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
+        <div class="mt-4 h-3.5 overflow-hidden rounded-[7px] bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
+          <div class="h-full rounded-[7px] bg-chart-1 transition-[width]" style:width="{Math.round(fortschritt * 100)}%"></div>
         </div>
         {#if b.versand.status === 'paused' && b.bericht.release_pending}<div class="mt-4"><Meldung art="warnung">Der Text wurde geändert. Der Versand läuft erst weiter, wenn eine Test-Mail mit diesem Stand geprüft und ihr Code eingegeben ist.</Meldung></div>{/if}
         {#if b.bericht.changed_at}<p class="m-0 mt-3 text-sm">Text am {zeit(b.bericht.changed_at)} geändert. {b.bericht.sent_before_change === 0 ? 'Bis dahin hatte niemand die Mail bekommen.' : `${zahl(b.bericht.sent_before_change)} ${b.bericht.sent_before_change === 1 ? 'Person hatte' : 'Personen hatten'} die Mail schon in der früheren Fassung.`}</p>{/if}
@@ -145,11 +145,11 @@
         {#if b.bericht.outage && (b.versand.status === 'approved' || b.versand.status === 'sending')}<div class="mt-4"><Meldung art="warnung">Der Versand stockt. {b.bericht.outage} Neue Versuche laufen von selbst.</Meldung></div>{/if}
         {#if b.bericht.wartet}<div class="mt-4"><Meldung art="warnung">Der Versand wartet. {b.bericht.wartet} Danach läuft er von selbst weiter.</Meldung></div>{/if}
         <dl class="m-0 mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
-          <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.total)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.sent)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.pending)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.failed.length)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Gesamt</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.total)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="figure m-0 mt-1 text-[26px] text-key" data-testid="delivered-figure">{zahl(b.bericht.sent)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.pending)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="figure m-0 mt-1 text-[26px]">{zahl(b.bericht.skipped)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="figure m-0 mt-1 text-[26px] {b.bericht.failed.length ? 'text-destructive' : ''}">{zahl(b.bericht.failed.length)}</dd></div>
         </dl>
       </section>
       {#if b.bericht.failed.length}

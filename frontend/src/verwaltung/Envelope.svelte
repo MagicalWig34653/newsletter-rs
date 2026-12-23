@@ -1,21 +1,26 @@
 <script lang="ts">
-  // A letter as a picture: tinted envelope with the sender, a stamp and a window that shows the subject. Decoration
-  // only; the page says the same next to it, so it is hidden from screen readers.
-  // Without a `subject` nothing has been sent yet: an empty window and a place for the stamp.
-  let { subject = '', sender = '', stamp = 0 }: { subject?: string; sender?: string; stamp?: number } = $props();
+  // A letter as a picture: tinted envelope with the sender, a stamp and a window that shows the subject.
+  // In the overview it is decoration next to the same words; in a list (`live`) the window is the entry's title.
+  // Without a `subject` nothing has been sent yet: an empty window and a place for the stamp. `posted` adds the
+  // postmark, `unposted` keeps the stamp place empty (a draft), `share` draws the progress of a send.
+  let { subject = '', sender = '', stamp = 0, live = false, posted = false, unposted = false, share = undefined, indent = false }: {
+    subject?: string; sender?: string; stamp?: number; live?: boolean; posted?: boolean; unposted?: boolean; share?: number; indent?: boolean;
+  } = $props();
+  const empty = $derived(unposted || !subject);
 </script>
 
-<div class="envelope" aria-hidden="true" data-testid="envelope">
-  <span class="sender">{sender}</span>
-  <span class="stamp" class:open={!subject}>
-    {#if subject}<svg viewBox="0 0 40 48" width="26" height="31">
+<div class="envelope" class:indent aria-hidden={live ? undefined : 'true'} data-testid="envelope">
+  <span class="sender" aria-hidden="true">{sender}</span>
+  {#if posted}<svg class="postmark" aria-hidden="true" viewBox="0 0 98 46" width="84" height="40"><circle cx="24" cy="23" r="19" /><circle cx="24" cy="23" r="13" /><path d="M46 13q8-5 16 0t16 0 16 0M46 23q8-5 16 0t16 0 16 0M46 33q8-5 16 0t16 0 16 0" /></svg>{/if}
+  <span class="stamp" class:open={empty} aria-hidden="true">
+    {#if !empty}<svg viewBox="0 0 40 48" width="26" height="31">
       {#if stamp % 4 === 0}<path d="M4 26 36 8 26 40 19 29z" opacity=".55" /><path d="M36 8 19 29l-1 9 4-4z" />
       {:else if stamp % 4 === 1}<path d="M20 5 33 21h-6l9 12H4l9-12H7z" opacity=".55" /><path d="M17 33h6v9h-6z" />
       {:else if stamp % 4 === 2}<path d="M20 41C2 28 4 12 13 12c4 0 6 3 7 6 1-3 3-6 7-6 9 0 11 16-7 29z" />
       {:else}<path d="M20 12c12-4 16 6 13 16-3 9-9 12-13 10-4 2-10-1-13-10C4 18 8 8 20 12z" /><path d="M20 12c0-5 4-8 9-8-1 5-4 8-9 8z" opacity=".55" />{/if}
     </svg>{/if}
   </span>
-  <span class="window"><b>{subject}</b></span>
+  <span class="window"><b>{subject}</b>{#if share !== undefined}<span class="progress bar" style:--share="{share}%" aria-hidden="true"></span>{/if}</span>
 </div>
 
 <style>
@@ -39,6 +44,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     opacity: 0.72;
+  }
+  .postmark {
+    position: absolute;
+    right: 26px;
+    top: 9px;
+    z-index: 1;
+    fill: none;
+    stroke: var(--mute);
+    stroke-width: 1.5;
+    opacity: 0.6;
+  }
+  .bar {
+    display: block;
+    margin-top: 8px;
   }
   .stamp {
     position: absolute;
@@ -88,6 +107,9 @@
     }
     .sender {
       display: block;
+    }
+    .indent .sender {
+      left: 52px;
     }
   }
 </style>

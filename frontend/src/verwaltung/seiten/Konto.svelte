@@ -180,7 +180,7 @@
       <div>
         <dt class="text-muted-foreground">Rollen</dt>
         <dd class="m-0 mt-1 flex flex-wrap gap-1.5">
-          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
+          {#each [...s.benutzer.roles, ...s.benutzer.group_roles] as g (g)}<span class="rounded-sm bg-muted px-2.5 py-0.5 text-xs font-medium">{g}</span>{:else}keine{/each}
         </dd>
       </div>
       <div><dt class="text-muted-foreground">Angelegt</dt><dd class="m-0">{datum(s.benutzer.angelegt)}</dd></div>

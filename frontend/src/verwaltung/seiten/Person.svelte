@@ -324,11 +324,11 @@
   {:else}
     <div class="mb-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <h1 class="m-0 break-words">{person.name}</h1>
-      {#if page.own}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
-      {#if person.blocked}<span class="rounded-full border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
-      {:else if !person.set_up}<span class="rounded-full border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
-      {:else}<span class="rounded-full border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
-      {#if person.manages_all}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
+      {#if page.own}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Du</span>{/if}
+      {#if person.blocked}<span class="rounded-sm border border-destructive/40 px-2 text-xs font-medium text-destructive">{person.removed ? 'entfernt' : 'gesperrt'}</span>
+      {:else if !person.set_up}<span class="rounded-sm border border-warn/40 bg-warn-soft px-2 text-xs font-medium text-warn">noch nicht eingerichtet</span>
+      {:else}<span class="rounded-sm border border-ok/40 px-2 text-xs font-medium text-ok">aktiv</span>{/if}
+      {#if person.manages_all}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">verwaltet alle Newsletter</span>{/if}
     </div>
 
     {#if message}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}

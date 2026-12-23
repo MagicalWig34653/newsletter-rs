@@ -3447,6 +3447,16 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Laborglas-Look: alle übrigen Seiten (Karte 5FD682EB)
+
+- **Entwürfe und Versände als Umschläge** (Vorlage): Betreff im Fenster als Titel des Eintrags, darunter Zustand, Datum und
+  Zahlen. Der Zustand steht damit am Handy unter dem Umschlag statt neben dem Betreff. Mehrfachauswahl sitzt als Haken in
+  der Ecke des Umschlags. **Grund:** Vorlage; nichts doppelt (Betreff nur einmal).
+- **Anmelde- und Einrichtungsseiten der Verwaltung** ohne Akzentfarbe der Einstellungen (Orange als Hauptknopf). Das ersetzt
+  das „vorerst“ aus Teil 1. **Grund:** Sie gehören zur Verwaltung; die Seiten und Mails der Leser behalten ihre Farbe.
+- **Gebaut auf** `brain/laborglas-pages-5fd682eb` mit Teil 1 darin; damit sind alle Seiten umgestellt, der Zusammenführung
+  nach `main` steht die Bedingung aus Teil 1 nicht mehr entgegen.
+
 ## 2026-12-23 – Laborglas-Look, Teil 1: Grundgerüst und Übersicht (Karte E8A95BD2)
 
 - **Entscheidung (Lino 23.12., zur dritten Fassung des Entwurfs: „Ja bitte bauen“):** Ersetzt die ruhige dunkelblaue

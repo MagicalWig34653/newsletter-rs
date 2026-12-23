@@ -5,6 +5,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Neues Aussehen der Verwaltung, alle übrigen Seiten
+- „Entwürfe“ und „Versände“ zeigen Briefumschläge mit Betreff im Fenster: Ein Entwurf hat noch keine Marke, ein
+  verschickter trägt Marke und Poststempel, ein laufender oder angehaltener zeigt den Fortschritt.
+- Im Versandbericht und im Entwurf stehen die wichtigsten Zahlen groß, die Anmelde- und Einrichtungsseiten der
+  Verwaltung haben das gleiche Aussehen wie der Rest. Die Akzentfarbe aus den Einstellungen färbt weiterhin die Seiten und
+  Mails der Leser. Alle Funktionen sind geblieben.
+
 ### Neues Aussehen der Verwaltung, Teil 1
 - Die Übersicht und der Rahmen (Seitenleiste, Menü am Handy, Knöpfe, Karten) sehen neu aus: helle Karten auf Grau, Orange
   nur noch für das Wichtigste, eigene Überschriftenschrift, dazu eine dunkle Fassung. Alle Funktionen sind geblieben.
