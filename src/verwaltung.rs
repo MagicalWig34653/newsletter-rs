@@ -4996,7 +4996,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
-            "anmeldeseite": format!("{}/subscribe", k.basis(&o.public_url)),
+            "anmeldeseite": k.signup_url(&o.public_url),
             "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
@@ -5175,14 +5175,22 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
-            ok(json!({"mandanten": l.iter().map(|m| json!({
+            let former = match mandanten::former_addresses(&a.o.store).await {
+                Ok(f) => f,
+                Err(e) => return failure("read former addresses", e),
+            };
+            ok(
+                json!({"system_url": a.o.public_url, "mandanten": l.iter().map(|m| json!({
                 "id": m.id, "name": m.name, "kennung": m.kennung,
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-                "anmeldeseite": format!("{}/subscribe", m.basis(&a.o.public_url)),
+                "anmeldeseite": m.signup_url(&a.o.public_url),
+                "former_addresses": former.get(&m.id).cloned().unwrap_or_default(),
+                "link_mode": m.link_mode,
                 "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
-            })).collect::<Vec<_>>()}))
+            })).collect::<Vec<_>>()}),
+            )
         }
         Err(e) => failure("read newsletters", e),
     }
@@ -5288,16 +5296,42 @@ async fn newsletter_group_assign(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct NameAndAddress {
+    #[serde(default)]
+    name: String,
+    address: Option<String>,
+}
+
+/// A refusal names the input it belongs to, so the dialog can show it there.
+fn input_error(what: &str, (field, e): mandanten::InputError) -> Response {
+    match e {
+        StoreError::State(text) => api(
+            StatusCode::CONFLICT,
+            json!({"fehler": text, "text": text, "field": field}),
+        ),
+        e => store_fehler(what, e),
+    }
+}
+
 async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = match superadmin(&a, &h, true).await {
         Ok(s) => s,
         Err(r) => return r,
     };
     bestaetigt!(a, s, "Sie legen einen Newsletter an.");
-    let b: NurName = koerper!(body);
-    match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
+    let b: NameAndAddress = koerper!(body);
+    let created = mandanten::anlegen_with_address(
+        &a.o.store,
+        &b.name,
+        b.address.as_deref(),
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await;
+    match created {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("create newsletter", e),
+        Err(e) => input_error("create newsletter", e),
     }
 }
 
@@ -5318,12 +5352,29 @@ async fn mandant_umbenennen(
         }
         Err(e) => return failure("read access", e),
     }
-    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
-    let b: NurName = koerper!(body);
-    let now = (a.o.clock)();
-    match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
+    let b: NameAndAddress = koerper!(body);
+    // The address is changed by who creates newsletters; the name also by who may rename this one.
+    if b.address.is_some() && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
+    if b.address.is_some() {
+        bestaetigt!(a, s, "Sie ändern die Adresse der Anmeldeseite.");
+    } else {
+        bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
+    }
+    let saved = mandanten::update(
+        &a.o.store,
+        id,
+        &b.name,
+        b.address.as_deref(),
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await;
+    match saved {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("rename newsletter", e),
+        Err(e) => input_error("change newsletter", e),
     }
 }
 

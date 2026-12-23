@@ -54,6 +54,8 @@
   daily limit; fake Claude, no real API), 390 px and desktop, light and dark (`docs/bilder/ai-assist/`), also a browser test
 - `make convert-images` – pasted mail into blocks (before and after, taken, HTML piece, nothing recognised), 390 px and
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
+- `make signup-address-images` – address of the signup page (new, change, errors, own domain), all states
+  (`target/signup-address-images/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and
