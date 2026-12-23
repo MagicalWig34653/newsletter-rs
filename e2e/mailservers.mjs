@@ -228,27 +228,54 @@ await verdict.getByText('Bitte zuerst die angekommene Mail', { exact: false }).w
 
 await button(probe, 'Test-Mail an mich senden').click();
 await probe.getByText('Die Test-Mail ist unterwegs an chef@example.test.', { exact: false }).waitFor();
+// A second click right away: nothing is sent twice, and no recipient is made up.
+await button(probe, 'Test-Mail an mich senden').click();
+await probe.getByText('Die Test-Mail ist schon unterwegs.', { exact: false }).waitFor();
+assert.equal(await probe.getByText('undefined').count(), 0, 'raw value on the page');
+await probeImages('18-probe-sent-twice');
 await mail('chef@example.test', 'Test-Mail von');
 const found = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('to:"chef@example.test" subject:"Test-Mail von"')}`)).json();
 const raw = await (await fetch(`${API}/api/v1/message/${found.messages[0].ID}/raw`)).text();
 const upload = () => probe.locator('input[type="file"]').setInputFiles({ name: 'test-mail.eml', mimeType: 'message/rfc822', buffer: Buffer.from(raw) });
+const atPageEnd = () => probe.evaluate((e) => e.scrollIntoView({ block: 'end' }));
+const paste = async (text) => {
+  await p.locator('#probe-mail').fill(text);
+  await atPageEnd();
+  await button(probe, 'Unterschrift prüfen').click();
+};
+/** The person stands at the end of the page and checks: the verdict has to be on screen without scrolling by hand. */
+async function verdictInSight(name, check, expected) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    await p.locator('#probe-mail').fill('x');
+    await p.locator('#probe-mail').fill('');
+    await atPageEnd();
+    await check();
+    await verdict.getByText(expected, { exact: false }).waitFor();
+    await p.waitForFunction(() => {
+      const box = document.querySelector('[data-testid="signature-verdict"]').getBoundingClientRect();
+      const seen = (y) => document.querySelector('[data-testid="signature-verdict"]').contains(document.elementFromPoint(box.left + box.width / 2, y));
+      return box.height > 0 && seen(box.top + 2) && seen(box.bottom - 2);
+    }, undefined, { timeout: 5000 }).catch(() => assert.fail(`${name}: verdict out of sight on ${device}`));
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
 
 // Nothing published yet: said in plain words, with what to do.
-await upload();
-await verdict.getByText('Der Schlüssel steht noch nicht bei example.test.', { exact: false }).waitFor();
-await probeImages('15-probe-key-missing');
-
+await verdictInSight('15-probe-key-missing', upload, 'Der Schlüssel steht noch nicht bei example.test.');
 records[`TXT ${ownName}`] = [ownValue];
-await upload();
-await verdict.getByText('Die Unterschrift ist gültig.', { exact: false }).waitFor();
-await probeImages('16-probe-valid');
-
+await verdictInSight('16-probe-valid', upload, 'Die Unterschrift ist gültig.');
 // Pasted and changed on the way.
-await p.locator('#probe-mail').fill(`${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`);
-assert.equal(await verdict.getByText('gültig', { exact: false }).count(), 0, 'old verdict stays next to changed text');
-await button(probe, 'Unterschrift prüfen').click();
-await verdict.getByText('Der Inhalt der Mail wurde unterwegs verändert', { exact: false }).waitFor();
-await probeImages('17-probe-changed');
+const changed = `${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`;
+await verdictInSight('17-probe-changed', () => paste(changed), 'Der Inhalt der Mail wurde unterwegs verändert');
+await p.locator('#probe-mail').fill(`${changed} `);
+assert.equal(await verdict.getByText('verändert', { exact: false }).count(), 0, 'old verdict stays next to changed text');
 
 // ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
 await addServer(OTHER);
