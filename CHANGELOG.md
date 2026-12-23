@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Anmeldeschutz weist niemanden mehr wegen der Menge ab
+- Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
+  bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.
+
 ### Geändert
 - Den Newsletter wechseln Sie nur noch über die Auswahl in der Seitenleiste. Der Knopf „Wechseln“ auf der Seite
   „Newsletter“ entfällt; „gerade gewählt“ zeigt weiter, wo Sie sind.

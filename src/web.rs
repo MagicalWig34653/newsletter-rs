@@ -1242,17 +1242,10 @@ fn protection_answer(
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(header::VARY, HeaderValue::from_static("origin"));
-    if let Some(seconds) = a.retry_after_s {
-        h.insert(header::RETRY_AFTER, HeaderValue::from(seconds));
-    }
     if let Some(origin) = headers.get(header::ORIGIN)
         && origin.to_str().is_ok_and(|o| module.allowed_origin(o))
     {
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
-        h.insert(
-            header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("retry-after"),
-        );
     }
     r
 }
