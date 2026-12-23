@@ -118,3 +118,94 @@ async fn the_assistant_renaming_a_sender_keeps_key_reply_to_and_dkim_mode() {
         assert_eq!(after.dkim_public_key, before.dkim_public_key);
     }
 }
+
+async fn contact(st: &Store, email: &str) {
+    sqlx::query(
+        "INSERT INTO contacts (email, status, source, unsubscribe_token) VALUES (?, 'subscribed', 'test', ?)",
+    )
+    .bind(email)
+    .bind(newsletter::links::new_token())
+    .execute(st.pool())
+    .await
+    .unwrap();
+}
+
+async fn draft(st: &Store) -> u64 {
+    st.create_campaign("Betreff", "Text", None, t0())
+        .await
+        .unwrap()
+}
+
+async fn send_all(st: &Store) -> Vec<(String, Option<String>)> {
+    let p = Probe::default();
+    newsletter::versand::run_once(st, &p, &settings(), t0())
+        .await
+        .unwrap();
+    p.sent.into_inner().unwrap()
+}
+
+/// Approves a send of the sender `post@own.example.test`, which signs itself.
+async fn approved_send_of_own_sender(st: &Store, mail_server: u64) -> u64 {
+    let own = sender(
+        st,
+        &input("Eigen", "post@own.example.test", mail_server, DkimMode::Own),
+    )
+    .await;
+    st.assign_sender(1, Some(own)).await.unwrap();
+    contact(st, "leser@example.test").await;
+    st.approve_campaign(draft(st).await, t0()).await.unwrap();
+    own
+}
+
+fn signed_as_own() -> Vec<(String, Option<String>)> {
+    vec![(
+        "post@own.example.test".into(),
+        Some("own.example.test".into()),
+    )]
+}
+
+#[tokio::test]
+async fn approved_send_is_signed_for_its_from_after_the_newsletter_switches_sender() {
+    let st = testdb::fresh().await;
+    let m = server(&st, 1025).await;
+    approved_send_of_own_sender(&st, m).await;
+    let other = sender(&st, &input("B", "post@b.example.test", m, DkimMode::Own)).await;
+    st.assign_sender(1, Some(other)).await.unwrap();
+    assert_eq!(send_all(&st).await, signed_as_own());
+}
+
+#[tokio::test]
+async fn approved_send_keeps_its_signature_after_the_sender_moves_to_another_server() {
+    let st = testdb::fresh().await;
+    let m = server(&st, 1025).await;
+    sender(
+        &st,
+        &input("Anbieter", "post@p.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    let own = approved_send_of_own_sender(&st, m).await;
+    let elsewhere = server(&st, 2525).await;
+    let mut moved = input("Eigen", "post@own.example.test", elsewhere, DkimMode::Own);
+    moved.standard = false;
+    st.sender_update(own, &moved, &test_schluessel(), t0())
+        .await
+        .unwrap();
+    assert_eq!(send_all(&st).await, signed_as_own());
+}
+
+/// Sends approved before this version carry no frozen signature: it is looked up by the frozen From.
+#[tokio::test]
+async fn send_approved_by_an_older_version_is_signed_for_its_from() {
+    let st = testdb::fresh().await;
+    let m = server(&st, 1025).await;
+    approved_send_of_own_sender(&st, m).await;
+    sqlx::query(
+        "UPDATE campaigns SET approved_config = JSON_REMOVE(approved_config, '$.signature')",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let other = sender(&st, &input("B", "post@b.example.test", m, DkimMode::Own)).await;
+    st.assign_sender(1, Some(other)).await.unwrap();
+    assert_eq!(send_all(&st).await, signed_as_own());
+}
