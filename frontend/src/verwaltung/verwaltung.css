@@ -276,7 +276,8 @@
   body:has(.mail-editor) .bottom-bar {
     display: none;
   }
-  body:has(.bottom-bar):not(:has(.mail-editor)) {
+  /* On the root, not on body: its scroll padding below reads the value. */
+  html:has(.bottom-bar):not(:has(.mail-editor)) {
     --bottom-space: 62px;
   }
   html {
