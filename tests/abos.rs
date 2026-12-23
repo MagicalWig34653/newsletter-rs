@@ -695,6 +695,7 @@ async fn without_confirmation_mail_each_chosen_newsletter_counts_at_once() {
                 domain: false,
                 forms: false,
                 form_hosts: vec![],
+                ..Default::default()
             },
             (None, "web"),
             e.now(),
@@ -886,6 +887,7 @@ async fn website_signups_follow_the_forms_protection() {
         domain: false,
         forms,
         form_hosts: vec!["www.example.test".into()],
+        ..Default::default()
     };
     module
         .save(1, switches(true), (None, "web"), e.now())
