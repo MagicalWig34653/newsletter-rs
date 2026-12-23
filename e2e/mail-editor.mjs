@@ -633,6 +633,8 @@ await p.keyboard.press('Escape');
 await pressSave('<p>Zweiter Wortlaut</p>');
 await pressSave('<p>Dritter Wortlaut</p>');
 const versionCount = () => Number(sql(`SELECT COUNT(*) FROM campaign_versions WHERE campaign_id = ${htmlId}`));
+// The version is written after the draft itself: wait for it.
+for (let i = 0; i < 100 && versionCount() < 3; i++) await new Promise((d) => setTimeout(d, 100));
 assert.equal(versionCount(), 3, 'the draft as created and both pressed states');
 await editor.getByRole('button', { name: 'Frühere Fassungen' }).click();
 const first = versions.getByRole('button', { name: /^Fassung / }).last();

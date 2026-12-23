@@ -363,9 +363,22 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
     assert_eq!(mail["state"], "default", "{mail}");
 
     // The own text stays among the earlier versions and comes back as a change to test and publish.
+    // Kept shortly before midnight UTC: in Germany it is the next day already.
+    sqlx::query("UPDATE signup_mail_versions SET published_at = '2026-01-15 23:30:00', replaced_at = '2026-01-15 23:30:00'")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     let (err, text, mail) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
     assert!(!err, "{text}");
     assert!(text.contains("Frühere Fassungen"), "{text}");
+    assert!(
+        text.contains("(übernommen 16.01.2026, 00:30 Uhr, ersetzt 16.01.2026, 00:30 Uhr)"),
+        "{text}"
+    );
+    assert_eq!(
+        mail["versions"][0]["published_at"], "2026-01-16T00:30:00+01:00",
+        "{mail}"
+    );
     let version = mail["versions"][0]["id"]
         .as_u64()
         .unwrap_or_else(|| panic!("{mail}"));

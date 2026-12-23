@@ -425,6 +425,11 @@ impl Lookup {
     }
 }
 
+/// The TXT entries under a name, asked like the DNS check asks; `None` means "could not ask".
+pub async fn txt_records(server: Option<SocketAddr>, name: &str) -> Option<Vec<String>> {
+    Lookup::new(server).ask(name, RecordType::TXT).await.ok()
+}
+
 fn record(
     id: &'static str,
     title: &'static str,

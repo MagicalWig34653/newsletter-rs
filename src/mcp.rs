@@ -260,6 +260,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "mail_server_save"
         | "mail_server_delete"
         | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
         | "sender_assign"
         | "sender_save"
         | "sender_default"
@@ -322,7 +324,13 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_test" | "senders" | "sender_dns"
+        "mail_servers"
+        | "mail_server_check"
+        | "mail_server_test"
+        | "senders"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
         | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
@@ -830,6 +838,8 @@ impl Server {
             "mail_server_check" => s.mail_server_check(args, user).await,
             "senders" => s.senders().await,
             "sender_dns" => s.sender_dns(args, user).await,
+            "sender_test" => s.sender_test(args, user).await,
+            "sender_signature_check" => s.sender_signature_check(args, user).await,
             "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
@@ -882,6 +892,7 @@ impl Server {
                     Ok((text, mut daten)) => {
                         // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
                         // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        german_stamps(&mut daten);
                         if let Some(o) = daten.as_object_mut() {
                             o.insert("meldung".into(), json!(text));
                         }
@@ -1319,19 +1330,7 @@ impl Server {
                 lines.join("\n")
             )
         };
-        // The assistant may read the data instead of the text: a time without an offset would pass for German time.
-        let mut data = json!({"id": id, "versions": v});
-        for (row, v) in data["versions"]
-            .as_array_mut()
-            .into_iter()
-            .flatten()
-            .zip(&v)
-        {
-            if let Some(at) = v.edited_at {
-                row["edited_at"] = json!(german_time(at.and_utc()).to_rfc3339());
-            }
-        }
-        Ok((text, data))
+        Ok((text, json!({"id": id, "versions": v})))
     }
 
     async fn draft_version_restore(
@@ -1654,8 +1653,49 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
     german_time(utc.and_utc())
-        .format("%d.%m.%Y %H:%M Uhr")
+        .format("%d.%m.%Y, %H:%M Uhr")
         .to_string()
+}
+
+/// The assistant may read the data instead of the text, where a time without an offset passes for German time:
+/// every timestamp field of an answer goes out on the German clock, with its offset. Only fields named like a
+/// time are touched, so that a subject or a note that looks like one stays as written.
+fn german_stamps(value: &mut Value) {
+    match value {
+        Value::Array(rows) => rows.iter_mut().for_each(german_stamps),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                let time = key.ends_with("_at")
+                    || key.ends_with("_until")
+                    || [
+                        "at",
+                        "angelegt",
+                        "zuletzt",
+                        "bis",
+                        "letzte_anmeldung",
+                        "bestaetigt",
+                        "last_seen",
+                    ]
+                    .contains(&key.as_str());
+                match v.as_str().filter(|_| time).and_then(utc_stamp) {
+                    Some(at) => *v = json!(german_time(at).to_rfc3339()),
+                    None => german_stamps(v),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A timestamp as answers carry it: with offset, or without one as stored (UTC).
+fn utc_stamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(at.to_utc());
+    }
+    s.replacen(' ', "T", 1)
+        .parse::<chrono::NaiveDateTime>()
+        .ok()
+        .map(|at| at.and_utc())
 }
 
 /// Zahlen eines Berichts in einem Satz.
@@ -2001,11 +2041,11 @@ mod tests {
         let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
         assert_eq!(
             super::zeit_de(t("2026-12-03 22:02")),
-            "03.12.2026 23:02 Uhr"
+            "03.12.2026, 23:02 Uhr"
         );
         assert_eq!(
             super::zeit_de(t("2026-07-01 10:00")),
-            "01.07.2026 12:00 Uhr"
+            "01.07.2026, 12:00 Uhr"
         );
     }
 }

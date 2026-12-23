@@ -3440,8 +3440,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   **Grund:** An sieben Stellen stand die Umrechnung einzeln, zwei hatten sie vergessen.
 - **Verwaltung:** zeigt Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
   **Grund:** Verwaltung und Assistent nennen für dasselbe Ereignis dieselbe Uhrzeit.
-- **Fassungen beim Assistenten:** Auch die Datenfelder (`edited_at`) tragen die deutsche Zeit mit Abstand zu UTC
-  (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
+- **Antworten an den Assistenten:** Alle Zeitfelder der Daten tragen die deutsche Zeit mit Abstand zu UTC
+  (`…+01:00`), umgestellt an einer Stelle (`german_stamps` in `src/mcp.rs`). **Grund:** Der Assistent liest oft die
+  Daten statt des Textes. Schreibweise im Text wie in der Verwaltung: „16.01.2026, 00:30 Uhr“.
+- **Einzelne Versände** in der Übersicht stehen unter dem deutschen Tag; nur die Summen je Tag bleiben UTC.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
@@ -3463,6 +3465,12 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Luftpostborte** am oberen Bildschirmrand, obwohl die ruhige Vorlage sie nur auf den Umschlägen zeigt (Kommentar an der
   Karte, 22.12.: „könnte man erstmal übernehmen“).
 - **Anmeldeformulare, Leserseiten und Mails** (auch Systemmails) sind unverändert.
+
+## 2026-12-23 – Anzahl der Sicherungen nicht in `.env.example` (Karte CEA6587A)
+
+- **Entscheidung:** `NEWSLETTER_BACKUP_KEEP` steht nicht in der Vorlage. Voreinstellung 14 in `scripts/backup-db.sh`,
+  ändern mit `settings.sh --set`, vorhandene `.env`-Einträge werden weiter gelesen.
+- **Grund:** Lino: in `.env` nur, was vor dem Start feststehen muss.
 
 ## 2026-12-22 – KI-Hilfe: Modelle 5.6 und Haiku (Karten 7A49BD4F, B839C706)
 
@@ -3504,3 +3512,27 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grund:** Das Ändern eines Absenders leerte den Selector, die Mails gingen ohne Unterschrift raus.
 - **Zu v0.26.1:** Es enthält damit genau eine Migration (`0077`, ändert nur Daten, kein Schema). Die Nummer lässt
   `0076` von `main` frei; das spätere Update auf `main` spielt `0076` nachträglich ein.
+
+## 2026-12-22 – Testläufe räumen hinter sich auf (Karte D8A5B081)
+
+- **Entscheidung:** Jeder Testlauf (Testprozess) nennt seine Datenbanken `t_<Lauf>_<Zufall>` und hält, solange er
+  lebt, die Datenbanksperre `newsletter_testrun_<Lauf>`. Am Ende löscht er seine Datenbanken; der nächste Lauf löscht
+  nur die, deren Sperre frei ist. **Grund:** Rund 2.200 liegengebliebene Datenbanken (12 GB). Eine Sperre gibt der
+  Server auch nach `kill -9` frei, Alter oder Prozessnummern müsste man raten.
+- **Entscheidung:** Datenbanken alter Testläufe (`t_<16 Zeichen>`, ohne Sperre) werden erst gelöscht, wenn alle ihre
+  Tabellen älter als 6 Stunden sind und niemand verbunden ist; leere bleiben. **Grund:** Ein Lauf mit altem Stand
+  kann gleichzeitig laufen.
+- **Entscheidung:** Tests und Skripte nennen dem Programm ihre Prozessnummer (`NEWSLETTER_EXIT_WITH_PARENT`); ist der
+  Prozess weg, endet das Programm. Nur im E2E-Bau. **Grund:** Nach `kill -9` läuft kein Aufräumen im Aufrufer mehr,
+  Server liefen tagelang weiter.
+
+## 2026-12-23 – Probe der eigenen DKIM-Unterschrift unter „Absender“ (Karte F3B00450)
+
+- **Entscheidung:** Die Seite eines Absenders mit eigenem Schlüssel schickt eine Test-Mail an die angemeldete Person
+  und prüft die zurückgegebene Original-Mail (Datei oder eingefügt) gegen den bei der Domain veröffentlichten
+  Schlüssel. Es wird nichts gespeichert. **Grund:** Lino 22.12.: „Jetzt umsetzen“. Das Programm liest noch kein
+  Postfach; die angenommene Prüf-Mail mit Abruf per IMAP (19.12., Paket C) setzt den ungebauten Abruf voraus. Wird er
+  gebaut, ersetzt er das Zurückgeben an derselben Stelle, ein zweiter Prüfweg entsteht nicht.
+- **Entscheidung:** Geprüft wird mit `mail-auth` (jetzt Laufzeit-Abhängigkeit, Backend `rust-crypto`), nicht mit dem
+  eigenen Signierer. **Grund:** Ein Nachbau hätte denselben Fehler wie die Unterschrift (siehe 5F2552BF).
+- Die Erklärung „An einer echten Mail prüfen“ bleibt nur beim Schlüssel des Mail-Anbieters.

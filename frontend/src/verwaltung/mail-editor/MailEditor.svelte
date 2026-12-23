@@ -688,6 +688,9 @@
     .mail-toolbar :global(.mail-save.mail-save-quiet) {
       background: var(--background);
     }
+    .mail-toolbar :global(.mail-save.mail-save-quiet:disabled) {
+      opacity: 1;
+    }
   }
   /* Room under the end of the page and of the fullscreen editor for that bar. */
   @media (max-width: 639px) {
