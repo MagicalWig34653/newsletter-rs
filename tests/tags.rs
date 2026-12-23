@@ -4845,3 +4845,365 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
     .unwrap();
     assert_eq!(logged, 1);
 }
+
+// ---------------------------------------------------------------- Bot protection per form (card 93BCF6BA)
+
+const SITE: &str = "https://shop.example.test";
+const PROTECTION: &str = "/admin/api/signup-protection";
+
+/// One call of the widget on the customer's website, from the same reader address as `way_post`.
+async fn widget(e: &Env, path: &str, v: Value) -> Resp {
+    let mut r = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("content-type", "application/json")
+        .header("origin", SITE)
+        .body(Body::from(v.to_string()))
+        .unwrap();
+    r.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([198, 51, 100, 8], 40000))));
+    let res = e.app.clone().oneshot(r).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    Resp {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+async fn solved_task(e: &Env, sitekey: &str) -> String {
+    let task = widget(
+        e,
+        "/protection/v1/challenge",
+        json!({"sitekey": sitekey, "action": "signup"}),
+    )
+    .await
+    .ok();
+    let challenge = task["challenge"].as_str().unwrap().to_string();
+    let bits = task["bits"].as_u64().unwrap() as u32;
+    let nonce = (0..)
+        .find(|&n| verification::leading_zero_bits(&challenge, n) >= bits)
+        .unwrap();
+    e.weiter(Duration::seconds(4));
+    let solved = widget(
+        e,
+        "/protection/v1/solve",
+        json!({"challenge": challenge, "nonce": nonce}),
+    )
+    .await
+    .ok();
+    solved["token"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn each_form_has_exactly_one_bot_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    let torwache =
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache", "publish": true});
+
+    // Torwache needs to know the website the form is on.
+    let r = e.post(Some(&w), "/admin/api/ways", torwache.clone()).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(r.json()["field"], "bot_protection");
+    assert!(r.json()["fehler"].as_str().unwrap().contains("Website"));
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    let id = e.post(Some(&w), "/admin/api/ways", torwache).await.ok()["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/admin/api/ways/{id}");
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "torwache", "{way}");
+    let public = way["public_id"].as_str().unwrap().to_string();
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("window.nlProtection") && !code.contains("cloudflare"),
+        "{code}"
+    );
+    let entry = |email: &str, answer: &str| json!({"email": email, "consent": true, "turnstile": answer});
+    let (r, _) = way_post(&e, &public, entry("a@example.test", "gut")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let token = solved_task(&e, "c1-forms").await;
+    way_post(&e, &public, entry("b@example.test", &token))
+        .await
+        .0
+        .ok();
+
+    // Turnstile instead: only its answer counts, a solved Torwache task does not.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "turnstile",
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "turnstile", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        code.contains("challenges.cloudflare.com") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    let (r, _) = way_post(&e, &public, entry("c@example.test", "")).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    way_post(&e, &public, entry("c@example.test", "gut"))
+        .await
+        .0
+        .ok();
+
+    // None: nothing is asked for and the code carries no check.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "none"}),
+    )
+    .await
+    .ok();
+    let way = e.get(Some(&w), "/admin/api/ways").await.ok()[0].clone();
+    assert_eq!(way["bot_protection"], "none", "{way}");
+    let code = way["snippet"].as_str().unwrap();
+    assert!(
+        !code.contains("cloudflare") && !code.contains("nlProtection"),
+        "{code}"
+    );
+    e.weiter(Duration::minutes(16));
+    way_post(&e, &public, entry("d@example.test", ""))
+        .await
+        .0
+        .ok();
+
+    // Without a confirmation mail a check is required; on an HTML form Turnstile is not enough.
+    for choice in ["none", "turnstile"] {
+        let r = e
+            .post(
+                Some(&w),
+                &path,
+                json!({"name": "Shop", "tag_id": tag, "confirmation_mail": false, "bot_protection": choice,
+                       "turnstile_site_key": "0x4AAAA-beispiel"}),
+            )
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{choice}: {}",
+            r.body
+        );
+        assert_eq!(r.json()["field"], "bot_protection");
+    }
+    let r = e
+        .post(
+            Some(&w),
+            &path,
+            json!({"name": "Shop", "tag_id": tag, "bot_protection": "both"}),
+        )
+        .await;
+    assert!(r.status.is_client_error(), "{}", r.body);
+
+    // The website cannot be removed while a form needs it.
+    e.post(
+        Some(&w),
+        &path,
+        json!({"name": "Shop", "tag_id": tag, "bot_protection": "torwache"}),
+    )
+    .await
+    .ok();
+    let r = e
+        .post(Some(&w), PROTECTION, json!({"form_hosts": []}))
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // The assistant sets the same field.
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "optin_way_save",
+            json!({"way": "Shop", "name": "Shop", "tag": "Shop", "integration": "domain", "bot_protection": "none"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["bot_protection"], "none", "{d}");
+}
+
+#[tokio::test]
+async fn protection_numbers_per_entry_and_reason_include_turnstile() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"form_hosts": ["shop.example.test"]}),
+    )
+    .await
+    .ok();
+    for body in [
+        json!({"name": "Mit Torwache", "tag_id": tag, "bot_protection": "torwache", "publish": true}),
+        json!({"name": "Mit Turnstile", "tag_id": tag, "bot_protection": "turnstile", "publish": true,
+               "turnstile_site_key": "0x4AAAA-beispiel", "turnstile_secret_key": "turnstile-geheim"}),
+    ] {
+        e.post(Some(&w), "/admin/api/ways", body).await.ok();
+    }
+    let ways = e.get(Some(&w), "/admin/api/ways").await.ok();
+    let public = |name: &str| {
+        ways.as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["name"] == name)
+            .unwrap()["public_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    for (form, answer) in [
+        ("Mit Torwache", ""),
+        ("Mit Turnstile", ""),
+        ("Mit Turnstile", "gut"),
+    ] {
+        way_post(
+            &e,
+            &public(form),
+            json!({"email": "a@example.test", "consent": true, "turnstile": answer}),
+        )
+        .await;
+    }
+    // The numbers of the core reach the database every few seconds; reading them includes what is pending.
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    let ways = shown["ways"].as_array().unwrap();
+    let keys: Vec<&str> = ways.iter().map(|w| w["way"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["system", "domain", "forms", "turnstile"]);
+    let (torwache, turnstile) = (&ways[2], &ways[3]);
+    assert_eq!(torwache["state"], "on", "{torwache}");
+    assert_eq!(torwache["rejected"], 1, "{torwache}");
+    assert_eq!(
+        torwache["reasons"],
+        json!([{"reason": "bad_signature", "count": 1}]),
+        "{torwache}"
+    );
+    assert_eq!(turnstile["state"], "on", "{turnstile}");
+    assert_eq!(
+        (&turnstile["passed"], &turnstile["rejected"]),
+        (&json!(1), &json!(1)),
+        "{turnstile}"
+    );
+    assert_eq!(
+        turnstile["reasons"],
+        json!([{"reason": "turnstile", "count": 1}])
+    );
+    let today = turnstile["days"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(today["top_reason"], "turnstile", "{today}");
+}
+
+#[tokio::test]
+async fn sensitivity_and_exempt_addresses_reach_the_protection() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let task = || json!({"sitekey": "c1-forms", "action": "signup"});
+    let tight = json!({"level": "custom", "bits": 10, "seconds": 1.0, "raise_at": 1, "reject_at": 2});
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "sensitivity": {"forms": tight}}),
+    )
+    .await
+    .ok();
+    let mut last = StatusCode::OK;
+    for _ in 0..4 {
+        last = widget(&e, "/protection/v1/challenge", task()).await.status;
+    }
+    assert_ne!(last, StatusCode::OK, "the own limit rejects");
+    // Saving the switches alone keeps the sensitivity.
+    e.post(
+        Some(&w),
+        PROTECTION,
+        json!({"enabled": true, "forms": true, "form_hosts": ["shop.example.test"], "exempt_ips": ["198.51.100.0/24"]}),
+    )
+    .await
+    .ok();
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["sensitivity"]["forms"], tight, "{shown}");
+    assert_eq!(shown["sensitivity"]["system"]["level"], "normal", "{shown}");
+    assert_eq!(shown["exempt_ips"], json!(["198.51.100.0/24"]));
+    widget(&e, "/protection/v1/challenge", task()).await.ok();
+    for wrong in [
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 2.0, "raise_at": 9, "reject_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "custom", "bits": 16, "seconds": 9.0, "raise_at": 1, "reject_at": 3}}}),
+        json!({"sensitivity": {"forms": {"level": "gentle"}}}),
+        json!({"exempt_ips": ["not an address"]}),
+    ] {
+        let r = e.post(Some(&w), PROTECTION, wrong.clone()).await;
+        assert!(r.status.is_client_error(), "{wrong}: {}", r.body);
+    }
+    let (err, d, text) = e
+        .mcp(
+            Some(w.id),
+            "signup_protection_save",
+            json!({"sensitivity": {"system": {"level": "strict"}}, "exempt_ips": []}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert_eq!(d["sensitivity"]["system"]["level"], "strict", "{d}");
+    assert_eq!(d["sensitivity"]["forms"], tight, "{d}");
+    assert_eq!(d["exempt_ips"], json!([]), "{d}");
+}
+
+/// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).
+#[tokio::test]
+async fn migration_keeps_what_protected_each_form() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Shop").await;
+    for name in ["Cloudflare", "Ohne"] {
+        e.post(Some(&w), "/admin/api/ways", json!({"name": name, "tag_id": tag}))
+            .await
+            .ok();
+    }
+    let run = async || {
+        let file = std::fs::read_to_string("migrations/0081_bot_protection.sql").unwrap();
+        for statement in file.split(';') {
+            let statement: String = statement
+                .lines()
+                .filter(|l| !l.starts_with("--"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if statement.trim_start().starts_with("UPDATE") {
+                sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(e.st.pool())
+                    .await
+                    .unwrap();
+            }
+        }
+    };
+    let chosen = async || -> Vec<(String, String)> {
+        sqlx::query_as("SELECT name, bot_protection FROM optin_ways ORDER BY name")
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap()
+    };
+    let both = |a: &str, b: &str| {
+        vec![
+            ("Cloudflare".to_string(), a.to_string()),
+            ("Ohne".to_string(), b.to_string()),
+        ]
+    };
+    sqlx::query("UPDATE optin_ways SET turnstile = (name = 'Cloudflare'), bot_protection = 'none'")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("turnstile", "none"));
+    sqlx::query("INSERT INTO signup_guard_settings (mandant_id, enabled, forms_on, form_hosts) VALUES (1, 1, 1, 'shop.example.test')")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    run().await;
+    assert_eq!(chosen().await, both("torwache", "torwache"));
+}
