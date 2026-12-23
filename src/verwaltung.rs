@@ -3141,10 +3141,26 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         }
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
+    // Only someone who may open a recipient's page gets the id that links to it.
+    let openable = if s.zugriff.hat("kontakte.lesen") {
+        let scope = s.zugriff.umfang("kontakte.lesen");
+        match crate::rechte::failed_recipients_in_scope(st, id, &scope).await {
+            Ok(ids) => ids,
+            Err(e) => return store_fehler("Read report recipients", e),
+        }
+    } else {
+        Default::default()
+    };
     let fehl: Vec<Value> = bericht
         .failed
         .iter()
-        .map(|f| json!({"email": f.email, "grund": versand::grund_einfach(&f.error)}))
+        .map(|f| {
+            let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
+            if openable.contains(&f.contact_id) {
+                row["recipient_id"] = json!(f.contact_id);
+            }
+            row
+        })
         .collect();
     ok(json!({
         "versand": v,
