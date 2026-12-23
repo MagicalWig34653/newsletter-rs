@@ -2404,6 +2404,49 @@ g -C "$INST" config --add remote.origin.fetch +refs/heads/main:refs/remotes/orig
 pruefe "pull-deploy.sh replaces several fetch lines by deploy alone" bash -c \
   '"$1" "$2/scripts/pull-deploy.sh" && [ "$(git -C "$2" config --get-all remote.origin.fetch)" = +refs/heads/deploy:refs/remotes/origin/deploy ]' _ "$B" "$INST"
 
+# ---------------------------------------------------------------- git pull on a release state (card CA9FF6D9)
+# Real git: a release commit beside the branch as deploy-branch.yml makes it, shallow server clones as documented.
+echo "== git pull on a release state"
+RP="$WORK/release-pull"; RO="$RP/origin.git"; RD="$RP/deploy"; mkdir -p "$RP"
+g init -q --bare "$RO"; g init -q -b deploy "$RD"; g -C "$RD" remote add origin "file://$RO"
+"$B" "$QUELLE/deploy/branch/export.sh" "$RD"
+g -C "$RD" add -A; g -C "$RD" commit -qm "deploy 1"
+echo "# 1.0.0" >> "$RD/README.md"; g -C "$RD" commit -qam "deploy: Release v1.0.0"; g -C "$RD" tag deploy-1.0.0
+g -C "$RD" reset -q --hard HEAD~1; echo "# main moved on" >> "$RD/CHANGELOG.md"; g -C "$RD" commit -qam "deploy 2"
+g -C "$RD" push -q origin deploy deploy-1.0.0
+plain_git() { env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git "$@"; }
+pull_ok() { plain_git -C "$1" pull > "$RP/git.out" 2>&1 && ! grep -qiE "divergent|fatal|error|conflict" "$RP/git.out"; }
+release_server() { # DIR CHANNEL: documented clone of branch deploy
+  g clone -q --depth 1 --single-branch -b deploy "file://$RO" "$1" 2>/dev/null
+  printf 'NEWSLETTER_IMAGE_TAG=sha-aaaaaaa\nNEWSLETTER_RELEASE_CHANNEL=%s\n' "$2" > "$1/.env"
+}
+to_release() { "$B" "$1/scripts/pull-deploy.sh" --tag deploy-1.0.0 > "$RP/pull.out" 2>&1; }
+run_update() { # DIR WAY [env...]
+  local d="$1" way="$2"; shift 2
+  env "$@" "$B" "$d/deploy/$way/update.sh" --tag sha-aaaaaaa --yes > "$RP/update.out" 2>&1 </dev/null &&
+    ! grep -q "kein Betriebs-Checkout" "$RP/update.out"
+}
+for way in swarm compose; do
+  # As a release script before this rule left the folder: on the tag, git pull still aimed at the branch.
+  S="$RP/$way-old"; release_server "$S" stable; to_release "$S"
+  g -C "$S" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy
+  pruefe "$way: left by an older script, git pull reports diverged branches" nicht pull_ok "$S"
+  g -C "$S" checkout -q deploy-1.0.0
+  pruefe "  the new script, restarted by the old one, finishes the switch" run_update "$S" "$way" NEWSLETTER_SKRIPTE_GEWECHSELT=1
+  pruefe "  git pull then ends cleanly" pull_ok "$S"
+  for channel in stable rolling; do
+    S="$RP/$way-$channel"; release_server "$S" "$channel"
+    pruefe "$way, $channel: switch to the release state" to_release "$S"
+    pruefe "  git pull ends cleanly" pull_ok "$S"
+    pruefe "  again: still clean" pull_ok "$S"
+    pruefe "  update.sh afterwards works" run_update "$S" "$way"
+    pruefe "  and git pull is still clean" pull_ok "$S"
+  done
+  pruefe "$way, rolling: update.sh went back to the branch" \
+    gleich "$(g -C "$RP/$way-rolling" symbolic-ref --short HEAD)" deploy
+  pruefe "  and says that git pull is not needed" grep -qF "git pull ist nicht nötig" "$RP/update.out"
+done
+
 echo
 echo "$((anzahl - fehler)) von $anzahl Prüfungen grün"
 [ "$fehler" = 0 ]

@@ -563,6 +563,8 @@ Vor dem ersten Start muss nichts eingetragen werden; ein vorhandener Eintrag in 
 
 ### Update
 
+**git pull ist nicht nötig, update.sh holt alles selbst.**
+
 ```sh
 cd /srv/newsletter
 deploy/swarm/update.sh --dry-run                    # Änderungsliste, Vorabprüfung, Schritte
