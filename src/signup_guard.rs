@@ -15,8 +15,8 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Sha256;
-use verification::settings::{IpList, Mode, Network};
 use verification::settings::{self, ConfigFile};
+use verification::settings::{IpList, Mode, Network};
 use verification::{
     BrowserAnswer, Count, Guard, Reason, Resolution, Settings, SigningKey, StatisticsQuery,
 };
@@ -113,19 +113,34 @@ impl Sensitivity {
             return Ok(());
         };
         if !(10..=22).contains(&bits) {
-            return Err(("bits", "Die Rechenaufgabe muss zwischen 10 und 22 liegen.".into()));
+            return Err((
+                "bits",
+                "Die Rechenaufgabe muss zwischen 10 und 22 liegen.".into(),
+            ));
         }
         if !(0.5..=5.0).contains(&seconds) {
-            return Err(("seconds", "Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into()));
+            return Err((
+                "seconds",
+                "Die Mindestzeit muss zwischen 0,5 und 5 Sekunden liegen.".into(),
+            ));
         }
         if !(1..=100_000).contains(&raise_at) {
-            return Err(("raise_at", "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into()));
+            return Err((
+                "raise_at",
+                "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into(),
+            ));
         }
         if !(1..=100_000).contains(&slow_at) {
-            return Err(("slow_at", "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into()));
+            return Err((
+                "slow_at",
+                "Die Zahl der Versuche muss zwischen 1 und 100000 liegen.".into(),
+            ));
         }
         if slow_at < raise_at {
-            return Err(("slow_at", "„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into()));
+            return Err((
+                "slow_at",
+                "„Deutlich schwerer ab“ muss mindestens so groß sein wie „Schwerer ab“.".into(),
+            ));
         }
         Ok(())
     }
@@ -169,7 +184,10 @@ fn networks(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|m| (field.to_string(), m))?;
     if entries.len() > 50 {
-        return Err((field.into(), format!("Bitte höchstens 50 {what} eintragen.")));
+        return Err((
+            field.into(),
+            format!("Bitte höchstens 50 {what} eintragen."),
+        ));
     }
     Ok(Some(entries))
 }
@@ -265,20 +283,34 @@ impl Switches {
             }
         }
         if hosts.len() > 20 {
-            return Err(("form_hosts".into(), "Bitte höchstens 20 Websites eintragen.".into()));
+            return Err((
+                "form_hosts".into(),
+                "Bitte höchstens 20 Websites eintragen.".into(),
+            ));
         }
         for (way, level) in &self.sensitivity {
             if !Way::ALL.iter().any(|w| w.key() == way) {
-                return Err(("sensitivity".into(), format!("Den Weg „{way}“ gibt es nicht.")));
+                return Err((
+                    "sensitivity".into(),
+                    format!("Den Weg „{way}“ gibt es nicht."),
+                ));
             }
-            level.check().map_err(|(f, m)| (format!("sensitivity.{way}.{f}"), m))?;
+            level
+                .check()
+                .map_err(|(f, m)| (format!("sensitivity.{way}.{f}"), m))?;
         }
         self.exempt_ips = networks("exempt_ips", self.exempt_ips.take(), "Ausnahmen")?;
         self.blocked_ips = networks("blocked_ips", self.blocked_ips.take(), "gesperrte Adressen")?;
         if let Some(lists) = &self.public_lists {
             for name in lists {
-                if !signup_lists::ALL.iter().any(|l| signup_lists::key(*l) == name) {
-                    return Err(("public_lists".into(), format!("Die Liste „{name}“ gibt es nicht.")));
+                if !signup_lists::ALL
+                    .iter()
+                    .any(|l| signup_lists::key(*l) == name)
+                {
+                    return Err((
+                        "public_lists".into(),
+                        format!("Die Liste „{name}“ gibt es nicht."),
+                    ));
                 }
             }
         }
@@ -310,8 +342,7 @@ struct Row {
 }
 
 /// The columns of [`Row`], selected `FROM signup_guard_settings`.
-const COLUMNS: &str =
-    "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips, blocked_ips, \
+const COLUMNS: &str = "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips, blocked_ips, \
      public_lists";
 
 /// The lines of a stored list.
@@ -634,10 +665,7 @@ impl Module {
                 continue;
             }
             let taken = match signup_lists::fetch(list).await {
-                Ok(files) => self
-                    .guard
-                    .update_list(list, &files, now)
-                    .map_err(|e| e.to_string()),
+                Ok(files) => self.take_list(list, &files, now),
                 Err(e) => Err(e),
             };
             let hours = match taken {
@@ -655,6 +683,13 @@ impl Module {
                 .expect("fetch times")
                 .insert(signup_lists::key(list), now + hours * 3_600_000);
         }
+    }
+
+    /// Hands a downloaded list to the core, which checks it; the number of entries.
+    pub fn take_list(&self, list: IpList, files: &[String], now_ms: u64) -> Result<usize, String> {
+        self.guard
+            .update_list(list, files, now_ms)
+            .map_err(|e| e.to_string())
     }
 
     /// Runs a call of the guard that may reach the database.
@@ -738,8 +773,8 @@ impl Module {
         }
         let file: ConfigFile = serde_json::from_value(json!({ "integration": integrations }))
             .map_err(|e| StoreError::State(e.to_string()))?;
-        let resolved =
-            settings::resolve_all(&file, &signup_lists::ALL).map_err(|e| StoreError::State(e.to_string()))?;
+        let resolved = settings::resolve_all(&file, &signup_lists::ALL)
+            .map_err(|e| StoreError::State(e.to_string()))?;
         let settings = Settings::new(resolved, |name, _| Ok(self.secret(name).into_bytes()))
             .map_err(StoreError::State)?;
         self.guard.replace(settings);

@@ -1196,7 +1196,12 @@ async fn protection_check(
     now: DateTime<Utc>,
     required: bool,
 ) -> Result<(), Response> {
-    match a.protection().await?.check(customer, way, token, ip, now).await {
+    match a
+        .protection()
+        .await?
+        .check(customer, way, token, ip, now)
+        .await
+    {
         Verdict::Passed => Ok(()),
         Verdict::NotProtected if !required => Ok(()),
         Verdict::NotProtected => Err(api(
@@ -2216,7 +2221,16 @@ async fn submit_way(
     match protection {
         BotProtection::None => count_unprotected(a, customer.id, now).await,
         BotProtection::Torwache => {
-            match torwache_check(a, customer.id, &entry.turnstile, &ip, VORMERKEN_GESTOERT, now).await {
+            match torwache_check(
+                a,
+                customer.id,
+                &entry.turnstile,
+                &ip,
+                VORMERKEN_GESTOERT,
+                now,
+            )
+            .await
+            {
                 Ok(true) => {}
                 // Chosen but not running: never let it through unchecked.
                 Ok(false) => {
