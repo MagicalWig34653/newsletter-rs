@@ -5626,6 +5626,7 @@ async fn mail_server_bounces(
     if let Some(r) = operator_only(&s) {
         return r;
     }
+    bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
     let input: crate::bounces::Input = koerper!(body);
     match crate::bounces::save(&a.o.store, &a.o.installation, &a.o.schluessel, id, &input).await {
         Ok(()) => {
