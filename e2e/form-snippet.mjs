@@ -1,0 +1,431 @@
+// Browser E2E: the embed code of a form on a website (card 83A29B69). A visitor sees the link to the privacy page under
+// the consent and, whatever goes wrong, exactly one German message under the button and no bubble of the browser; the
+// administrator sets the privacy address per form. Runs the real embed code in both variants (HTML on a page of its
+// own origin, PHP through the SDK), without check, with Turnstile (a stand-in for Cloudflare's script) and with the
+// signup protection. The newsletter's own signup page behaves the same. Started by scripts/e2e.sh (own instance with
+// a website key and a stand-in for Turnstile's server check on TURNSTILE_PORT; sets BASE, ADMIN_LINK). With FORM_IMAGES=<dir> it also writes the images.
+// Addresses only under example.test.
+import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, warte } from '../scripts/browser-hilfen.mjs';
+
+const { BASE, ADMIN_LINK, NEWSLETTER_BIN, MCP_DATABASE_URL, MCP_KEY, WEBSITE_KEY, TURNSTILE_PORT, FORM_IMAGES: IMAGES } = process.env;
+assert.ok(BASE && ADMIN_LINK && NEWSLETTER_BIN && MCP_DATABASE_URL && MCP_KEY && WEBSITE_KEY && TURNSTILE_PORT, 'environment incomplete');
+const siteverify = createHttpServer((_, res) => res.writeHead(200, { 'content-type': 'application/json' }).end('{"success":true}'));
+await new Promise((done) => siteverify.listen(Number(TURNSTILE_PORT), '127.0.0.1', done));
+
+/** One tool call of the assistant (`newsletter mcp` on the same database as the running program). */
+function assistant(name, args) {
+  const call = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', ...(id && { id }), method, params });
+  const out = execFileSync(NEWSLETTER_BIN, ['mcp'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, DATABASE_URL: MCP_DATABASE_URL, NEWSLETTER_ENCRYPTION_KEY: MCP_KEY,
+      NEWSLETTER_MAILSERVER_INTERN: 'an', NEWSLETTER_PUBLIC_URL: BASE },
+    input: [call(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } }),
+      call(0, 'notifications/initialized', {}), call(2, 'tools/call', { name, arguments: args })].join('\n') + '\n',
+  });
+  const answer = out.trim().split('\n').map((l) => JSON.parse(l)).find((a) => a.id === 2).result;
+  assert.ok(!answer.isError, answer.content[0].text);
+  return answer;
+}
+
+const EMPTY = 'Bitte geben Sie Ihre E-Mail-Adresse ein.';
+const WRONG = 'Bitte prüfen Sie Ihre E-Mail-Adresse.';
+const UNCHECKED = 'Bitte setzen Sie das Häkchen.';
+const RETRY = 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.';
+const CONSENT = 'Ja, ich möchte informiert werden. Ich kann mich jederzeit austragen.';
+const NEWSLETTER_PRIVACY = 'https://www.example.test/datenschutz';
+const DESKTOP = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+if (IMAGES) mkdirSync(IMAGES, { recursive: true });
+
+assistant('tag_speichern', { name: 'Veranstaltungen' });
+const form = (name, integration, turnstile) => assistant('optin_way_save', {
+  name, tag: 'Veranstaltungen', integration, publish: true,
+  ...(turnstile && { turnstile: true, turnstile_site_key: '0x4AAAA-beispiel', turnstile_secret_key: 'turnstile-geheim' }),
+});
+for (const integration of ['domain', 'php']) {
+  form(`${integration} plain`, integration, false);
+  form(`${integration} turnstile`, integration, true);
+}
+/** The current embed code of a form, as the assistant reads it. */
+const snippet = (name) => {
+  const way = assistant('optin_ways', {}).structuredContent.ways.find((w) => w.name === name);
+  assert.ok(way, name);
+  return way.snippet;
+};
+
+// ---------------------------------------------------------------- The website: its own origin, HTML pages and PHP
+const site = mkdtempSync(join(tmpdir(), 'newsletter-rs-form-site-'));
+mkdirSync(join(site, 'public'));
+symlinkSync(resolve('sdk/php'), join(site, 'newsletter-sdk'));
+execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+  '-keyout', join(site, 'key.pem'), '-out', join(site, 'cert.pem'), '-days', '1', '-subj', '/CN=www.example.test'], { stdio: 'ignore' });
+const freePort = () => new Promise((done) => {
+  const s = createNetServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); });
+});
+const phpPort = await freePort();
+const php = spawn('php', ['-S', `127.0.0.1:${phpPort}`, '-t', join(site, 'public')],
+  { env: { PATH: process.env.PATH, NEWSLETTER_WEBSITE_KEY: WEBSITE_KEY }, stdio: 'ignore' });
+process.on('exit', () => php.kill());
+for (let i = 0; ; i++) {
+  assert.ok(i < 100, 'php does not start');
+  if (await fetch(`http://127.0.0.1:${phpPort}/`).then(() => true, () => false)) break;
+  await warte(100);
+}
+
+// A plain website around the embed code: enough style to look like a page, none that hides a mistake of the form.
+const STYLE = `<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:24px;max-width:34rem}
+.nl-form{display:flex;flex-direction:column;gap:12px}.nl-email,.nl-submit{font:inherit;padding:10px 14px}
+.nl-email[aria-invalid=true]{outline:2px solid #c0262d}.nl-status[role=alert]{color:#c0262d;font-weight:600}</style>`;
+const pages = {}; // path -> HTML, filled per case
+const server = createHttpsServer({ key: readFileSync(join(site, 'key.pem')), cert: readFileSync(join(site, 'cert.pem')) }, (req, res) => {
+  const path = new URL(req.url, 'https://www.example.test').pathname;
+  if (path.endsWith('.php')) {
+    const forward = httpRequest({ host: '127.0.0.1', port: phpPort, path, method: req.method, headers: req.headers }, (answer) => {
+      res.writeHead(answer.statusCode, answer.headers);
+      answer.pipe(res);
+    });
+    req.pipe(forward);
+    return;
+  }
+  res.writeHead(pages[path] ? 200 : 404, { 'content-type': 'text/html; charset=utf-8' }).end(pages[path] ?? '');
+});
+await new Promise((done) => server.listen(0, '127.0.0.1', done));
+const SITE = `https://www.example.test:${server.address().port}`;
+
+/** Puts the embed code of the form on the website and returns its address. */
+function install(name, integration, change = (code) => code) {
+  const code = change(snippet(name));
+  const path = `/${name.replaceAll(' ', '-')}${integration === 'php' ? '.php' : ''}`;
+  if (integration === 'php') {
+    writeFileSync(join(site, 'public', path), code.replace('</head>', `${STYLE}</head>`));
+  } else {
+    pages[path] = `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veranstaltungen</title>${STYLE}</head><body><h1>Veranstaltungen der Beispielpraxis</h1><p>Wir sagen Ihnen Bescheid, wenn es neue Termine gibt.</p>
+${code}
+<p style="margin-top:2rem"><a href="#datenschutz_text">Zum Datenschutz</a></p>
+<section id="datenschutz_text" style="margin-top:60rem"><h2>Datenschutzerklärung</h2><p>Beispieltext.</p></section></body></html>`;
+  }
+  return `${SITE}${path}`;
+}
+
+const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP www.example.test 127.0.0.1'] });
+mailJa(browser);
+const errors = [];
+async function newPage({ turnstileScript = 'works' } = {}) {
+  const ctx = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP, ignoreHTTPSErrors: true });
+  // Never a request to Cloudflare: a stand-in that answers at once, or a script that cannot be loaded.
+  await ctx.route('https://challenges.cloudflare.com/**', (route) => turnstileScript === 'works'
+    ? route.fulfill({ contentType: 'text/javascript',
+      body: `window.turnstile={render(box,o){setTimeout(()=>o.callback('passed'),50);return 1},reset(){}};` })
+    : route.abort());
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  return page;
+}
+
+/** Exactly one message is visible in the form, it says `text`, stands under the button and no browser bubble can show. */
+async function oneMessage(page, text, where) {
+  const line = page.locator('.nl-status');
+  await line.filter({ hasText: text }).waitFor({ timeout: 40000 });
+  const seen = await page.evaluate(() => {
+    const form = document.querySelector('form.nl-form');
+    // Copies for screen readers are 1 px wide: a person does not see them.
+    const visible = (e) => { for (let n = e; n; n = n.parentElement) if (n.getBoundingClientRect().width <= 1) return false; return true; };
+    return {
+      messages: [...form.querySelectorAll('[role=alert], [role=status], .nl-status, .torwache-status')]
+        .filter((e) => e.textContent.trim() && visible(e)).map((e) => e.textContent.trim()),
+      under: form.querySelector('.nl-status').getBoundingClientRect().top >= form.querySelector('.nl-submit').getBoundingClientRect().bottom - 1,
+      noValidate: form.noValidate,
+    };
+  });
+  assert.equal(seen.messages.length, 1, `${where}: one message, saw ${JSON.stringify(seen.messages)}`);
+  assert.ok(seen.messages[0].includes(text), `${where}: ${seen.messages[0]}`);
+  assert.ok(seen.under, `${where}: the message is under the button`);
+  assert.ok(seen.noValidate, `${where}: the browser shows no bubble of its own`);
+  assert.equal(await line.getAttribute('role'), 'alert', where);
+}
+
+/** The field a message is about: focused, marked and described by the message line. */
+async function marked(page, field, where) {
+  const state = await page.evaluate((field) => {
+    const el = document.querySelector(`form.nl-form [name=${field}]`);
+    return { focused: document.activeElement === el, invalid: el.getAttribute('aria-invalid'),
+      described: el.getAttribute('aria-describedby') === document.querySelector('.nl-status').id && !!el.getAttribute('aria-describedby') };
+  }, field);
+  assert.deepEqual(state, { focused: true, invalid: 'true', described: true }, `${where}: ${field}`);
+}
+
+const send = (page) => page.getByRole('button', { name: 'Eintragen' }).click();
+const email = (page) => page.getByLabel('E-Mail-Adresse');
+const box = (page) => page.locator('form.nl-form [name=consent]');
+const cleared = async (page, where) => {
+  await page.waitForFunction(() => !document.querySelector('.nl-status').textContent.trim(), null, { timeout: 3000 });
+  assert.equal(await page.locator('form.nl-form [aria-invalid]').count(), 0, `${where}: no field stays marked`);
+};
+
+/** The three mistakes of an entry: one message each, on the first wrong field, gone once it is put right. */
+async function inputMistakes(page, where) {
+  await send(page);
+  await oneMessage(page, EMPTY, `${where}, empty`);
+  await marked(page, 'email', `${where}, empty`);
+  await email(page).pressSequentially('besuch@example.test');
+  await cleared(page, `${where}, empty corrected`);
+  await email(page).fill('keine-adresse');
+  await send(page);
+  await oneMessage(page, WRONG, `${where}, wrong address`);
+  await marked(page, 'email', `${where}, wrong address`);
+  await email(page).fill(`besuch@example.test`);
+  await cleared(page, `${where}, address corrected`);
+  await send(page);
+  await oneMessage(page, UNCHECKED, `${where}, no consent`);
+  await marked(page, 'consent', `${where}, no consent`);
+  await box(page).check();
+  await cleared(page, `${where}, consent given`);
+}
+
+/** Fills the form correctly with a fresh address. */
+let visitor = 0;
+async function fill(page) {
+  await email(page).fill(`besuch${++visitor}@example.test`);
+  await box(page).check();
+}
+
+// ---------------------------------------------------------------- HTML code, without check and with Turnstile
+for (const name of ['domain plain', 'domain turnstile']) {
+  const page = await newPage();
+  await page.goto(install(name, 'domain'));
+  assert.equal(await page.locator('.nl-privacy').count(), 0, 'no address yet, no link');
+  await inputMistakes(page, name);
+  // The server says no: its message, in the same line.
+  await page.route('**/api/ways/*', (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' },
+    contentType: 'application/json', body: JSON.stringify({ message: 'Das Formular ist gerade nicht erreichbar.' }) }), { times: 1 });
+  await send(page);
+  await oneMessage(page, 'Das Formular ist gerade nicht erreichbar.', `${name}, server error`);
+  // An input mistake takes its place, never a second message.
+  await email(page).fill('');
+  await send(page);
+  await oneMessage(page, EMPTY, `${name}, empty after a server error`);
+  await fill(page);
+  await page.route('**/api/ways/*', (route) => route.abort(), { times: 1 });
+  await send(page);
+  await oneMessage(page, RETRY, `${name}, network away`);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The check's script cannot be loaded: told at once
+{
+  const page = await newPage({ turnstileScript: 'fails' });
+  await page.goto(install('domain turnstile', 'domain'));
+  const failed = page.waitForEvent('requestfailed');
+  await email(page).click(); // the first use starts the check; its script fails
+  await failed;
+  await fill(page);
+  await page.route('**/api/ways/*', (route) => route.abort());
+  const before = Date.now();
+  await send(page);
+  await oneMessage(page, RETRY, 'script of the check missing');
+  assert.ok(Date.now() - before < 4000, `told after ${Date.now() - before} ms, not after the polling of 10 s`);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- PHP library, without check and with Turnstile
+for (const name of ['php plain', 'php turnstile']) {
+  const page = await newPage();
+  await page.goto(install(name, 'php'));
+  assert.equal(await page.locator('.nl-privacy').count(), 0);
+  await inputMistakes(page, name);
+  // The server says no (the browser takes `a@b`, the newsletter does not): the message of the website's server.
+  await email(page).fill('a@b');
+  await send(page);
+  await page.waitForLoadState('load');
+  const line = page.locator('.nl-status[role=alert]');
+  await line.waitFor();
+  const answer = (await line.textContent()).trim();
+  await oneMessage(page, answer, `${name}, server error`);
+  await send(page);
+  await oneMessage(page, EMPTY, `${name}, the input mistake replaces the server's message`);
+  // The website's server cannot reach the newsletter.
+  await page.goto(install(name, 'php', (code) => code.replace(`forWebsite('${BASE}'`, "forWebsite('http://127.0.0.1:1'")));
+  await fill(page);
+  await send(page);
+  await oneMessage(page, RETRY, `${name}, network away`);
+  // And the real way through.
+  await page.goto(install(name, 'php'));
+  await fill(page);
+  await send(page);
+  await page.getByRole('status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 30000 });
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The privacy link: newsletter's address, then the form's
+assistant('newsletter_settings_save', { privacy_url: NEWSLETTER_PRIVACY });
+const [admin] = [await newPage()];
+await passkeyEinrichten(admin, ADMIN_LINK);
+await admin.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await admin.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
+
+async function images(page, name, at, caption, publicPage = false) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      if (publicPage) await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
+      else await setScreenshotColorScheme(page, mode);
+      if (at) await at.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+      await foto(page, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone', caption });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(DESKTOP);
+}
+
+await admin.goto(`${BASE}/admin/forms`);
+await admin.getByRole('button', { name: '„domain plain“ bearbeiten' }).click();
+const dialog = admin.getByRole('dialog');
+const address = dialog.getByLabel('Datenschutz-Adresse');
+assert.equal(await address.getAttribute('placeholder'), NEWSLETTER_PRIVACY, 'the placeholder is the newsletter\'s address');
+await dialog.getByText('tragen Sie hier z. B. #datenschutz ein', { exact: false }).waitFor();
+await address.fill('javascript:alert(1)');
+await dialog.getByRole('button', { name: 'Speichern' }).click();
+await dialog.getByText('Bitte geben Sie eine ganze Adresse mit https://', { exact: false }).waitFor();
+assert.equal(await address.getAttribute('aria-invalid'), 'true');
+await images(admin, 'admin-form-address-invalid', address, 'Verwaltung, Formular bearbeiten. Hier prüfen: Eine falsche Datenschutz-Adresse wird mit Meldung am Feld abgelehnt.');
+await address.fill('#datenschutz_text');
+await images(admin, 'admin-form-address', address, 'Verwaltung, Formular bearbeiten. Hier prüfen: Feld „Datenschutz-Adresse“ je Formular, hier ein Anker auf derselben Seite.');
+await dialog.getByRole('button', { name: 'Speichern' }).click();
+await dialog.waitFor({ state: 'hidden' });
+await admin.getByRole('status').filter({ hasText: 'Code neu' }).waitFor();
+
+// The link on the website: the form's anchor opens in the same tab, the newsletter's address in a new one.
+for (const [name, integration] of [['domain plain', 'domain'], ['domain turnstile', 'domain'], ['php plain', 'php'], ['php turnstile', 'php']]) {
+  const page = await newPage();
+  await page.goto(install(name, integration));
+  const link = page.locator('.nl-privacy a');
+  assert.equal(await link.textContent(), 'Datenschutzerklärung', name);
+  const own = name === 'domain plain';
+  assert.equal(await link.getAttribute('href'), own ? '#datenschutz_text' : NEWSLETTER_PRIVACY, name);
+  assert.equal(await link.getAttribute('target'), own ? null : '_blank', name);
+  const consent = await page.locator('label.nl-consent').boundingBox();
+  const at = await link.boundingBox();
+  assert.ok(at.y >= consent.y + consent.height - 1, `${name}: the link is under the consent`);
+  if (integration === 'domain') {
+    // The sentence sent as proof has nothing of the link in it.
+    const sent = page.waitForRequest((r) => r.url().includes('/api/ways/') && r.method() === 'POST');
+    await fill(page);
+    await send(page);
+    assert.equal((await sent).postDataJSON().consent_text, CONSENT, name);
+    await page.getByRole('status').filter({ hasText: 'Danke!' }).waitFor({ timeout: 30000 });
+  }
+  if (own) {
+    await link.click();
+    await page.waitForURL(/#datenschutz_text$/);
+    assert.equal(page.context().pages().length, 1, 'the anchor opens in the same tab');
+    await page.goto(`${SITE}/domain-plain`);
+    await send(page);
+    await oneMessage(page, EMPTY, 'pictures');
+    await images(page, 'website-link-and-error', null, 'Website, Formular im HTML-Code. Hier prüfen: Link „Datenschutzerklärung“ unter der Einwilligung, eine Meldung unter dem Button.', true);
+  }
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The same with the signup protection
+assistant('signup_protection_save', { enabled: true, forms: true, system: true, form_hosts: ['www.example.test'] });
+for (const [name, integration] of [['domain plain', 'domain'], ['php plain', 'php']]) {
+  const page = await newPage();
+  const url = install(name, integration);
+  await page.goto(url);
+  assert.equal(await page.locator('.nl-check').count(), 1, `${name}: the protected code`);
+  assert.equal(await page.locator('.nl-privacy a').count(), 1);
+  await inputMistakes(page, `${name} protected`);
+  // The check is disturbed: its message in the line, an input mistake takes its place and keeps it.
+  await page.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
+  await page.goto(url);
+  await email(page).click();
+  await oneMessage(page, 'klappt gerade nicht', `${name}, check disturbed`);
+  await send(page);
+  await oneMessage(page, EMPTY, `${name}, input mistake while the check is disturbed`);
+  await warte(3000); // the widget tries again meanwhile and changes its state
+  await oneMessage(page, EMPTY, `${name}, the input mistake keeps its place`);
+  if (name === 'domain plain') {
+    await images(page, 'website-check-disturbed', null, 'Website, Sicherheitsprüfung gestört und nichts ausgefüllt. Hier prüfen: Es steht genau eine Meldung da, die zum Feld.', true);
+  }
+  await fill(page);
+  await send(page);
+  await page.locator('.nl-status[role=alert]').waitFor({ timeout: 40000 });
+  await warte(500);
+  await oneMessage(page, (await page.locator('.nl-status').textContent()).trim(), `${name}, sent while the check is disturbed`);
+  await page.unroute('**/protection/v1/challenge');
+  // The script of the check cannot be loaded: told at once (HTML code), the form still goes to the server (PHP).
+  await page.route('**/protection/api.js*', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed');
+  await page.goto(url);
+  await email(page).click();
+  await failed;
+  await fill(page);
+  const before = Date.now();
+  await send(page);
+  await page.locator('.nl-status[role=alert]').filter({ hasText: /./ }).waitFor({ timeout: 30000 });
+  assert.ok(Date.now() - before < 4000, `${name}: told after ${Date.now() - before} ms`);
+  await page.context().close();
+}
+
+// ---------------------------------------------------------------- The newsletter's own signup page behaves the same
+for (const viewport of [DESKTOP, PHONE]) {
+  const page = await newPage();
+  await page.setViewportSize(viewport);
+  const only = async (text, field) => {
+    await page.locator('#error p').filter({ hasText: text }).waitFor();
+    assert.equal(await page.locator('[role=alert]').count(), 1, 'one message element');
+    assert.equal((await page.locator('[role=alert]').innerText()).trim(), text);
+    assert.ok(await page.locator('form').evaluate((f) => f.noValidate), 'no bubble of the browser');
+    assert.ok((await page.locator('#error p').boundingBox()).y >= (await page.locator('button[type=submit]').boundingBox()).y, 'under the button');
+    assert.equal(await page.locator(`#${field}`).getAttribute('aria-invalid'), 'true', field);
+    assert.equal(await page.locator(`#${field}`).getAttribute('aria-describedby'), 'error', field);
+    assert.equal(await page.evaluate(() => document.activeElement.id), field, `${text}: the focus is on the field`);
+  };
+  const gone = async () => {
+    await page.locator('#error p').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('form [aria-invalid=true]').count(), 0);
+  };
+  await page.goto(`${BASE}/subscribe`);
+  await page.getByTestId('schutz').waitFor();
+  await page.click('button[type=submit]');
+  await only(EMPTY, 'email');
+  await page.fill('#email', 'besuch@example.test');
+  await gone();
+  await page.fill('#email', 'keine-adresse');
+  await page.click('button[type=submit]');
+  await only(WRONG, 'email');
+  await page.fill('#email', 'besuch@example.test');
+  await gone();
+  await page.click('button[type=submit]');
+  await only(UNCHECKED, 'einwilligung');
+  if (viewport === PHONE) await images(page, 'signup-page-error', null, 'Eigene Anmeldeseite. Hier prüfen: eine Meldung unter dem Button, das Feld markiert.', true);
+  await page.click('#einwilligung');
+  await gone();
+  await page.goto(`${BASE}/unsubscribe`);
+  await page.click('button[type=submit]');
+  await only(EMPTY, 'email');
+  await page.fill('#email', 'keine-adresse');
+  await page.click('button[type=submit]');
+  await only(WRONG, 'email');
+  await page.context().close();
+}
+
+assert.deepEqual(errors, [], 'no errors in the browser');
+await browser.close();
+server.close();
+siteverify.close();
+php.kill();
+rmSync(site, { recursive: true, force: true });
+console.log('Embed code of forms: green.');
