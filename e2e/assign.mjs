@@ -502,6 +502,10 @@ for (const [path, title, noun, name] of [['tags', 'Tags', 'Tag', 'Sommerfest'], 
   // Escape leaves only the assign window: the edit window stays.
   await assign.click();
   await p.getByTestId('assign-dialog').getByLabel('Ziel-Newsletter').waitFor();
+  // Turning the phone (wider than the breakpoint and back) keeps the window.
+  await p.setViewportSize({ width: PHONE.height, height: PHONE.width });
+  await p.getByTestId('assign-dialog').getByLabel('Ziel-Newsletter').waitFor();
+  await p.setViewportSize(PHONE);
   await p.keyboard.press('Escape');
   await p.getByTestId('assign-dialog').waitFor({ state: 'detached' });
   await dialog().getByRole('button', { name: 'Speichern', exact: true }).waitFor();

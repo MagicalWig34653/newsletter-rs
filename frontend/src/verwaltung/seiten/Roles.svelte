@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { ChevronDown, Pencil, Plus, Trash2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -10,7 +11,6 @@
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
-  import { phone } from '../phone';
 
   type Role = {
     id: number;
@@ -29,7 +29,8 @@
   // With `role` the message belongs to that card (next to its button), otherwise to the top of the page.
   let message = $state<{ art: 'ok' | 'fehler'; text: string; role?: number } | null>(null);
   let busy = $state(false);
-  // On the phone the roles are closed; these were opened.
+  // On the phone (below `sm`) the roles are closed; these were opened.
+  const phone = new MediaQuery('max-width: 639px');
   let opened = $state<number[]>([]);
   const shown = (r: Role) => !phone.current || opened.includes(r.id);
   const toggle = (r: Role) => (opened = opened.includes(r.id) ? opened.filter((x) => x !== r.id) : [...opened, r.id]);

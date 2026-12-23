@@ -15,7 +15,6 @@
   import Loading from '../Laden.svelte';
   import MailSwitch from '../MailSchalter.svelte';
   import Alert from '../Meldung.svelte';
-  import { phone } from '../phone';
 
   type Integration = 'domain' | 'php';
   type AddressMode = 'default' | 'subdomain' | 'website';
@@ -326,7 +325,7 @@
             {#if canEdit}
               <Button variant="outline" class="min-h-11 flex-1 sm:min-h-9 sm:flex-none" aria-label={`„${way.name}“ bearbeiten`} onclick={() => show(way, 'edit')}>Bearbeiten</Button>
             {/if}
-            {#if !phone.current}{@render assign(way, load)}{/if}
+            <div class="contents max-sm:hidden">{@render assign(way, load)}</div>
           </div>
         </li>
       {/each}
@@ -518,9 +517,10 @@
           </div>
         {/if}
         {#if dialogError}<Alert>{dialogError}</Alert>{/if}
-        {#if phone.current && step === 'edit' && selected}
-          <!-- On the phone the rows have no room for it: the form has left this newsletter afterwards. -->
-          <div>{@render assign(selected, () => { open = false; return load(); })}</div>
+        {#if step === 'edit' && selected}
+          <!-- On the phone the rows have no room for it: the form has left this newsletter afterwards. Hidden by CSS,
+               not removed, so turning the phone does not close an open assign window. -->
+          <div class="sm:hidden">{@render assign(selected, () => { open = false; return load(); })}</div>
         {/if}
         <Dialog.Footer class={step === 'edit' ? 'sm:justify-between' : ''}>
           {#if step === 'edit'}
