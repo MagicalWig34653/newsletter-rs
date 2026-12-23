@@ -271,8 +271,7 @@ for (const name of ['php plain', 'php turnstile']) {
 }
 
 // ---------------------------------------------------------------- The privacy link: newsletter's address, then the form's
-assistant('newsletter_settings_save', { privacy_url: NEWSLETTER_PRIVACY });
-const [admin] = [await newPage()];
+const admin = await newPage();
 await passkeyEinrichten(admin, ADMIN_LINK);
 await admin.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await admin.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
@@ -293,9 +292,22 @@ async function images(page, name, at, caption, publicPage = false) {
   await page.setViewportSize(DESKTOP);
 }
 
+// Without any address the list and the code say so.
 await admin.goto(`${BASE}/admin/forms`);
-await admin.getByRole('button', { name: '„domain plain“ bearbeiten' }).click();
+const row = admin.getByRole('listitem').filter({ hasText: 'domain plain' });
+await row.getByText('ohne Datenschutz-Link').waitFor();
+await images(admin, 'admin-forms-no-address', null, 'Verwaltung, Formulare. Hier prüfen: Die Liste zeigt „ohne Datenschutz-Link“, solange keine Adresse eingetragen ist.');
+await row.getByRole('button', { name: /Code/ }).click();
 const dialog = admin.getByRole('dialog');
+await dialog.getByText('Dieser Code hat keinen Datenschutz-Link.').waitFor();
+await images(admin, 'admin-code-no-address', null, 'Verwaltung, Code eines Formulars. Hier prüfen: Hinweis, dass der Code keinen Datenschutz-Link hat.');
+await admin.keyboard.press('Escape');
+await dialog.waitFor({ state: 'hidden' });
+
+assistant('newsletter_settings_save', { privacy_url: NEWSLETTER_PRIVACY });
+await admin.reload();
+await admin.getByRole('button', { name: '„domain plain“ bearbeiten' }).click();
+assert.equal(await row.getByText('ohne Datenschutz-Link').count(), 0);
 const address = dialog.getByLabel('Datenschutz-Adresse');
 assert.equal(await address.getAttribute('placeholder'), NEWSLETTER_PRIVACY, 'the placeholder is the newsletter\'s address');
 await dialog.getByText('tragen Sie hier z. B. #datenschutz ein', { exact: false }).waitFor();
