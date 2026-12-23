@@ -126,7 +126,7 @@
                 <span class="text-xs font-normal whitespace-nowrap text-muted-foreground">{notNeeded(record) ? 'nicht nötig' : WORD[record.status] + (record.optional ? ' · freiwillig' : '')}</span>
               </p>
               <p class="m-0 mt-0.5 text-sm break-words">{record.message}</p>
-              {#if record.entry}
+              {#if record.entry && !notNeeded(record)}
                 <dl class="m-0 mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-[13px]">
                   <dt class="text-muted-foreground">Typ</dt><dd class="m-0 font-medium">{record.entry.type}</dd>
                   {@render field('Name', record.entry.name, record.id.toUpperCase())}

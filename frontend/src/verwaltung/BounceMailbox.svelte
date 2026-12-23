@@ -42,6 +42,11 @@
     error = null;
   });
 
+  // The message stands above the sticky button row: scroll it clear of the buttons (small screens).
+  function reveal(el: HTMLElement) {
+    el.scrollIntoView({ block: 'center' });
+  }
+
   async function send(off: boolean) {
     if (!server) return;
     if (!off && !host.trim()) {
@@ -91,7 +96,7 @@
       <Feld id="bounce-password" titel="Passwort" hinweis={server?.bounces?.password_saved ? 'Ist gespeichert und wird nie angezeigt. Leer lassen, um es zu behalten.' : 'Wird verschlüsselt gespeichert und nie wieder angezeigt.'}>
         <Input id="bounce-password" type="password" autocomplete="new-password" bind:value={password} aria-describedby="bounce-password-hinweis" />
       </Feld>
-      {#if error}<Meldung>{error}</Meldung>{/if}
+      {#if error}<div use:reveal><Meldung>{error}</Meldung></div>{/if}
       <Dialog.Footer class="sticky -bottom-4 bg-popover">
         {#if server?.bounces}<Button type="button" variant="ghost" class="sm:mr-auto" disabled={busy} onclick={() => send(true)}>Nicht mehr abholen</Button>{/if}
         <Button type="button" variant="outline" onclick={() => (server = null)}>Abbrechen</Button>
