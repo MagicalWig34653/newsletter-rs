@@ -2,10 +2,11 @@
 # Der Server checkt `deploy` aus; .env liegt dort im Projektordner (Wurzel) und ist ignoriert. Deployt nichts.
 name: Deploy branch
 on:
+  # Per release a script state (tag deploy-<Version>) for the stable channel: image.yml calls this once the image of the
+  # release is in the registry.
+  workflow_call:
   push:
     branches: [main]
-    # Je Release ein Skriptstand (Tag deploy-<Version>) für den Kanal stable; paths gilt für Tags nicht.
-    tags: ['v*.*.*']
     paths:
       - ".env.example"
       - "CHANGELOG.md"

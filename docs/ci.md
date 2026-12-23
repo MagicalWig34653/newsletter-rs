@@ -6,7 +6,20 @@ Warum so: `docs/entscheidungen.md`, „Weniger CI-Läufe“ (Karte 5974F6C5).
 |---|---|---|
 | `ci.yml` | Pull Request, Push auf `main`, von Hand | ja, je PR bzw. Branch |
 | `image.yml` (amd64 + arm64) | Push auf `main`, Release-Tag, von Hand | ja, außer auf `main` |
-| `deploy-branch.yml` | Push auf `main` mit geänderten Betriebsdateien | ja |
+| `deploy-branch.yml` | Push auf `main` mit geänderten Betriebsdateien; je Release von `image.yml` aufgerufen | ja |
+
+## Release
+
+Versionsabschnitt in `CHANGELOG.md` per PR mergen, dann in dieser Reihenfolge (erst der Entwurf, dann der Tag):
+
+```sh
+gh release create vX.Y.Z --draft --target <SHA auf main> --title vX.Y.Z --notes-file <Notizen>
+git push origin <SHA auf main>:refs/tags/vX.Y.Z
+```
+
+Der Tag startet `image.yml`: Abbild bauen und prüfen, Manifest in die Registry, dann Tag `deploy-X.Y.Z`, zuletzt
+veröffentlicht der Lauf den Entwurf (etwa 25 Minuten). Den Release nie selbst veröffentlichen: Bis dahin sieht
+`update.sh` ihn nicht. Scheitert der Lauf, bleibt er Entwurf; „Re-run failed jobs“ holt den Rest nach.
 
 ## Aufteilung
 

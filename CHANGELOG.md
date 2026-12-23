@@ -9,6 +9,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
   bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.
 
+### Behoben
+- Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
+  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts.
+
 ## [0.27.0] – 2026-12-23
 
 ### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
