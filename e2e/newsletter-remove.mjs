@@ -107,11 +107,15 @@ await switchesInSidebar(p, 'phone');
 await p.setViewportSize(DESKTOP);
 // Without superadmin: a person who manages two newsletters.
 const member = 'mia.muster@example.test';
-for (const id of [north.id, south.id]) await post('users', { name: 'Mia Muster', email: member, roles: ['Verwaltung'] }, { 'X-Mandant': String(id) });
+const grant = (id) => post('users', { name: 'Mia Muster', email: member, roles: ['Verwaltung'] }, { 'X-Mandant': String(id) });
+// The first mail carries the setup link, the second one (more access) none: read it in between.
+await grant(north.id);
+const setup = link(await postfach(MAILPIT_API).mail(member, 'Zugang'), '/admin/setup');
+await grant(south.id);
 const memberCtx = await browser.newContext({ locale: 'de-DE', viewport: DESKTOP });
 const m = await memberCtx.newPage();
 m.on('pageerror', (e) => errors.push(String(e)));
-await passkeyEinrichten(m, link(await postfach(MAILPIT_API).mail(member, 'Zugang'), '/admin/setup'));
+await passkeyEinrichten(m, setup);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await m.locator('h1').filter({ hasText: 'Übersicht' }).first().waitFor();
 await switchesInSidebar(m, 'desktop');
