@@ -74,6 +74,8 @@ mod signup_page;
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
+#[path = "e2e_teile/test_leftovers.rs"]
+mod test_leftovers;
 #[path = "e2e_teile/text_edit.rs"]
 mod text_edit;
 
@@ -143,7 +145,11 @@ fn program(db: &str, base: &str) -> Command {
         // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
         // mail server targets (dedicated tests turn it off).
         .env("NEWSLETTER_MAILSERVER_INTERN", "an")
-        .env("RUST_LOG", "warn");
+        .env("RUST_LOG", "warn")
+        .env(
+            "NEWSLETTER_EXIT_WITH_PARENT",
+            std::process::id().to_string(),
+        );
     c
 }
 
@@ -657,7 +663,7 @@ impl App {
 
     /// Legt einen Newsletter über das Unterkommando an und liefert seine ID.
     fn newsletter(&self, subject: &str) -> String {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = testdb::temp_dir().join(format!(
             "nl-e2e-{}",
             newsletter::links::new_token()[..8].replace(['-', '_'], "x")
         ));
@@ -1484,7 +1490,7 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
             .unwrap();
     assert_eq!(open, 0);
 
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-img-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-img-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -1509,7 +1515,7 @@ async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
     let good = "<img srcset=\"https://example.test/a.jpg 2x\" src=\"https://example.test/a.jpg\">";
     let bad = "<img data-src=\"https://example.test/a.jpg\" src=\"data:image/png;base64,AAAA\">";
     let app = start().await;
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-src-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-src-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -2209,7 +2215,7 @@ impl ImportWithOpenSend {
              {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n",
             imported[0], imported[1]
         );
-        let folder = std::env::temp_dir().join(unique("import"));
+        let folder = testdb::temp_dir().join(unique("import"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("subscribed.csv"), &csv).unwrap();
         let recipients = Self::recipients_now(&app).await;
@@ -2628,7 +2634,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(nachher.source, vorher.source);
 
     // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
-    let dir = std::env::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
+    let dir = testdb::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let kopf = |name: &str| {
         std::fs::read_to_string(fixture(name))
@@ -3780,7 +3786,7 @@ async fn y_remote_mcp_role_rights() {
 #[tokio::test]
 async fn x_migration_als_job_und_geheimnis_aus_datei() {
     let db = testdb::fresh_url().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     let datei = dir.join("database_url");
     std::fs::write(&datei, format!("{db}\n")).unwrap();
@@ -3794,7 +3800,11 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
             .env("NEWSLETTER_MAILSERVER_INTERN", "an")
-            .env("RUST_LOG", "warn");
+            .env("RUST_LOG", "warn")
+            .env(
+                "NEWSLETTER_EXIT_WITH_PARENT",
+                std::process::id().to_string(),
+            );
         c
     };
     let mut child = Proc(
@@ -4180,7 +4190,7 @@ async fn php_treiber(skript: &str, args: &[&str]) -> Value {
 #[tokio::test]
 async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let (turnstile, gesehen) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -4253,7 +4263,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 #[tokio::test]
 async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -5573,7 +5583,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
             .await
             .unwrap();
     }
-    let dir = std::env::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("db_password"), format!("{passwort}\n")).unwrap();
     std::fs::write(
@@ -6651,7 +6661,7 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
 #[tokio::test]
 async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -6852,7 +6862,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             .contains("signup.php")
     );
 
-    let temp = std::env::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
+    let temp = testdb::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
     let public = temp.join("public");
     let sdk = temp.join("newsletter-sdk");
     std::fs::create_dir_all(&public).unwrap();
