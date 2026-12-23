@@ -185,7 +185,7 @@ async fn scheduled_send_is_rescheduled_cancelled_and_sent_now() {
         assert_eq!(app.mails_an(email).await.len(), 1, "{email}");
     }
 
-    // Started sends are neither moved nor cancelled.
+    // Finished sends are neither moved nor cancelled.
     for (path, body) in [
         ("schedule", json!({"send_at": in_(3600)})),
         ("cancel", json!({})),
@@ -194,7 +194,7 @@ async fn scheduled_send_is_rescheduled_cancelled_and_sent_now() {
             .v_post(&w, &format!("campaigns/{id}/{path}"), body)
             .await;
         assert_eq!(s, 409, "{path}: {j}");
-        assert!(j.to_string().contains("schon begonnen"), "{path}: {j}");
+        assert!(j.to_string().contains("schon abgeschlossen"), "{path}: {j}");
     }
 
     let actions: Vec<String> = sqlx::query_scalar(
@@ -307,5 +307,5 @@ async fn scheduled_send_through_the_assistant_in_german_time() {
     assert_eq!(app.mails_an(&all[1]).await.len(), 0);
 
     let (error, text, _) = mcp.werkzeug("send_reschedule", json!({"id": number, "send_at": null}));
-    assert!(error && text.contains("schon begonnen"), "{text}");
+    assert!(error && text.contains("schon abgeschlossen"), "{text}");
 }
