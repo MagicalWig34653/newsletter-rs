@@ -1993,7 +1993,15 @@ pruefe "zurück auf rolling: Branch deploy auf neuestem Stand" bash -c '[ "$1" =
 
 pruefe "image.yml: ein Release-Tag verschiebt latest nicht" grep -q 'latest=false' "$QUELLE/.github/workflows/image.yml"
 pruefe "deploy-branch.yml: Release bekommt seinen Skriptstand deploy-<Version>" \
-  bash -c 'grep -q "tags: \[.v\*\.\*\.\*.\]" "$1" && grep -q "deploy-\${GITHUB_REF_NAME#v}" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
+  grep -qF 'deploy-${GITHUB_REF_NAME#v}' "$QUELLE/.github/workflows/deploy-branch.yml"
+# Card 14B52CFB: manifest first, then the script state, then the release. Nothing of a release is visible before.
+job() { awk -v job="  $1:" '$0 == job { on = 1; next } on && /^  [a-z-]+:$/ { exit } on' "$QUELLE/.github/workflows/image.yml"; }
+pruefe "  ein Release-Tag allein legt ihn nicht an" \
+  bash -c '! grep -qE "^ +tags:" "$1" && grep -q "^  workflow_call:" "$1"' _ "$QUELLE/.github/workflows/deploy-branch.yml"
+pruefe "image.yml: Skriptstand erst nach dem Manifest" \
+  bash -c 'grep -q "needs: merge" <<<"$1" && grep -q "uses: ./.github/workflows/deploy-branch.yml" <<<"$1"' _ "$(job deploy-state)"
+pruefe "image.yml: veröffentlicht den Release-Entwurf erst danach" \
+  bash -c 'grep -q "needs: deploy-state" <<<"$1" && grep -q "gh release edit .*--draft=false" <<<"$1"' _ "$(job publish-release)"
 # ---------------------------------------------------------------- Einrichtung komplett (Karte 498B4CF0)
 BIN6="$WORK/bin-neu"; mkdir -p "$BIN6"
 cat > "$BIN6/docker" <<'EOF'
@@ -2453,6 +2461,47 @@ for way in swarm compose; do
   pruefe "$way, rolling: update.sh went back to the branch" \
     gleich "$(g -C "$RP/$way-rolling" symbolic-ref --short HEAD)" deploy
   pruefe "  and says that git pull is not needed" grep -qF "git pull ist nicht nötig" "$RP/update.out"
+done
+
+# ---------------------------------------------------------------- newest release without its image (card 14B52CFB)
+echo "== update.sh: Release ohne Abbild (wird noch gebaut)"
+BM="$WORK/bin-manifest"; mkdir -p "$BM"
+cat > "$BM/docker" <<EOF
+#!/usr/bin/env bash
+case "\$1 \${2:-}" in
+  "image inspect") case "\${@: -1}" in *:1.0.0) exit 1 ;; esac ;; # not on this server yet
+  "manifest inspect")
+    printf 'docker %s\n' "\$*" >> "\$STUB_LOG"
+    [ -z "\${STUB_MANIFEST_ERROR:-}" ] || { echo "\$STUB_MANIFEST_ERROR" >&2; exit 1; }
+    exit 0 ;;
+esac
+exec "$BIN2/docker" "\$@"
+EOF
+chmod +x "$BM/docker"
+state() { { g -C "$1" rev-parse HEAD; g -C "$1" symbolic-ref -q HEAD; g -C "$1" status --porcelain; cat "$1/.env"; } 2>&1; }
+missing_image_run() { # DIR WAY ERROR [args...]
+  local d="$1" way="$2" error="$3"; shift 3
+  : > "$STUB_LOG"
+  PATH="$BM:$PATH" STUB_RELEASE=1.0.0 STUB_MANIFEST_ERROR="$error" NEWSLETTER_WARTEN=0 \
+    timeout 60 "$B" "$d/deploy/$way/update.sh" --yes "$@" > "$RP/missing.out" 2>&1 </dev/null
+}
+for way in swarm compose; do
+  for missing in "manifest unknown" "no such manifest: ghcr.io/magicalwig34653/newsletter-rs:1.0.0"; do
+    S="$RP/$way-missing-${missing%% *}"; release_server "$S" stable
+    sed -i.x 's/^NEWSLETTER_IMAGE_TAG=.*/NEWSLETTER_IMAGE_TAG=0.9.0/' "$S/.env"; rm -f "$S/.env.x"
+    state "$S" > "$RP/before"
+    missing_image_run "$S" "$way" "$missing"; rc=$?
+    pruefe "$way, $missing: Abbruch" nicht gleich "$rc" 0
+    pruefe "  sagt: wird noch gebaut" enthaelt "$RP/missing.out" "Version 1.0.0 wird noch gebaut, bitte später erneut"
+    pruefe "  Betriebsdateien und .env unverändert" gleich "$(state "$S")" "$(cat "$RP/before")"
+    pruefe "  nichts gezogen, angelegt oder ausgerollt" nicht grep -qE '^docker (pull|create |stack|service|secret create|compose .*(pull|up|run))' "$STUB_LOG"
+  done
+  missing_image_run "$S" "$way" "manifest unknown" --dry-run; rc=$?
+  pruefe "  --dry-run sagt es auch" bash -c '[ "$1" != 0 ] && grep -q "wird noch gebaut" "$2"' _ "$rc" "$RP/missing.out"
+  missing_image_run "$S" "$way" "dial tcp: lookup ghcr.io: no such host" --dry-run
+  pruefe "$way: Registry nicht erreichbar heißt nicht 'wird noch gebaut'" nicht grep -q "wird noch gebaut" "$RP/missing.out"
+  missing_image_run "$S" "$way" "" --dry-run
+  pruefe "$way: Abbild da: weiter wie bisher" bash -c 'grep -q "^docker manifest inspect .*newsletter-rs:1.0.0" "$1" && ! grep -q "wird noch gebaut" "$2"' _ "$STUB_LOG" "$RP/missing.out"
 done
 
 echo
