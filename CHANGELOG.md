@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Entwurf: Spam-Einschätzung ganz zu sehen
+- Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
+  zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.
+
 ### Versandbericht: von der Adresse direkt zum Empfänger
 - Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
   wie bisher als Text.

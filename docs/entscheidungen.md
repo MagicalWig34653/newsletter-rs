@@ -3538,3 +3538,14 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   zeigt dann einen Link, sonst Text.
 - **Grund:** Nur eine Stelle prüft das Recht; ein Empfänger, der inzwischen zu einem anderen Newsletter gehört,
   bekommt so keinen Link auf „Nicht gefunden“. Die Mail „Versand abgeschlossen“ und der Assistent bleiben unverändert.
+
+## 2026-12-23 – Entwurf: Spam-Einschätzung steht in „Versand“ oben (Karte 6EB41730)
+
+- **Entscheidung:** In der Spalte „Versand“ steht die Spam-Einschätzung als Erstes, darunter Empfänger, Absender und
+  Textfassung. Test-Mail, Code und Freigabe bleiben unten fest. Geht die Spalte unter ihrem Rand weiter, steht in
+  einer eigenen Zeile darunter „Mehr darunter“ (verdeckt nichts, ein Klick blättert weiter).
+- **Grund:** Bei 1280×800 bleiben über dem Freigabe-Block rund 300 px. Unter Empfängern und Absender war die
+  Einschätzung mitten im Satz abgeschnitten. Die Zahl der Empfänger steht zusätzlich im Freigabe-Knopf, sie geht beim
+  Umstellen also nicht aus dem Blick. Ersetzt die Reihenfolge aus dem Eintrag zur Entwurfsansicht (Karte 75584588).
+- **Breite:** Die Spalte ist 19 rem breit (vorher 17), der Erklärtext der Warnungen klein (`text-xs`), damit zwei
+  Warnungen bei 1280×800 ganz passen. Auf 19 rem verliert der Editor 32 px.
