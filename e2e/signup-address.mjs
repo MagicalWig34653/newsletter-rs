@@ -38,10 +38,7 @@ async function images(name, check, page = p) {
     const box = page.getByRole('dialog');
     const isOpen = (await box.count()) > 0;
     // The dialog animates to its new width; measure only once it has settled.
-    if (isOpen) await box.evaluate(async (d) => {
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-      await Promise.all(d.getAnimations({ subtree: true }).map((animation) => animation.finished));
-    });
+    if (isOpen) await page.waitForTimeout(500);
     if (isOpen) assert.ok(await box.evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (isOpen) {
       const cutOff = await box.evaluate((d) => {
