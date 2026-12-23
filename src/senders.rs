@@ -479,8 +479,8 @@ pub fn probe_mail(sender: &Sender, to: &str) -> crate::mailer::Mail {
         subject: format!("Test-Mail von „{}“", sender.name),
         body: format!(
             "Guten Tag,\n\ndiese Test-Mail prüft die Unterschrift des Absenders {} <{}>.\n\n\
-             So geht es weiter: Wählen Sie bei dieser Mail „Original anzeigen“ und speichern Sie sie als Datei \
-             oder kopieren Sie den ganzen Text. Geben Sie ihn in der Verwaltung unter „Absender“ zur Prüfung \
+             So geht es weiter: Wählen Sie bei dieser Mail „Original anzeigen“ (heißt auch „Nachrichtenquelle“ \
+             oder „Original herunterladen“) und speichern Sie sie als Datei oder kopieren Sie den ganzen Text. Geben Sie ihn in der Verwaltung unter „Absender“ zur Prüfung \
              zurück.\n",
             sender.name, sender.address
         ),
