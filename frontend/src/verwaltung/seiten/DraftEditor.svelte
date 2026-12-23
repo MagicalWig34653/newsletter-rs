@@ -321,7 +321,8 @@
       const what = resume ? 'zum Fortsetzen' : 'für die Freigabe';
       message = r.daten.doppelt
         ? { art: 'ok', text: `Die Test-Mail ist schon unterwegs. Darin steht der Code ${what}.` }
-        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt. Darin steht der Code ${what}.` };
+        // Before a release the code field below already says where the code is; the column has no line to spare.
+        : { art: 'ok', text: `Test-Mail an ${r.daten.an} verschickt.${resume ? ` Darin steht der Code ${what}.` : ''}` };
       code = '';
       await laden(false, true);
     } else message = { art: 'fehler', text: r.fehler ?? '' };
