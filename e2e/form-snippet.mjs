@@ -305,10 +305,15 @@ await dialog.getByText('Bitte geben Sie eine ganze Adresse mit https://', { exac
 assert.equal(await address.getAttribute('aria-invalid'), 'true');
 await images(admin, 'admin-form-address-invalid', address, 'Verwaltung, Formular bearbeiten. Hier prüfen: Eine falsche Datenschutz-Adresse wird mit Meldung am Feld abgelehnt.');
 await address.fill('#datenschutz_text');
-await images(admin, 'admin-form-address', address, 'Verwaltung, Formular bearbeiten. Hier prüfen: Feld „Datenschutz-Adresse“ je Formular, hier ein Anker auf derselben Seite.');
 await dialog.getByRole('button', { name: 'Speichern' }).click();
 await dialog.waitFor({ state: 'hidden' });
 await admin.getByRole('status').filter({ hasText: 'Code neu' }).waitFor();
+// Opened again, the form shows the saved address.
+await admin.getByRole('button', { name: '„domain plain“ bearbeiten' }).click();
+assert.equal(await address.inputValue(), '#datenschutz_text');
+await images(admin, 'admin-form-address', address, 'Verwaltung, Formular bearbeiten. Hier prüfen: Feld „Datenschutz-Adresse“ je Formular, hier ein Anker auf derselben Seite.');
+await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+await dialog.waitFor({ state: 'hidden' });
 
 // The link on the website: the form's anchor opens in the same tab, the newsletter's address in a new one.
 for (const [name, integration] of [['domain plain', 'domain'], ['domain turnstile', 'domain'], ['php plain', 'php'], ['php turnstile', 'php']]) {
@@ -424,6 +429,28 @@ for (const viewport of [DESKTOP, PHONE]) {
   await page.fill('#email', 'keine-adresse');
   await page.click('button[type=submit]');
   await only(WRONG, 'email');
+  await page.context().close();
+}
+
+// Its check's script cannot be loaded: told under the button at once, and the next attempt loads it again.
+{
+  const page = await newPage();
+  await page.route('**/protection/api.js*', (route) => route.abort());
+  const failed = page.waitForEvent('requestfailed');
+  await page.goto(`${BASE}/subscribe`);
+  await failed;
+  await page.fill('#email', `besuch${++visitor}@example.test`);
+  await page.click('#einwilligung');
+  assert.equal((await page.locator('[role=alert]').innerText()).trim(), '', 'no message before the person sends');
+  const before = Date.now();
+  await page.click('button[type=submit]');
+  await page.locator('#error p').filter({ hasText: RETRY }).waitFor({ timeout: 30000 });
+  assert.ok(Date.now() - before < 4000, `own page: told after ${Date.now() - before} ms`);
+  assert.equal(await page.locator('[role=alert]').count(), 1, 'one message element');
+  assert.ok(await page.locator('button[type=submit]').isEnabled(), 'the person can try again');
+  await page.unroute('**/protection/api.js*');
+  await page.click('button[type=submit]');
+  await page.locator('h1').filter({ hasText: 'Bitte prüfen Sie Ihr Postfach' }).waitFor({ timeout: 40000 });
   await page.context().close();
 }
 
