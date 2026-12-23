@@ -173,7 +173,7 @@
 <Tooltip.Provider delayDuration={0}>
   <aside
     id="leiste"
-    class="app-sidebar fixed inset-y-0 left-0 z-40 flex flex-col pt-4 pb-3 lg:transition-[width] {collapsed ? 'w-16 px-1' : 'w-59 pl-3'}"
+    class="app-sidebar fixed inset-y-0 left-0 z-40 flex flex-col pt-4 pb-3 lg:transition-[width] {collapsed ? 'w-16 px-2' : 'w-59 pl-3'}"
     data-open={schublade}
     data-state={collapsed ? 'collapsed' : 'expanded'}
     bind:this={leiste}
