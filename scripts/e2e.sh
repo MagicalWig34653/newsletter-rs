@@ -70,6 +70,7 @@ groups_browser() {
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_GROUPS:-browser_groups}"
   app_start "$ROOT/target/debug/newsletter" "$TMP/groups.log"
   GROUPS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email mia.muster@example.test --name "Mia Muster" >/dev/null
   BASE=$BASE ADMIN_LINK=$GROUPS_ADMIN node "$ROOT/e2e/newsletter-groups.mjs" ||
     { tail -40 "$TMP/groups.log"; exit 1; }
 }

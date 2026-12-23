@@ -344,7 +344,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
             "/admin/api/customers/{id}/group",
-            post(newsletter_group_assign),
+            get(newsletter_group_change).post(newsletter_group_assign),
         )
         .route(
             "/admin/api/newsletter-groups",
@@ -5220,12 +5220,24 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
+            // The numbers in each row are for the operator only.
+            let mut numbers = std::collections::HashMap::new();
+            if s.benutzer.superadmin {
+                for m in &l {
+                    match newsletter_groups::counts(&a.o.store, m.id).await {
+                        Ok(n) => numbers.insert(m.id, n),
+                        Err(e) => return failure("count subscribers", e),
+                    };
+                }
+            }
             ok(json!({"mandanten": l.iter().map(|m| json!({
                 "id": m.id, "name": m.name, "kennung": m.kennung,
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
                 "anmeldeseite": format!("{}/subscribe", m.basis(&a.o.public_url)),
                 "signup_page": m.signup_page,
+                "subscribers": numbers.get(&m.id).map(|n| n.0),
+                "access_people": numbers.get(&m.id).map(|n| n.1),
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
             })).collect::<Vec<_>>()}))
         }
@@ -5307,6 +5319,22 @@ struct GroupChoice {
     group: Option<u64>,
 }
 
+/// What saving this choice would change for people, before it is saved.
+async fn newsletter_group_change(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    Query(q): Query<GroupChoice>,
+) -> Response {
+    if let Err(r) = superadmin(&a, &h, false).await {
+        return r;
+    }
+    match newsletter_groups::access_change(&a.o.store, id, q.group).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => store_fehler("read access change", e),
+    }
+}
+
 async fn newsletter_group_assign(
     State(a): St,
     h: HeaderMap,
@@ -5318,6 +5346,10 @@ async fn newsletter_group_assign(
         Err(r) => return r,
     };
     let b: GroupChoice = koerper!(body);
+    let change = match newsletter_groups::access_change(&a.o.store, id, b.group).await {
+        Ok(c) => c,
+        Err(e) => return store_fehler("read access change", e),
+    };
     match newsletter_groups::assign(
         &a.o.store,
         id,
@@ -5328,7 +5360,7 @@ async fn newsletter_group_assign(
     )
     .await
     {
-        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
+        Ok(()) => ok(json!({"ergebnis": "gespeichert", "gain": change.gain, "lose": change.lose})),
         Err(e) => store_fehler("put newsletter into group", e),
     }
 }

@@ -592,6 +592,19 @@ impl Server {
             namen.join(", ")
         );
         let mut mehrere = false;
+        // The numbers of the newsletter page, for who manages all newsletters.
+        if self.only_superadmin(user).await.is_ok() {
+            for m in &erlaubt {
+                let (subscribers, people) = crate::newsletter_groups::counts(&self.store, m.id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                text.push_str(&format!(
+                    " {}: {subscribers} angemeldet, Zugriff: {people} {}.",
+                    m.name,
+                    if people == 1 { "Person" } else { "Personen" }
+                ));
+            }
+        }
         for m in &erlaubt {
             let st = self.store.fuer(m.id);
             let umfang = match user {

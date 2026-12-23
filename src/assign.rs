@@ -246,8 +246,11 @@ async fn newsletter_of(
     wanted: Option<u64>,
 ) -> Result<(u64, String), StoreError> {
     sqlx::query_as(
-        "SELECT id, name FROM newsletters WHERE mandant_id = ? AND (? IS NULL OR id = ?) \
-         ORDER BY standard IS NULL, id LIMIT 1",
+        // The list inside is not something people know: with only one, the newsletter's own name stands for it.
+        "SELECT n.id, IF(n.name = 'Newsletter 1' OR \
+             (SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = n.mandant_id) = 1, m.name, n.name) \
+         FROM newsletters n JOIN mandanten m ON m.id = n.mandant_id \
+         WHERE n.mandant_id = ? AND (? IS NULL OR n.id = ?) ORDER BY n.standard IS NULL, n.id LIMIT 1",
     )
     .bind(customer)
     .bind(wanted)

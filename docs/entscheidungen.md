@@ -2937,6 +2937,20 @@ Opt-in-Formularen die Fehlermeldung unter den Button, damit die Länge gleich bl
   Gruppen fest sind oder einklappbar, entscheidet Lino; bis dahin wird nichts gebaut.
 - **Grund:** Lino 21.12.: ab drei zusammengehörigen Einträgen eine Gruppe. 16 Einträge passen auf 1280 × 800 nicht.
 
+## 2026-12-23 – Aus Kunden werden Newsletter: Nachforderung der Abnahme (Karte 0192E472)
+
+- **„Gruppe ändern“ nennt vor dem Speichern, wer Zugriff bekommt oder verliert** (Konzept Bild 4), mit Rollen; wer alle
+  Newsletter verwaltet, wird nicht genannt. **Grund:** das Hineinlegen ändert, wer Adressen sieht. Der Satz sagt „je nach
+  Rolle auch auf die Adressen“, weil eine Rolle das Lesen von Adressen nicht enthalten muss.
+- **Die Newsletter-Seite zeigt „angemeldet“ und „Zugriff: N Personen“** (Konzept Bild 2), nur für die Verwaltung aller
+  Newsletter; gezählt werden Personen mit einer Rolle, direkt oder über die Gruppe.
+- **Die Knöpfe je Newsletter bleiben** statt eines „Verwalten“ aus dem Konzeptbild. **Grund:** ein Sammelknopf wäre ein
+  zweiter Weg mit einem Klick mehr; jede Aktion gibt es genau einmal.
+- **Die innere Liste zeigt nie ihren eigenen Namen**, solange es je Newsletter nur eine gibt: in der Vorschau beim
+  Verschieben steht der Newsletter, als Marke „Newsletter“.
+- **Nicht gebaut:** die Zusammenfassung „Kann Adressen sehen von …“ auf der Seite einer Person (Konzept Bild 3); die
+  Angaben stehen dort bei Newsletter und Gruppe (Abnahme: optional).
+
 ## 2026-12-22 – Menügruppen: feste Gruppen (Variante A, Karte 9F055689)
 
 - **Entscheidung:** Lino 22.12.: Variante A. Übersicht allein, darunter „Adressen“, „E-Mails“, „Verwaltung“ mit festen

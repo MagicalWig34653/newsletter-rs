@@ -23,6 +23,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   `preregister` aufrufen, bekommen für neue Adressen jetzt immer eine Bestätigungs-Mail.
 - **`preregister` ist aus der PHP-Bibliothek entfernt.** Eine Eintragung mit Tag läuft über ein Formular (`submitForm`).
 
+### Wer sieht was beim Sortieren der Newsletter
+- „Gruppe ändern“ sagt vor dem Speichern, wer dadurch Zugriff auf den Newsletter und seine Adressen bekommt oder
+  verliert. Der Assistent nennt dieselben Personen.
+- Die Seite „Newsletter“ zeigt je Newsletter, wie viele angemeldet sind und wie viele Personen Zugriff haben.
+- Behoben: Beim Zuweisen an einen anderen Newsletter stand statt seines Namens „Newsletter 1“.
+
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
