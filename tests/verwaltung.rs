@@ -434,6 +434,7 @@ const ANGEMELDET: &[(&str, &str)] = &[
 /// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
 const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/customers"),
+    ("GET", "/admin/api/customers/{id}/group"),
     ("POST", "/admin/api/customers/{id}/group"),
     ("GET", "/admin/api/newsletter-groups"),
     ("POST", "/admin/api/newsletter-groups"),

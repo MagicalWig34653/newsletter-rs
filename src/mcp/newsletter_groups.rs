@@ -34,8 +34,10 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "newsletter_group_assign",
             "title": "Put a newsletter into a group",
-            "description": "Puts a newsletter into a group, or without group takes it out of its group. Only for people \
-                            who manage all newsletters. Only on explicit request.",
+            "description": "Puts a newsletter into a group, or without group takes it out of its group. This changes who \
+                            may see its addresses: everyone with a role for the group gets access, and leaving a group \
+                            ends it. The answer names these people. Only for people who manage all newsletters. Only on \
+                            explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "newsletter": {"type": "string", "description": "Name of the newsletter (see newsletters)"},
                 "group": {"type": "string", "description": "Name of the group; leave out to take the newsletter out of its group"}
@@ -159,6 +161,13 @@ impl Server {
             }
             None => None,
         };
+        let change = newsletter_groups::access_change(
+            &self.store,
+            newsletter.id,
+            group.as_ref().map(|g| g.id),
+        )
+        .await
+        .map_err(message)?;
         newsletter_groups::assign(
             &self.store,
             newsletter.id,
@@ -169,15 +178,28 @@ impl Server {
         )
         .await
         .map_err(message)?;
+        let mut answer = match &group {
+            Some(g) => format!(
+                "„{}“ ist jetzt in der Gruppe „{}“.",
+                newsletter.name, g.name
+            ),
+            None => format!("„{}“ ist in keiner Gruppe mehr.", newsletter.name),
+        };
+        if !change.gain.is_empty() {
+            answer.push_str(&format!(
+                " Zugriff haben jetzt auch: {}.",
+                change.gain.join("; ")
+            ));
+        }
+        if !change.lose.is_empty() {
+            answer.push_str(&format!(
+                " Keinen Zugriff mehr haben: {}.",
+                change.lose.join("; ")
+            ));
+        }
         Ok((
-            match &group {
-                Some(g) => format!(
-                    "„{}“ ist jetzt in der Gruppe „{}“.",
-                    newsletter.name, g.name
-                ),
-                None => format!("„{}“ ist in keiner Gruppe mehr.", newsletter.name),
-            },
-            json!({"changed": true}),
+            answer,
+            json!({"changed": true, "gain": change.gain, "lose": change.lose}),
         ))
     }
 

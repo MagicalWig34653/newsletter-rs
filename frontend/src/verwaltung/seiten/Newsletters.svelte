@@ -17,6 +17,9 @@
     name: string;
     anmeldeseite: string;
     signup_page: boolean;
+    /** Only for who manages all newsletters, else null. */
+    subscribers: number | null;
+    access_people: number | null;
     first: boolean;
     archived_at: string | null;
     group: { id: number; name: string } | null;
@@ -182,12 +185,36 @@
     zuweisenOffen = true;
   }
 
+  // What the chosen group changes for people; read before anything is saved.
+  type AccessChange = { gain: string[]; lose: string[] };
+  let change = $state<AccessChange | null>(null);
+  $effect(() => {
+    const k = zuweisen;
+    const group = zielGruppe;
+    change = null;
+    zuweisenFehler = null;
+    if (!zuweisenOffen || !k) return;
+    void anfrage<AccessChange>('GET', `customers/${k.id}/group${group ? `?group=${group}` : ''}`).then((r) => {
+      if (zuweisen?.id !== k.id || zielGruppe !== group) return;
+      if (r.status === 200) change = r.daten;
+      else zuweisenFehler = r.fehler;
+    });
+  });
+
+  const persons = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`);
+  function accessLines(c: AccessChange, name: string): string[] {
+    const lines = [];
+    if (c.gain.length) lines.push(`${persons(c.gain.length)} ${c.gain.length === 1 ? 'bekommt' : 'bekommen'} dadurch Zugriff auf „${name}“, je nach Rolle auch auf die Adressen: ${c.gain.join('; ')}.`);
+    if (c.lose.length) lines.push(`${persons(c.lose.length)} ${c.lose.length === 1 ? 'verliert' : 'verlieren'} dadurch den Zugriff auf „${name}“: ${c.lose.join('; ')}.`);
+    return lines;
+  }
+
   async function zuweisenSpeichern(e: SubmitEvent) {
     e.preventDefault();
     if (!zuweisen) return;
     laeuft = true;
     zuweisenFehler = null;
-    const r = await anfrage('POST', `customers/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
+    const r = await anfrage<AccessChange>('POST', `customers/${zuweisen.id}/group`, { group: zielGruppe ? Number(zielGruppe) : null });
     laeuft = false;
     if (r.status !== 200) {
       zuweisenFehler = r.fehler;
@@ -195,7 +222,8 @@
     }
     zuweisenOffen = false;
     const ziel = groups.find((g) => String(g.id) === zielGruppe);
-    meldung = ziel ? `${zuweisen.name} ist jetzt in der Gruppe ${ziel.name}.` : `${zuweisen.name} ist jetzt in keiner Gruppe.`;
+    const saved = ziel ? `${zuweisen.name} ist jetzt in der Gruppe ${ziel.name}.` : `${zuweisen.name} ist jetzt in keiner Gruppe.`;
+    meldung = [saved, ...accessLines(r.daten, zuweisen.name)].join(' ');
     await Promise.all([laden(), sitzungLaden()]);
   }
 </script>
@@ -207,6 +235,7 @@
         <strong>{k.name}</strong>
         {#if k.id === app.sitzung?.mandant.id}<span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium">gerade gewählt</span>{/if}
         {#if k.archived_at}<span class="rounded-md bg-warn-soft px-2 py-0.5 text-xs font-medium text-warn">Stillgelegt</span>{/if}
+        {#if k.subscribers !== null}<span class="text-sm text-muted-foreground">{k.subscribers.toLocaleString('de-DE')} angemeldet · Zugriff: {persons(k.access_people ?? 0)}</span>{/if}
       </div>
       <div class="text-sm break-all text-muted-foreground">Anmeldeseite: {#if k.signup_page}<a href={k.anmeldeseite} target="_blank" rel="noopener">{k.anmeldeseite}</a>{:else}ausgeschaltet{/if}</div>
     </div>
@@ -347,9 +376,14 @@
           {#each groups as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
         </select>
       </Feld>
+      {#if change && zuweisen && (change.gain.length || change.lose.length)}
+        <Meldung art="warnung">
+          {#each accessLines(change, zuweisen.name) as line (line)}<p>{line}</p>{/each}
+        </Meldung>
+      {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (zuweisenOffen = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={laeuft}>Speichern</Button>
+        <Button type="submit" disabled={laeuft || !change}>Speichern</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
