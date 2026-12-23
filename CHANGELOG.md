@@ -5,6 +5,16 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Schutz vor Bots
+- Neue Seite „Schutz vor Bots“: je Eingang, wie er geschützt ist, was angenommen und warum abgewiesen wurde. Die Karte
+  dazu in den Einstellungen entfällt.
+- Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
+  Update übernommen.
+- Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
+- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit und Ausnahmen
+  gelten dort nicht.
+
 ### Anmeldeschutz weist niemanden mehr wegen der Menge ab
 - Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
   bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.
