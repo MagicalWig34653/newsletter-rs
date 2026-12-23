@@ -226,6 +226,7 @@ await editor.waitFor({ state: 'hidden' });
   };
   await solved();
   assert.equal(await visibleTexts(DONE), 0, 'hidden unless set');
+  assert.equal(await site.locator('.torwache-seal').count(), 0, 'no seal in the form button');
   await images(site, 'embed-status-line-hidden', null, true, { caption: 'Website, Formular „Fußzeile“, Statuszeile versteckt (Vorgabe). Hier prüfen: unter dem Formular steht keine Meldung zur Sicherheitsprüfung.' });
   assistant('status_line_save', { value: 'visible' });
   await solved();
@@ -303,6 +304,7 @@ assert.equal((await checkLine.textContent()).trim(), 'Sicherheitsprüfung abgesc
 assert.equal(await checkLine.getAttribute('aria-live'), 'off');
 assert.equal((await reader.getByTestId('check-done').textContent()).trim(), 'Sicherheitsprüfung abgeschlossen.');
 assert.ok((await checkLine.boundingBox()).width <= 1, 'the success line is not visible');
+assert.equal(await reader.locator('.torwache-seal').count(), 0, 'no seal in the button of the signup page');
 await images(reader, 'signup-page-solved', null, true);
 // A message of the page (consent missing) goes into the same element, the form keeps its height.
 await reader.click('button[type=submit]');
