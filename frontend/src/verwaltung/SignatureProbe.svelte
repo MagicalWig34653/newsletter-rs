@@ -1,6 +1,7 @@
 <script lang="ts">
   import { LoaderCircle, Send, Upload } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { tick } from 'svelte';
   import { anfrage } from './api.svelte';
   import Meldung from './Meldung.svelte';
 
@@ -22,15 +23,23 @@
   let error = $state('');
   /** Name of the chosen file, said next to its verdict (its technical content is not shown). */
   let chosen = $state('');
+  let answer: HTMLDivElement;
+
+  /** The answer stands below the field: bring it on screen, else it looks as if nothing had happened. */
+  async function show() {
+    await tick();
+    answer.scrollIntoView({ block: 'nearest' });
+  }
 
   async function send() {
     sending = true;
     sent = null;
-    const r = await anfrage<{ an: string }>('POST', `senders/${id}/test`);
+    // `doppelt`: the server's answer to a second click right after the first; it names no recipient.
+    const r = await anfrage<{ to?: string; doppelt?: boolean }>('POST', `senders/${id}/test`);
     sending = false;
     if (r.abgebrochen) return;
     sent = r.status === 200
-      ? { ok: true, text: `Die Test-Mail ist unterwegs an ${r.daten.an}. Sehen Sie gleich in Ihr Postfach, notfalls auch in den Spam-Ordner.` }
+      ? { ok: true, text: `Die Test-Mail ist ${r.daten.doppelt ? 'schon unterwegs' : `unterwegs an ${r.daten.to}`}. Sehen Sie gleich in Ihr Postfach, notfalls auch in den Spam-Ordner.` }
       : { ok: false, text: r.fehler ?? 'Die Test-Mail ging nicht raus.' };
   }
 
@@ -48,7 +57,7 @@
     changed();
     if (file.size > LIMIT) {
       error = 'Die Datei ist zu groß. Bitte die Test-Mail wählen, die diese Seite verschickt hat.';
-      return;
+      return show();
     }
     mail = '';
     chosen = file.name;
@@ -60,11 +69,11 @@
     chosen = file;
     if (!text.trim()) {
       error = 'Bitte zuerst die angekommene Mail als Datei wählen oder einfügen.';
-      return;
+      return show();
     }
     if (text.length > LIMIT) {
       error = 'Der Text ist zu lang. Bitte die Test-Mail nehmen, die diese Seite verschickt hat.';
-      return;
+      return show();
     }
     checking = true;
     const r = await anfrage<Verdict>('POST', `senders/${id}/signature`, { mail: text });
@@ -72,6 +81,7 @@
     if (r.abgebrochen) return;
     if (r.status === 200) verdict = r.daten;
     else error = r.fehler ?? 'Die Prüfung hat nicht geklappt.';
+    await show();
   }
 </script>
 
@@ -109,7 +119,7 @@
         {#if checking}<LoaderCircle size={16} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />Prüfung läuft …{:else}Unterschrift prüfen{/if}
       </Button>
     </div>
-    <div aria-live="polite" data-testid="signature-verdict">
+    <div bind:this={answer} aria-live="polite" data-testid="signature-verdict">
       {#if chosen}<p class="m-0 mb-1 text-xs break-all text-muted-foreground">Gewählte Datei: {chosen}</p>{/if}
       {#if error}<Meldung art="fehler">{error}</Meldung>
       {:else if verdict}<Meldung art={verdict.valid ? 'ok' : verdict.undecided ? 'warnung' : 'fehler'}>{verdict.message}</Meldung>{/if}
