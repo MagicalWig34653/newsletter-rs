@@ -485,7 +485,7 @@ async fn earlier_versions_come_back_in_the_ui_and_for_the_assistant() {
     let mut mcp = app.mcp(&[]);
     let (err, text, data) = mcp.werkzeug("draft_versions", json!({"id": id}));
     assert!(!err, "{text}");
-    assert!(text.contains("16.01.2026 00:30 Uhr"), "{text}");
+    assert!(text.contains("16.01.2026, 00:30 Uhr"), "{text}");
     assert!(text.contains("deutsche Zeit"), "{text}");
     assert!(!text.contains("UTC"), "{text}");
     // The same list as in the UI; the times carry the German offset, so nobody reads them as local UTC.

@@ -1,6 +1,6 @@
 // Data and wording for the three charts of the overview: types of `GET /admin/api/overview/series`, the labels
 // on the axes, and the sentences for screen readers. One place, so tile, large view and table say the same.
-import { zahl } from './api.svelte';
+import { germanDay, zahl } from './api.svelte';
 
 export type Range = '30d' | '12m' | 'all';
 export type Send = { id: number; subject: string; approved_at: string; delivered: number; failed: number };
@@ -127,5 +127,6 @@ export function sendsText(sends: Send[]): string {
 }
 
 export function sendDate(s: Send): string {
-  return DAY_SHORT.format(utc(s.approved_at.slice(0, 10)));
+  // A single send has a moment, not a bucket: the German calendar day, as everywhere else.
+  return DAY_SHORT.format(utc(germanDay(new Date(`${s.approved_at}Z`))));
 }

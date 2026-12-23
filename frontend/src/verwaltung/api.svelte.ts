@@ -445,7 +445,7 @@ export const thema = new Thema();
 anwenden(thema.wahl);
 
 // Anzeige von Zeiten (Server liefert UTC ohne Zone). German time wherever the computer is, as the assistant says it.
-const timeZone = 'Europe/Berlin';
+export const timeZone = 'Europe/Berlin';
 const datumZeit = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone });
 const nurDatum = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone });
 const isoDay = new Intl.DateTimeFormat('en-CA', { timeZone });

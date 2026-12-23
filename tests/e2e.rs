@@ -42,6 +42,8 @@ mod draft_editor;
 mod editability;
 #[path = "e2e_teile/former_paths.rs"]
 mod former_paths;
+#[path = "e2e_teile/german_time.rs"]
+mod german_time;
 #[path = "e2e_teile/import_limits.rs"]
 mod import_limits;
 #[path = "e2e_teile/mail_blocks.rs"]
