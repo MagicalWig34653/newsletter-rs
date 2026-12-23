@@ -5,9 +5,9 @@ import { setStatus } from './contact-filters.mjs';
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mailJa } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, setScreenshotColorScheme, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
+const { BASE, MAILPIT_API: API, VERWALTER_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(BASE && API && VERWALTER_LINK && DB_CONTAINER && DB_NAME, 'BASE, MAILPIT_API, VERWALTER_LINK, DB_CONTAINER oder DB_NAME fehlt');
 // Zustände, die der Versand nur bei echten Störungen schreibt (gescheitert, ausgeschlossen), direkt in die Datenbank.
 const sql = (befehl) =>
@@ -26,7 +26,7 @@ async function neueSeite() {
   const p = await ctx.newPage();
   p.on('console', (m) => {
     if (m.type() !== 'error' || /status of 4\d\d/.test(m.text())) return;
-    if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     // The preview blocks the embedded image the draft check is tried with.
     if (/Loading the image 'data:image\/png;base64,AAAA' violates/.test(m.text())) return;
     fehler.push(m.text());
@@ -76,7 +76,7 @@ await h1(p, 'Übersicht');
 // ---------------------------------------------------------------- Startseite ohne Empfänger und ohne Entwurf
 await p.getByText('Noch kein Newsletter verschickt.', { exact: true }).waitFor();
 await p.getByText('Vor dem Versand kommt eine Test-Mail an Sie.', { exact: true }).waitFor();
-assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).getAttribute('href'), '/verwaltung/drafts/neu');
+assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).getAttribute('href'), '/admin/drafts/new');
 const kachelZahl = p.getByTestId('zahl-angemeldet');
 const kachelName = p.getByRole('link', { name: /^Angemeldet/ }).getByText('Angemeldet', { exact: true });
 assert.equal(await stil(kachelZahl, 'color'), await stil(kachelName, 'color'), 'Null ohne Empfänger ist nicht grau');
@@ -115,7 +115,7 @@ await p.getByRole('button', { name: 'Empfänger hinzufügen' }).click();
 await p.getByRole('dialog').getByLabel('E-Mail-Adresse').fill(leserAdresse);
 await p.getByRole('dialog').getByRole('button', { name: 'Hinzufügen' }).click();
 await p.getByText(`${leserAdresse} ist eingetragen`).waitFor();
-const bestaetigung = (await mail(leserAdresse, 'Bitte bestätigen Sie')).match(/https?:\/\/\S+\/bestaetigen\?token=[A-Za-z0-9_%-]+/)[0];
+const bestaetigung = (await mail(leserAdresse, 'Bitte bestätigen Sie')).match(/https?:\/\/\S+\/confirm\?token=[A-Za-z0-9_%-]+/)[0];
 const leser = await neueSeite();
 await leser.goto(bestaetigung);
 await leser.click('button[type=submit]');
@@ -133,7 +133,7 @@ assert.equal(await leiste.getByRole('link', { name: 'Versände', exact: true }).
 
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
-assert.match(new URL(p.url()).pathname, /^\/verwaltung\/drafts$/);
+assert.match(new URL(p.url()).pathname, /^\/admin\/drafts$/);
 await p.getByText('Noch keine Entwürfe.').waitFor();
 // Sätze mit Leerzeichen dazwischen (kein „Entwürfe.Mit“).
 assert.match(await p.getByText('Noch keine Entwürfe.').innerText(), /Entwürfe\. Mit „Neuer Entwurf“ beginnt der nächste Newsletter\. Schon/);
@@ -141,7 +141,7 @@ await p.getByRole('link', { name: 'Neuer Entwurf' }).first().waitFor();
 
 await nav(p, 'Versände');
 await h1(p, 'Versände');
-assert.match(new URL(p.url()).pathname, /^\/verwaltung\/campaigns$/);
+assert.match(new URL(p.url()).pathname, /^\/admin\/campaigns$/);
 await p.getByText('Noch nichts verschickt.').waitFor();
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht auch unter Versände');
 
@@ -178,7 +178,7 @@ assert.ok(await htmlField.isVisible(), 'the editor does not show the faulty HTML
 await htmlField.fill('');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await h1(p, betreff);
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const entwurfNr = p.url().match(/drafts\/(\d+)$/)[1];
 await p.getByRole('link', { name: 'Alle Entwürfe' }).waitFor();
 
@@ -248,7 +248,7 @@ await p.getByRole('region', { name: 'Versand', exact: true }).getByRole('textbox
 await p.getByLabel('Betreff').fill(`Zweiter Entwurf ${tag}`);
 await textfeld.fill('Noch nicht fertig.');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const zweiterNr = p.url().match(/drafts\/(\d+)$/)[1];
 
 // ---------------------------------------------------------------- Entwurf nur unter Entwürfe
@@ -261,12 +261,12 @@ await p.getByText('Noch nichts verschickt.').waitFor();
 assert.equal(await p.getByText(betreff).count(), 0, 'Entwurf steht unter Versände');
 
 // Alter Link auf einen Entwurf führt zu den Entwürfen.
-await p.goto(`${BASE}/verwaltung/versaende/${entwurfNr}`);
-await p.waitForURL(new RegExp(`/verwaltung/drafts/${entwurfNr}$`));
+await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
+await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
 await h1(p, betreff);
 // Falsche Liste: Entwurf unter /campaigns/<id> geht zu /drafts/<id>.
-await p.goto(`${BASE}/verwaltung/campaigns/${zweiterNr}`);
-await p.waitForURL(new RegExp(`/verwaltung/drafts/${zweiterNr}$`));
+await p.goto(`${BASE}/admin/campaigns/${zweiterNr}`);
+await p.waitForURL(new RegExp(`/admin/drafts/${zweiterNr}$`));
 
 // Mit Entwurf, aber ohne Versand: kein „Ersten Entwurf schreiben“ mehr.
 await nav(p, 'Übersicht');
@@ -277,7 +277,7 @@ assert.equal(await p.getByRole('link', { name: 'Ersten Entwurf schreiben' }).cou
 // Wie die Person: über die Liste in den Entwurf, damit der Verlauf stimmt (Liste → Entwurf).
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: new RegExp(betreff) }).first().click();
-await p.waitForURL(new RegExp(`/verwaltung/drafts/${entwurfNr}$`));
+await p.waitForURL(new RegExp(`/admin/drafts/${entwurfNr}$`));
 await h1(p, betreff);
 const freigabe = p.getByRole('region', { name: 'Test und Freigabe' });
 const schritt = (n) => freigabe.getByRole('listitem').nth(n - 1);
@@ -316,16 +316,16 @@ assert.ok(code, 'kein Code in der Test-Mail');
 await p.getByLabel('Code aus der Test-Mail').fill(code);
 await p.getByRole('button', { name: /Freigeben und versenden|freigeben und versenden/ }).click();
 // Die Person landet bei den Versänden und sieht den Fortschritt.
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 await p.getByText(/Freigegeben\. 1 Mail wird nach und nach verschickt\./).waitFor();
 await p.getByRole('link', { name: 'Alle Versände' }).waitFor();
 // Ein Schritt zurück führt zur Liste, nicht auf den Entwurf, der gleich wieder zum Versand weiterleitet.
 await p.goBack();
-await p.waitForURL(/\/verwaltung\/drafts$/);
+await p.waitForURL(/\/admin\/drafts$/);
 await h1(p, 'Entwürfe');
 await p.goForward();
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 // Der Zustand steht nur einmal unter dem Titel (nicht „freigegeben, … · freigegeben …“).
 assert.doesNotMatch(await p.getByRole('heading', { level: 1 }).locator('xpath=following-sibling::p[1]').innerText(), /freigegeben.*freigegeben/);
@@ -370,22 +370,22 @@ await p.setViewportSize(HANDY);
 await p.setViewportSize(RECHNER);
 // Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
 await nav(p, 'Übersicht');
-assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/verwaltung/campaigns/${entwurfNr}`);
+assert.equal(await p.getByRole('link', { name: 'Bericht ansehen' }).getAttribute('href'), `/admin/campaigns/${entwurfNr}`);
 await nav(p, 'Versände');
 await zeile.click();
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
 
 // Alte Links: /versaende/<id> geht für den freigegebenen Versand zum Bericht, /versaende zur Liste.
-await p.goto(`${BASE}/verwaltung/versaende/${entwurfNr}`);
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
+await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
-await p.goto(`${BASE}/verwaltung/versaende`);
-await p.waitForURL(/\/verwaltung\/campaigns$/);
+await p.goto(`${BASE}/admin/campaigns`);
+await p.waitForURL(/\/admin\/campaigns$/);
 await h1(p, 'Versände');
 // Ein freigegebener Versand unter /drafts/<id> führt zum Bericht.
-await p.goto(`${BASE}/verwaltung/drafts/${entwurfNr}`);
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${entwurfNr}$`));
+await p.goto(`${BASE}/admin/drafts/${entwurfNr}`);
+await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 
 // ---------------------------------------------------------------- Ab einer gescheiterten Sendung steht die Zahl da
 await nav(p, 'Versände');
@@ -403,17 +403,17 @@ await p.getByRole('dialog').waitFor({ state: 'detached' });
 // Counts as sent within this hour, so the limit holds the next mail back. Set here, not left to the sending
 // worker: it runs every few seconds, and on a slow machine the second send would otherwise go out before „Anhalten“.
 sql(`UPDATE deliveries SET status = 'sent', sent_at = UTC_TIMESTAMP(3) WHERE campaign_id = ${entwurfNr}`);
-await p.goto(`${BASE}/verwaltung/drafts/${zweiterNr}`);
+await p.goto(`${BASE}/admin/drafts/${zweiterNr}`);
 await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const code2 = (await mail(REDAKTION, `Zweiter Entwurf ${tag}`)).match(/\b(\d{6})\b/)?.[1];
 await p.getByLabel('Code aus der Test-Mail').fill(code2);
 await p.getByRole('button', { name: /freigeben und versenden/i }).click();
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${zweiterNr}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${zweiterNr}$`));
 await p.getByRole('button', { name: 'Anhalten' }).click();
 // If this ever times out, say what the page, the send and the database look like.
 await p.getByRole('button', { name: 'Fortsetzen' }).waitFor().catch(async (e) => {
   const page = await p.locator('main').innerText().catch(() => '(no page text)');
-  const send = await p.evaluate(async (id) => (await fetch(`/verwaltung/api/versaende/${id}`)).text(), zweiterNr).catch((x) => String(x));
+  const send = await p.evaluate(async (id) => (await fetch(`/admin/api/campaigns/${id}`)).text(), zweiterNr).catch((x) => String(x));
   const rows = execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e',
     `SELECT id, campaign_id, status, sent_at FROM deliveries ORDER BY id; SELECT id, status, release_pending FROM campaigns`]).toString();
   throw new Error(`${e.message}\n--- page ---\n${page}\n--- send ---\n${send.slice(0, 3000)}\n--- database ---\n${rows}`);
@@ -456,14 +456,14 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240"><rect width="600" height="240" fill="#0054a3"/><text x="300" y="135" font-family="sans-serif" font-size="40" fill="#fff" text-anchor="middle">Termine 2027</text></svg>',
   }));
-  await p.goto(`${BASE}/verwaltung/drafts/neu`);
+  await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill('JETZT TERMINE SICHERN!!!');
   await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Die neuen Termine sind da.');
   await art('HTML').click();
   const html = '<p><a href="https://shop.example.test/termine">www.example.test</a></p><img src="https://bilder.example.test/termine.svg" alt="Termine 2027" width="600" style="max-width:100%;height:auto">';
   await p.getByLabel('HTML der Mail', { exact: true }).fill(html);
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-  await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+  await p.waitForURL(/\/admin\/drafts\/\d+$/);
 
   await box.getByText('Bitte ansehen · 4 Hinweise', { exact: true }).waitFor();
   await box.getByText('Im Text steht „www.example.test“, der Link führt zu „shop.example.test“.').waitFor();
@@ -490,7 +490,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   await shot('3-unauffaellig');
 
   // Being checked and failed: held back and refused by the browser, not by the program.
-  const url = /\/versaende\/\d+\/spam-check$/;
+  const url = /\/campaigns\/\d+\/spam-check$/;
   let release;
   const held = new Promise((r) => (release = r));
   await p.route(url, async (r) => { await held; await r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }); });
@@ -527,7 +527,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
       pot(130, '#3f7d4e') + pot(300, '#5a9a58') + pot(470, '#2f6b52') + '</svg>',
   }));
   const subject = 'Frühling in der Beispielpraxis';
-  await p.goto(`${BASE}/verwaltung/drafts/neu`);
+  await p.goto(`${BASE}/admin/drafts/new`);
   await p.getByLabel('Betreff').fill(subject);
   await p.getByRole('textbox', { name: 'Textfassung', exact: true }).fill('Guten Tag,\n\nunser Kräutergarten ist eröffnet. Schauen Sie beim nächsten Besuch gern vorbei.');
   await art('HTML').click();
@@ -536,7 +536,7 @@ await p.getByRole('link', { name: new RegExp(`Zweiter Entwurf ${tag}`) }).getByT
   );
   await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
   await h1(p, subject);
-  await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+  await p.waitForURL(/\/admin\/drafts\/\d+$/);
 
   const picture = p.frameLocator('iframe[title="Vorschau der Mail (HTML)"]').getByRole('img', { name: 'Drei Töpfe mit Kräutern' });
   for (const [device, size] of [['rechner', { width: 1280, height: 900 }], ['handy', HANDY]]) {
@@ -591,6 +591,85 @@ await setStatus(p, 'Dauerhaft ausgeschlossen');
 await p.getByRole('row', { name: new RegExp(leserAdresse) }).getByText('dauerhaft ausgeschlossen', { exact: true }).waitFor();
 await nav(p, 'Übersicht');
 await p.getByText('Dauerhaft ausgeschlossen: 1').waitFor();
+
+// ---------------------------------------------------------------- Report: an undeliverable address leads to its recipient
+// With REPORT_IMAGES=<dir> the report is also written as images (with and without the right).
+{
+  const addresses = [leserAdresse, `voll-${tag}@example.test`, `weg-${tag}@example.test`];
+  const reasons = ['permanent error (550): 5.1.1 user unknown', 'transient error (452): 4.2.2 mailbox full', 'permanent error (550): 5.1.2 bad destination system'];
+  for (const email of addresses.slice(1))
+    sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
+      VALUES ('${email}', 'subscribed', 'website', NOW(), NOW(), UUID(), 'v1')`);
+  sql(`INSERT IGNORE INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribe_token)
+    SELECT c.id, k.newsletter_id, 'subscribed', c.signup_at, c.confirmed_at, UUID() FROM contacts c, campaigns k
+    WHERE k.id = ${entwurfNr} AND c.email IN (${addresses.map((a) => `'${a}'`).join(', ')})`);
+  sql(`DELETE FROM deliveries WHERE campaign_id = ${entwurfNr}`);
+  for (const [i, email] of addresses.entries())
+    sql(`INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, last_error)
+      SELECT ${entwurfNr}, id, 'failed', NOW(), '${reasons[i]}' FROM contacts WHERE email = '${email}'`);
+  sql(`UPDATE campaigns SET status = 'done', finished_at = UTC_TIMESTAMP(3) WHERE id = ${entwurfNr}`);
+
+  const report = `${BASE}/admin/campaigns/${entwurfNr}`;
+  const list = (s) => s.getByRole('region', { name: 'Nicht zustellbar' });
+  const images = async (s, name, caption) => {
+    if (!process.env.REPORT_IMAGES) return;
+    for (const [device, size] of [['desktop', RECHNER], ['phone', HANDY]]) {
+      for (const colorScheme of ['light', 'dark']) {
+        await s.setViewportSize(size);
+        await setScreenshotColorScheme(s, colorScheme);
+        // The preview beside the report has loaded (on the phone it is behind „Vorschau“).
+        if (device === 'desktop') await s.getByText('Betreff', { exact: true }).first().waitFor();
+        await list(s).scrollIntoViewIfNeeded();
+        await foto(s, `${process.env.REPORT_IMAGES}/${name}-${device}-${colorScheme}.png`, { handy: device === 'phone', caption });
+      }
+    }
+    await s.emulateMedia({ colorScheme: 'light' });
+  };
+  for (const size of [RECHNER, HANDY]) {
+    await p.setViewportSize(size);
+    for (const email of addresses) {
+      await p.goto(report);
+      const link = list(p).getByRole('link', { name: email, exact: true });
+      await link.waitFor();
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'report scrolls sideways');
+      await link.click();
+      await p.waitForURL(/\/admin\/recipients\/\d+$/);
+      await h1(p, email);
+    }
+  }
+  await p.goto(report);
+  await list(p).getByRole('link', { name: leserAdresse, exact: true }).waitFor();
+  await images(p, 'with-right', 'Hier prüfen: Im Versandbericht ist jede nicht zustellbare Adresse unterstrichen und führt zum Empfänger.');
+  await p.setViewportSize(RECHNER);
+  await list(p).getByRole('link', { name: leserAdresse, exact: true }).click();
+  await h1(p, leserAdresse);
+  if (process.env.REPORT_IMAGES) {
+    for (const [device, size] of [['desktop', RECHNER], ['phone', HANDY]]) {
+      await p.setViewportSize(size);
+      await foto(p, `${process.env.REPORT_IMAGES}/recipient-${device}-light.png`, { handy: device === 'phone', caption: 'Hier prüfen: Nach dem Klick auf die Adresse steht man auf der Seite dieses Empfängers.' });
+    }
+  }
+  await p.setViewportSize(RECHNER);
+
+  // Without the right to see recipients the address stays plain text.
+  const { post, get } = await verwaltungsApi(p.context(), BASE);
+  await post('roles', { name: 'Nur Versände', rights: ['versand.lesen'] });
+  const member = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+  await post(`users/${member.id}/roles`, { roles: ['Nur Versände'] });
+  const q = await neueSeite();
+  await passkeyEinrichten(q, MEMBER_LINK);
+  await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+  // This role has no overview; signed in is enough before the report is opened.
+  await q.getByRole('button', { name: 'Weiter zur Verwaltung' }).waitFor({ state: 'detached' });
+  for (const size of [RECHNER, HANDY]) {
+    await q.setViewportSize(size);
+    await q.goto(report);
+    await list(q).getByText(leserAdresse, { exact: true }).waitFor();
+    assert.equal(await list(q).getByRole('link').count(), 0, 'link without the right to see recipients');
+  }
+  await images(q, 'without-right', 'Hier prüfen: Ohne das Recht, Empfänger zu sehen, bleiben die Adressen normaler Text.');
+  await q.context().close();
+}
 
 assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
 await browser.close();

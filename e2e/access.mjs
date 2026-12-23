@@ -7,7 +7,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, ACCESS_IMAGES: IMAGES } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -57,25 +57,25 @@ for (const [s, link] of [[operator, ADMIN_LINK], [member, MEMBER_LINK]]) {
 }
 const { post, get } = await verwaltungsApi(operator.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('mandanten/1', { name: 'Beispielpraxis' });
-await post('mandanten', { name: 'Beispielverein' });
-const noah = (await get('benutzer')).benutzer.find((u) => u.email === 'noah.neu@example.test');
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('customers/1', { name: 'Beispielpraxis' });
+await post('customers', { name: 'Beispielverein' });
+const noah = (await get('users')).benutzer.find((u) => u.email === 'noah.neu@example.test');
 // As after the update: a person listed at a newsletter whose old groups held no right has no role there.
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);
 
 // ---------------------------------------------------------------- Without a role: nothing to see, and it says so
-await member.goto(`${BASE}/verwaltung`);
+await member.goto(`${BASE}/admin`);
 await h1(member, EMPTY);
 await member.getByText('Beispielpraxis', { exact: true }).waitFor({ state: 'detached' });
 await member.getByText('Fragen Sie', { exact: false }).waitFor();
 await images('no-access', member);
 // Deep links show the same, not an empty page.
-await member.goto(`${BASE}/verwaltung/empfaenger`);
+await member.goto(`${BASE}/admin/recipients`);
 await h1(member, EMPTY);
 
 // ---------------------------------------------------------------- The operator grants a role
-await operator.goto(`${BASE}/verwaltung/personen/person/${noah.id}`);
+await operator.goto(`${BASE}/admin/people/person/${noah.id}`);
 await h1(operator, 'Noah Neu');
 const card = operator.getByRole('listitem', { name: 'Beispielpraxis', exact: true });
 await card.getByText('Keine Rolle – darf hier nichts.').waitFor();
@@ -84,7 +84,7 @@ await card.getByRole('checkbox', { name: /^Adresspflege/ }).click();
 await card.getByText('Keine Rolle – darf hier nichts.').waitFor({ state: 'detached' });
 await images('person-with-role', operator);
 
-await member.goto(`${BASE}/verwaltung`);
+await member.goto(`${BASE}/admin`);
 await h1(member, 'Übersicht');
 assert.equal(await member.getByText('Beispielverein').count(), 0, 'the other newsletter stays invisible');
 await images('access-granted', member);
@@ -95,6 +95,9 @@ const menu = member.locator('#leiste');
 await menu.getByText('Beispielpraxis').first().waitFor();
 await member.waitForTimeout(300); // the drawer slides in
 assert.equal(await menu.getByText('Beispielverein').count(), 0);
+// A group in which the person may see nothing has no heading either (card 9F055689).
+assert.deepEqual(await menuOf(member),
+  [['', ['Übersicht']], ['Adressen', ['Empfänger', 'Tags', 'Formulare']], ['Verwaltung', ['Newsletter']]]);
 if (IMAGES) {
   for (const mode of ['light', 'dark']) {
     await setScreenshotColorScheme(member, mode);
@@ -118,7 +121,7 @@ const second = operator.getByRole('listitem', { name: 'Beispielverein', exact: t
 await second.waitFor();
 await member.reload();
 await h1(member, 'Übersicht');
-const session = async () => (await member.request.get(`${BASE}/verwaltung/api/sitzung`)).json();
+const session = async () => (await member.request.get(`${BASE}/admin/api/session`)).json();
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis', 'Beispielverein']);
 await second.getByRole('button', { name: 'Bei Beispielverein entfernen' }).click();
 await images('person-remove', operator);
@@ -127,9 +130,9 @@ await second.waitFor({ state: 'detached' });
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis'], 'gone at once');
 
 // ---------------------------------------------------------------- A role for a whole newsletter group
-const other = (await get('mandanten')).mandanten.find((m) => m.name === 'Beispielverein').id;
+const other = (await get('customers')).mandanten.find((m) => m.name === 'Beispielverein').id;
 const group = (await post('newsletter-groups', { name: 'Vereine' })).id;
-await post(`mandanten/${other}/group`, { group });
+await post(`customers/${other}/group`, { group });
 await operator.reload();
 const groupCard = operator.getByRole('listitem', { name: 'Gruppe Vereine', exact: true });
 await groupCard.getByText('Zurzeit: Beispielverein').waitFor();
@@ -140,7 +143,7 @@ await images('person-group-role', operator);
 assert.equal(await operator.getByRole('button', { name: 'Bei Beispielverein entfernen' }).count(), 0);
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis', 'Beispielverein'], 'through the group');
 // Deleting the group names who loses the role.
-await operator.goto(`${BASE}/verwaltung/newsletter`);
+await operator.goto(`${BASE}/admin/newsletter`);
 await button(operator, 'Gruppe Vereine verwalten').click();
 await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe löschen', exact: true }).click();
 await operator.getByRole('dialog').getByText('Diese Personen verlieren ihre Rollen für die Gruppe: Noah Neu.').waitFor();
@@ -157,7 +160,7 @@ await button(member, 'Abmelden').click();
 await member.getByText('Sie sind abgemeldet.').waitFor();
 
 // ---------------------------------------------------------------- The roles themselves
-await operator.goto(`${BASE}/verwaltung/personen/rollen`);
+await operator.goto(`${BASE}/admin/people/roles`);
 await h1(operator, 'Personen & Rechte');
 await operator.getByText('Eine Rolle legt fest, was jemand darf.', { exact: false }).waitFor();
 await operator.getByText('Adresspflege', { exact: true }).first().waitFor();

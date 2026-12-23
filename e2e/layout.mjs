@@ -7,7 +7,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont } from '../scripts/browser-hilfen.mjs';
+import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY } = process.env;
 assert.ok(BASE && API && SMTP_ADDR && ADMIN_LINK, 'environment incomplete');
@@ -32,18 +32,18 @@ const { post, get } = await verwaltungsApi(ctx, BASE);
 // ---------------------------------------------------------------- Data as after some months of use
 const [host, port] = SMTP_ADDR.split(':');
 const server = (bezeichnung, standard) => ({ bezeichnung, host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard });
-await post('mailserver', server('Praxis-Postfach', true));
-await post('mailserver', server('Aktionen', false));
+await post('mail-servers', server('Praxis-Postfach', true));
+await post('mail-servers', server('Aktionen', false));
 const tags = [];
 for (const name of ['Kartenverkauf', 'Sommerfest', 'Rückenkurs', 'Ernährung', 'Laufgruppe', 'Vorträge', 'Kinderturnen', 'Aktionstage', ...Array.from({ length: 16 }, (_, i) => `Kursgruppe ${i + 1}`)]) {
   tags.push((await post('tags', { name })).id);
 }
 const recipients = [];
 for (let i = 1; i <= 60; i++) recipients.push(`person${String(i).padStart(2, '0')}.beispiel@example.test`);
-for (const email of recipients) await post('empfaenger', { email });
+for (const email of recipients) await post('recipients', { email });
 // One confirmed address, so that a release reaches somebody.
 const reader = await (await browser.newContext({ locale: 'de-DE' })).newPage();
-await reader.goto(link(await mail(recipients[0], 'Bitte bestätigen Sie'), '/bestaetigen'));
+await reader.goto(link(await mail(recipients[0], 'Bitte bestätigen Sie'), '/confirm'));
 await reader.click('button[type=submit]');
 await reader.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor();
 await reader.context().close();
@@ -55,57 +55,101 @@ for (const [name, tag] of [['Website', tags[0]], ['Sommerfest-Anmeldung', tags[1
 const body = Array.from({ length: 12 }, (_, i) => `Absatz ${i + 1}: Neues aus der Beispielpraxis, mit Terminen und Hinweisen für die nächsten Wochen.`).join('\n\n');
 const html = `<h1>Neues aus der Praxis</h1>${body.split('\n\n').map((t) => `<p>${t}</p>`).join('')}`;
 const test = async (id, subject) => {
-  await post(`versaende/${id}/test`);
+  await post(`campaigns/${id}/test`);
   return (await mail(ADMIN, subject)).match(/\b(\d{6})\b/)[1];
 };
 let campaign;
 for (const betreff of ['Frühlingsfest im April', 'Neue Kurse ab Mai', 'Sommeröffnungszeiten', 'Rückblick Aktionstag', 'Herbstprogramm', 'Ferienzeiten', 'Neues Team', 'Wandertag', 'Laufgruppe startet', 'Vortrag Schlaf', 'Kinderturnen', 'Rezept des Monats']) {
-  const { id } = await post('versaende', { betreff, text: body });
-  await post(`versaende/${id}/freigeben`, { code: await test(id, betreff) });
+  const { id } = await post('campaigns', { betreff, text: body });
+  await post(`campaigns/${id}/release`, { code: await test(id, betreff) });
   campaign = id;
 }
 for (const betreff of ['Winterpause', 'Gutscheine zum Fest', 'Neue Vortragsreihe', 'Jahresrückblick', 'Kursplan Januar', ...Array.from({ length: 10 }, (_, i) => `Ideen für Ausgabe ${i + 1}`)]) {
-  await post('versaende', { betreff, text: body });
+  await post('campaigns', { betreff, text: body });
 }
 // The draft with the most on its page: HTML version, tags to choose from, two mail servers and a tested state.
 // Its subject is long on purpose: the page head must not grow with it and push the form off the screen.
 const subject = 'Einladung zum Tag der offenen Tür mit Kursvorstellung und Vorträgen';
-const draft = (await post('versaende', { betreff: subject, text: body, html })).id;
+const draft = (await post('campaigns', { betreff: subject, text: body, html })).id;
 await test(draft, subject);
 
-for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('mandanten', { name });
+for (const name of ['Beispielverein Nord', 'Beispielwerkstatt Süd', 'Beispielladen Mitte']) await post('customers', { name });
 await post('roles', { name: 'Theke', description: 'Pflegt die Empfängerliste', rights: ['kontakte.lesen'] });
 await post('roles', { name: 'Kursleitung', description: 'Schreibt die Newsletter', rights: ['versand.lesen', 'versand.bearbeiten'] });
 for (const [name, email] of [['Mia Muster', 'mia.muster@example.test'], ['Paula Pflege', 'paula.pflege@example.test'], ['Tom Theke', 'tom.theke@example.test'], ['Rita Redaktion', 'rita.redaktion@example.test']]) {
-  await post('benutzer', { name, email, roles: ['Theke'] });
+  await post('users', { name, email, roles: ['Theke'] });
 }
 
-const firstRecipient = (await get('empfaenger')).zeilen?.[0]?.id ?? 1;
-const person = (await get('benutzer')).benutzer?.[0]?.id ?? 1;
+const firstRecipient = (await get('recipients')).zeilen?.[0]?.id ?? 1;
+const person = (await get('users')).benutzer?.[0]?.id ?? 1;
+
+// ---------------------------------------------------------------- The menu in fixed groups (card 9F055689)
+const MENU = [
+  ['', ['Übersicht']],
+  ['Adressen', ['Empfänger', 'Tags', 'Formulare', 'Import']],
+  ['E-Mails', ['Entwürfe', 'Versände', 'Vorlagen', 'Medien', 'Mails an Leser']],
+  ['Verwaltung', ['Absender', 'Personen & Rechte', 'Mailserver', 'Newsletter', 'Server', 'Protokoll', 'Einstellungen']],
+];
+{
+  const nav = p.getByRole('navigation', { name: 'Hauptnavigation' });
+  const headings = MENU.map(([name]) => name).filter(Boolean);
+  const shownHeadings = () => nav.evaluate((el, names) => [...el.querySelectorAll('div')]
+    .filter((d) => names.includes(d.textContent.trim()) && !d.querySelector('a') && d.getBoundingClientRect().height > 1)
+    .map((d) => d.textContent.trim()), headings);
+  const shoot = async (name) => {
+    if (!IMAGES) return;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await foto(p, `${IMAGES}/menu-${name}-${mode}.png`, { voll: false });
+    }
+    await setScreenshotColorScheme(p, 'light');
+  };
+  await p.setViewportSize({ width: 1280, height: 1100 });
+  await p.goto(`${BASE}/admin/drafts`);
+  await nav.getByRole('link', { name: 'Empfänger' }).waitFor();
+  await shoot('desktop');
+  await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().width === 64);
+  await shoot('strip');
+  const strip = { menu: await menuOf(p), headings: await shownHeadings() };
+  await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
+  await p.setViewportSize({ width: 390, height: 1140 });
+  await p.getByRole('button', { name: 'Navigation öffnen' }).click();
+  await p.waitForFunction(() => document.querySelector('#leiste').getBoundingClientRect().left === 0);
+  await shoot('phone');
+  assert.deepEqual(await menuOf(p), MENU, 'menu groups in the phone drawer');
+  assert.deepEqual(await shownHeadings(), headings, 'headings in the phone drawer');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 1280, height: 1100 });
+  assert.deepEqual(await menuOf(p), MENU, 'menu groups on the laptop');
+  assert.deepEqual(await shownHeadings(), headings, 'headings on the laptop');
+  assert.deepEqual(strip.menu, MENU, 'menu groups in the icon strip');
+  assert.deepEqual(strip.headings, [], 'no heading text in the icon strip');
+}
 
 // ---------------------------------------------------------------- Measure every page
 const ROUTES = [
   ['draft', `drafts/${draft}`],
-  ['draft-new', 'drafts/neu'],
+  ['draft-new', 'drafts/new'],
   ['overview', ''],
-  ['recipients', 'empfaenger'],
-  ['recipient', `empfaenger/${firstRecipient}`],
+  ['recipients', 'recipients'],
+  ['recipient', `recipients/${firstRecipient}`],
   ['tags', 'tags'],
-  ['forms', 'formulare'],
+  ['forms', 'forms'],
   ['drafts', 'drafts'],
   ['campaigns', 'campaigns'],
   ['media', 'media'],
   ['campaign', `campaigns/${campaign}`],
   ['import', 'import'],
-  ['people', 'personen'],
-  ['groups', 'personen/rollen'],
+  ['people', 'people'],
+  ['groups', 'people/roles'],
   ['log', 'audit-log'],
-  ['person', `personen/person/${person}`],
-  ['mail-servers', 'mailserver'],
+  ['person', `people/person/${person}`],
+  ['mail-servers', 'mail-servers'],
   ['newsletters', 'newsletter'],
   ['server', 'server'],
-  ['settings', 'einstellungen'],
-  ['account', 'konto'],
+  ['settings', 'settings'],
+  ['account', 'account'],
 ];
 
 // Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
@@ -126,7 +170,7 @@ await Promise.all(SIZES.map(async (size) => {
   await page.setViewportSize(size);
   page.on('pageerror', (e) => errors.push(String(e)));
   for (const [name, path] of ROUTES) {
-    await page.goto(`${BASE}/verwaltung/${path}`);
+    await page.goto(`${BASE}/admin/${path}`);
     await settle(page);
     const { height, width } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth }));
     const label = `${name} ${size.width}x${size.height}`;
@@ -166,7 +210,7 @@ async function onScreen(locator, what) {
 if (!LAYOUT_REPORT_ONLY) {
   for (const [size, wide] of SIZES.flatMap((size) => [[size, false], [size, true]])) {
     await p.setViewportSize(size);
-    await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
     if (wide) await useWideFont(p);
     const at = `at ${size.width}x${size.height}${wide ? ' in a wide font' : ''}`;
@@ -205,7 +249,7 @@ if (!LAYOUT_REPORT_ONLY) {
   }
   // A long list scrolls in its own area: the last row is reachable and the page stays where it is.
   await p.setViewportSize(SIZES[1]);
-  await p.goto(`${BASE}/verwaltung/empfaenger`);
+  await p.goto(`${BASE}/admin/recipients`);
   await settle();
   const last = p.getByRole('table').getByRole('row').last();
   await last.scrollIntoViewIfNeeded();
@@ -218,7 +262,7 @@ if (!LAYOUT_REPORT_ONLY) {
   const widthOf = async (locator) => Math.round((await locator.boundingBox()).width);
   const sidebarIs = (wanted) => p.waitForFunction((w) => Math.round(document.querySelector('#leiste').getBoundingClientRect().width) === w, wanted, { timeout: 5000 })
     .catch(async () => assert.fail(`sidebar is ${await widthOf(sidebar)} px wide, wanted ${wanted}`));
-  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
   await sidebarIs(256);
   await p.getByRole('button', { name: 'Seitenleiste einklappen' }).click();
@@ -253,7 +297,7 @@ if (!LAYOUT_REPORT_ONLY) {
   // The single draft takes the whole width, also on a large screen; the page still does not scroll.
   for (const size of [{ width: 1920, height: 1080 }, ...SIZES]) {
     await p.setViewportSize(size);
-    await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+    await p.goto(`${BASE}/admin/drafts/${draft}`);
     await settle();
     for (const sidebarWidth of [64, 256]) {
       await sidebarIs(sidebarWidth);
@@ -268,7 +312,7 @@ if (!LAYOUT_REPORT_ONLY) {
   await sidebarIs(64);
   // On the phone nothing changes: the menu opens as a drawer with names, whatever was remembered for the laptop.
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto(`${BASE}/verwaltung/drafts/${draft}`);
+  await p.goto(`${BASE}/admin/drafts/${draft}`);
   await settle();
   assert.equal(await p.getByRole('button', { name: /Seitenleiste (ein|aus)klappen/ }).count(), 0, 'collapse button on the phone');
   await p.getByRole('button', { name: 'Navigation öffnen' }).click();
@@ -278,10 +322,109 @@ if (!LAYOUT_REPORT_ONLY) {
   await onScreen(sidebar.getByRole('combobox', { name: 'Newsletter', exact: true }), 'customer choice in the phone drawer');
   await p.keyboard.press('Escape');
   await p.setViewportSize(SIZES[1]);
-  await p.goto(`${BASE}/verwaltung/`);
+  await p.goto(`${BASE}/admin/`);
   await settle();
   await p.getByRole('button', { name: 'Seitenleiste ausklappen' }).click();
   await sidebarIs(256);
+}
+
+// ---------------------------------------------------------------- HIG findings (card FF25E07D)
+{
+  const touch = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await ctx.storageState() });
+  const page = await touch.newPage();
+  const open = async (path) => {
+    await page.goto(`${BASE}/admin/${path}`);
+    await page.locator('h1').first().waitFor();
+    await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]'), null, { timeout: 3000 }).catch(() => {});
+  };
+  // All findings are collected, so one run names every one of them.
+  const findings = [];
+  const check = (ok, what) => ok || findings.push(what);
+  const height = async (locator) => Math.round((await locator.boundingBox()).height);
+
+  await open('recipients');
+  for (const name of ['Empfänger hinzufügen', 'Filter']) {
+    check(await height(page.getByRole('button', { name })) >= 44, `touch target „${name}“ is lower than 44 px`);
+  }
+  check(await height(page.getByLabel('Suche')) >= 44, 'the search field is lower than 44 px');
+
+  // Links that look like buttons are as high as their neighbours.
+  await open('senders');
+  check(await height(page.getByRole('link', { name: 'DNS-Einträge' }).first()) >= 44, 'the link button „DNS-Einträge“ is lower than 44 px');
+
+  await open(`recipients/${firstRecipient}`);
+  check(await page.locator('main h1 wbr').count() === 1, 'a long address has no break point before the @');
+
+  await open('drafts');
+  const clipped = await page.getByText(subject).first().evaluate((e) => e.scrollWidth > e.clientWidth);
+  check(!clipped, 'the subject is cut off in the phone list of drafts');
+
+  // The oldest entries come from the command line; their name must not yield „S(“.
+  await page.route('**/admin/api/audit-log*', async (route) => {
+    const json = await (await route.fetch()).json();
+    json.entries[0].name = 'Server (Befehlszeile)';
+    await route.fulfill({ json });
+  });
+  await open('audit-log');
+  const initials = await page.locator('main li span.rounded-full[aria-hidden="true"]').allInnerTexts();
+  check(initials.length && initials.every((t) => /^\p{L}+$/u.test(t)), `initials with other characters than letters: ${initials}`);
+
+  await page.route('**/admin/api/recipients?**', (route) => route.fulfill({ json: { sentence: '', empfaenger: [], gesamt: 0, seite: 1, pro_seite: 50 } }));
+  await open('recipients');
+  check(await page.getByText('Noch keine Empfänger.').count() === 1, 'no empty state for a newsletter without recipients');
+  await page.unroute('**/admin/api/recipients?**');
+
+  // Every page on phone and tablet: each button, field and tab is at least 44 px, and no label spills over its button.
+  await post('templates', { campaign: draft, name: 'Monatsbrief' });
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 120 } });
+  const medium = await post('media', { filename: 'praxis.png', data: picture.toString('base64'), alt_text: 'Empfang der Beispielpraxis' });
+  // The key of a reader mail carries the newsletter, so the list names it.
+  await open('reader-mails');
+  const readerMail = (await page.locator('main a[href*="reader-mails/"]').first().getAttribute('href')).split('/admin/')[1];
+  const pages = [...ROUTES.map(([, path]) => path), 'templates', `media/${medium.id}`, 'reader-mails', readerMail];
+  for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+    await page.setViewportSize(size);
+    for (const path of pages) {
+      await open(path);
+      check(await page.getByText('gibt es nicht').count() === 0, `${path}: the page was not found`);
+      const bad = await page.evaluate(() => {
+        const list = [];
+        for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
+          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
+          const box = e.getBoundingClientRect();
+          if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
+          const name = (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.tagName).trim().slice(0, 40);
+          if (box.height < 43.5 || box.width < 43.5) list.push(`„${name}“ is ${Math.round(box.width)} × ${Math.round(box.height)}`);
+          if (e.matches('button, a') && e.scrollWidth > e.clientWidth + 1) list.push(`„${name}“ spills over its button`);
+        }
+        return [...new Set(list)];
+      });
+      for (const b of bad.slice(0, 4)) check(false, `${path} at ${size.width}: ${b}`);
+    }
+  }
+  // Name and subject on a template card are readable as a whole, on every width.
+  for (const [width, h] of [[390, 844], [820, 1180], [1440, 900]]) {
+    await page.setViewportSize({ width, height: h });
+    await open('templates');
+    const onCard = page.locator('[data-testid="template-card"]').getByText(subject).first();
+    check(await onCard.evaluate((e) => e.scrollWidth <= e.clientWidth), `the subject is cut off on the card of a template at ${width}`);
+  }
+  await page.setViewportSize({ width: 820, height: 1180 });
+  // Tablet: the row buttons of forms and tags leave the name its room.
+  await open('forms');
+  check(await page.locator('.list-row > div:first-child').first().evaluate((e) => e.clientWidth) >= 300, 'forms on the tablet: name and description are squeezed');
+  await open('tags');
+  const assign = page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first();
+  check(await height(assign) <= 50, 'tags on the tablet: the assign button wraps over several lines');
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.route('**/admin/api/**', (route) => /\/api\/session$/.test(route.request().url()) ? route.continue() : route.fulfill({ status: 500, body: '' }));
+  await open('account');
+  check(await page.getByText('Das konnte nicht geladen werden.').count() > 0, 'a load error does not say that loading failed');
+  check(await page.getByRole('heading', { name: /Zweite Stufe|Gemerkte Geräte/ }).count() === 0, 'cards without content after a load error');
+  assert.deepEqual(findings, [], 'HIG findings');
+  await touch.close();
 }
 
 assert.deepEqual(errors, [], 'console errors');

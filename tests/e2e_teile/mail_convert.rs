@@ -10,7 +10,7 @@ const MAILCHIMP: &str = include_str!("../fixtures/mail_convert/mailchimp-practic
 const NEW_BUILDER: &str = include_str!("../fixtures/mail_convert/mailchimp-new-builder.html");
 
 async fn html_of(app: &App, w: &Verwalter, id: u64) -> Value {
-    let (s, v) = app.v_get(w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     v["versand"]["html"].clone()
 }
@@ -32,7 +32,7 @@ fn same_words_and_links(pasted: &str, sent: &str) {
 }
 
 async fn test_mail_html(app: &App, w: &Verwalter, id: u64, subject: &str) -> String {
-    app.ok_post(w, &format!("versaende/{id}/test"), json!({}))
+    app.ok_post(w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     let mail = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
     let m: Value = app
@@ -54,7 +54,7 @@ async fn administration_shows_before_and_after_and_saves_nothing() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Neuigkeiten Vergleich", "text": "Neuigkeiten", "html": MAILCHIMP}),
         )
         .await["id"]
@@ -102,7 +102,7 @@ async fn assistant_converts_with_a_dry_run_first() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": subject, "text": "Dezember in der Beispielpraxis", "html": NEW_BUILDER}),
         )
         .await["id"]
@@ -183,7 +183,7 @@ async fn a_picture_from_media_becomes_an_image_block() {
     let id = app
         .ok_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Wartezimmer", "text": "Neues Wartezimmer", "html": pasted}),
         )
         .await["id"]
@@ -205,7 +205,7 @@ async fn a_preview_survives_a_database_deadlock() {
     let ask = |html: &'static str| {
         app.v_post(
             &w,
-            "versaende/vorschau",
+            "campaigns/preview",
             json!({"id": null, "betreff": "", "text": "", "html": html}),
         )
     };

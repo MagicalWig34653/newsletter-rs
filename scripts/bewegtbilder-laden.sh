@@ -10,11 +10,11 @@ source scripts/dienste.sh
 DB_NAME=${BEWEGT_DB_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bewegt}-mariadb}
 MP_NAME=${BEWEGT_MP_NAME:-${CONTAINER_PRAEFIX:-newsletter-rs-bewegt}-mailpit}
 OUT=${OUT:-$ROOT/target/bewegtbilder-laden}
-TMP=$(mktemp -d)
+run_tmp
 APP_PID=""
 
 aufraeumen() {
-  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; fi
+  servers_stop
   container_weg "$DB_NAME" "$MP_NAME"
   rm -rf "$TMP"
 }

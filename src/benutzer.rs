@@ -1501,11 +1501,15 @@ pub async fn sitzung(
         sitzungen_loeschen(st.pool(), Sitzungen::Eine { user_id: uid, sid }).await?;
         return Ok(None);
     }
-    sqlx::query("UPDATE sessions SET last_seen = ? WHERE id = ?")
-        .bind(jetzt)
-        .bind(sid)
-        .execute(st.pool())
-        .await?;
+    // Once a minute is enough: a write on every request makes each page wait for the disk and for the other requests of
+    // the same person.
+    if jetzt - last >= Duration::minutes(1) {
+        sqlx::query("UPDATE sessions SET last_seen = ? WHERE id = ?")
+            .bind(jetzt)
+            .bind(sid)
+            .execute(st.pool())
+            .await?;
+    }
     let mandanten = mandanten_von(st, uid).await?;
     let mandant = mandanten.first().map_or(0, |m| m.0);
     let (paused, operator) = paused_of(st, uid).await?;

@@ -6,8 +6,9 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { Input } from '$lib/components/ui/input';
-  import { anfrage, BASIS } from './api.svelte';
+  import { API, anfrage, BASIS } from './api.svelte';
   import Feld from './Feld.svelte';
+  import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
 
@@ -40,14 +41,17 @@
     understood = false;
     error = null;
     downloadNote = null;
-    if (!target) return;
-    const id = target.id;
+    if (target) read(target.id);
+  });
+
+  function read(id: number) {
+    loadError = null;
     anfrage<Preview>('GET', `customers/${id}/deletion`).then((r) => {
       if (target?.id !== id) return;
       if (r.status === 200) preview = r.daten;
       else loadError = r.fehler;
     });
-  });
+  }
 
   // While mails are still going out nothing can be deleted: the button waits, the note above says why.
   const ready = $derived(!!preview && preview.mails_in_flight === 0 && typed.trim() === preview.name && understood && !busy);
@@ -56,13 +60,13 @@
     if (!target) return;
     downloadNote = null;
     // The proofs are sensitive: ask for the passkey or password first (if needed), then start the download.
-    const r = await anfrage('GET', 'bestaetigung');
+    const r = await anfrage('GET', 'confirmation');
     if (r.status !== 200) {
       downloadNote = r.status === 403 ? 'Nicht heruntergeladen, weil Sie nicht bestätigt haben.' : r.fehler;
       return;
     }
     const a = document.createElement('a');
-    a.href = `${BASIS}/api/customers/${target.id}/consent-proofs.csv`;
+    a.href = `${API}/customers/${target.id}/consent-proofs.csv`;
     a.download = 'einwilligungs-nachweise.csv';
     a.click();
     downloadNote = 'Die Tabelle wird heruntergeladen.';
@@ -108,7 +112,7 @@
       </Dialog.Header>
 
       {#if loadError}
-        <Meldung>{loadError}</Meldung>
+        <Ladefehler message={loadError} retry={() => target && read(target.id)} />
       {:else if !preview}
         <Laden />
       {:else}

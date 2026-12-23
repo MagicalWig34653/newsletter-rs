@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { mailJa, postfach } from '../scripts/browser-hilfen.mjs';
+import { mailJa, postfach, useWideFont } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', DRAFT_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -30,7 +30,7 @@ async function newPage() {
   p.on('console', (m) => {
     // 4xx answers and the offline and conflict steps below are expected.
     if (m.type() !== 'error' || /status of 4\d\d|ERR_INTERNET_DISCONNECTED/.test(m.text())) return;
-    if (/Blocked script execution in .*\/verwaltung\/vorschau\/.*sandboxed/.test(m.text())) return;
+    if (/Blocked script execution in .*\/admin\/preview\/.*sandboxed/.test(m.text())) return;
     errors.push(m.text());
   });
   p.on('pageerror', (e) => errors.push(String(e)));
@@ -93,6 +93,19 @@ async function startsOnScreen(target, name) {
     `${name} does not start on screen at ${size.width}×${size.height}: ${JSON.stringify(box)}`);
 }
 
+/** Readable as a whole without scrolling: no edge is cut off by a scrolling column or covered by the release block. */
+async function wholly(target, name) {
+  await target.waitFor();
+  const cut = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const points = [[r.x + 2, r.y + 2], [r.right - 2, r.y + 2], [r.x + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]];
+    const hidden = points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y)));
+    const column = el.closest('.draft-send-settings')?.getBoundingClientRect();
+    return hidden.length ? { box: [r.y, r.bottom], column: column && [column.y, column.bottom] } : null;
+  });
+  assert.equal(cut, null, `${name} is cut off at ${JSON.stringify(p.viewportSize())}: ${JSON.stringify(cut)}`);
+}
+
 async function uncovered(target, name) {
   const free = await target.evaluate((el) => {
     // Disabled fields let clicks through; they still must not be hidden behind something.
@@ -131,11 +144,20 @@ async function image(name, { details = false, phone = true } = {}) {
 }
 
 // ---------------------------------------------------------------- New draft: nothing is created before the person says so
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await subject.waitFor();
 await canvas.waitFor();
 await onScreen(p.getByRole('button', { name: 'Entwurf anlegen' }), 'create button');
 await image('entwurf-leer');
+
+// A new draft has no spam assessment yet: an overflowing column only says that it goes on below (card 6EB41730).
+// The field inside the column: right after the phone pictures it still stands below the mail for a moment.
+const columnText = send.getByRole('textbox', { name: 'Textfassung', exact: true });
+await columnText.evaluate((el) => (el.style.height = '600px'));
+await send.getByRole('button', { name: 'Mehr darunter' }).waitFor();
+assert.equal(await send.getByRole('button', { name: /^Spam-Einschätzung/ }).count(), 0, 'a new draft names an assessment above');
+await image('entwurf-neu-spalte-voll', { phone: false });
+await columnText.evaluate((el) => (el.style.height = ''));
 
 // Leaving a new draft asks only once something was typed (card 3200D68D).
 const asked = [];
@@ -153,15 +175,15 @@ const closingAsks = () =>
   });
 assert.equal(await closingAsks(), false, 'closing an untouched new draft asks');
 await menuLink.click();
-await p.waitForURL(/\/verwaltung\/?$/);
+await p.waitForURL(/\/admin\/?$/);
 assert.deepEqual(asked, [], 'leaving an untouched new draft asks');
-await p.goto(`${BASE}/verwaltung/drafts/neu`);
+await p.goto(`${BASE}/admin/drafts/new`);
 await subject.fill('Halb geschrieben');
 assert.equal(await closingAsks(), true, 'closing a typed new draft does not ask');
 await menuLink.click();
 assert.equal(asked.length, 1, 'leaving a typed new draft does not ask');
 assert.match(asked[0], /noch nicht angelegt/);
-assert.match(p.url(), /\/drafts\/neu$/);
+assert.match(p.url(), /\/drafts\/new$/);
 assert.equal(await subject.inputValue(), 'Halb geschrieben');
 await subject.fill('');
 assert.equal(await closingAsks(), false, 'closing an emptied new draft asks');
@@ -169,7 +191,7 @@ p.off('dialog', stay);
 await subject.fill('Unsere Sprechzeiten zwischen den Jahren');
 await body.fill('Guten Tag,\n\nvom 27. bis 30. Dezember sind wir vormittags für Sie da.\n\nIhr Praxisteam');
 await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
-await p.waitForURL(/\/verwaltung\/drafts\/\d+$/);
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
 const id = p.url().match(/drafts\/(\d+)$/)[1];
 
 // ---------------------------------------------------------------- Computer: everything in the window, release without scrolling
@@ -194,6 +216,72 @@ for (const size of DESKTOP) {
 }
 await image('entwurf');
 
+// ---------------------------------------------------------------- Spam assessment: two warnings readable as a whole (card 6EB41730)
+{
+  await p.setViewportSize(DESKTOP[1]);
+  const before = { subject: await subject.inputValue(), body: await body.inputValue() };
+  await subject.fill('Unsere Sprechzeiten zwischen den Jahren!!');
+  await body.fill('Guten Tag,\n\nalle Zeiten stehen unter https://bit.ly/sprechzeiten\n\nIhr Praxisteam');
+  await saved();
+  // Writing the text version further down has scrolled the assessment out of the column: without a reload the column
+  // says that it stands above, with its verdict, and one click brings it back.
+  const above = send.getByRole('button', { name: /^Spam-Einschätzung/ });
+  await above.filter({ hasText: '2 Hinweise' }).waitFor();
+  await onScreen(above, 'note that the assessment stands above');
+  await image('entwurf-spam-nach-textaenderung', { phone: false });
+  await above.click();
+  await above.waitFor({ state: 'hidden' });
+  for (const warning of await p.getByTestId('spam-check').getByRole('listitem').all()) await wholly(warning, 'warning after going up');
+  // As somebody sees it who opens the draft to check it.
+  await p.reload();
+  await saved();
+  const check = p.getByTestId('spam-check');
+  const warnings = check.getByRole('listitem');
+  await warnings.nth(1).waitFor();
+  assert.equal(await warnings.count(), 2);
+  const readable = async () => {
+    for (const [target, name] of [[check.getByRole('heading', { name: 'Spam-Einschätzung' }), 'heading'], [warnings.nth(0), 'first warning'], [warnings.nth(1), 'second warning']])
+      await wholly(target, name);
+  };
+  await readable();
+  await image('entwurf-spam-zwei-warnungen', { phone: false });
+  await image('entwurf-spam-zwei-warnungen', { details: true });
+  // The column goes on below (recipients, sender, text version): it says so, and one click takes the person there.
+  const more = send.getByRole('button', { name: 'Mehr darunter' });
+  await onScreen(more, 'note that the column goes on below');
+  const column = send.locator('.draft-send-settings');
+  await more.click();
+  await p.waitForFunction((el) => el.scrollTop > 0, await column.elementHandle());
+  // At the end the row that leads back up takes its height from the column, so the end moves once: scroll on.
+  const toEnd = () => column.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await toEnd();
+  await above.waitFor();
+  await toEnd();
+  await more.waitFor({ state: 'hidden' });
+  await column.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await p.waitForFunction((el) => el.scrollTop === 0, await column.elementHandle());
+  // The wider font of Linux (CI) must not push a warning out of sight.
+  // There a second warning may reach below the edge, but then the column says so (card: whole or "more below").
+  await useWideFont(p);
+  await wholly(check.getByRole('heading', { name: 'Spam-Einschätzung' }), 'heading');
+  await wholly(warnings.nth(0), 'first warning');
+  if (!(await more.isVisible())) await wholly(warnings.nth(1), 'second warning');
+  await p.reload();
+  await saved();
+  // More warnings than fit: the column says that it goes on below.
+  await subject.fill('JETZT KOSTENLOS ZUGREIFEN!!');
+  await saved();
+  await p.reload();
+  await saved();
+  await warnings.nth(2).waitFor();
+  await wholly(warnings.nth(0), 'first of several warnings');
+  await onScreen(more, 'note that more warnings are below');
+  await image('entwurf-spam-viele-warnungen', { phone: false });
+  await subject.fill(before.subject);
+  await body.fill(before.body);
+  await saved();
+}
+
 // ---------------------------------------------------------------- "Versand": who is left out and why, the list, the way back
 const reasonList = send.getByRole('list', { name: 'Nicht dabei' });
 assert.equal(await reasonList.count(), 0, 'the reasons are open before anybody asked');
@@ -207,7 +295,7 @@ await leftOutLink.scrollIntoViewIfNeeded();
 await onScreen(leftOutLink, 'link to the people left out');
 await image('entwurf-nicht-dabei', { details: true });
 await send.getByRole('button', { name: 'Liste ansehen' }).click();
-await p.waitForURL(new RegExp(`/verwaltung/empfaenger\\?.*campaign=${id}`));
+await p.waitForURL(new RegExp(`/admin/recipients\\?.*campaign=${id}`));
 await p.getByText(`Bekommt Entwurf ${id}`).waitFor();
 await p.getByText('3 Empfänger', { exact: true }).waitFor();
 for (const name of ['anna', 'ben', 'clara']) await p.getByText(`${name}@example.test`).first().waitFor();
@@ -220,7 +308,7 @@ for (const name of ['dora', 'emil', 'finn']) await p.getByText(`${name}@example.
 assert.equal(await p.getByText('anna@example.test').count(), 0, 'a recipient is listed as left out');
 await image('empfaenger-nicht-dabei');
 await p.getByRole('link', { name: 'Zurück zum Entwurf' }).click();
-await p.waitForURL(new RegExp(`/verwaltung/drafts/${id}$`));
+await p.waitForURL(new RegExp(`/admin/drafts/${id}$`));
 await saved();
 
 // Nobody reached: the number is 0 and the reasons are open, with the way to the people.
@@ -296,14 +384,14 @@ assert.match(await body.inputValue(), /ohne Verbindung/);
 
 // ---------------------------------------------------------------- Somebody else changed it: nothing is overwritten
 const q = await newPage();
-await q.goto(`${BASE}/verwaltung/drafts/${id}`);
+await q.goto(`${BASE}/admin/drafts/${id}`);
 const otherBody = q.getByRole('textbox', { name: 'Textfassung', exact: true });
 const otherState = q.getByTestId('save-state');
 await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
 const changedElsewhere = async (text) => {
   await q.reload();
   await otherState.filter({ hasText: /^(Alles|Zuletzt) gespeichert/ }).waitFor();
-  const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/versaende/${id}`));
+  const answered = q.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/api/campaigns/${id}`));
   await otherBody.fill(text);
   assert.equal((await answered).status(), 200);
 };
@@ -363,7 +451,7 @@ assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), '
 await p.setViewportSize(DESKTOP[1]);
 
 // ---------------------------------------------------------------- Without the right to edit: view only
-const session = (url) => url.pathname.endsWith('/api/sitzung');
+const session = (url) => url.pathname.endsWith('/api/session');
 await p.route(session, async (route) => {
   const response = await route.fetch();
   const s = await response.json();
@@ -413,7 +501,7 @@ for (let i = 0; i < 100 && !fresh; i++) {
 assert.ok(fresh, 'no new test mail');
 await codeField.fill(fresh);
 await releaseButton.click();
-await p.waitForURL(new RegExp(`/verwaltung/campaigns/${id}$`));
+await p.waitForURL(new RegExp(`/admin/campaigns/${id}$`));
 
 assert.deepEqual(errors, []);
 await browser.close();

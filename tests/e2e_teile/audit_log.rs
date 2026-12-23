@@ -8,7 +8,7 @@ impl App {
     async fn audit_of(&self, w: &Verwalter, customer: u64, query: &str) -> (u16, Value) {
         let r = self
             .http
-            .get(format!("{}/verwaltung/api/audit-log?{query}", self.base))
+            .get(format!("{}/admin/api/audit-log?{query}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-mandant", customer.to_string())
             .send()
@@ -19,7 +19,7 @@ impl App {
     }
 
     /// A connected assistant of the person (the OAuth flow itself has its own test).
-    async fn assistant_token(&self, email: &str) -> String {
+    pub(super) async fn assistant_token(&self, email: &str) -> String {
         let token = newsletter::links::new_token();
         sqlx::query(
             "INSERT IGNORE INTO oauth_clients (id, name, redirect_uris, created_at) \
@@ -43,7 +43,7 @@ impl App {
     }
 
     /// Tool call over HTTP: (is error, text, structured data).
-    async fn tool(&self, token: &str, name: &str, args: Value) -> (bool, String, Value) {
+    pub(super) async fn tool(&self, token: &str, name: &str, args: Value) -> (bool, String, Value) {
         let r = self
             .http
             .post(format!("{}/mcp", self.base))
@@ -93,7 +93,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
     let (s, campaign) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Herbstfest", "text": "Hallo"}),
         )
         .await;
@@ -165,7 +165,7 @@ async fn audit_log_shows_actions_in_words_filters_and_separates_customers() {
 
     // Deleted objects stay readable, without a dead link.
     let (s, d) = app
-        .v_post(&w, &format!("tags/{tag}/loeschen"), json!({}))
+        .v_post(&w, &format!("tags/{tag}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{d}");
     let (_, d) = app.v_get(&w, "audit-log?action=tag.anlegen").await;
@@ -264,7 +264,7 @@ async fn audit_log_never_shows_recipient_addresses() {
     assert!(!d.to_string().contains(&email), "address in log: {d}");
     assert_eq!(
         entry["object"]["link"],
-        format!("/empfaenger/{contact}"),
+        format!("/recipients/{contact}"),
         "{d}"
     );
     assert_eq!(entry["object"]["label"], "Empfänger ansehen", "{d}");
@@ -279,7 +279,7 @@ async fn audit_log_shows_failed_logins_without_the_address_of_the_visitor() {
     for (email, expected) in [("nobody@example.test", 401), (w.email.as_str(), 401)] {
         let r = app
             .http
-            .post(format!("{}/verwaltung/api/anmelden/passwort", app.base))
+            .post(format!("{}/admin/api/sign-in/password", app.base))
             .header("origin", app.base.clone())
             .header("x-forwarded-for", "198.51.100.77")
             .json(&json!({"email": email, "passwort": "falsch"}))
@@ -316,10 +316,7 @@ impl App {
     async fn audit_csv(&self, w: &Verwalter, query: &str) -> (u16, String, String) {
         let r = self
             .http
-            .get(format!(
-                "{}/verwaltung/api/audit-log/export?{query}",
-                self.base
-            ))
+            .get(format!("{}/admin/api/audit-log/export?{query}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .send()
             .await
@@ -345,7 +342,7 @@ async fn audit_log_csv_has_exactly_the_filtered_entries_and_needs_the_right() {
     let (_, c) = app
         .v_post(
             &w,
-            "versaende",
+            "campaigns",
             json!({"betreff": "Herbstfest", "text": "Hallo"}),
         )
         .await;

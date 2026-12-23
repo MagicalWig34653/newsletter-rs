@@ -2,7 +2,7 @@
 // share with the recipients. Started by scripts/e2e.sh (own instance; sets BASE, MAILPIT_API, SMTP_ADDR,
 // ADMIN_LINK, DB_CONTAINER, DB_NAME, APP_BIN …). With SELECTION_IMAGES=<dir> it also writes the images (390 px and
 // desktop, light and dark). Addresses only under example.test.
-import { chromium } from '../scripts/node_modules/playwright/index.mjs';
+import { chromium, webkit } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -84,11 +84,11 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1(p, 'Übersicht');
 const { post, get } = await verwaltungsApi(p.context(), BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('mandanten', { name: NORTH });
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('customers', { name: NORTH });
 await post('roles', { name: 'Lesende', rights: ['versand.lesen'] });
-const mia = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${mia.id}/roles`, { roles: ['Lesende'] });
+const mia = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${mia.id}/roles`, { roles: ['Lesende'] });
 
 const subjects = [
   'Herbstsprechstunde: neue Zeiten ab November',
@@ -106,13 +106,13 @@ const subjects = [
   'Befunde künftig online abholen',
   'Telefonzeiten ändern sich',
 ];
-for (const betreff of subjects) await post('versaende', { betreff, text: 'Guten Tag,\n\nhier sind unsere Neuigkeiten.' });
+for (const betreff of subjects) await post('campaigns', { betreff, text: 'Guten Tag,\n\nhier sind unsere Neuigkeiten.' });
 // Newest first, as the list shows them.
 const [first, second, third, fourth, fifth] = [...subjects].reverse();
 
 // ---------------------------------------------------------------- Hover greys the whole entry, pages slide in
 // (card FCE7E435). The picture comes first, so that a run against the old state leaves the "before" image.
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 const entry = p.locator('li').filter({ has: row(second) });
 const background = (locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -194,8 +194,8 @@ await h1(p, 'Entwürfe');
 await p.evaluate(() => { document.startViewTransition = window.realStart; });
 
 // Every list looks the same: the entry is grey under the pointer (not only the draft list).
-for (const [path, heading] of [['newsletter', 'Newsletter'], ['mailserver', 'Mailserver'], ['personen', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
-  await p.goto(`${BASE}/verwaltung/${path}`);
+for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'Mailserver'], ['people', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
+  await p.goto(`${BASE}/admin/${path}`);
   await h1(p, heading);
   const entryRow = p.locator('main li.list-row').first();
   await entryRow.waitFor();
@@ -204,36 +204,140 @@ for (const [path, heading] of [['newsletter', 'Newsletter'], ['mailserver', 'Mai
   assert.equal(await background(entryRow), grey, `${path}: the entry is grey under the pointer`);
 }
 
-// The slide itself, frozen at a few moments (for the card: still pictures and a short animation).
+// ---------------------------------------------------------------- Never two pages on top of each other (card 2B88EEE3)
+const WIDE = { width: 1920, height: 1080 };
+/** Every page transition from now on stops as soon as its animations exist. */
+const freezeTransitions = (s) =>
+  s.evaluate(() => {
+    window.realStart ??= document.startViewTransition.bind(document);
+    document.startViewTransition = (update) => {
+      const t = window.realStart(update);
+      void t.ready.then(() => {
+        document.getAnimations().forEach((a) => a.pause());
+        window.frozen = true;
+      });
+      return t;
+    };
+  });
+const seek = (s, at) => s.evaluate((time) => document.getAnimations().forEach((a) => { a.currentTime = time; }), at);
+const release = async (s) => {
+  await s.evaluate(() => {
+    window.frozen = false;
+    document.getAnimations().forEach((a) => { if (a.effect?.pseudoElement) a.finish(); });
+  });
+  await s.waitForFunction(() => !document.documentElement.dataset.slide);
+};
+const entryOf = (s) => s.getByRole('link', { name: new RegExp(`^${second}`) }).filter({ visible: true });
+/** A link of the app, followed like a menu entry (on a phone the side menu is closed). */
+const follow = (s, path) =>
+  s.evaluate((href) => {
+    const link = document.body.appendChild(Object.assign(document.createElement('a'), { href }));
+    link.click();
+    link.remove();
+  }, path);
+const WAYS = [
+  ['open', (s) => entryOf(s).click(), (s) => s.getByLabel('Betreff').first().waitFor()],
+  ['back', (s) => s.goBack(), (s) => h1(s, 'Entwürfe')],
+  ['menu', (s) => follow(s, '/admin/campaigns'), (s) => h1(s, 'Versände')],
+];
+
+/** Every API answer arrives late: the placeholder is on the screen for a while. */
+const slow = async (route) => {
+  await new Promise((done) => setTimeout(done, 1500));
+  // The page may be gone or the route removed by now.
+  await route.continue().catch(() => {});
+};
+/** Pages that are wide: where their list is, its first entry, and what shows that the content arrived. */
+const WIDE_PAGES = [
+  ['draft', 'drafts', (s) => entryOf(s)],
+  ['reader-mail', 'reader-mails', (s) => s.locator('main li.list-row a').first()],
+];
+
+// The slide itself, frozen at a few moments (for the card), in Chromium and WebKit.
 if (IMAGES) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
-    await p.setViewportSize(viewport);
-    await p.goto(`${BASE}/verwaltung/drafts`);
-    await row(second).waitFor();
-    await frames();
-    await p.screenshot({ path: `${IMAGES}/slide-${device}-000.png` });
-    await p.evaluate(() => {
-      // Freeze the transition as soon as its animations exist.
-      const start = document.startViewTransition.bind(document);
-      document.startViewTransition = (update) => {
-        const t = start(update);
-        void t.ready.then(() => document.getAnimations().forEach((a) => a.pause()));
-        return t;
-      };
-    });
-    await row(second).click();
-    await p.waitForTimeout(700);
-    for (const time of [40, 80, 130, 190]) {
-      await p.evaluate((at) => document.getAnimations().forEach((a) => { a.currentTime = at; }), time);
-      await p.screenshot({ path: `${IMAGES}/slide-${device}-${String(time).padStart(3, '0')}.png` });
+  const other = await webkit.launch();
+  for (const [engine, device, viewport] of ['chromium', 'webkit'].flatMap((e) => [[e, 'desktop', WIDE], [e, 'phone', PHONE]])) {
+    const ctx = await (engine === 'webkit' ? other : browser).newContext({ locale: 'de-DE', viewport, storageState: await p.context().storageState() });
+    const s = await ctx.newPage();
+    await s.goto(`${BASE}/admin/drafts`);
+    await entryOf(s).waitFor();
+    for (const [way, go, arrived] of WAYS) {
+      await s.waitForTimeout(600);
+      await s.screenshot({ path: `${IMAGES}/slide-${engine}-${device}-${way}-before.png` });
+      await freezeTransitions(s);
+      await go(s);
+      await s.waitForFunction(() => window.frozen);
+      await arrived(s);
+      for (const time of [40, 80]) {
+        await seek(s, time);
+        await s.screenshot({ path: `${IMAGES}/slide-${engine}-${device}-${way}-${time}ms.png` });
+      }
+      await release(s);
     }
-    await p.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+    // A slow network, unfrozen: during the page change, the placeholder, the arrived content.
+    await s.reload();
+    for (const [name, list, entry] of WIDE_PAGES) {
+      await s.goto(`${BASE}/admin/${list}`);
+      await entry(s).waitFor();
+      await s.route('**/api/**', slow);
+      await entry(s).click();
+      await s.waitForTimeout(80);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-1-change.png` });
+      await s.getByTestId('platzhalter').first().waitFor();
+      await s.waitForTimeout(400);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-2-loading.png` });
+      await s.locator('.mail-editor').waitFor({ timeout: 20000 });
+      await s.waitForTimeout(600);
+      await s.screenshot({ path: `${IMAGES}/slow-${engine}-${device}-${name}-3-loaded.png` });
+      await s.unroute('**/api/**', slow);
+    }
+    await ctx.close();
   }
-  await p.setViewportSize(DESKTOP);
+  await other.close();
 }
 
+await p.setViewportSize(WIDE);
+await p.goto(`${BASE}/admin/drafts`);
+await row(second).waitFor();
+for (const [way, go, arrived] of WAYS) {
+  await freezeTransitions(p);
+  await go(p);
+  await p.waitForFunction(() => window.frozen);
+  await arrived(p);
+  for (const time of [0, 40, 80, 130]) {
+    await seek(p, time);
+    const old = await p.evaluate(() =>
+      ['page', 'root'].filter((name) => {
+        const style = getComputedStyle(document.documentElement, `::view-transition-old(${name})`);
+        return style.display !== 'none' && Number(style.opacity) > 0;
+      }),
+    );
+    assert.deepEqual(old, [], `${way} at ${time} ms: the old page still shows through the new one`);
+  }
+  await release(p);
+}
+
+// A page with the mail editor or with columns is wide already while it loads: nothing jumps when the content arrives.
+const width = () => p.evaluate(() => document.getElementById('inhalt').getBoundingClientRect().width);
+for (const viewport of [{ width: 1920, height: 600 }, WIDE]) {
+  await p.setViewportSize(viewport);
+  for (const [name, list, entry] of WIDE_PAGES) {
+    const entryLink = () => entry(p);
+    await p.goto(`${BASE}/admin/${list}`);
+    await entryLink().waitFor();
+    await p.route('**/api/**', slow);
+    await entryLink().click();
+    await p.getByTestId('platzhalter').first().waitFor();
+    const loading = await width();
+    await p.locator('.mail-editor').waitFor({ timeout: 20000 });
+    assert.equal(await width(), loading, `${name} at ${viewport.width}x${viewport.height}: width jumps after loading`);
+    await p.unroute('**/api/**', slow);
+  }
+}
+await p.setViewportSize(DESKTOP);
+
 // ---------------------------------------------------------------- Nothing ticked: no bar
-await p.goto(`${BASE}/verwaltung/drafts`);
+await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
 await tick(first).waitFor();
 assert.equal(await bar().count(), 0, 'selection bar without a tick');
@@ -306,16 +410,16 @@ await images('confirm');
 await button('Abbrechen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await chosen(3);
-assert.equal((await get('versaende')).versaende.length, subjects.length);
+assert.equal((await get('campaigns')).versaende.length, subjects.length);
 
 // ---------------------------------------------------------------- No connection: drafts and ticks stay
-await p.route('**/verwaltung/api/drafts/delete', (route) => route.abort());
+await p.route('**/admin/api/drafts/delete', (route) => route.abort());
 await button('Löschen', bar()).click();
 await button('Endgültig löschen', dialog()).click();
 await dialog().getByRole('alert').getByText('Nichts wurde gelöscht.', { exact: false }).waitFor();
 await images('error');
 await button('Abbrechen', dialog()).click();
-await p.unroute('**/verwaltung/api/drafts/delete');
+await p.unroute('**/admin/api/drafts/delete');
 await chosen(3);
 for (const s of [first, second, third]) await row(s).waitFor();
 
@@ -328,7 +432,7 @@ await p.getByText(`Nicht gelöscht, weil schon freigegeben: „${third}“.`, { 
 await row(first).waitFor({ state: 'detached' });
 await row(third).waitFor({ state: 'detached' });
 await bar().waitFor({ state: 'detached' });
-assert.equal((await get('versaende')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
+assert.equal((await get('campaigns')).versaende.filter((v) => v.status === 'draft').length, subjects.length - 3);
 // The button that was used is gone: the keyboard focus must not fall back to the page.
 assert.notEqual(await p.evaluate(() => document.activeElement?.tagName), 'BODY', 'focus lost after deleting');
 await images('deleted-one-released');
@@ -368,7 +472,7 @@ await images('deleted-single');
 // ---------------------------------------------------------------- Recipients: the same bar, also while scrolling
 sql(`INSERT INTO contacts (email,status,source,signup_at,unsubscribe_token)
   SELECT CONCAT('leser', seq, '@example.test'), 'subscribed', 'website', NOW(), UUID() FROM seq_1_to_40`);
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await h1(p, 'Empfänger');
 for (const viewport of [PHONE, { width: 768, height: 700 }, DESKTOP]) {
   await p.setViewportSize(viewport);
@@ -387,7 +491,7 @@ await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 // Which page a person lands on depends on their rights.
 await m.locator('h1').first().waitFor();
-await m.goto(`${BASE}/verwaltung/drafts`);
+await m.goto(`${BASE}/admin/drafts`);
 await h1(m, 'Entwürfe');
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).waitFor();
 assert.equal(await m.getByRole('checkbox').count(), 0, 'ticks without the right');
@@ -399,7 +503,7 @@ assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(),
 await images('no-right-draft', m);
 
 // ---------------------------------------------------------------- The log says who deleted what
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 await p.locator('li').filter({ hasText: 'Entwurf gelöscht' }).filter({ hasText: `„${remaining}“` }).first().waitFor();
 
 assert.deepEqual(errors, [], 'console errors');

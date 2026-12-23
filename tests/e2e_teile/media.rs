@@ -80,7 +80,7 @@ impl App {
             .unwrap();
     }
 
-    async fn mail_html(&self, id: &str) -> String {
+    pub(crate) async fn mail_html(&self, id: &str) -> String {
         let m: Value = self
             .http
             .get(format!("{}/api/v1/message/{id}", self.mailpit))
@@ -285,7 +285,7 @@ async fn md_old_photos_move_to_media_and_their_links_keep_working() {
     .unwrap();
     let second = start_with(Some(app.db.clone()), None, &[]).await;
     for url in [
-        format!("{}/fotos/{token}.jpg", second.base),
+        format!("{}/photos/{token}.jpg", second.base),
         format!("{}/media/{token}/anything.jpg", second.base),
     ] {
         let (status, kind, data) = second.fetch(&url).await;
@@ -310,7 +310,7 @@ async fn md_old_photos_move_to_media_and_their_links_keep_working() {
     let third = start_with(Some(app.db.clone()), None, &[]).await;
     assert_eq!(
         third
-            .fetch(&format!("{}/fotos/{token}.jpg", third.base))
+            .fetch(&format!("{}/photos/{token}.jpg", third.base))
             .await
             .0,
         404
@@ -630,7 +630,7 @@ async fn md_fetches_are_counted_per_day_without_a_person() {
         .unwrap()
         .to_string();
     assert_eq!(
-        app.fetch(&format!("{}/fotos/{token}.jpg", app.base))
+        app.fetch(&format!("{}/photos/{token}.jpg", app.base))
             .await
             .0,
         200

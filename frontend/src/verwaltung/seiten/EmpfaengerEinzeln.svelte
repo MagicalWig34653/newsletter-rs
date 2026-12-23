@@ -81,7 +81,7 @@
     laeuft = true;
     noteError = null;
     noteSaved = false;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/note`, { note });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/note`, { note });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) {
@@ -97,12 +97,12 @@
       return;
     }
     deletionNotice.value = deletionMessage(d);
-    geheZu('/empfaenger');
+    geheZu('/recipients');
   }
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `empfaenger/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `recipients/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
@@ -123,7 +123,7 @@
     mistake = false;
     laeuft = true;
     ok = aktionsfehler = tagFehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/tags`, { newsletter_tag: true, aktiv: false, reason: 'wrong' });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/tags`, { newsletter_tag: true, aktiv: false, reason: 'wrong' });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) await laden();
@@ -133,7 +133,7 @@
   async function tagSetzen(tag_id: number, aktiv: boolean) {
     laeuft = true;
     ok = aktionsfehler = tagFehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/tags`, { tag_id, aktiv });
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/tags`, { tag_id, aktiv });
     laeuft = false;
     if (r.abgebrochen) return;
     if (r.status === 200) await laden();
@@ -149,7 +149,7 @@
   async function adresse(email: string, unblock = false) {
     laeuft = true;
     ok = wechselFehler = aktionsfehler = null;
-    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `empfaenger/${encodeURIComponent(id)}/adresse`, unblock ? { email, unblock: true } : { email });
+    const r = await anfrage<{ ergebnis: string; email?: string; gesperrt?: boolean; darf_aufheben?: boolean }>('POST', `recipients/${encodeURIComponent(id)}/address`, unblock ? { email, unblock: true } : { email });
     laeuft = false;
     if (r.abgebrochen) return;
     blockedAddress = null;
@@ -173,7 +173,7 @@
   async function abmelden() {
     laeuft = true;
     ok = aktionsfehler = null;
-    const r = await anfrage('POST', `empfaenger/${encodeURIComponent(id)}/abmelden`);
+    const r = await anfrage('POST', `recipients/${encodeURIComponent(id)}/unsubscribe`);
     laeuft = false;
     frage = false;
     if (r.status === 200) {
@@ -193,7 +193,7 @@
 </script>
 
 {#snippet back()}
-  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/empfaenger')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
+  <a class="page-back mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" href={href('/recipients')}><ArrowLeft size={16} aria-hidden="true" />Alle Empfänger</a>
 {/snippet}
 
 {#if fehler}
@@ -207,11 +207,12 @@
   {@render back()}
   <div class="mb-4 flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0">
-      <h1 class="break-all">{k.email}</h1>
+      <!-- A long address breaks before the @, not in the middle of the domain. -->
+      <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
       <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch neues Vormerken. -->
+      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch eine neue Eintragung. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
           <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; blockedAddress = null; }}>Adresse ändern</Button>
@@ -229,7 +230,7 @@
     </div>
   </div>
   {#if app.darf('superadmin')}
-    <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/empfaenger')} /></div>
+    <div class="mb-4"><Assign type="recipient" ids={[k.id]} what={`Empfänger ${k.email}`} ondone={() => geheZu('/recipients')} /></div>
   {/if}
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
   {#if aktionsfehler}<div class="mb-4"><Meldung>{aktionsfehler}</Meldung></div>{/if}
@@ -250,7 +251,7 @@
     </div>
   {/if}
   {#if k.status === 'cleaned' && app.darf('kontakte.anlegen')}
-    <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/empfaenger')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
+    <p class="mb-4 text-sm text-muted-foreground">Gibt es eine neue Adresse? Dann in der Liste <a class="underline hover:text-foreground" href={href('/recipients')}>Empfänger</a> mit „Empfänger hinzufügen“ eintragen.</p>
   {/if}
 
   <div class="page-scroll">
@@ -284,9 +285,9 @@
       {/if}
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="vormerkungen">
-      <h2 id="vormerkungen" class="text-base">Vormerkungen</h2>
+      <h2 id="vormerkungen" class="text-base">Eintragungen zu Tags</h2>
       {#if vormerkungen.length === 0}
-        <p class="m-0 text-sm text-muted-foreground">Keine Vormerkungen über die Website.</p>
+        <p class="m-0 text-sm text-muted-foreground">Keine Eintragungen über die Website.</p>
       {:else}
         <ul class="m-0 flex list-none flex-col gap-4 p-0">
           {#each vormerkungen as v, i (i)}
@@ -324,7 +325,7 @@
     <section class="rounded-xl border p-5" aria-labelledby="nachweis">
       <h2 id="nachweis" class="text-base">Einwilligung</h2>
       {#if k.status === 'ohne'}
-        <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Vormerkungen“.</p>
+        <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Eintragungen zu Tags“.</p>
       {:else}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
@@ -351,7 +352,7 @@
     {/if}
     <section class="rounded-xl border p-5" aria-labelledby="verlauf">
       <h2 id="verlauf" class="text-base">Verlauf</h2>
-      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/empfaenger/${k.id}`} backLabel="zum Empfänger" linkOnly /></p>
+      <p class="m-0 text-sm"><ObjectHistory type="contact" id={k.id} back={`/recipients/${k.id}`} backLabel="zum Empfänger" linkOnly /></p>
       {#if verlauf.length === 0}
         <p class="text-sm text-muted-foreground">Noch keine Einträge.</p>
       {:else}
@@ -374,7 +375,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Empfänger abmelden?</Dialog.Title>
-      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. Wieder anmelden kann sich die Person nur selbst. Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
+      <Dialog.Description>{k?.email} bekommt danach keine Newsletter mehr. {app.darf('kontakte.aendern') ? 'Über „Wieder anmelden“ geht das später auch von hier aus.' : 'Wieder anmelden kann sich die Person selbst über das Anmeldeformular.'} Die Adresse bleibt mit Einwilligungsnachweis als „abgemeldet“ in der Liste; ganz entfernen lässt sie sich mit „Löschen“.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (frage = false)}>Abbrechen</Button>

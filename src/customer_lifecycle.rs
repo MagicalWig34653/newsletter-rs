@@ -266,6 +266,15 @@ pub async fn delete(
         .execute(&mut *tx)
         .await?;
     }
+    // Former addresses stay blocked like the current one; their rows go with the customer.
+    sqlx::query(
+        "INSERT IGNORE INTO deleted_customers (customer_key, deleted_at) \
+         SELECT slug, ? FROM former_customer_slugs WHERE mandant_id = ?",
+    )
+    .bind(millis(now))
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
     crate::removal::wipe_customer(&mut tx, id, &persons).await?;
     protokollieren(
         &mut *tx,

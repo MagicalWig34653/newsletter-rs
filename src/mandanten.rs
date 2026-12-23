@@ -2,10 +2,11 @@
 //! Rückmeldung, Website-Anbindung) und der Wechsel des Schlüssels, mit dem Geheimnisse in der Datenbank liegen.
 
 use crate::benutzer::protokollieren;
-use crate::config::{MAX_BUTTON, MAX_TEXT, Texts};
+use crate::config::{MAX_BUTTON, MAX_INTRO, MAX_TEXT, Texts};
 use crate::schluessel::Schluessel;
 use crate::store::{Store, StoreError, millis};
 use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 
 /// Akzentfarbe, wenn beim Kunden nichts eingetragen ist.
 pub const STANDARD_FARBE: &str = "#0054a3";
@@ -14,7 +15,7 @@ pub const STANDARD_FARBE: &str = "#0054a3";
 pub struct Mandant {
     pub id: u64,
     pub name: String,
-    /// Teil der Adressen (`/k/<kennung>/…`); beim ersten Kunden leer. Bleibt beim Umbenennen gleich, damit
+    /// Teil der Adressen (`/c/<kennung>/…`); beim ersten Kunden leer. Bleibt beim Umbenennen gleich, damit
     /// Links in verschickten Mails weiter gelten.
     pub kennung: Option<String>,
     pub akzentfarbe: Option<String>,
@@ -76,7 +77,7 @@ pub fn adressen(s: &str) -> Vec<String> {
 
 impl Mandant {
     /// Where the public pages of this customer live: the one place every reader link is built from. The checked
-    /// customer address if there is one, otherwise the system address (`/k/<kennung>` for further customers).
+    /// customer address if there is one, otherwise the system address (`/c/<kennung>` for further customers).
     pub fn basis(&self, public_url: &str) -> String {
         if let Some(url) = &self.link_url {
             return url.clone();
@@ -93,10 +94,21 @@ impl Mandant {
         }
     }
 
+    /// Where the signup page lives. A website connected by the PHP library only serves the confirm and unsubscribe
+    /// links of mails, so its signup page stays on the system address.
+    pub fn signup_url(&self, public_url: &str) -> String {
+        let base = if self.link_mode == "website" {
+            self.system_basis(public_url)
+        } else {
+            self.basis(public_url)
+        };
+        format!("{}/subscribe", base.trim_end_matches('/'))
+    }
+
     /// The public pages on the system address; they stay valid for links in older mails.
     pub fn system_basis(&self, public_url: &str) -> String {
         match &self.kennung {
-            Some(k) => format!("{public_url}/k/{k}"),
+            Some(k) => format!("{public_url}/c/{k}"),
             None => public_url.to_string(),
         }
     }
@@ -261,7 +273,6 @@ impl Angaben {
         check_contact(&mut self)?;
         for (feld, name, max) in [
             (&mut self.ueberschrift, "Überschrift", MAX_TEXT),
-            (&mut self.einleitung, "Einleitung", MAX_TEXT),
             (&mut self.knopf, "Beschriftung des Knopfs", MAX_BUTTON),
             (&mut self.thema, "Thema", MAX_TEXT),
         ] {
@@ -270,6 +281,15 @@ impl Angaben {
             if v.chars().count() > max || v.chars().any(char::is_control) {
                 return Err(format!(
                     "{name}: bitte eine Zeile mit höchstens {max} Zeichen."
+                ));
+            }
+        }
+        if let Some(v) = &mut self.einleitung {
+            // Browsers send line breaks as CRLF.
+            *v = v.replace("\r\n", "\n").trim().to_string();
+            if v.chars().count() > MAX_INTRO || v.chars().any(|c| c.is_control() && c != '\n') {
+                return Err(format!(
+                    "Einleitung: bitte höchstens {MAX_INTRO} Zeichen ohne Steuerzeichen."
                 ));
             }
         }
@@ -339,11 +359,97 @@ pub async fn active(st: &Store) -> Result<Vec<Mandant>, StoreError> {
 }
 
 pub async fn je_kennung(st: &Store, kennung: &str) -> Result<Mandant, StoreError> {
-    sqlx::query_as(select_mandant!("WHERE kennung = ?"))
+    let current: Option<Mandant> = sqlx::query_as(select_mandant!("WHERE kennung = ?"))
         .bind(kennung)
         .fetch_optional(st.pool())
-        .await?
-        .ok_or(StoreError::NotFound)
+        .await?;
+    if let Some(m) = current {
+        return Ok(m);
+    }
+    sqlx::query_as(select_mandant!(
+        "WHERE id = (SELECT mandant_id FROM former_customer_slugs WHERE slug = ?)"
+    ))
+    .bind(kennung)
+    .fetch_optional(st.pool())
+    .await?
+    .ok_or(StoreError::NotFound)
+}
+
+/// Former addresses per newsletter, in alphabetical order.
+pub async fn former_addresses(st: &Store) -> Result<HashMap<u64, Vec<String>>, StoreError> {
+    let rows: Vec<(u64, String)> =
+        sqlx::query_as("SELECT mandant_id, slug FROM former_customer_slugs ORDER BY slug")
+            .fetch_all(st.pool())
+            .await?;
+    let mut all: HashMap<u64, Vec<String>> = HashMap::new();
+    for (id, slug) in rows {
+        all.entry(id).or_default().push(slug);
+    }
+    Ok(all)
+}
+
+/// An address for the public pages that nobody else has or ever had. Locks all newsletters until the transaction
+/// ends, so two changes cannot take the same one.
+async fn check_address(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    address: &str,
+    except: u64,
+) -> Result<(), StoreError> {
+    let refuse = |text: &str| Err(StoreError::State(text.into()));
+    if address.is_empty() {
+        return refuse("Bitte einen Kurznamen eingeben.");
+    }
+    if !address
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return refuse("Nur kleine Buchstaben, Ziffern und Bindestriche.");
+    }
+    if address.len() > 40 {
+        return refuse("Höchstens 40 Zeichen.");
+    }
+    sqlx::query("SELECT id FROM mandanten FOR UPDATE")
+        .fetch_all(&mut **tx)
+        .await?;
+    let taken: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ? AND id <> ?) \
+         + (SELECT COUNT(*) FROM former_customer_slugs WHERE slug = ? AND mandant_id <> ?) \
+         + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
+    )
+    .bind(address)
+    .bind(except)
+    .bind(address)
+    .bind(except)
+    .bind(address)
+    .fetch_one(&mut **tx)
+    .await?;
+    if taken > 0 {
+        return refuse("Diese Adresse ist schon vergeben. Bitte eine andere wählen.");
+    }
+    // The assistant finds a newsletter by name or address, so another one's name would point to the wrong one.
+    let a_name: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE LOWER(name) = ? AND id <> ?")
+            .bind(address)
+            .bind(except)
+            .fetch_one(&mut **tx)
+            .await?;
+    if a_name > 0 {
+        return refuse(
+            "Dieser Kurzname ist der Name eines anderen Newsletters. Bitte einen anderen wählen.",
+        );
+    }
+    Ok(())
+}
+
+/// Which input a refused [`anlegen_with_address`] or [`update`] is about, and why.
+pub type InputError = (&'static str, StoreError);
+
+fn name_error(e: impl Into<StoreError>) -> InputError {
+    ("name", e.into())
+}
+
+fn address_error(e: impl Into<StoreError>) -> InputError {
+    ("address", e.into())
 }
 
 /// Kennung aus dem Namen: Kleinbuchstaben, Ziffern und Bindestriche; `leer`, wenn nichts übrig bleibt.
@@ -397,21 +503,41 @@ pub async fn anlegen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<u64, StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let name = name_pruefen(&mut tx, name, 0).await?;
+    anlegen_with_address(st, name, None, von, now)
+        .await
+        .map_err(|(_, e)| e)
+}
+
+/// [`anlegen`] with a chosen address; without one (or an empty one) it follows from the name.
+pub async fn anlegen_with_address(
+    st: &Store,
+    name: &str,
+    address: Option<&str>,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<u64, InputError> {
+    let mut tx = st.pool().begin().await.map_err(name_error)?;
+    let name = name_pruefen(&mut tx, name, 0).await.map_err(name_error)?;
+    let chosen = address.map(str::trim).filter(|a| !a.is_empty());
+    if let Some(a) = chosen {
+        check_address(&mut tx, a, 0).await.map_err(address_error)?;
+    }
     let basis = kennung_aus(&name, "kunde");
-    let mut kennung = basis.clone();
+    let mut kennung = chosen.map_or_else(|| basis.clone(), String::from);
     let mut n = 1;
-    loop {
-        // Never the address of a deleted customer: links in its old mails must not lead to the new one.
+    while chosen.is_none() {
+        // Never a former address or that of a deleted customer: links in old mails must not lead to the new one.
         let da: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM mandanten WHERE kennung = ?) \
+             + (SELECT COUNT(*) FROM former_customer_slugs WHERE slug = ?) \
              + (SELECT COUNT(*) FROM deleted_customers WHERE customer_key = ?)",
         )
         .bind(&kennung)
         .bind(&kennung)
+        .bind(&kennung)
         .fetch_one(&mut *tx)
-        .await?;
+        .await
+        .map_err(name_error)?;
         if da == 0 {
             break;
         }
@@ -428,9 +554,12 @@ pub async fn anlegen(
     .bind(millis(now))
     .bind(millis(now))
     .execute(&mut *tx)
-    .await?
+    .await
+    .map_err(name_error)?
     .last_insert_id();
-    crate::newsletter::newsletter_1_anlegen(&mut tx, id).await?;
+    crate::newsletter::newsletter_1_anlegen(&mut tx, id)
+        .await
+        .map_err(name_error)?;
     protokollieren(
         &mut *tx,
         id,
@@ -441,8 +570,9 @@ pub async fn anlegen(
         &name,
         now,
     )
-    .await?;
-    tx.commit().await?;
+    .await
+    .map_err(name_error)?;
+    tx.commit().await.map_err(name_error)?;
     Ok(id)
 }
 
@@ -454,42 +584,108 @@ pub async fn umbenennen(
     von: Option<u64>,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
-    let mut tx = st.pool().begin().await?;
-    let name = name_pruefen(&mut tx, name, id).await?;
-    let da: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mandanten WHERE id = ?")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if da == 0 {
-        return Err(StoreError::NotFound);
+    update(st, id, name, None, way, von, now)
+        .await
+        .map_err(|(_, e)| e)
+}
+
+/// Saves the name and, if given, the address of the public pages, both or neither. The address before stays valid.
+/// The first newsletter has no address of its own (its pages are at the root) and gets none.
+pub async fn update(
+    st: &Store,
+    id: u64,
+    name: &str,
+    address: Option<&str>,
+    way: &str,
+    von: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), InputError> {
+    let mut tx = st.pool().begin().await.map_err(name_error)?;
+    let name = name_pruefen(&mut tx, name, id).await.map_err(name_error)?;
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT name, kennung FROM mandanten WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(name_error)?;
+    let Some((old_name, current)) = row else {
+        return Err(name_error(StoreError::NotFound));
+    };
+    let changed = address
+        .map(str::trim)
+        .filter(|a| Some(*a) != current.as_deref());
+    if let Some(new) = changed {
+        let Some(old) = &current else {
+            return Err(address_error(StoreError::State(
+                "Der erste Newsletter hat keinen Kurznamen in seiner Adresse.".into(),
+            )));
+        };
+        check_address(&mut tx, new, id)
+            .await
+            .map_err(address_error)?;
+        // Going back to a former address takes it off that list.
+        sqlx::query("DELETE FROM former_customer_slugs WHERE slug = ?")
+            .bind(new)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        sqlx::query("INSERT INTO former_customer_slugs (slug, mandant_id) VALUES (?, ?)")
+            .bind(old)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        sqlx::query("UPDATE mandanten SET kennung = ? WHERE id = ?")
+            .bind(new)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(address_error)?;
+        protokollieren(
+            &mut *tx,
+            id,
+            von,
+            way,
+            "newsletter.address",
+            ("mandant", Some(id)),
+            &format!("{old} → {new}"),
+            now,
+        )
+        .await
+        .map_err(address_error)?;
     }
-    sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
+    if address.is_none() || name != old_name {
+        sqlx::query("UPDATE mandanten SET name = ? WHERE id = ?")
+            .bind(&name)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(name_error)?;
+        // The one list inside carries the same name; with several, each keeps its own.
+        sqlx::query(
+            "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
+             AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
+        )
         .bind(&name)
         .bind(id)
+        .bind(id)
         .execute(&mut *tx)
-        .await?;
-    // The one list inside carries the same name; with several, each keeps its own.
-    sqlx::query(
-        "UPDATE newsletters SET name = ? WHERE mandant_id = ? \
-         AND (SELECT COUNT(*) FROM (SELECT id FROM newsletters WHERE mandant_id = ?) AS one) = 1",
-    )
-    .bind(&name)
-    .bind(id)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
-    protokollieren(
-        &mut *tx,
-        id,
-        von,
-        way,
-        "kunde.umbenennen",
-        ("mandant", Some(id)),
-        &name,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
+        .await
+        .map_err(name_error)?;
+        protokollieren(
+            &mut *tx,
+            id,
+            von,
+            way,
+            "kunde.umbenennen",
+            ("mandant", Some(id)),
+            &name,
+            now,
+        )
+        .await
+        .map_err(name_error)?;
+    }
+    tx.commit().await.map_err(name_error)?;
     Ok(())
 }
 
@@ -655,6 +851,7 @@ pub async fn schluessel_wechseln(
     let mut n = 0;
     for (tabelle, spalte) in [
         ("mailserver", "passwort"),
+        ("mailserver", "bounce_password"),
         ("mandanten", "website_schluessel"),
         ("mandanten", "turnstile_secret"),
         ("users", "totp_geheimnis"),
@@ -663,6 +860,8 @@ pub async fn schluessel_wechseln(
         ("newsletters", "turnstile_secret"),
         // The secret key of each form.
         ("optin_ways", "turnstile_secret"),
+        // The own DKIM key of each sender.
+        ("senders", "dkim_private_key"),
     ] {
         let q = format!(
             "SELECT id, {spalte} FROM {tabelle} WHERE {spalte} IS NOT NULL AND {spalte} <> '' FOR UPDATE"
@@ -687,6 +886,60 @@ pub async fn schluessel_wechseln(
                 .await?;
             n += 1;
         }
+    }
+    // The settings have no id; the Claude API key is the one encrypted value among them.
+    let ai_key: Option<String> = sqlx::query_scalar(
+        "SELECT wert FROM einstellungen WHERE name = 'claude_api_key' AND wert <> '' FOR UPDATE",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(value) = ai_key.filter(|v| neu.entschluesseln(v).is_err()) {
+        let plain = alt.entschluesseln(&value).map_err(|_| {
+            StoreError::State(
+                "einstellungen.claude_api_key ist weder mit dem alten noch mit dem neuen Schlüssel lesbar".into(),
+            )
+        })?;
+        sqlx::query("UPDATE einstellungen SET wert = ? WHERE name = 'claude_api_key'")
+            .bind(neu.verschluesseln(&plain))
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
+    }
+    // The sender key kept with a release that has not finished yet.
+    // nl-frei: Systemlauf: key rotation at program start, no view of a person
+    let released: Vec<(u64, String)> = sqlx::query_as(
+        "SELECT id, approved_config FROM campaigns WHERE status <> 'done' AND approved_config IS NOT NULL \
+         FOR UPDATE",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for (id, text) in released {
+        let Ok(mut config) = serde_json::from_str::<crate::mailserver::SendConfig>(&text) else {
+            continue;
+        };
+        let Some(signature) = config
+            .signature
+            .as_mut()
+            .filter(|s| !s.encrypted_key.is_empty())
+        else {
+            continue;
+        };
+        if neu.entschluesseln(&signature.encrypted_key).is_ok() {
+            continue;
+        }
+        let plain = alt.entschluesseln(&signature.encrypted_key).map_err(|_| {
+            StoreError::State(format!(
+                "campaigns.approved_config (ID {id}) ist weder mit dem alten noch mit dem neuen Schlüssel lesbar"
+            ))
+        })?;
+        signature.encrypted_key = neu.verschluesseln(&plain);
+        // nl-frei: Systemlauf: key rotation at program start, no view of a person
+        sqlx::query("UPDATE campaigns SET approved_config = ? WHERE id = ?")
+            .bind(serde_json::to_string(&config).unwrap_or_default())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        n += 1;
     }
     tx.commit().await?;
     Ok(n)

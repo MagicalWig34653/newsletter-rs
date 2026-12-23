@@ -1,11 +1,13 @@
 //! Media of a customer (docs/konzept/media.md): images are reduced on upload, kept without Exif data (no place,
 //! no device), stored in the database and served publicly under `/media/<token>/<filename>`. The link never
 //! changes: replacing a file keeps it, and the previous version stays for [`PREVIOUS_DAYS`] days. The old path
-//! `/fotos/<token>.jpg` keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
+//! `/photos/<token>.jpg` (and its former path) keeps working. Administration (`verwaltung::media`) and MCP (`mcp::media`) share every
 //! rule here.
 
 pub mod storage;
 
+use crate::german_time::german_time;
+use crate::legacy_paths::PHOTOS;
 use crate::rechte::Umfang;
 use crate::store::Store;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
@@ -290,7 +292,7 @@ pub fn to_customer_address(
     c
 }
 
-/// Rewrites `<system>/media/<token>/<name>` and `<system>/fotos/<token>.jpg` for the customer's address: the same
+/// Rewrites `<system>/media/<token>/<name>` and `<system>/photos/<token>.jpg` for the customer's address: the same
 /// path on an own subdomain, or `<page>?action=photo&id=<token>` on a page of the customer's website (way A, the
 /// page serves the image; `photo` also works with an SDK from before the media library).
 pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, html: bool) -> String {
@@ -302,7 +304,8 @@ pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, htm
         let own = basis.trim_end_matches('/');
         return text
             .replace(&format!("{system}/media/"), &format!("{own}/media/"))
-            .replace(&format!("{system}/fotos/"), &format!("{own}/fotos/"));
+            .replace(&format!("{system}/photos/"), &format!("{own}/photos/"))
+            .replace(&format!("{system}{PHOTOS}"), &format!("{own}{PHOTOS}"));
     }
     let amp = if html { "&amp;" } else { "&" };
     let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -313,7 +316,12 @@ pub(crate) fn rewrite_media_links(text: &str, public_url: &str, basis: &str, htm
         let after = &rest[i + system.len()..];
         let (old, tail) = match after.strip_prefix("/media/") {
             Some(t) => (false, Some(t)),
-            None => (true, after.strip_prefix("/fotos/")),
+            None => (
+                true,
+                after
+                    .strip_prefix("/photos/")
+                    .or_else(|| after.strip_prefix(PHOTOS)),
+            ),
         };
         let found = tail.and_then(|tail| {
             let token = &tail[..tail.find(|c| !word(c)).unwrap_or(tail.len())];
@@ -351,7 +359,8 @@ pub const IMAGE_RULE_MESSAGE: &str = "Ein Bild wird so nicht bei allen ankommen:
 /// Embedded (`data:`), local and unencrypted images are not shown reliably by mail programs.
 pub fn images_allowed(html: &str, public_url: &str) -> bool {
     let system = public_url.trim_end_matches('/').to_ascii_lowercase();
-    let own = [format!("{system}/media/"), format!("{system}/fotos/")];
+    let former = PHOTOS.to_ascii_lowercase();
+    let own = ["/media/", "/photos/", &former].map(|p| format!("{system}{p}"));
     let lower = html.to_ascii_lowercase();
     lower.split("<img").skip(1).all(|rest| {
         // `<imgfoo` is another element.
@@ -607,7 +616,7 @@ impl Store {
     /// without any detail about the reader. An unknown token counts nothing.
     pub async fn count_fetch(&self, token: &str) {
         let now = Utc::now();
-        let day = now.with_timezone(&chrono_tz::Europe::Berlin).date_naive();
+        let day = german_time(now).date_naive();
         let r = sqlx::query(
             "INSERT INTO media_fetches (media_id, day, fetches, last_at) SELECT id, ?, 1, ? FROM media WHERE token = ? \
              ON DUPLICATE KEY UPDATE fetches = fetches + 1, last_at = VALUES(last_at)",
@@ -647,9 +656,7 @@ impl Store {
         .bind(self.mandant())
         .fetch_all(self.pool())
         .await?;
-        let today = Utc::now()
-            .with_timezone(&chrono_tz::Europe::Berlin)
-            .date_naive();
+        let today = german_time(Utc::now()).date_naive();
         let per_day = (0..FETCH_DAYS)
             .rev()
             .map(|back| {
@@ -1123,21 +1130,42 @@ mod tests {
         }
     }
 
+    /// Mails and drafts written before the paths became English contain `/fotos/…`.
+    #[test]
+    fn photo_links_stored_under_the_former_path_keep_working() {
+        let system = "https://sys.example.test";
+        let token = "A".repeat(43);
+        let source = format!("<img src=\"{system}/fotos/{token}.jpg\">");
+        assert_eq!(
+            super::rewrite_media_links(&source, system, "https://news.example.test", true),
+            format!("<img src=\"https://news.example.test/fotos/{token}.jpg\">")
+        );
+        let page = "https://www.example.test/newsletter.php";
+        assert_eq!(
+            super::rewrite_media_links(&source, system, page, false),
+            format!("<img src=\"{page}?action=photo&id={token}\">")
+        );
+        assert!(super::images_allowed(
+            "<img src=\"http://localhost:8080/fotos/a.jpg\">",
+            "http://localhost:8080"
+        ));
+    }
+
     #[test]
     fn media_links_follow_the_customer_address() {
         let system = "https://sys.example.test";
         let token = "A".repeat(43);
         let source = format!(
-            "<img src=\"{system}/fotos/{token}.jpg\"><img src=\"{system}/media/{token}/logo.png\"> \
-             {system}/media/{token}/logo.png. {system}/abmelden"
+            "<img src=\"{system}/photos/{token}.jpg\"><img src=\"{system}/media/{token}/logo.png\"> \
+             {system}/media/{token}/logo.png. {system}/unsubscribe"
         );
         // Own subdomain: same path on the customer's host.
         assert_eq!(
             super::rewrite_media_links(&source, system, "https://news.example.test", true),
             source
                 .replace(
-                    &format!("{system}/fotos"),
-                    "https://news.example.test/fotos"
+                    &format!("{system}/photos"),
+                    "https://news.example.test/photos"
                 )
                 .replace(
                     &format!("{system}/media"),
@@ -1150,12 +1178,12 @@ mod tests {
             let url = format!("{page}?action=photo{amp}id={token}");
             assert_eq!(
                 super::rewrite_media_links(&source, system, page, html),
-                format!("<img src=\"{url}\"><img src=\"{url}\"> {url}. {system}/abmelden")
+                format!("<img src=\"{url}\"><img src=\"{url}\"> {url}. {system}/unsubscribe")
             );
         }
         // System address: nothing changes.
         assert_eq!(
-            super::rewrite_media_links(&source, system, &format!("{system}/k/x"), true),
+            super::rewrite_media_links(&source, system, &format!("{system}/c/x"), true),
             source
         );
     }
@@ -1171,7 +1199,7 @@ mod tests {
             r#"<img alt="src=data:x" src="https://example.test/a.jpg">"#,
             r#"<IMG SRC=https://example.test/a.jpg>"#,
             "<img\nsrc = 'https://example.test/a.jpg'/>",
-            r#"<img src="https://sys.example.test/fotos/a.jpg">"#,
+            r#"<img src="https://sys.example.test/photos/a.jpg">"#,
             r#"<img src="https://sys.example.test/media/a/a.jpg">"#,
             "<p>no image</p>",
         ] {

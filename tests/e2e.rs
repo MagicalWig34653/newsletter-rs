@@ -14,8 +14,12 @@ mod old_access;
 #[path = "gemeinsam/turnstile.rs"]
 mod turnstile;
 use turnstile::turnstile_attrappe;
+#[path = "e2e_teile/aborted_requests.rs"]
+mod aborted_requests;
 #[path = "e2e_teile/access.rs"]
 mod access;
+#[path = "e2e_teile/ai_assist.rs"]
+mod ai_assist;
 #[path = "e2e_teile/anmeldung.rs"]
 mod anmeldung;
 #[path = "e2e_teile/assign.rs"]
@@ -24,6 +28,9 @@ mod assign;
 mod audience_preview;
 #[path = "e2e_teile/audit_log.rs"]
 mod audit_log;
+#[path = "e2e_teile/bounces.rs"]
+mod bounces;
+
 #[path = "e2e_teile/contact_delete.rs"]
 mod contact_delete;
 #[path = "e2e_teile/customer_domains.rs"]
@@ -36,6 +43,10 @@ mod draft_delete;
 mod draft_editor;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/former_paths.rs"]
+mod former_paths;
+#[path = "e2e_teile/german_time.rs"]
+mod german_time;
 #[path = "e2e_teile/import_limits.rs"]
 mod import_limits;
 #[path = "e2e_teile/mail_blocks.rs"]
@@ -52,10 +63,18 @@ mod newsletter_groups;
 mod people;
 #[path = "e2e_teile/reader_pages.rs"]
 mod reader_pages;
+#[path = "e2e_teile/recipient_tools.rs"]
+mod recipient_tools;
 #[path = "e2e_teile/removed_variables.rs"]
 mod removed_variables;
 #[path = "e2e_teile/roles.rs"]
 mod roles;
+#[path = "e2e_teile/senders.rs"]
+mod senders;
+#[path = "e2e_teile/severe_fixes.rs"]
+mod severe_fixes;
+#[path = "e2e_teile/signup_address.rs"]
+mod signup_address;
 #[path = "e2e_teile/signup_mails.rs"]
 mod signup_mails;
 #[path = "e2e_teile/signup_page.rs"]
@@ -64,6 +83,8 @@ mod signup_page;
 mod tag_buckets;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
+#[path = "e2e_teile/test_leftovers.rs"]
+mod test_leftovers;
 #[path = "e2e_teile/text_edit.rs"]
 mod text_edit;
 
@@ -94,12 +115,17 @@ fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_else(|_| panic!("{k} fehlt; bitte über `make e2e` starten"))
 }
 
+/// Below the range the system takes for outgoing connections: a port from there could be taken again before the program
+/// listens on it ("Address already in use").
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let first = 20_000 + (std::process::id() % 20) as u16 * 500;
+    loop {
+        let port = first + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 async fn start() -> App {
@@ -117,12 +143,22 @@ async fn start_lokal(extra: &[(&str, &str)]) -> App {
     start_auf(None, None, extra, "localhost").await
 }
 
+/// The program with an empty environment, the only way the tests start it: it ends with this test run, also when
+/// that run is killed.
+fn program_command() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
+    c.env_clear().env(
+        "NEWSLETTER_EXIT_WITH_PARENT",
+        std::process::id().to_string(),
+    );
+    c
+}
+
 /// The program with the environment every end-to-end start shares; callers add only what differs.
 /// The mail server and the texts are not part of it: they live in the database ([`seed_for`]).
 fn program(db: &str, base: &str) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-    c.env_clear()
-        .env("DATABASE_URL", db)
+    let mut c = program_command();
+    c.env("DATABASE_URL", db)
         .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
         .env("NEWSLETTER_PUBLIC_URL", base)
         // Mailpit and the fakes run on 127.0.0.1; without this switch the admin UI rejects internal
@@ -350,19 +386,19 @@ impl App {
     async fn signup_link(&self, email: &str) -> String {
         let r = self
             .post_json(
-                "/api/anmelden",
+                "/api/subscribe",
                 json!({"email": email, "einwilligung": true, "quelle": "e2e"}),
             )
             .await;
         assert_eq!(r.status(), 200);
         let id = self.mail_id(email, "Bitte bestätigen Sie").await;
-        link(&self.mail_text(&id).await, "/bestaetigen")
+        link(&self.mail_text(&id).await, "/confirm")
     }
 
     async fn subscribe(&self, email: &str) -> String {
         let l = self.signup_link(email).await;
         let r = self
-            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+            .post_json("/api/confirm", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
         self.mail_id(email, "Willkommen").await
@@ -396,7 +432,7 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
     let email = unique("anmelden");
     let l = app.signup_link(&email).await;
     assert!(
-        l.starts_with(&format!("{}/bestaetigen?token=", app.base)),
+        l.starts_with(&format!("{}/confirm?token=", app.base)),
         "{l}"
     );
 
@@ -405,7 +441,7 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
     assert_eq!(page.status(), 200);
     assert!(page.text().await.unwrap().contains("id=\"app\""));
     assert_eq!(
-        app.get(&format!("/api/bestaetigen?token={}", token(&l)))
+        app.get(&format!("/api/confirm?token={}", token(&l)))
             .await
             .status(),
         200
@@ -413,7 +449,7 @@ async fn a_anmeldung_bestaetigungsmail_und_bestaetigen() {
     assert_eq!(app.contact(&email).await.status, "pending");
 
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     let c = app.contact(&email).await;
@@ -439,7 +475,7 @@ async fn b_willkommensmail_mit_kopfzeilen_und_ein_klick_abmeldung() {
     assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
     let url = lu.trim_matches(['<', '>']);
     assert!(
-        url.starts_with(&format!("{}/abmelden?token=", app.base)),
+        url.starts_with(&format!("{}/unsubscribe?token=", app.base)),
         "{url}"
     );
     assert!(
@@ -467,7 +503,7 @@ async fn c_abmeldung_ueber_die_seite() {
     let app = start().await;
     let email = unique("abmelden");
     let id = app.subscribe(&email).await;
-    let l = link(&app.mail_text(&id).await, "/abmelden");
+    let l = link(&app.mail_text(&id).await, "/unsubscribe");
     let page = app.http.get(&l).send().await.unwrap();
     assert_eq!(page.status(), 200);
     assert_eq!(
@@ -476,14 +512,14 @@ async fn c_abmeldung_ueber_die_seite() {
         "Öffnen ändert nichts"
     );
     assert_eq!(
-        app.get(&format!("/api/abmelden?token={}", token(&l)))
+        app.get(&format!("/api/unsubscribe?token={}", token(&l)))
             .await
             .status(),
         200
     );
     for _ in 0..2 {
         let r = app
-            .post_json("/api/abmelden", json!({"token": token(&l)}))
+            .post_json("/api/unsubscribe", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
     }
@@ -493,9 +529,9 @@ async fn c_abmeldung_ueber_die_seite() {
 #[tokio::test]
 async fn d_ungueltiger_link() {
     let app = start().await;
-    let page = app.get("/bestaetigen?token=gibtsnicht").await;
+    let page = app.get("/confirm?token=gibtsnicht").await;
     assert_eq!(page.status(), 200, "Die Oberfläche zeigt die Meldung");
-    let r = app.get("/api/bestaetigen?token=gibtsnicht").await;
+    let r = app.get("/api/confirm?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
     let v = r.json::<Value>().await.unwrap();
     assert_eq!(v["fehler"], "link-ungueltig", "{v}");
@@ -505,7 +541,7 @@ async fn d_ungueltiger_link() {
         v["page"]["title"], "Dieser Link ist nicht mehr gültig",
         "{v}"
     );
-    let r = app.get("/api/abmelden?token=gibtsnicht").await;
+    let r = app.get("/api/unsubscribe?token=gibtsnicht").await;
     assert_eq!(r.status(), 404);
     let r = app.get("/gibtsnicht").await;
     assert_eq!(r.status(), 404);
@@ -515,7 +551,7 @@ async fn d_ungueltiger_link() {
     );
     let r = app
         .http
-        .post(format!("{}/abmelden?token=gibtsnicht", app.base))
+        .post(format!("{}/unsubscribe?token=gibtsnicht", app.base))
         .header("content-type", "application/x-www-form-urlencoded")
         .body("List-Unsubscribe=One-Click")
         .send()
@@ -536,7 +572,10 @@ async fn e_neuer_abmeldelink_per_mail() {
     let email = unique("neuerlink");
     app.subscribe(&email).await;
     let r = app
-        .post_json("/api/abmeldelink", json!({"email": email, "website": ""}))
+        .post_json(
+            "/api/unsubscribe-link",
+            json!({"email": email, "website": ""}),
+        )
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(
@@ -546,10 +585,10 @@ async fn e_neuer_abmeldelink_per_mail() {
     let id = app.mail_id(&email, "Vom Newsletter abmelden").await;
     let h = app.mail_headers(&id).await;
     assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
-    let l = link(&app.mail_text(&id).await, "/abmelden");
+    let l = link(&app.mail_text(&id).await, "/unsubscribe");
     assert_eq!(h["List-Unsubscribe"][0], format!("<{l}>"));
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&l)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.contact(&email).await.status, "unsubscribed");
@@ -557,7 +596,10 @@ async fn e_neuer_abmeldelink_per_mail() {
     // Unbekannte Adresse: dieselbe Antwort, aber keine Mail.
     let fremd = unique("unbekannt");
     let r = app
-        .post_json("/api/abmeldelink", json!({"email": fremd, "website": ""}))
+        .post_json(
+            "/api/unsubscribe-link",
+            json!({"email": fremd, "website": ""}),
+        )
         .await;
     assert_eq!(r.status(), 200);
     app.wait_for_outbox().await;
@@ -636,7 +678,7 @@ impl App {
 
     /// Legt einen Newsletter über das Unterkommando an und liefert seine ID.
     fn newsletter(&self, subject: &str) -> String {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = testdb::temp_dir().join(format!(
             "nl-e2e-{}",
             newsletter::links::new_token()[..8].replace(['-', '_'], "x")
         ));
@@ -702,7 +744,7 @@ impl App {
         let admin = self.verwalter(&["Verwaltung"]).await;
         let to = unique("outbox-sentinel");
         let (s, j) = self
-            .v_post(&admin, "empfaenger", json!({"email": to}))
+            .v_post(&admin, "recipients", json!({"email": to}))
             .await;
         assert_eq!(s, 200, "{j}");
         self.mail_id(&to, "Bitte bestätigen").await;
@@ -765,7 +807,7 @@ async fn g_versand_an_alle_bestaetigten() {
         assert_eq!(m[0]["Subject"], betreff.as_str());
         let mid = m[0]["ID"].as_str().unwrap();
         let h = app.mail_headers(mid).await;
-        let erwartet = format!("{}/abmelden?token={tok}", app.base);
+        let erwartet = format!("{}/unsubscribe?token={tok}", app.base);
         assert_eq!(h["List-Unsubscribe"][0], format!("<{erwartet}>"));
         assert_eq!(h["List-Unsubscribe-Post"][0], "List-Unsubscribe=One-Click");
         let text = app.mail_text(mid).await;
@@ -785,6 +827,12 @@ async fn g_versand_an_alle_bestaetigten() {
         .await;
     let text = app.mail_text(&mid).await;
     assert!(text.contains("3 von 3"), "{text}");
+    let html = app.mail_html(&mid).await;
+    // The newsletter is part of the address: the person may belong to several.
+    let report = format!("{}/admin/campaigns/{id}?newsletter=1", app.base);
+    assert!(text.contains(&report), "{text}");
+    assert!(html.contains(&format!("href=\"{report}\"")), "{html}");
+    assert!(html.contains("3 von 3"), "{html}");
     app.wait_for_delivery_pass().await;
     let subject = format!("Versand abgeschlossen: {betreff}");
     let reports = app.mails_an(&bericht_an).await;
@@ -957,8 +1005,7 @@ fn fixture(name: &str) -> String {
 impl App {
     /// Ruft `newsletter import mailchimp …` auf; liefert Erfolg, Ausgabe und Fehlerausgabe.
     fn import(&self, args: &[&str]) -> (bool, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        let out = program_command()
             .env("DATABASE_URL", &self.db)
             .env("RUST_LOG", "warn")
             .args(["import", "mailchimp"])
@@ -1235,8 +1282,7 @@ async fn m_import_kaputte_datei_speichert_nichts() {
 /// Startet das Programm mit ungültiger Konfiguration; erwartet Abbruch und liefert die Ausgabe.
 async fn start_scheitert(extra: &[(&str, &str)]) -> String {
     let mut child = Proc(
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{}", free_port()))
             .env("DATABASE_URL", testdb::fresh_url().await)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
@@ -1328,7 +1374,7 @@ impl App {
     async fn anmelden_mit_xff(&self, email: &str, xff: &str) {
         let r = self
             .http
-            .post(format!("{}/api/anmelden", self.base))
+            .post(format!("{}/api/subscribe", self.base))
             .header("x-forwarded-for", xff)
             .json(&json!({"email": email, "einwilligung": true}))
             .send()
@@ -1443,7 +1489,7 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
         .await
         .unwrap();
     let r = reqwest::Client::new()
-        .post(format!("{}/api/abmelden", app.base))
+        .post(format!("{}/api/unsubscribe", app.base))
         .header("content-type", "application/json")
         .body(json!({"token": token}).to_string())
         .send()
@@ -1457,7 +1503,7 @@ async fn unsubscribe_link_closes_an_open_request_and_command_line_rejects_bad_im
             .unwrap();
     assert_eq!(open, 0);
 
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-img-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-img-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -1482,7 +1528,7 @@ async fn image_rule_reads_the_real_src_on_command_line_and_assistant() {
     let good = "<img srcset=\"https://example.test/a.jpg 2x\" src=\"https://example.test/a.jpg\">";
     let bad = "<img data-src=\"https://example.test/a.jpg\" src=\"data:image/png;base64,AAAA\">";
     let app = start().await;
-    let dir = std::env::temp_dir();
+    let dir = testdb::temp_dir();
     let text = dir.join(format!("nl-src-{}.txt", std::process::id()));
     let html = dir.join(format!("nl-src-{}.html", std::process::id()));
     std::fs::write(&text, "Hallo").unwrap();
@@ -1619,6 +1665,41 @@ impl App {
         m.senden(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
         m
     }
+}
+
+/// Card 4E74AE45: the assistant sets the status line of the signup protection; the running program tells the widget of a
+/// form, and the served script carries the code that asks.
+#[tokio::test]
+async fn status_line_set_by_the_assistant_reaches_the_widget() {
+    let app = start().await;
+    let mut mcp = app.mcp(&[]);
+    let (err, text, _) = mcp.werkzeug("optin_way_save", json!({"name": "Footer"}));
+    assert!(!err, "{text}");
+    let (err, text, d) = mcp.werkzeug("signup_protection", json!({}));
+    assert!(!err && text.contains("Statuszeile: versteckt"), "{text}");
+    assert_eq!(d["status_line"]["value"], "hidden", "{d}");
+
+    let public_id: String = sqlx::query_scalar("SELECT public_id FROM optin_ways")
+        .fetch_one(&sqlx::MySqlPool::connect(&app.db).await.unwrap())
+        .await
+        .unwrap();
+    let path = format!("/protection/v1/status-line?form={public_id}");
+    let told = async || app.get(&path).await.json::<Value>().await.unwrap()["visible"] == true;
+    assert!(!told().await);
+    let (err, text, _) = mcp.werkzeug(
+        "status_line_save",
+        json!({"embed": "Footer", "value": "visible"}),
+    );
+    assert!(
+        !err && text.contains("Formular „Footer“ sichtbar"),
+        "{text}"
+    );
+    assert!(told().await);
+    let (err, text, _) = mcp.werkzeug("status_line_save", json!({"value": "default"}));
+    assert!(err && text.contains("sichtbar"), "{text}");
+
+    let script = app.get("/protection/api.js").await.text().await.unwrap();
+    assert!(script.contains("v1/status-line"), "the served widget asks");
 }
 
 #[tokio::test]
@@ -2132,7 +2213,7 @@ impl ImportWithOpenSend {
         let campaign = app.newsletter("Approved before the import");
         app.freigeben(&campaign).await;
         let (s, j) = app
-            .v_post(&admin, &format!("versaende/{campaign}/anhalten"), json!({}))
+            .v_post(&admin, &format!("campaigns/{campaign}/pause"), json!({}))
             .await;
         assert_eq!(s, 200, "{j}");
         // Lift the limit at the mail server, so the resumed send finishes at once.
@@ -2147,7 +2228,7 @@ impl ImportWithOpenSend {
              {},2024-07-01 12:00:00,2024-07-01 12:05:00,Kurse\n",
             imported[0], imported[1]
         );
-        let folder = std::env::temp_dir().join(unique("import"));
+        let folder = testdb::temp_dir().join(unique("import"));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("subscribed.csv"), &csv).unwrap();
         let recipients = Self::recipients_now(&app).await;
@@ -2178,7 +2259,7 @@ impl ImportWithOpenSend {
         let (s, j) = app
             .v_post(
                 &self.admin,
-                &format!("versaende/{}/fortsetzen", self.campaign),
+                &format!("campaigns/{}/resume", self.campaign),
                 json!({}),
             )
             .await;
@@ -2301,8 +2382,7 @@ async fn w_healthcheck_unterkommando() {
     let app = start().await;
     let listen = app.base.trim_start_matches("http://").to_string();
     let lauf = |listen: String| {
-        Command::new(env!("CARGO_BIN_EXE_newsletter"))
-            .env_clear()
+        program_command()
             .env("NEWSLETTER_LISTEN", listen)
             .arg("healthcheck")
             .output()
@@ -2362,7 +2442,10 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
     let neu = unique("f6-neu");
     let anmelden = json!({"email": neu, "einwilligung": true}).to_string();
     let link = json!({"email": abonniert}).to_string();
-    for (pfad, body) in [("/api/anmelden", &anmelden), ("/api/abmeldelink", &link)] {
+    for (pfad, body) in [
+        ("/api/subscribe", &anmelden),
+        ("/api/unsubscribe-link", &link),
+    ] {
         let r = app
             .post_raw(
                 pfad,
@@ -2394,7 +2477,7 @@ async fn sec_f6_keine_anfragen_fremder_webseiten() {
     // Eigene Oberfläche: gleicher Ursprung mit JSON.
     let r = app
         .post_raw(
-            "/api/anmelden",
+            "/api/subscribe",
             Some("application/json"),
             Some(&app.base),
             anmelden,
@@ -2482,7 +2565,7 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     )
     .await;
     let unbekannt = unique("f1-unbekannt");
-    for pfad in ["/api/anmelden", "/api/abmeldelink"] {
+    for pfad in ["/api/subscribe", "/api/unsubscribe-link"] {
         let mut antworten = vec![];
         for email in [&dabei, &unbekannt] {
             let t = std::time::Instant::now();
@@ -2508,13 +2591,13 @@ async fn sec_f1_antwort_verraet_keinen_abonnentenstatus() {
     .await;
     let a = weg
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": dabei, "einwilligung": true}),
         )
         .await;
     let b = weg
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": unique("f1-neu"), "einwilligung": true}),
         )
         .await;
@@ -2539,7 +2622,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
         .to_string();
     let r = app
         .post_json(
-            "/api/abmelden",
+            "/api/unsubscribe",
             json!({"token": token(lu.trim_matches(['<', '>']))}),
         )
         .await;
@@ -2550,7 +2633,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     // Fremde Neuanmeldung (ohne Zugriff aufs Postfach).
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "quelle": "fremd"}),
         )
         .await;
@@ -2563,7 +2646,7 @@ async fn sec_f2_fremde_neuanmeldung_hebt_abmeldung_nicht_auf() {
     assert_eq!(nachher.source, vorher.source);
 
     // Import einer älteren Mailchimp-Datei, die die Adresse als angemeldet führt.
-    let dir = std::env::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
+    let dir = testdb::temp_dir().join(format!("newsletter-f2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let kopf = |name: &str| {
         std::fs::read_to_string(fixture(name))
@@ -2608,7 +2691,7 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     let email = unique("abgemeldet-neu");
     let abmelden = app.kontakt(&email, "subscribed").await;
     let r = app
-        .post_json("/api/abmelden", json!({"token": abmelden}))
+        .post_json("/api/unsubscribe", json!({"token": abmelden}))
         .await;
     assert_eq!(r.status(), 200);
     let vorher = app.contact(&email).await;
@@ -2617,7 +2700,7 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     for _ in 0..2 {
         let r = app
             .post_json(
-                "/api/anmelden",
+                "/api/subscribe",
                 json!({"email": email, "einwilligung": true}),
             )
             .await;
@@ -2634,10 +2717,10 @@ async fn sec_abgemeldet_bleibt_bis_zur_bestaetigung() {
     let text = app.mail_text(&mail).await;
     let link = text
         .split_whitespace()
-        .find(|w| w.contains("/bestaetigen"))
+        .find(|w| w.contains("/confirm"))
         .expect("Bestätigungs-Link");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(link)}))
+        .post_json("/api/confirm", json!({"token": token(link)}))
         .await;
     assert_eq!(r.status(), 200);
     let c = app.contact(&email).await;
@@ -2655,7 +2738,7 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     for i in 1..=10 {
         let r = app
             .http
-            .post(format!("{}/api/anmelden", app.base))
+            .post(format!("{}/api/subscribe", app.base))
             .header("x-forwarded-for", format!("2001:db8:{i:x}::1"))
             .json(&json!({"email": ziel, "einwilligung": true}))
             .send()
@@ -2672,7 +2755,7 @@ async fn sec_f3_mailgrenze_je_empfaenger_und_ipv6_je_64() {
     for i in 1..=6 {
         let r = app
             .http
-            .post(format!("{}/api/anmelden", app.base))
+            .post(format!("{}/api/subscribe", app.base))
             .header("x-forwarded-for", format!("2001:db8:ff:1::{i:x}"))
             .json(&json!({"email": unique("f3-v6"), "einwilligung": true}))
             .send()
@@ -2755,7 +2838,7 @@ async fn sec_f4_smtp_verlangt_tls() {
     .await;
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": unique("f4"), "einwilligung": true}),
         )
         .await;
@@ -2791,7 +2874,7 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
         .to_string();
     let r = app
         .post_json(
-            "/api/abmelden",
+            "/api/unsubscribe",
             json!({"token": token(lu.trim_matches(['<', '>']))}),
         )
         .await;
@@ -2800,7 +2883,7 @@ async fn sec_f5_aehnliche_adresse_trifft_keinen_fremden_kontakt() {
     assert_ne!(falsch, opfer);
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": falsch, "einwilligung": true}),
         )
         .await;
@@ -3109,7 +3192,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     ]);
     assert!(ok, "{err}");
     assert!(!err.contains("Passkeys sind aus"), "{err}");
-    let prefix = format!("{}/verwaltung/einrichten?token=", app.base);
+    let prefix = format!("{}/admin/setup?token=", app.base);
     let token = link
         .strip_prefix(&prefix)
         .unwrap_or_else(|| panic!("Link {link:?}"))
@@ -3117,12 +3200,12 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     let mut geraet = newsletter::passkey::testgeraet::Geraet::neu(&app.base);
     let api = |pfad: &str, v: Value| {
         app.http
-            .post(format!("{}/verwaltung/api/{pfad}", app.base))
+            .post(format!("{}/admin/api/{pfad}", app.base))
             .header("origin", &app.base)
             .json(&v)
             .send()
     };
-    let o: Value = api("einrichten/optionen", json!({"token": token}))
+    let o: Value = api("setup/options", json!({"token": token}))
         .await
         .unwrap()
         .json()
@@ -3130,7 +3213,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
         .unwrap();
     assert_eq!(o["rp"]["id"], "localhost", "{o}");
     let r = api(
-        "einrichten",
+        "setup",
         json!({"token": token, "name": "E2E-Gerät", "credential": geraet.erzeugen(&o)}),
     )
     .await
@@ -3138,7 +3221,7 @@ async fn x_remote_mcp_mit_oauth_bis_zum_versand() {
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
     // Ein Passwort gibt es nirgends mehr.
     let r = api(
-        "anmelden",
+        "sign-in",
         json!({"email": email, "passwort": "irgendein-langes-passwort"}),
     )
     .await
@@ -3671,8 +3754,8 @@ async fn y_remote_mcp_role_rights() {
 
     // Dasselbe über die Verwaltung des laufenden Programms.
     for (person, n, pfad, body, status) in [
-        (eins_id, n1, "kennung", json!({"kennung": "gekapert"}), 403),
-        (alle_id, n2, "kennung", json!({"kennung": "kueche"}), 200),
+        (eins_id, n1, "slug", json!({"kennung": "gekapert"}), 403),
+        (alle_id, n2, "slug", json!({"kennung": "kueche"}), 200),
     ] {
         let (token, csrf) = newsletter::benutzer::sitzung_anlegen(
             &app.store,
@@ -3684,7 +3767,7 @@ async fn y_remote_mcp_role_rights() {
         .unwrap();
         let r = app
             .http
-            .post(format!("{}/verwaltung/api/newsletter/{n}/{pfad}", app.base))
+            .post(format!("{}/admin/api/newsletter/{n}/{pfad}", app.base))
             .header("cookie", format!("nl_verwaltung={token}"))
             .header("x-csrf-token", csrf)
             .header("origin", &app.base)
@@ -3715,16 +3798,15 @@ async fn y_remote_mcp_role_rights() {
 #[tokio::test]
 async fn x_migration_als_job_und_geheimnis_aus_datei() {
     let db = testdb::fresh_url().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-x-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     let datei = dir.join("database_url");
     std::fs::write(&datei, format!("{db}\n")).unwrap();
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
     let programm = || {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_newsletter"));
-        c.env_clear()
-            .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
+        let mut c = program_command();
+        c.env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
             .env("DATABASE_URL_FILE", &datei)
             .env("NEWSLETTER_ENCRYPTION_KEY", SCHLUESSEL)
             .env("NEWSLETTER_PUBLIC_URL", &base)
@@ -3783,19 +3865,14 @@ async fn x_migration_als_job_und_geheimnis_aus_datei() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(bereit, "/ready nach der Migration nicht 200");
-    let hc = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let hc = program_command()
         .env("NEWSLETTER_LISTEN", format!("127.0.0.1:{port}"))
         .arg("healthcheck")
         .output()
         .unwrap();
     assert!(hc.status.success(), "{hc:?}");
 
-    let v = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
-        .arg("--version")
-        .output()
-        .unwrap();
+    let v = program_command().arg("--version").output().unwrap();
     assert!(v.status.success(), "{v:?}");
     assert!(
         String::from_utf8_lossy(&v.stdout).starts_with("newsletter "),
@@ -4026,7 +4103,7 @@ async fn y_assistent_foto_aus_dem_chat_in_der_test_mail() {
         let path = url::Url::parse(stored).unwrap().path().to_string();
         assert_eq!(again.get(&path).await.status(), 200, "{path}");
     }
-    assert_eq!(app.get("/fotos/gibtesnicht.jpg").await.status(), 404);
+    assert_eq!(app.get("/photos/gibtesnicht.jpg").await.status(), 404);
 }
 
 #[tokio::test]
@@ -4115,7 +4192,7 @@ async fn php_treiber(skript: &str, args: &[&str]) -> Value {
 #[tokio::test]
 async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
     let (turnstile, gesehen) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -4188,7 +4265,7 @@ async fn p_php_bibliothek_der_website_meldet_mit_schluessel_und_turnstile_an() {
 #[tokio::test]
 async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("abo")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -4213,8 +4290,8 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     .execute(app.store.pool())
     .await
     .unwrap();
-    assert_eq!(app.get("/anmelden/rezepte").await.status(), 200);
-    assert_eq!(app.get("/anmelden/gibtsnicht").await.status(), 404);
+    assert_eq!(app.get("/subscribe/rezepte").await.status(), 200);
+    assert_eq!(app.get("/subscribe/gibtsnicht").await.status(), 404);
 
     // Website: Anmeldung für „rezepte“ über die PHP-Bibliothek.
     let e = unique("abo");
@@ -4224,9 +4301,9 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     let id = app
         .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Rezepte & Tipps")
         .await;
-    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let l = link(&app.mail_text(&id).await, "/confirm");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     app.mail_id(&e, "Willkommen: Rezepte & Tipps").await;
@@ -4234,7 +4311,7 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     // Öffentliche Seite: dazu „Newsletter 1“, sofort und mit eigener Mail.
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": e, "einwilligung": true, "newsletters": ["newsletter-1"]}),
         )
         .await;
@@ -4242,8 +4319,8 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     let id = app
         .mail_id(&e, "Bitte bestätigen Sie Ihre Anmeldung: Newsletter 1")
         .await;
-    let l = link(&app.mail_text(&id).await, "/bestaetigen");
-    app.post_json("/api/bestaetigen", json!({"token": token(&l)}))
+    let l = link(&app.mail_text(&id).await, "/confirm");
+    app.post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     app.mail_id(&e, "Willkommen: Newsletter 1").await;
 
@@ -4310,19 +4387,22 @@ async fn p2_mehrere_newsletter_eigene_bestaetigung_versand_und_abmeldung_je_abo(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An entry for a tag over the earlier way of the website, which older copies of the PHP library still call. The
+/// library itself has no method for it any more (card 0192E472): a tag comes with a form.
+async fn earlier_tag_entry(app: &App, key: &str, tag: &str, email: &str, ip: &str) -> Value {
+    let body = json!({"tag": tag, "email": email, "consent": true, "consent_version": "PLATZHALTER_VERSION",
+        "consent_text": "PLATZHALTER_EINWILLIGUNG", "website": "", "source": "website", "reader_ip": ip,
+        "turnstile": "gut"});
+    let (status, answer) = app.website_call("preregister", key, body).await;
+    json!({"ok": status == 200, "status": status, "immediate": answer["immediate"] == json!(true)})
+}
+
 /// Karte 1214D1B3: Die Website merkt Personen über die PHP-Bibliothek für ein Angebot vor. Erst der Klick in der
 /// Mail setzt den Tag; zum Newsletter meldet er nicht an. Dazu alle fünf Werkzeuge des Assistenten.
 #[tokio::test]
 async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let datei = dir.join("website-key");
-    std::fs::write(&datei, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&datei, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let datei = datei.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -4339,11 +4419,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert!(!err, "{text}");
     let kennung = d["kennung"].as_str().unwrap().to_string();
     let vormerken = |email: &str, ip: &str| {
-        let args = [&app.base, datei, &kennung, email, ip, "gut"].map(str::to_string);
-        async move {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            php_treiber("e2e_preregister.php", &args).await
-        }
+        let (app, kennung, email, ip) = (&app, kennung.clone(), email.to_string(), ip.to_string());
+        async move { earlier_tag_entry(app, key, &kennung, &email, &ip).await }
     };
     let anzahl = |mcp: &mut Mcp| {
         let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
@@ -4377,7 +4454,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let info_mid = app.mail_id(&hand, "Sie sind bereits angemeldet").await;
     let info = app.mail_text(&info_mid).await;
     assert!(info.contains("Sie sind bereits angemeldet"), "{info}");
-    assert!(!info.contains("/vormerkung/bestaetigen"), "{info}");
+    assert!(!info.contains("/preregistration/confirm"), "{info}");
     // A second entry within 24 hours: same answer, no second info mail.
     let again = vormerken(&hand, "198.51.100.83").await;
     assert_eq!(again, answer_of_a_new_address);
@@ -4391,11 +4468,11 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     assert_eq!(infos, 1);
 
     // Bestätigen wie auf der Seite hinter dem Link: ein Klick für Newsletter und Tag.
-    let l = link(&mail, "/bestaetigen");
+    let l = link(&mail, "/confirm");
     assert!(l.starts_with(&app.base), "{l}");
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
 
@@ -4414,13 +4491,13 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
         (Some("Kurs"), Some(2))
     );
     let tag_id = t["id"].as_u64().unwrap();
-    let (s, l) = app.v_get(&w, &format!("empfaenger?tag={tag_id}")).await;
+    let (s, l) = app.v_get(&w, &format!("recipients?tag={tag_id}")).await;
     assert_eq!(s, 200, "{l}");
     for e in [&neu, &hand] {
         assert!(l.to_string().contains(e.as_str()), "{l}");
     }
     let id = app.contact(&hand).await.id;
-    let (s, p) = app.v_get(&w, &format!("empfaenger/{id}")).await;
+    let (s, p) = app.v_get(&w, &format!("recipients/{id}")).await;
     assert_eq!(s, 200, "{p}");
     let v = &p["vormerkungen"][0];
     assert!(
@@ -4432,7 +4509,7 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     let csv = app
         .http
         .get(format!(
-            "{}/verwaltung/api/empfaenger.csv?tag={tag_id}",
+            "{}/admin/api/recipients.csv?tag={tag_id}",
             app.base
         ))
         .header("cookie", format!("nl_verwaltung={}", w.token))
@@ -4475,10 +4552,10 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     .fetch_one(app.store.pool())
     .await
     .unwrap();
-    let l = format!("{}/vormerkung/abmelden?token={leave}", app.base);
+    let l = format!("{}/preregistration/unsubscribe?token={leave}", app.base);
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/interesse/abmelden", json!({"token": leave}))
+        .post_json("/api/preregistration/unsubscribe", json!({"token": leave}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(
@@ -4500,9 +4577,8 @@ async fn v_interessentenliste_mit_double_opt_in_bis_zum_austragen() {
     // Unbekannter Tag: eine Ausnahme für die Website, nichts gespeichert.
     let fremd = unique("ohnetag");
     let r = vormerken(&fremd, "198.51.100.82").await;
-    assert_eq!(r["exception"], "RejectedException", "{r}");
+    assert_eq!(r["status"], 404, "{r}");
     assert!(app.store.contact_by_email(&fremd).await.is_err());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4541,7 +4617,7 @@ impl App {
     async fn v_get(&self, w: &Verwalter, pfad: &str) -> (u16, Value) {
         let r = self
             .http
-            .get(format!("{}/verwaltung/api/{pfad}", self.base))
+            .get(format!("{}/admin/api/{pfad}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .send()
             .await
@@ -4553,7 +4629,7 @@ impl App {
     async fn v_post(&self, w: &Verwalter, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
-            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .post(format!("{}/admin/api/{pfad}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-csrf-token", &w.csrf)
             .header("x-mail-bestaetigt", "ja")
@@ -4570,7 +4646,7 @@ impl App {
     async fn v_post_roh(&self, w: &Verwalter, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
-            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .post(format!("{}/admin/api/{pfad}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-csrf-token", &w.csrf)
             .header("origin", &self.base)
@@ -4591,6 +4667,19 @@ impl App {
             "antwort_an": "", "pro_minute": 0, "pro_stunde": 0, "pro_tag": 0, "standard": standard,
         })
     }
+
+    /// The first sender on a mail server (made together with it from the sender fields).
+    async fn sender_id(&self, w: &Verwalter, server: u64) -> u64 {
+        let (_, l) = self.v_get(w, "senders").await;
+        l["senders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["mail_server"]["id"] == server)
+            .unwrap_or_else(|| panic!("no sender on {server}: {l}"))["id"]
+            .as_u64()
+            .unwrap()
+    }
 }
 
 /// Ohne SMTP_* in der Umgebung startet das Programm ohne Mailserver; in der Verwaltung angelegt, geht die
@@ -4599,7 +4688,7 @@ impl App {
 async fn ms_mailserver_anlegen_und_test_mail() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (s, l) = app.v_get(&w, "mailserver").await;
+    let (s, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(s, 200, "{l}");
     assert_eq!(l["mailserver"], json!([]), "leer ohne Übernahme");
 
@@ -4607,7 +4696,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     let leser = unique("msleser");
     let r = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": leser, "einwilligung": true}),
         )
         .await;
@@ -4616,13 +4705,13 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     let (s, a) = app
         .v_post(
             &w,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Praxis", "praxis@example.test", true),
         )
         .await;
     assert_eq!(s, 200, "{a}");
     let id = a["id"].as_u64().unwrap();
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"][0]["standard"], true, "{l}");
     assert_eq!(
         l["mailserver"][0]["absender_adresse"],
@@ -4630,7 +4719,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     );
 
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
     assert_eq!(t["an"], w.email.as_str());
@@ -4650,10 +4739,10 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     kaputt["tls"] = json!("required");
     kaputt["benutzer"] = json!("nutzer");
     kaputt["passwort"] = json!("geheim-nie-zurueck");
-    let (s, a) = app.v_post(&w, "mailserver", kaputt).await;
+    let (s, a) = app.v_post(&w, "mail-servers", kaputt).await;
     assert_eq!(s, 200, "{a}");
     let kid = a["id"].as_u64().unwrap();
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let roh = l.to_string();
     assert!(
         !roh.contains("geheim-nie-zurueck"),
@@ -4668,7 +4757,7 @@ async fn ms_mailserver_anlegen_und_test_mail() {
     let pw = pw.expect("Passwort gespeichert");
     assert!(pw.starts_with("v1:") && !pw.contains("geheim"), "{pw}");
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{kid}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{kid}/test"), json!({}))
         .await;
     assert_eq!(s, 502, "{t}");
     assert!(
@@ -4676,16 +4765,25 @@ async fn ms_mailserver_anlegen_und_test_mail() {
         "{t}"
     );
 
-    // Löschen: der Standard nicht, der andere schon.
+    // Löschen: nicht, solange ein Absender ihn nutzt; ohne seinen Absender schon.
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{id}/loeschen"), json!({}))
+        .v_post(&w, &format!("mail-servers/{id}/delete"), json!({}))
         .await;
     assert_eq!(s, 409, "{t}");
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{kid}/loeschen"), json!({}))
+        .v_post(&w, &format!("mail-servers/{kid}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let sid = app.sender_id(&w, kid).await;
+    let (s, t) = app
+        .v_post(&w, &format!("senders/{sid}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (s, t) = app
+        .v_post(&w, &format!("mail-servers/{kid}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
 }
 
@@ -4696,7 +4794,7 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
     // Der erste kam aus der Umgebung (Übernahme) und ist Standard.
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
     assert_eq!(
         l["mailserver"][0]["absender_adresse"],
@@ -4706,18 +4804,19 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let (s, a) = app
         .v_post(
             &w,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Verein", "verein@example.test", false),
         )
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
+    let sender = app.sender_id(&w, verein).await;
     let (s, t) = app
-        .v_post(&w, "mailserver/assignment", json!({"mailserver": verein}))
+        .v_post(&w, "senders/assignment", json!({"sender": sender}))
         .await;
     assert_eq!(s, 200, "{t}");
-    let (_, l) = app.v_get(&w, "mailserver").await;
-    assert_eq!(l["assignment"], json!(verein), "{l}");
+    let (_, l) = app.v_get(&w, "senders").await;
+    assert_eq!(l["assignment"], json!(sender), "{l}");
 
     let leser = unique("msleser");
     app.kontakt(&leser, "subscribed").await;
@@ -4727,7 +4826,7 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let (s, _) = app
         .v_post(
             &w,
-            &format!("versaende/{id}/mailserver"),
+            &format!("campaigns/{id}/mail-servers"),
             json!({"mailserver": standard}),
         )
         .await;
@@ -4739,17 +4838,26 @@ async fn ms_two_mail_servers_the_assigned_one_sends() {
     let h = app.mail_headers(m[0]["ID"].as_str().unwrap()).await;
     let from = h["From"][0].as_str().unwrap();
     assert!(from.contains("verein@example.test"), "{from}");
-    // Zugewiesen: nicht löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält seinen Bericht.
+    // Gewählt: weder Absender noch Server löschbar. Zurück auf den Standard, dann geht es; der Newsletter behält
+    // seinen Bericht.
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{verein}/loeschen"), json!({}))
+        .v_post(&w, &format!("mail-servers/{verein}/delete"), json!({}))
         .await;
     assert_eq!(s, 409, "{t}");
     let (s, t) = app
-        .v_post(&w, "mailserver/assignment", json!({"mailserver": null}))
+        .v_post(&w, &format!("senders/{sender}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 409, "{t}");
+    let (s, t) = app
+        .v_post(&w, "senders/assignment", json!({"sender": null}))
         .await;
     assert_eq!(s, 200, "{t}");
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{verein}/loeschen"), json!({}))
+        .v_post(&w, &format!("senders/{sender}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{t}");
+    let (s, t) = app
+        .v_post(&w, &format!("mail-servers/{verein}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
     assert_eq!(app.bericht(&id)["sent"], 1);
@@ -4773,14 +4881,14 @@ async fn ms_rechte() {
     let red = app.verwalter(&["Redaktion"]).await;
     let pflege = app.verwalter(&["Adresspflege"]).await;
     let chef = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let (_, l) = app.v_get(&chef, "mail-servers").await;
     let id = l["mailserver"][0]["id"].as_u64().unwrap();
     for w in [&red, &pflege] {
-        assert_eq!(app.v_get(w, "mailserver").await.0, 403);
+        assert_eq!(app.v_get(w, "mail-servers").await.0, 403);
         assert_eq!(
             app.v_post(
                 w,
-                "mailserver",
+                "mail-servers",
                 app.ms_eingabe("X", "x@example.test", false)
             )
             .await
@@ -4790,7 +4898,7 @@ async fn ms_rechte() {
         assert_eq!(
             app.v_post(
                 w,
-                &format!("mailserver/{id}"),
+                &format!("mail-servers/{id}"),
                 app.ms_eingabe("X", "x@example.test", true)
             )
             .await
@@ -4798,28 +4906,29 @@ async fn ms_rechte() {
             403
         );
         assert_eq!(
-            app.v_post(w, &format!("mailserver/{id}/test"), json!({}))
+            app.v_post(w, &format!("mail-servers/{id}/test"), json!({}))
                 .await
                 .0,
             403
         );
         assert_eq!(
-            app.v_post(w, &format!("mailserver/{id}/loeschen"), json!({}))
+            app.v_post(w, &format!("mail-servers/{id}/delete"), json!({}))
                 .await
                 .0,
             403
         );
     }
-    // Den Mailserver des Newsletters wählt nur, wer Mailserver einrichten darf (Karte 9BF35111).
+    // Den Absender des Newsletters wählt nur, wer Mailserver einrichten darf (Karten 9BF35111, CE415332).
     for w in [&red, &pflege] {
+        assert_eq!(app.v_get(w, "senders").await.0, 403);
         assert_eq!(
-            app.v_post(w, "mailserver/assignment", json!({"mailserver": null}))
+            app.v_post(w, "senders/assignment", json!({"sender": null}))
                 .await
                 .0,
             403
         );
     }
-    assert_eq!(app.v_get(&chef, "mailserver").await.0, 200);
+    assert_eq!(app.v_get(&chef, "mail-servers").await.0, 200);
     assert_eq!(
         app.store.mailserver_liste(1).await.unwrap().len(),
         1,
@@ -4827,57 +4936,63 @@ async fn ms_rechte() {
     );
 }
 
-/// An jeder Karte ohne Standard: „Zum Standard machen“. Danach ist genau dieser der Standard, der alte nicht mehr;
-/// ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
+/// Ein anderer Absender wird Standard für alle (Karte CE415332): danach ist genau dieser der Standard, der alte nicht
+/// mehr; ohne das Recht „Mailserver einrichten“ 403, unbekannte Nummer 404.
 #[tokio::test]
 async fn ms_zum_standard_machen() {
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let pflege = app.verwalter(&["Adresspflege"]).await;
-    let (_, l) = app.v_get(&chef, "mailserver").await;
+    let (_, l) = app.v_get(&chef, "mail-servers").await;
     let alt = l["mailserver"][0]["id"].as_u64().unwrap();
+    let alt_sender = app.sender_id(&chef, alt).await;
     let (s, neu) = app
         .v_post(
             &chef,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Verein", "verein@example.test", false),
         )
         .await;
     assert_eq!(s, 200, "{neu}");
     let neu = neu["id"].as_u64().unwrap();
+    let sender = app.sender_id(&chef, neu).await;
 
     let (s, j) = app
-        .v_post(&pflege, &format!("mailserver/{neu}/standard"), json!({}))
+        .v_post(&pflege, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 403, "{j}");
-    let (s, j) = app
-        .v_post(&chef, "mailserver/999999/standard", json!({}))
-        .await;
+    let (s, j) = app.v_post(&chef, "senders/999999/default", json!({})).await;
     assert_eq!(s, 404, "{j}");
 
     let (s, j) = app
-        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 200, "{j}");
-    let liste = app.store.mailserver_liste(1).await.unwrap();
-    let standard: Vec<u64> = liste
+    let (_, l) = app.v_get(&chef, "senders").await;
+    let standard: Vec<u64> = l["senders"]
+        .as_array()
+        .unwrap()
         .iter()
-        .filter(|m| m.default_for_all)
-        .map(|m| m.id)
+        .filter(|x| x["standard"] == true)
+        .map(|x| x["id"].as_u64().unwrap())
         .collect();
-    assert_eq!(standard, vec![neu], "{liste:?}");
-    // Der alte ist jetzt löschbar, der neue Standard nicht.
+    assert_eq!(standard, vec![sender], "{l}");
+    // Der alte Absender ist jetzt löschbar und mit ihm sein Server, der neue Standard nicht.
     let (s, _) = app
-        .v_post(&chef, &format!("mailserver/{neu}/loeschen"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/delete"), json!({}))
         .await;
     assert_eq!(s, 409);
     let (s, j) = app
-        .v_post(&chef, &format!("mailserver/{alt}/loeschen"), json!({}))
+        .v_post(&chef, &format!("senders/{alt_sender}/delete"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{j}");
+    let (s, j) = app
+        .v_post(&chef, &format!("mail-servers/{alt}/delete"), json!({}))
         .await;
     assert_eq!(s, 200, "{j}");
     // Zweimal hintereinander schadet nicht.
     let (s, _) = app
-        .v_post(&chef, &format!("mailserver/{neu}/standard"), json!({}))
+        .v_post(&chef, &format!("senders/{sender}/default"), json!({}))
         .await;
     assert_eq!(s, 200);
 }
@@ -4888,11 +5003,11 @@ async fn ms_zum_standard_machen() {
 async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (s, j) = app.v_get(&w, "sitzung").await;
+    let (s, j) = app.v_get(&w, "session").await;
     assert_eq!(s, 200, "{j}");
     assert_eq!(j["mandant"]["name"], "Standard", "{j}");
     assert!(j.get("absender").is_none(), "{j}");
-    let (s, l) = app.v_get(&w, "mailserver").await;
+    let (s, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(s, 200);
     assert_eq!(l["mailserver"], json!([]));
 }
@@ -4903,7 +5018,7 @@ async fn ms_ohne_mailserver_hat_der_kopf_einen_namen() {
 async fn ms_absendername_mit_adresse_wird_abgelehnt() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let id = l["mailserver"][0]["id"].as_u64().unwrap();
     for name in [
         "Name <a@example.test>",
@@ -4914,20 +5029,20 @@ async fn ms_absendername_mit_adresse_wird_abgelehnt() {
     ] {
         let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
         e["absender_name"] = json!(name);
-        for pfad in ["mailserver".to_string(), format!("mailserver/{id}")] {
-            e["standard"] = json!(pfad != "mailserver");
+        for pfad in ["mail-servers".to_string(), format!("mail-servers/{id}")] {
+            e["standard"] = json!(pfad != "mail-servers");
             let (s, j) = app.v_post(&w, &pfad, e.clone()).await;
             assert_eq!(s, 422, "{pfad} {name:?}: {j}");
             let text = j["fehler"].as_str().unwrap_or_default();
             assert!(text.contains("Praxis Muster"), "{pfad} {name:?}: {j}");
         }
     }
-    let (_, nachher) = app.v_get(&w, "mailserver").await;
+    let (_, nachher) = app.v_get(&w, "mail-servers").await;
     assert_eq!(nachher, l, "abgelehnte Eingaben ändern nichts");
     // Ein „@“ ohne Adresse ist ein Name.
     let mut e = app.ms_eingabe("Zweiter", "zwei@example.test", false);
     e["absender_name"] = json!("Praxis @ Muster");
-    let (s, j) = app.v_post(&w, "mailserver", e).await;
+    let (s, j) = app.v_post(&w, "mail-servers", e).await;
     assert_eq!(s, 200, "{j}");
 }
 
@@ -4947,15 +5062,15 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
             .map(|x| x["text"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"][0]["absender_hinweis"], Value::Null, "{l}");
-    let (s, u) = app.v_get(&w, "uebersicht").await;
+    let (s, u) = app.v_get(&w, "overview").await;
     assert_eq!(s, 200, "{u}");
     assert!(hinweise(&u).is_empty(), "{u}");
 
     // So wie vor dieser Prüfung gespeichert.
     let alt = "Newsletter <newsletter@example.test>";
-    sqlx::query("UPDATE mailserver SET absender_name = ?")
+    sqlx::query("UPDATE senders SET name = ?")
         .bind(alt)
         .execute(app.store.pool())
         .await
@@ -4963,16 +5078,16 @@ async fn ms_bestehender_absendername_mit_adresse_bekommt_hinweis() {
     drop(app);
     let app = start_with(Some(db), None, &[]).await;
 
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let m = &l["mailserver"][0];
     assert_eq!(m["absender_name"], alt, "nichts still geändert");
     let h = m["absender_hinweis"].as_str().unwrap_or_default();
     assert!(h.contains("Praxis Muster"), "{l}");
-    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let (_, u) = app.v_get(&w, "overview").await;
     let h = hinweise(&u);
     assert_eq!(h.len(), 1, "{u}");
     assert!(
-        h[0].contains(m["bezeichnung"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
+        h[0].contains(m["absender_adresse"].as_str().unwrap()) && h[0].contains("Praxis Muster"),
         "{u}"
     );
 }
@@ -4991,11 +5106,11 @@ async fn ms_passwort_status_passt_zum_hinweis() {
         e
     };
     let (s, a) = app
-        .v_post(&w, "mailserver", mit("Mit", Some("geheim")))
+        .v_post(&w, "mail-servers", mit("Mit", Some("geheim")))
         .await;
     assert_eq!(s, 200, "{a}");
     let mit_id = a["id"].as_u64().unwrap();
-    let (s, a) = app.v_post(&w, "mailserver", mit("Ohne", None)).await;
+    let (s, a) = app.v_post(&w, "mail-servers", mit("Ohne", None)).await;
     assert_eq!(s, 200, "{a}");
     let ohne_id = a["id"].as_u64().unwrap();
 
@@ -5009,7 +5124,7 @@ async fn ms_passwort_status_passt_zum_hinweis() {
             .clone();
         (m["passwort_status"].clone(), m["passwort_problem"].clone())
     };
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(
         status(&l, mit_id),
         (json!("gespeichert"), json!(null)),
@@ -5023,7 +5138,7 @@ async fn ms_passwort_status_passt_zum_hinweis() {
         .execute(app.store.pool())
         .await
         .unwrap();
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let (st, problem) = status(&l, mit_id);
     assert_eq!(st, json!("nicht lesbar"), "{l}");
     assert!(problem.is_string(), "{l}");
@@ -5061,7 +5176,7 @@ impl App {
     async fn k_post(&self, w: &Verwalter, kunde: u64, pfad: &str, v: Value) -> (u16, Value) {
         let r = self
             .http
-            .post(format!("{}/verwaltung/api/{pfad}", self.base))
+            .post(format!("{}/admin/api/{pfad}", self.base))
             .header("cookie", format!("nl_verwaltung={}", w.token))
             .header("x-csrf-token", &w.csrf)
             .header("origin", &self.base)
@@ -5108,7 +5223,7 @@ impl App {
     }
 
     /// Wartet, bis an `to` eine Mail mit Betreff-Anfang `betreff` liegt, deren Text einen Link mit `pfad` enthält;
-    /// `ohne_k` verlangt, dass es kein Link unter `/k/…` ist (der Link von Kunde 1 hat keine Kennung im Pfad).
+    /// `ohne_k` verlangt, dass es kein Link unter `/c/…` ist (der Link von Kunde 1 hat keine Kennung im Pfad).
     async fn mail_mit_link(&self, to: &str, betreff: &str, pfad: &str, ohne_k: bool) -> String {
         for _ in 0..600 {
             for m in self.mails_an(to).await {
@@ -5120,7 +5235,7 @@ impl App {
                 }
                 let text = self.mail_text(m["ID"].as_str().unwrap()).await;
                 let pass =
-                    text.contains(&format!("{pfad}?token=")) && (!ohne_k || !text.contains("/k/"));
+                    text.contains(&format!("{pfad}?token=")) && (!ohne_k || !text.contains("/c/"));
                 if pass {
                     return link(&text, pfad);
                 }
@@ -5174,7 +5289,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     .await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
-        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .v_post(&chef, "customers", json!({"name": "Beispielverein"}))
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
@@ -5182,7 +5297,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .k_post(
             &chef,
             verein,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Beispielverein", "verein@example.test", true),
         )
         .await;
@@ -5193,7 +5308,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
         .k_post(
             &chef,
             verein,
-            "einstellungen",
+            "settings",
             json!({"ueberschrift": "Neues vom Verein", "pruefadressen": pruefer}),
         )
         .await;
@@ -5201,10 +5316,10 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     app.store_turnstile_secret(verein, "turnstile-geheim").await;
 
     // Eigene Anmeldeseite und eigene Texte.
-    assert_eq!(app.get("/k/beispielverein/anmelden").await.status(), 200);
-    assert_eq!(app.get("/k/gibtsnicht/anmelden").await.status(), 404);
+    assert_eq!(app.get("/c/beispielverein/subscribe").await.status(), 200);
+    assert_eq!(app.get("/c/gibtsnicht/subscribe").await.status(), 404);
     let t: Value = app
-        .get("/api/einstellungen?kunde=beispielverein")
+        .get("/api/settings?kunde=beispielverein")
         .await
         .json()
         .await
@@ -5223,16 +5338,16 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     assert_eq!(app.customer_of(&patient).await, 1);
     assert_eq!(app.customer_of(&mitglied).await, verein);
     let id = app.mail_id(&mitglied, "Bitte bestätigen Sie").await;
-    let l = link(&app.mail_text(&id).await, "/k/beispielverein/bestaetigen");
+    let l = link(&app.mail_text(&id).await, "/c/beispielverein/confirm");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     // Auch der Kontakt von Kunde 1 ist bestätigt; sonst bewiese „keine Mail an patient“ unten nichts.
     let id = app.mail_id(&patient, "Bitte bestätigen Sie").await;
-    let l = link(&app.mail_text(&id).await, "/bestaetigen");
+    let l = link(&app.mail_text(&id).await, "/confirm");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&patient, 1).await, "subscribed");
@@ -5240,15 +5355,12 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     let gleich = unique("gleich");
     assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_ERSTER).await, 200);
     assert_eq!(app.website_anmelden(&gleich, SCHLUESSEL_VEREIN).await, 200);
-    for (kunde, pfad) in [
-        (1, "/bestaetigen"),
-        (verein, "/k/beispielverein/bestaetigen"),
-    ] {
+    for (kunde, pfad) in [(1, "/confirm"), (verein, "/c/beispielverein/confirm")] {
         let l = app
             .mail_mit_link(&gleich, "Bitte bestätigen Sie", pfad, kunde == 1)
             .await;
         let r = app
-            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+            .post_json("/api/confirm", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200, "{kunde}");
         assert_eq!(app.status_von(&gleich, kunde).await, "subscribed");
@@ -5282,10 +5394,10 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     let id = app.mail_id(&mitglied, &betreff).await;
     let kopf = app.mail_headers(&id).await.to_string();
     assert!(kopf.contains("verein@example.test"), "{kopf}");
-    assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    assert!(kopf.contains("/c/beispielverein/unsubscribe"), "{kopf}");
     let gleich_id = app.mail_id(&gleich, &betreff).await;
     let kopf = app.mail_headers(&gleich_id).await.to_string();
-    assert!(kopf.contains("/k/beispielverein/abmelden"), "{kopf}");
+    assert!(kopf.contains("/c/beispielverein/unsubscribe"), "{kopf}");
     mcp_bericht_wartet(&mut m, "Beispielverein", nr, 2).await;
     assert!(
         app.mails_an(&patient)
@@ -5307,10 +5419,10 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     // Abmelden mit dem Link des Vereins trifft nur den Kontakt des Vereins; bei Kunde 1 bleibt die Adresse angemeldet.
     let l = link(
         &app.mail_text(&gleich_id).await,
-        "/k/beispielverein/abmelden",
+        "/c/beispielverein/unsubscribe",
     );
     let r = app
-        .post_json("/api/abmelden", json!({"token": token(&l)}))
+        .post_json("/api/unsubscribe", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.status_von(&gleich, verein).await, "unsubscribed");
@@ -5344,7 +5456,7 @@ async fn z_zwei_kunden_website_versand_assistent_und_schluesselwechsel() {
     app.mail_id(&patient, &betreff1).await;
     let id = app.mail_id(&gleich, &betreff1).await;
     let kopf = app.mail_headers(&id).await.to_string();
-    assert!(!kopf.contains("/k/beispielverein"), "{kopf}");
+    assert!(!kopf.contains("/c/beispielverein"), "{kopf}");
     mcp_bericht_wartet(&mut m, &praxis, nr1, 2).await;
     assert!(
         app.mails_an(&mitglied)
@@ -5400,7 +5512,7 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, a) = app
-        .v_post(&chef, "mandanten", json!({"name": "Beispielverein"}))
+        .v_post(&chef, "customers", json!({"name": "Beispielverein"}))
         .await;
     assert_eq!(s, 200, "{a}");
     let verein = a["id"].as_u64().unwrap();
@@ -5408,7 +5520,7 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
         .k_post(
             &chef,
             verein,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Beispielverein", "verein@example.test", true),
         )
         .await;
@@ -5416,14 +5528,14 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
 
     let alt = unique("mitglied");
     let (s, a) = app
-        .k_post(&chef, verein, "empfaenger", json!({"email": alt}))
+        .k_post(&chef, verein, "recipients", json!({"email": alt}))
         .await;
     assert_eq!(s, 200, "{a}");
     let id = a["id"].as_u64().unwrap();
     let mail = app.mail_id(&alt, "Bitte bestätigen Sie").await;
-    let l = link(&app.mail_text(&mail).await, "/k/beispielverein/bestaetigen");
+    let l = link(&app.mail_text(&mail).await, "/c/beispielverein/confirm");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
 
@@ -5432,20 +5544,20 @@ async fn z_adresswechsel_beim_zweiten_kunden_verlinkt_auf_seine_seite() {
         .k_post(
             &chef,
             verein,
-            &format!("empfaenger/{id}/adresse"),
+            &format!("recipients/{id}/address"),
             json!({"email": neu}),
         )
         .await;
     assert_eq!(s, 200, "{a}");
     let mail = app.mail_id(&neu, "Bitte bestätigen Sie").await;
-    let l = link(&app.mail_text(&mail).await, "/bestaetigen");
+    let l = link(&app.mail_text(&mail).await, "/confirm");
     assert!(
-        l.starts_with(&format!("{}/k/beispielverein/bestaetigen?token=", app.base)),
+        l.starts_with(&format!("{}/c/beispielverein/confirm?token=", app.base)),
         "{l}"
     );
     assert_eq!(reqwest::get(&l).await.unwrap().status(), 200);
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     assert_eq!(app.customer_of(&neu).await, verein);
@@ -5473,7 +5585,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
             .await
             .unwrap();
     }
-    let dir = std::env::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-db-{}", free_port()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("db_password"), format!("{passwort}\n")).unwrap();
     std::fs::write(
@@ -5481,8 +5593,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
         "mysql://alt:alt@127.0.0.1:1/alt?ssl-mode=required\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_newsletter"))
-        .env_clear()
+    let out = program_command()
         .env("DB_HOST", url.host_str().unwrap())
         .env("DB_PORT", url.port().unwrap_or(3306).to_string())
         .env("DB_NAME", &name)
@@ -5507,7 +5618,7 @@ async fn x_datenbank_aus_einzelnen_variablen() {
 // ---------------------------------------------------------------------------------------------
 
 async fn einstellungen_seite(app: &App) -> Value {
-    app.get("/api/einstellungen").await.json().await.unwrap()
+    app.get("/api/settings").await.json().await.unwrap()
 }
 
 #[tokio::test]
@@ -5623,13 +5734,13 @@ async fn sensitive_server_customer_and_role_changes_need_fresh_confirmation() {
             "installation",
             json!({"foto_quellen": "https://dateien.example.test"}),
         ),
-        ("mandanten", json!({"name": "Beispielverein"})),
-        ("mandanten/1", json!({"name": "Beispielpraxis"})),
+        ("customers", json!({"name": "Beispielverein"})),
+        ("customers/1", json!({"name": "Beispielpraxis"})),
         (rights_path.as_str(), choice.clone()),
     ];
     let state = || async {
         let (_, installation) = app.v_get(&w, "installation").await;
-        let (_, customers) = app.v_get(&w, "mandanten").await;
+        let (_, customers) = app.v_get(&w, "customers").await;
         let (_, roles) = app.v_get(&w, "roles").await;
         json!([
             installation["foto_quellen"],
@@ -5682,7 +5793,7 @@ async fn sensitive_server_customer_and_role_changes_need_fresh_confirmation() {
 async fn ms_interne_ziele_nur_mit_testschalter() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let uebernommen = l["mailserver"][0]["id"].as_u64().unwrap();
     for host in [
         "127.0.0.1",
@@ -5701,18 +5812,18 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
         e["host"] = json!(host);
         e["port"] = json!(587);
         e["tls"] = json!("required");
-        let (s, a) = app.v_post(&w, "mailserver", e.clone()).await;
+        let (s, a) = app.v_post(&w, "mail-servers", e.clone()).await;
         assert_eq!(s, 422, "anlegen {host}: {a}");
         assert!(
             a["fehler"].as_str().unwrap().contains("Mailserver"),
             "{host}: {a}"
         );
         let (s, a) = app
-            .v_post(&w, &format!("mailserver/{uebernommen}"), e)
+            .v_post(&w, &format!("mail-servers/{uebernommen}"), e)
             .await;
         assert_eq!(s, 422, "ändern {host}: {a}");
     }
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"].as_array().unwrap().len(), 1, "{l}");
     assert_eq!(
         l["mailserver"][0]["host"],
@@ -5723,13 +5834,13 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
     let mut e = app.ms_eingabe("Extern", "extern@example.test", false);
     e["host"] = json!("192.0.2.25");
     e["tls"] = json!("required");
-    let (s, a) = app.v_post(&w, "mailserver", e).await;
+    let (s, a) = app.v_post(&w, "mail-servers", e).await;
     assert_eq!(s, 200, "{a}");
 
     // Test-Mail: Steht ein internes Ziel schon in der Datenbank (älterer Stand), geht keine Mail hinaus.
     let mail_vorher = app.mail_anzahl(&w.email).await;
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{uebernommen}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{uebernommen}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
     assert_eq!(app.mail_anzahl(&w.email).await, mail_vorher);
@@ -5737,10 +5848,10 @@ async fn ms_interne_ziele_nur_mit_testschalter() {
     // Mit Testschalter geht dasselbe Ziel.
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let id = l["mailserver"][0]["id"].as_u64().unwrap();
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
 }
@@ -5756,7 +5867,7 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     basis["tls"] = json!("required");
     basis["benutzer"] = json!("nutzer");
     basis["passwort"] = json!("geheim-nur-fuer-dieses-ziel");
-    let (s, a) = app.v_post(&w, "mailserver", basis.clone()).await;
+    let (s, a) = app.v_post(&w, "mail-servers", basis.clone()).await;
     assert_eq!(s, 200, "{a}");
     let id = a["id"].as_u64().unwrap();
     let pw = |id: u64| {
@@ -5775,10 +5886,10 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     let mut e = basis.clone();
     e["passwort"] = json!("");
     e["bezeichnung"] = json!("Umbenannt");
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     assert_eq!(pw(id).await.as_deref(), Some(urspruenglich.as_str()));
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let m = l["mailserver"]
         .as_array()
         .unwrap()
@@ -5793,15 +5904,15 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
         ("Port", "port", json!(free_port())),
         ("Benutzer", "benutzer", json!("anderer")),
     ] {
-        let (_, a) = app.v_post(&w, "mailserver", basis.clone()).await;
+        let (_, a) = app.v_post(&w, "mail-servers", basis.clone()).await;
         let id2 = a["id"].as_u64().unwrap();
         let mut e = basis.clone();
         e["passwort"] = json!("");
         e[feld] = wert;
-        let (s, a) = app.v_post(&w, &format!("mailserver/{id2}"), e).await;
+        let (s, a) = app.v_post(&w, &format!("mail-servers/{id2}"), e).await;
         assert_eq!(s, 200, "{was}: {a}");
         assert_eq!(pw(id2).await, None, "{was}: Passwort blieb stehen");
-        let (_, l) = app.v_get(&w, "mailserver").await;
+        let (_, l) = app.v_get(&w, "mail-servers").await;
         let m = l["mailserver"]
             .as_array()
             .unwrap()
@@ -5814,13 +5925,13 @@ async fn ms_gespeichertes_passwort_bleibt_nur_beim_gleichen_ziel() {
     // Benutzer entfernen löscht es ebenfalls; ein neues Passwort mit neuem Ziel gilt.
     let mut e = app.ms_eingabe("Mit Konto", "konto@example.test", false);
     e["bezeichnung"] = json!("Umbenannt");
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     assert_eq!(pw(id).await, None);
     let mut e = basis.clone();
     e["host"] = json!("localhost");
     e["passwort"] = json!("neues-passwort");
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     let neu = pw(id).await.expect("neues Passwort gespeichert");
     let schluessel = newsletter::schluessel::Schluessel::aus_text(SCHLUESSEL).unwrap();
@@ -5844,7 +5955,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     e["tls"] = json!("required");
     e["benutzer"] = json!("nutzer");
     e["passwort"] = json!("kennwort-aus-der-datenbank");
-    let (s, a) = app.v_post(&w, "mailserver", e.clone()).await;
+    let (s, a) = app.v_post(&w, "mail-servers", e.clone()).await;
     assert_eq!(s, 200, "{a}");
     let id = a["id"].as_u64().unwrap();
     // Die Attrappe kann kein STARTTLS; nur für diesen Test die Verschlüsselung in der Datenbank abschalten.
@@ -5854,7 +5965,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
         .await
         .unwrap();
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
     let zeilen = log.lock().unwrap().clone();
@@ -5873,7 +5984,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
     e["port"] = json!(port.parse::<u16>().unwrap());
     e["bezeichnung"] = json!("Anderes Ziel");
     e["host"] = json!("localhost");
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 200, "{a}");
     sqlx::query("UPDATE mailserver SET tls = 'none' WHERE id = ?")
         .bind(id)
@@ -5881,7 +5992,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
         .await
         .unwrap();
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{id}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 502, "{t}");
     assert!(t["fehler"].as_str().unwrap().contains("Passwort"), "{t}");
@@ -5900,7 +6011,7 @@ async fn ms_gespeichertes_passwort_wird_von_der_test_mail_benutzt() {
 async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let m = l["mailserver"][0].clone();
     let id = m["id"].as_u64().unwrap();
     let mut e = json!({
@@ -5909,21 +6020,25 @@ async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
         "absender_adresse": m["absender_adresse"], "antwort_an": "",
         "pro_minute": 7, "pro_stunde": 70, "pro_tag": 700, "standard": true,
     });
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e.clone()).await;
+    let (s, a) = app
+        .v_post(&w, &format!("mail-servers/{id}"), e.clone())
+        .await;
     assert_eq!(
         s, 200,
         "gleiches internes Ziel, nur Bezeichnung und Grenzen: {a}"
     );
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     assert_eq!(l["mailserver"][0]["bezeichnung"], "Umbenannt", "{l}");
     assert_eq!(l["mailserver"][0]["pro_minute"], 7, "{l}");
     // Anderer Server oder anderer Port: wieder geprüft.
     e["host"] = json!("10.1.2.3");
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e.clone()).await;
+    let (s, a) = app
+        .v_post(&w, &format!("mail-servers/{id}"), e.clone())
+        .await;
     assert_eq!(s, 422, "{a}");
     e["host"] = m["host"].clone();
     e["port"] = json!(2525);
-    let (s, a) = app.v_post(&w, &format!("mailserver/{id}"), e).await;
+    let (s, a) = app.v_post(&w, &format!("mail-servers/{id}"), e).await;
     assert_eq!(s, 422, "{a}");
 }
 
@@ -5934,14 +6049,14 @@ async fn ms_gespeicherter_interner_mailserver_bleibt_bearbeitbar() {
 async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() {
     let app = start_with(None, None, &[("NEWSLETTER_MAILSERVER_INTERN", "aus")]).await;
     let w = app.verwalter(&["Verwaltung"]).await;
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let ms = l["mailserver"][0]["id"].as_u64().unwrap();
     let id = app.newsletter(&format!("Sperre {}", unique("n")));
 
     // Gesperrt: keine Mail, auch nicht über das schon gespeicherte Ziel.
     let vorher = app.mail_anzahl(&w.email).await;
     let (s, t) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 409, "{t}");
     assert!(
@@ -5958,7 +6073,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         assert!(!text.contains(nicht), "{nicht}: {t}");
     }
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{ms}/test"), json!({}))
         .await;
     assert_eq!(s, 422, "{t}");
     assert_eq!(app.mail_anzahl(&w.email).await, vorher);
@@ -5993,17 +6108,17 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
     let (s, a) = app
         .v_post(
             &w,
-            "mailserver",
+            "mail-servers",
             app.ms_eingabe("Relay", "relay@example.test", false),
         )
         .await;
     assert_eq!(s, 200, "{a}");
     let (s, t) = app
-        .v_post(&w, &format!("mailserver/{ms}/test"), json!({}))
+        .v_post(&w, &format!("mail-servers/{ms}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
     let (s, t) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     assert_eq!(s, 200, "{t}");
 
@@ -6013,7 +6128,7 @@ async fn ms_betreiber_gibt_interne_ziele_frei_und_der_versand_prueft_das_ziel() 
         .await;
     assert_eq!(s, 200, "{r}");
     // Within the double-click window the last test mail still counts as the same action: ask until it is over.
-    let path = format!("versaende/{id}/test");
+    let path = format!("campaigns/{id}/test");
     let (mut s, mut t) = app.v_post(&w, &path, json!({})).await;
     for _ in 0..100 {
         if t["ergebnis"] != "schon_gesendet" {
@@ -6051,13 +6166,13 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
 
     // Der Dienst versucht es und wartet: nichts gesendet, nichts gescheitert, kein Versuch verbraucht.
     for _ in 0..50 {
-        let (_, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+        let (_, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
         if v["bericht"]["wartet"].is_string() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let (s, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (s, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert_eq!(s, 200, "{v}");
     let grund = v["bericht"]["wartet"].as_str().expect("Grund fehlt");
     assert!(
@@ -6079,7 +6194,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     .await
     .unwrap();
     assert_eq!(ohne_grund, 0);
-    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let (_, u) = app.v_get(&w, "overview").await;
     let warnung = u["warnungen"]
         .as_array()
         .unwrap()
@@ -6112,7 +6227,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     assert_eq!(s, 200, "{r}");
     // Sofort nach der Freigabe sind noch Sendungen offen (sie gehen erst nach der kurzen Weckfrist hinaus), aber
     // Versandseite und Übersicht melden kein Warten mehr.
-    let (_, v) = app.v_get(&w, &format!("versaende/{id}")).await;
+    let (_, v) = app.v_get(&w, &format!("campaigns/{id}")).await;
     assert!(
         v["bericht"]["pending"].as_u64().unwrap() > 0,
         "es sollten noch Sendungen offen sein: {v}"
@@ -6121,7 +6236,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
         v["bericht"]["wartet"].is_null(),
         "Vermerk „Wartet“ bleibt nach der Freigabe stehen: {v}"
     );
-    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let (_, u) = app.v_get(&w, "overview").await;
     assert!(
         u["warnungen"]
             .as_array()
@@ -6139,7 +6254,7 @@ async fn ms_gesperrtes_ziel_laesst_den_newsletter_warten_bis_zur_freigabe() {
     assert_eq!(b["failed"], json!([]));
     assert_eq!(app.mails_an(&leser).await.len(), 1);
     assert_eq!(app.mails_an(&leser2).await.len(), 1);
-    let (_, u) = app.v_get(&w, "uebersicht").await;
+    let (_, u) = app.v_get(&w, "overview").await;
     assert!(
         u["warnungen"]
             .as_array()
@@ -6191,6 +6306,48 @@ async fn rueckfrage_dann_ja(app: &App, w: &Verwalter, pfad: &str, body: Value, a
 }
 
 #[tokio::test]
+async fn invitation_mail_is_designed_and_keeps_the_same_link_as_text() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let to = unique("designed");
+    rueckfrage_dann_ja(
+        &app,
+        &w,
+        "users",
+        json!({"email": to, "name": "Neue Person", "roles": ["Adresspflege"]}),
+        &to,
+    )
+    .await;
+    let id = app.mail_id(&to, "Ihr Zugang").await;
+    let text = app.mail_text(&id).await;
+    let html = app.mail_html(&id).await;
+    let link = text
+        .lines()
+        .find(|l| l.contains("token="))
+        .expect("link in text")
+        .trim();
+    // Button and the address to copy.
+    assert_eq!(
+        html.matches(&format!("href=\"{link}\"")).count(),
+        2,
+        "{html}"
+    );
+    assert!(
+        html.contains("bgcolor=") && html.contains("48 Stunden"),
+        "{html}"
+    );
+    assert!(!html.contains("<img") && !html.contains("url("), "{html}");
+    // Nobody asks for their own invitation.
+    for part in [&text, &html] {
+        assert!(!part.contains("nichts angefordert"), "{part}");
+        assert!(
+            part.contains("nicht mit dieser Einladung gerechnet"),
+            "{part}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let app = start().await;
     let w = app.verwalter(&["Verwaltung"]).await;
@@ -6200,13 +6357,13 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let m = rueckfrage_dann_ja(
         &app,
         &w,
-        "benutzer",
+        "users",
         json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         &neu,
     )
     .await;
     assert_eq!(m["gueltig"], "48 Stunden", "{m}");
-    let (_, l) = app.v_get(&w, "benutzer").await;
+    let (_, l) = app.v_get(&w, "users").await;
     let n = l["benutzer"]
         .as_array()
         .unwrap()
@@ -6224,14 +6381,14 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         .unwrap();
 
     // 2. Neuen Einrichtungslink schicken.
-    rueckfrage_dann_ja(&app, &w, &format!("benutzer/{id}/link"), json!({}), &neu).await;
+    rueckfrage_dann_ja(&app, &w, &format!("users/{id}/link"), json!({}), &neu).await;
 
     // 3. Eigene Anmelde-Adresse ändern: Mail an die neue Adresse.
     let neue_adresse = unique("anmeldung");
     let m = rueckfrage_dann_ja(
         &app,
         &w,
-        "konto/adresse",
+        "account/address",
         json!({"email": neue_adresse}),
         &neue_adresse,
     )
@@ -6240,13 +6397,13 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
 
     // 4. Empfänger hinzufügen und 5. seine Adresse ändern.
     let leser = unique("leser");
-    rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": leser}), &leser).await;
+    rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": leser}), &leser).await;
     let kid = app.store.contact_by_email(&leser).await.unwrap().id;
     let leser2 = unique("leser2");
     rueckfrage_dann_ja(
         &app,
         &w,
-        &format!("empfaenger/{kid}/adresse"),
+        &format!("recipients/{kid}/address"),
         json!({"email": leser2}),
         &leser2,
     )
@@ -6257,18 +6414,18 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let m = rueckfrage_dann_ja(
         &app,
         &w,
-        &format!("versaende/{nl}/test"),
+        &format!("campaigns/{nl}/test"),
         json!({}),
         &w.email,
     )
     .await;
     assert!(m["betreff"].as_str().unwrap().starts_with("[Test] "), "{m}");
-    let (_, l) = app.v_get(&w, "mailserver").await;
+    let (_, l) = app.v_get(&w, "mail-servers").await;
     let ms = l["mailserver"][0]["id"].as_u64().unwrap();
     rueckfrage_dann_ja(
         &app,
         &w,
-        &format!("mailserver/{ms}/test"),
+        &format!("mail-servers/{ms}/test"),
         json!({}),
         &w.email,
     )
@@ -6279,7 +6436,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     let (s, j) = app
         .v_post_roh(
             &w,
-            "benutzer",
+            "users",
             json!({"email": neu, "name": "Neue Person", "roles": ["Adresspflege"]}),
         )
         .await;
@@ -6294,9 +6451,9 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
     // 9. Empfänger, der eben erst eine Bestätigungs-Mail bekam: erneut hinzufügen schickt (Grenze je Empfänger)
     // nichts, also keine Rückfrage, und die Antwort nennt den Grund.
     let eben = unique("eben");
-    rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": eben}), &eben).await;
+    rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": eben}), &eben).await;
     let (s, j) = app
-        .v_post_roh(&w, "empfaenger", json!({"email": eben}))
+        .v_post_roh(&w, "recipients", json!({"email": eben}))
         .await;
     assert_eq!(s, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
@@ -6319,7 +6476,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         .execute(app.store.pool())
         .await
         .unwrap();
-        let m = rueckfrage_dann_ja(&app, &w, "empfaenger", json!({"email": adr}), &adr).await;
+        let m = rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": adr}), &adr).await;
         let h = m["hinweis"].as_str().unwrap();
         assert!(h.contains(wort), "{status}: {m}");
         assert!(!h.contains("noch nicht bestätigt"), "{status}: {m}");
@@ -6336,7 +6493,7 @@ async fn zweite_replik_liefert_die_vorschau_der_ersten() {
     let (s, v) = a
         .v_post(
             &w,
-            "versaende/vorschau",
+            "campaigns/preview",
             json!({"betreff": "Sommerfest", "text": "Hallo", "html": "<p>Aus Replik eins</p>"}),
         )
         .await;
@@ -6357,29 +6514,29 @@ async fn setup_checklist_clears_after_test_email_and_respects_permissions() {
     let app = start().await;
     let admin = app.verwalter(&["Verwaltung"]).await;
     let reader = app.verwalter(&["Adresspflege"]).await;
-    let (status, overview) = app.v_get(&reader, "uebersicht").await;
+    let (status, overview) = app.v_get(&reader, "overview").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(overview["setup_tasks"], json!([]));
 
-    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    let (status, overview) = app.v_get(&admin, "overview").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(
         overview["setup_tasks"],
         json!(["test_email", "assistant_test_address", "report_address"])
     );
 
-    let (_, list) = app.v_get(&admin, "mailserver").await;
+    let (_, list) = app.v_get(&admin, "mail-servers").await;
     let server = &list["mailserver"][0];
     let id = server["id"].as_u64().unwrap();
     let (status, result) = app
-        .v_post(&admin, &format!("mailserver/{id}/test"), json!({}))
+        .v_post(&admin, &format!("mail-servers/{id}/test"), json!({}))
         .await;
     assert_eq!(status, 200, "{result}");
     let name = server["bezeichnung"].as_str().unwrap();
     app.mail_id(&admin.email, &format!("Test-Mail über „{name}“"))
         .await;
 
-    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    let (status, overview) = app.v_get(&admin, "overview").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(
         overview["setup_tasks"],
@@ -6395,7 +6552,7 @@ async fn test_mail_from_the_web_ui_names_the_code_field() {
     let subject = format!("Code field {}", unique("n"));
     let id = app.newsletter(&subject);
     let (status, result) = app
-        .v_post(&w, &format!("versaende/{id}/test"), json!({}))
+        .v_post(&w, &format!("campaigns/{id}/test"), json!({}))
         .await;
     assert_eq!(status, 200, "{result}");
     let mid = app.mail_id(&w.email, &format!("[Test] {subject}")).await;
@@ -6412,7 +6569,7 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
     let w = app.verwalter(&["Verwaltung"]).await;
     async fn history(app: &App, w: &Verwalter, email: &str) -> Vec<String> {
         let id = app.store.contact_by_email(email).await.unwrap().id;
-        let (status, j) = app.v_get(w, &format!("empfaenger/{id}")).await;
+        let (status, j) = app.v_get(w, &format!("recipients/{id}")).await;
         assert_eq!(status, 200, "{j}");
         j["verlauf"]
             .as_array()
@@ -6428,7 +6585,7 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
     let confirmed = unique("confirmed");
     app.subscribe(&confirmed).await;
     let (status, j) = app
-        .v_post(&w, "empfaenger", json!({"email": confirmed}))
+        .v_post(&w, "recipients", json!({"email": confirmed}))
         .await;
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
@@ -6440,7 +6597,7 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
     // Lock time: the second add right after the first one sends nothing either.
     let recent = unique("recent");
     for gesendet in [true, false] {
-        let (status, j) = app.v_post(&w, "empfaenger", json!({"email": recent})).await;
+        let (status, j) = app.v_post(&w, "recipients", json!({"email": recent})).await;
         assert_eq!(status, 200, "{j}");
         assert_eq!(j["bestaetigung_gesendet"], gesendet, "{j}");
         app.wait_for_outbox().await;
@@ -6457,7 +6614,7 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
 async fn setup_checklist_links_to_first_mail_server_when_none_is_configured() {
     let app = start_with(None, None, &[("SMTP_FROM", "")]).await;
     let admin = app.verwalter(&["Verwaltung"]).await;
-    let (status, overview) = app.v_get(&admin, "uebersicht").await;
+    let (status, overview) = app.v_get(&admin, "overview").await;
     assert_eq!(status, 200, "{overview}");
     assert_eq!(overview["setup_tasks"][0], "mail_server");
 }
@@ -6479,7 +6636,7 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
     let email = unique("mail-limit");
     let response = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "newsletters": newsletters}),
         )
         .await;
@@ -6492,7 +6649,7 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
 
     let response = app
         .post_json(
-            "/api/anmelden",
+            "/api/subscribe",
             json!({"email": email, "einwilligung": true, "newsletters": [&newsletters[0]]}),
         )
         .await;
@@ -6505,7 +6662,7 @@ async fn an_hourly_mail_limit_does_not_save_a_partial_signup() {
 #[tokio::test]
 async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
+    let dir = testdb::temp_dir().join(format!("nl-e2e-{}", unique("key")));
     std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
     let datei = dir.join("website-key");
@@ -6525,10 +6682,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     )
     .await;
     let mut mcp = app.mcp(&[]);
-    let (err, text, d) = mcp.werkzeug("tag_speichern", json!({"name": "Kurs"}));
-    assert!(!err, "{text}");
-    let kennung = d["kennung"].as_str().unwrap().to_string();
-
     // Vorgabe: Mail unterwegs.
     let vorher = unique("mit-mail");
     let r = php_anmelden(&app.base, datei, &vorher, "198.51.100.90", "gut", "").await;
@@ -6545,12 +6698,6 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     off["confirmation_code"] = d["confirmation_code"].clone();
     let (err, text, _) = mcp.werkzeug("newsletter_aendern", off);
     assert!(!err, "{text}");
-    let (err, text, _) = mcp.werkzeug(
-        "tag_speichern",
-        json!({"tag": kennung, "name": "Kurs", "bestaetigungsmail": false}),
-    );
-    assert!(!err, "{text}");
-
     let neu = unique("sofort");
     let r = php_anmelden(&app.base, datei, &neu, "198.51.100.91", "gut", "").await;
     assert_eq!(
@@ -6562,32 +6709,9 @@ async fn w_ohne_bestaetigungsmail_gilt_die_anmeldung_sofort_und_still() {
     assert_eq!(c.status, "subscribed");
     assert_eq!(c.signup_ip.as_deref(), Some("198.51.100.91"));
 
-    let vorgemerkt = unique("sofort-vormerkung");
-    let r = php_treiber(
-        "e2e_preregister.php",
-        &[
-            &app.base,
-            datei,
-            &kennung,
-            &vorgemerkt,
-            "198.51.100.92",
-            "gut",
-        ],
-    )
-    .await;
-    assert_eq!(
-        (&r["ok"], &r["immediate"]),
-        (&json!(true), &json!(true)),
-        "{r}"
-    );
-    let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Kurs"}));
-    assert!(!err, "{text}");
-    assert_eq!(d["anzahl"], 1);
-
-    // No mail to either of them, also once the outbox is through.
+    // No mail to them, also once the outbox is through.
     app.wait_for_outbox().await;
     assert_eq!(app.mails_an(&neu).await.len(), 0);
-    assert_eq!(app.mails_an(&vorgemerkt).await.len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -6667,9 +6791,9 @@ async fn x_optin_way_embed_code_signup_confirm_sets_tag() {
         .mail_id(&email, "Bitte bestätigen Sie Ihre Newsletter-Anmeldung")
         .await;
     let text = app.mail_text(&id).await;
-    let l = link(&text, "/bestaetigen");
+    let l = link(&text, "/confirm");
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
     let (err, text, d) = mcp.werkzeug("interessenten", json!({"tag": "Shop-Eröffnung"}));
@@ -6739,7 +6863,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
             .contains("signup.php")
     );
 
-    let temp = std::env::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
+    let temp = testdb::temp_dir().join(format!("newsletter-sdk-{}", unique("form")));
     let public = temp.join("public");
     let sdk = temp.join("newsletter-sdk");
     std::fs::create_dir_all(&public).unwrap();
@@ -6799,14 +6923,7 @@ async fn x_optin_way_php_snippet_submits_the_selected_form() {
 #[tokio::test]
 async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     let (turnstile, _) = turnstile_attrappe().await;
-    let dir = std::env::temp_dir().join(format!("nl-e2e-{}", unique("key")));
-    std::fs::create_dir_all(&dir).unwrap();
     let key = "e2e-website-schluessel-0123456789abcdef";
-    let file = dir.join("website-key");
-    std::fs::write(&file, format!("{key}\n")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let file = file.to_str().unwrap();
     let app = start_with(
         None,
         None,
@@ -6834,8 +6951,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .enumerate()
     {
         let ip = format!("198.51.100.{}", 120 + n);
-        let args = [&app.base, file, &ids[tag], email, &ip, "gut"];
-        let r = php_treiber("e2e_preregister.php", &args).await;
+        let r = earlier_tag_entry(&app, key, &ids[tag], email, &ip).await;
         assert_eq!(r["ok"], true, "{r}");
         if n == 1 {
             // `both` is a subscriber since the first entry: the second tag comes with an info mail, not a confirmation.
@@ -6849,9 +6965,9 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
                     .await,
             )
             .await;
-        let l = link(&mail, "/bestaetigen");
+        let l = link(&mail, "/confirm");
         let r = app
-            .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+            .post_json("/api/confirm", json!({"token": token(&l)}))
             .await;
         assert_eq!(r.status(), 200);
     }
@@ -6891,7 +7007,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
             if expected.contains(&person) {
                 let mid = app.mail_id(person, &subject).await;
                 if word == "any" && person != &course {
-                    let l = link(&app.mail_text(&mid).await, "/vormerkung/abmelden");
+                    let l = link(&app.mail_text(&mid).await, "/preregistration/unsubscribe");
                     if person == &both {
                         unsubscribe = Some(l);
                     } else {
@@ -6914,7 +7030,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     assert_eq!(app.http.get(&l).send().await.unwrap().status(), 200);
     let t = l.split_once("token=").unwrap().1;
     let r = app
-        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .post_json("/api/preregistration/unsubscribe", json!({ "token": t }))
         .await;
     assert_eq!(r.status(), 200);
     for (tag, left) in [("Shop", 1), ("Kurs", 2)] {
@@ -6928,7 +7044,10 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
     let t = l.split_once("token=").unwrap().1;
     let page: Value = app
         .http
-        .get(format!("{}/api/interesse/abmelden?token={t}", app.base))
+        .get(format!(
+            "{}/api/preregistration/unsubscribe?token={t}",
+            app.base
+        ))
         .send()
         .await
         .unwrap()
@@ -6937,7 +7056,7 @@ async fn z_send_to_several_tags_reaches_the_right_inboxes() {
         .unwrap();
     assert_eq!(page["tag"], "Kurs und Shop", "{page}");
     let r = app
-        .post_json("/api/interesse/abmelden", json!({ "token": t }))
+        .post_json("/api/preregistration/unsubscribe", json!({ "token": t }))
         .await;
     assert_eq!(r.status(), 200);
     for (tag, left) in [("Shop", 0), ("Kurs", 1)] {
@@ -7080,7 +7199,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            "benutzer",
+            "users",
             json!({"email": guest, "name": "Guest", "roles": ["Publisher"]}),
         )
         .await;
@@ -7089,23 +7208,19 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            &format!("benutzer/{reader_id}/roles"),
+            &format!("users/{reader_id}/roles"),
             json!({"roles": ["Publisher"]}),
         )
         .await;
     assert_eq!(status, 403, "{v}");
-    for action in ["remove", "sperren"] {
+    for action in ["remove", "block"] {
         let (status, v) = app
-            .v_post(
-                &lead,
-                &format!("benutzer/{publisher_id}/{action}"),
-                json!({}),
-            )
+            .v_post(&lead, &format!("users/{publisher_id}/{action}"), json!({}))
             .await;
         assert_eq!(status, 403, "{action}: {v}");
     }
     assert_eq!(
-        app.v_get(&publisher, "sitzung").await.0,
+        app.v_get(&publisher, "session").await.0,
         200,
         "still signed in"
     );
@@ -7113,7 +7228,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            "benutzer",
+            "users",
             json!({"email": guest, "name": "Guest", "roles": ["Reader"]}),
         )
         .await;
@@ -7121,7 +7236,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     app.mail_id(&guest, "").await;
 
     // Every locked group says why.
-    let (_, list) = app.v_get(&lead, "benutzer").await;
+    let (_, list) = app.v_get(&lead, "users").await;
     let reason = list["locked_roles"]["Publisher"].as_str().unwrap();
     assert_eq!(
         reason,
@@ -7131,12 +7246,12 @@ async fn z_rights_limits_for_granting_and_removing() {
 
     // Removing is its own action; for a person without another customer it ends the access.
     let (status, v) = app
-        .v_post(&lead, &format!("benutzer/{reader_id}/remove"), json!({}))
+        .v_post(&lead, &format!("users/{reader_id}/remove"), json!({}))
         .await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["ergebnis"], "entfernt");
-    assert_eq!(app.v_get(&reader, "sitzung").await.0, 401);
-    let (_, list) = app.v_get(&lead, "benutzer").await;
+    assert_eq!(app.v_get(&reader, "session").await.0, 401);
+    let (_, list) = app.v_get(&lead, "users").await;
     let gone = list["benutzer"]
         .as_array()
         .unwrap()
@@ -7148,7 +7263,7 @@ async fn z_rights_limits_for_granting_and_removing() {
     let (status, v) = app
         .v_post(
             &lead,
-            "benutzer",
+            "users",
             json!({"email": reader.email, "name": "Again", "roles": ["Reader"]}),
         )
         .await;
@@ -7215,7 +7330,7 @@ async fn overview_series_match_http_and_mcp() {
             .await
             .unwrap();
     }
-    let (code, overview) = app.v_get(&admin, "uebersicht").await;
+    let (code, overview) = app.v_get(&admin, "overview").await;
     assert_eq!(code, 200, "{overview}");
     for range in ["30d", "12m", "all"] {
         let (code, http) = app
@@ -7224,7 +7339,28 @@ async fn overview_series_match_http_and_mcp() {
         assert_eq!(code, 200, "{http}");
         let (error, message, data) = mcp.werkzeug("overview", json!({"range": range}));
         assert!(!error, "{message}");
-        assert_eq!(data["series"], http, "{range}");
+        // Same numbers; the moment of a send goes to the assistant in German time.
+        let mut series = data["series"].clone();
+        for (send, stored) in series["sends"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(http["sends"].as_array().unwrap())
+        {
+            let german = send["approved_at"].as_str().unwrap();
+            let at = chrono::DateTime::parse_from_rfc3339(german).unwrap();
+            assert_eq!(
+                Some(at.naive_utc()),
+                stored["approved_at"].as_str().unwrap().parse().ok(),
+                "{range}"
+            );
+            assert!(
+                german.ends_with("+01:00") || german.ends_with("+02:00"),
+                "{german}"
+            );
+            send["approved_at"] = stored["approved_at"].clone();
+        }
+        assert_eq!(series, http, "{range}");
         assert_eq!(data["counts"]["subscribed"], overview["angemeldet"]);
         assert_eq!(data["counts"]["unsubscribed"], overview["abgemeldet"]);
         assert_eq!(data["counts"]["pending"], overview["unbestaetigt"]);
@@ -7268,7 +7404,7 @@ async fn contact_filter_matches_http_and_mcp() {
     }
     for combination in (0..8).rev() {
         let mut args = json!({"search":"case", "statuses":["subscribed"]});
-        let mut path = "empfaenger?search=case&statuses=subscribed".to_string();
+        let mut path = "recipients?search=case&statuses=subscribed".to_string();
         for (bit, key, values) in [
             (1, "tags_all", vec![ids[0], ids[4]]),
             (2, "tags_any", vec![ids[1], ids[2]]),
@@ -7357,7 +7493,7 @@ async fn contact_filter_combines_groups_sources_and_berlin_dates() {
         }
     }
     let path = format!(
-        "empfaenger?groups={group}&sources=form,staff&statuses=pending,subscribed&signed_up_from=2026-03-29&signed_up_to=2026-03-29&deliverable=true"
+        "recipients?groups={group}&sources=form,staff&statuses=pending,subscribed&signed_up_from=2026-03-29&signed_up_to=2026-03-29&deliverable=true"
     );
     let (code, response) = app.v_get(&admin, &path).await;
     assert_eq!(code, 200, "{response}");
@@ -7375,7 +7511,7 @@ async fn contact_filter_combines_groups_sources_and_berlin_dates() {
     assert_eq!(
         app.v_get(
             &admin,
-            "empfaenger?signed_up_from=2026-05-01&signed_up_to=2026-04-30"
+            "recipients?signed_up_from=2026-05-01&signed_up_to=2026-04-30"
         )
         .await
         .0,

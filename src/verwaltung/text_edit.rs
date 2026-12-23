@@ -1,10 +1,11 @@
-//! "Text ändern" in the draft view (card 51A9F673). Both calls only compute: the page saves the result like any
+//! "Text ändern" (card 51A9F673; mails from blocks: card BDCDE5EA). Both calls only compute: the page saves the result like any
 //! other change (automatic save with its version check, a new test mail afterwards).
 //!
-//! `open` marks the mail and keeps it as a preview of the person; `/verwaltung/text-edit/{token}` serves it for a
+//! `open` marks the mail and keeps it as a preview of the person; `/admin/text-edit/{token}` serves it for a
 //! frame the page may reach into (same origin, still no scripts). `apply` writes the changed places back.
 
 use super::{fehler, koerper, ok, stored_html, tor, vorschau_merken};
+use crate::mail_blocks::{self, Block, Context};
 use crate::text_edit::{self, Changes};
 use crate::web::St;
 use axum::body::Bytes;
@@ -12,10 +13,10 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// Like the preview, but without `sandbox`: the page reads what was typed. Scripts stay off (`default-src`).
-const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src https:; font-src https:; \
+const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; font-src https:; \
                    form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
 const NO_HTML: &str = "Diese Mail hat keine HTML-Fassung. Den Text ändern Sie im Feld „Text“.";
@@ -24,24 +25,62 @@ const NO_HTML: &str = "Diese Mail hat keine HTML-Fassung. Den Text ändern Sie i
 #[serde(default)]
 struct Open {
     html: String,
+    /// A mail from blocks sends them instead of HTML.
+    blocks: Option<Value>,
+}
+
+/// The one right of a request: blocks need what the canvas of "Gestalten" needs (also shown on "Mails an Leser"),
+/// pasted HTML the right to edit a mail.
+fn right(body: &[u8]) -> &'static str {
+    let blocks = serde_json::from_slice::<Value>(body).is_ok_and(|v| !v["blocks"].is_null());
+    if blocks {
+        "versand.lesen"
+    } else {
+        "versand.bearbeiten"
+    }
+}
+
+/// The blocks sent, with what is needed to build them.
+async fn read_blocks(
+    a: &crate::web::App,
+    newsletter: u64,
+    value: &Value,
+) -> Result<(Vec<Block>, Context), Response> {
+    let blocks = mail_blocks::parse(&value.to_string())
+        .map_err(|e| fehler(StatusCode::UNPROCESSABLE_ENTITY, &e))?;
+    let ctx =
+        a.o.store
+            .fuer(newsletter)
+            .mail_context(&blocks, &a.o.public_url)
+            .await
+            .map_err(|e| super::store_fehler("read newsletter", e))?;
+    Ok((blocks, ctx))
 }
 
 pub(super) async fn open(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("versand.bearbeiten"));
+    let s = tor!(a, h, true, Some(right(&body)));
     let b: Open = koerper!(body);
-    if b.html.trim().is_empty() {
+    let html = match &b.blocks {
+        Some(value) => match read_blocks(&a, s.mandant, value).await {
+            // An embedded image loads by its link here, as on the canvas.
+            Ok((blocks, ctx)) => mail_blocks::render_html(&mail_blocks::linked(&blocks), &ctx),
+            Err(r) => return r,
+        },
+        None => b.html,
+    };
+    if html.trim().is_empty() {
         return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
     }
-    let marked = text_edit::annotate(&b.html);
+    let marked = text_edit::annotate(&html);
     let token = match vorschau_merken(&a.o.store, s.benutzer.id, &marked, (a.o.clock)()).await {
         Ok(t) => t,
         Err(e) => return super::failure("Text ändern vorbereiten", e),
     };
-    let places = text_edit::read(&b.html);
+    let places = text_edit::read(&html);
     ok(json!({
-        "url": format!("/verwaltung/text-edit/{token}"),
-        "texts": places.texts.iter().map(|r| text_edit::text_of(&b.html, r)).collect::<Vec<_>>(),
-        "links": places.links.iter().map(|l| text_edit::text_of(&b.html, &l.value)).collect::<Vec<_>>(),
+        "url": format!("/admin/text-edit/{token}"),
+        "texts": places.texts.iter().map(|r| text_edit::text_of(&html, r)).collect::<Vec<_>>(),
+        "links": places.links.iter().map(|l| text_edit::text_of(&html, &l.value)).collect::<Vec<_>>(),
     }))
 }
 
@@ -68,6 +107,8 @@ pub(super) async fn page(State(a): St, h: HeaderMap, Path(token): Path<String>) 
 struct Apply {
     /// The HTML as it was when "Text ändern" opened; the changes count from there.
     html: String,
+    /// The blocks as they were then, for a mail from blocks; the changes go into them.
+    blocks: Option<Value>,
     /// The text version as it is now (the person may have changed it meanwhile).
     text: String,
     #[serde(flatten)]
@@ -84,14 +125,28 @@ struct Sync {
 }
 
 pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    tor!(a, h, true, Some("versand.bearbeiten"));
+    let s = tor!(a, h, true, Some(right(&body)));
     let b: Apply = koerper!(body);
-    if b.html.trim().is_empty() {
-        return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
-    }
-    let html = match text_edit::apply(&b.html, &b.changes) {
-        Ok(h) => h,
-        Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+    let (key, changed) = match &b.blocks {
+        Some(value) => {
+            let (blocks, ctx) = match read_blocks(&a, s.mandant, value).await {
+                Ok(v) => v,
+                Err(r) => return r,
+            };
+            match mail_blocks::change_places(&blocks, &ctx, &b.changes) {
+                Ok(next) => ("blocks", json!(next)),
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            }
+        }
+        None => {
+            if b.html.trim().is_empty() {
+                return fehler(StatusCode::UNPROCESSABLE_ENTITY, NO_HTML);
+            }
+            match text_edit::apply(&b.html, &b.changes) {
+                Ok(h) => ("html", Value::String(h)),
+                Err(t) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+            }
+        }
     };
     // The text version follows each passage it contains word for word; the page names the others.
     let mut text = b.text;
@@ -105,5 +160,7 @@ pub(super) async fn apply(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             None => unchanged.push(s.index),
         }
     }
-    ok(json!({"html": html, "text": text, "text_unchanged": unchanged}))
+    let mut answer = json!({"text": text, "text_unchanged": unchanged});
+    answer[key] = changed;
+    ok(answer)
 }

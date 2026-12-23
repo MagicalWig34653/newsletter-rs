@@ -15,7 +15,7 @@
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
@@ -25,7 +25,7 @@
   let laeuft = $state(false);
 
   async function laden() {
-    const r = await anfrage<Daten>('GET', `versaende/${encodeURIComponent(id)}`);
+    const r = await anfrage<Daten>('GET', `campaigns/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       // Ein Entwurf gehört zu den Entwürfen.
       if (r.daten.versand.status === 'draft') return geheZu(`/drafts/${id}`, true);
@@ -57,13 +57,13 @@
     return () => clearInterval(t);
   });
 
-  async function schalten(was: 'anhalten' | 'fortsetzen') {
+  async function schalten(was: 'pause' | 'resume') {
     laeuft = true;
     meldung = null;
-    const r = await anfrage('POST', `versaende/${id}/${was}`);
+    const r = await anfrage('POST', `campaigns/${id}/${was}`);
     laeuft = false;
     if (r.status === 200) {
-      meldung = { art: 'ok', text: was === 'anhalten' ? 'Versand angehalten.' : 'Versand läuft weiter.' };
+      meldung = { art: 'ok', text: was === 'pause' ? 'Versand angehalten.' : 'Versand läuft weiter.' };
       await laden();
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
@@ -72,7 +72,7 @@
   async function copy() {
     laeuft = true;
     meldung = null;
-    const r = await anfrage<{ id: number }>('POST', `versaende/${id}/copy`);
+    const r = await anfrage<{ id: number }>('POST', `campaigns/${id}/copy`);
     laeuft = false;
     if (r.status === 200) {
       app.meldung = { art: 'ok', text: 'Als neuer Entwurf übernommen. Der versendete bleibt, wie er war.' };
@@ -129,11 +129,11 @@
                 {#if app.darf('versand.bearbeiten') || app.darf('versand.freigeben')}<Button href={edit}><Send size={16} aria-hidden="true" />Testen und fortsetzen</Button>{/if}
               {:else}
                 {#if app.darf('versand.bearbeiten')}<Button variant="outline" href={edit}><Pencil size={16} aria-hidden="true" />Text ändern</Button>{/if}
-                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('fortsetzen')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
+                {#if app.darf('versand.freigeben')}<Button disabled={laeuft} onclick={() => schalten('resume')}><Play size={16} aria-hidden="true" />Fortsetzen</Button>{/if}
               {/if}
             </div>
           {:else if app.darf('versand.freigeben') && (b.versand.status === 'approved' || b.versand.status === 'sending')}
-            <Button variant="outline" disabled={laeuft} onclick={() => schalten('anhalten')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
+            <Button variant="outline" disabled={laeuft} onclick={() => schalten('pause')}><Pause size={16} aria-hidden="true" />Anhalten</Button>
           {/if}
         </div>
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Fortschritt des Versands" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fortschritt * 100)}>
@@ -159,7 +159,15 @@
           {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
           <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
             {#each b.bericht.failed as f, i (i)}
-              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4"><span class="font-medium break-all">{f.email}</span><span class="text-muted-foreground">{f.grund}</span></li>
+              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4">
+                {#if f.recipient_id}
+                  <!-- On the phone the link is as tall as a finger needs. -->
+                  <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:max-w-1/2 sm:shrink-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
+                {:else}
+                  <span class="font-medium break-all sm:max-w-1/2 sm:shrink-0">{f.email}</span>
+                {/if}
+                <span class="text-muted-foreground">{f.grund}</span>
+              </li>
             {/each}
           </ul>
         </section>

@@ -54,21 +54,22 @@ await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1('Übersicht');
 const { post, get } = await verwaltungsApi(ctx, BASE);
 const [host, port] = SMTP_ADDR.split(':');
-await post('mailserver', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
-await post('mandanten', { name: NORTH });
-await post('mandanten', { name: SOUTH });
-const customers = (await get('mandanten')).mandanten;
+await post('mail-servers', { bezeichnung: 'Post', host, port: Number(port), tls: 'none', absender_name: 'Beispielpraxis', absender_adresse: 'post@example.test', standard: true });
+await post('customers', { name: NORTH });
+await post('customers', { name: SOUTH });
+const customers = (await get('customers')).mandanten;
 const north = customers.find((c) => c.name === NORTH);
 const south = customers.find((c) => c.name === SOUTH);
 // North sends over its own server: one default for all, another one assigned per newsletter (card 9BF35111).
-const { id: northServer } = await post('mailserver', { bezeichnung: 'Post Nord', host, port: Number(port), tls: 'none', absender_name: 'Beispielverein', absender_adresse: 'nord@example.test', standard: false });
-await post('mailserver/assignment', { mailserver: northServer }, { 'X-Mandant': String(north.id) });
+const { id: northServer } = await post('mail-servers', { bezeichnung: 'Post Nord', host, port: Number(port), tls: 'none', absender_name: 'Beispielverein', absender_adresse: 'nord@example.test', standard: false });
+const northSender = (await get('senders')).senders.find((x) => x.mail_server.id === northServer).id;
+await post('senders/assignment', { sender: northSender }, { 'X-Mandant': String(north.id) });
 // Something to lose: recipients and a draft at the newsletter that gets deleted.
-for (const email of ['anna.beispiel@example.test', 'ben.beispiel@example.test']) await post('empfaenger', { email }, { 'X-Mandant': String(north.id) });
-await post('versaende', { betreff: 'Frühjahrsgruß', text: 'Hallo zusammen' }, { 'X-Mandant': String(north.id) });
+for (const email of ['anna.beispiel@example.test', 'ben.beispiel@example.test']) await post('recipients', { email }, { 'X-Mandant': String(north.id) });
+await post('campaigns', { betreff: 'Frühjahrsgruß', text: 'Hallo zusammen' }, { 'X-Mandant': String(north.id) });
 
 // ---------------------------------------------------------------- The list: every state of a newsletter
-await p.goto(`${BASE}/verwaltung/kunden`);
+await p.goto(`${BASE}/admin/newsletter`);
 await h1('Newsletter');
 // One word for one thing: the page speaks of "Newsletter" only (the switcher in the sidebar is another view).
 const pageText = await p.locator('main').innerText();
@@ -84,10 +85,10 @@ await button(`${NORTH} stilllegen`).click();
 await message(`„${NORTH}“ ist stillgelegt: keine Anmeldung und kein Versand mehr, die Daten bleiben.`);
 await p.getByText('Stillgelegt', { exact: true }).waitFor();
 assert.equal(await p.getByRole('button', { name: `Zu ${NORTH} wechseln` }).count(), 0, 'cannot switch into a deactivated newsletter');
-assert.equal((await get('mandanten')).mandanten.find((c) => c.id === north.id).archived_at !== null, true);
+assert.equal((await get('customers')).mandanten.find((c) => c.id === north.id).archived_at !== null, true);
 // The public sign-up page takes nobody and says so.
 const reader = await ctx.newPage();
-await reader.goto(`${BASE}/k/${north.kennung}/anmelden`);
+await reader.goto(`${BASE}/c/${north.kennung}/subscribe`);
 await reader.getByText('Hier ist gerade keine Anmeldung möglich.').waitFor();
 assert.equal(await reader.getByRole('button', { name: /anmelden|eintragen/i }).count(), 0, 'sign-up button on a deactivated newsletter');
 await images('paused');
@@ -133,7 +134,7 @@ await images('delete-dialog-ready');
 // Abbrechen deletes nothing.
 await button('Abbrechen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
-assert.ok((await get('mandanten')).mandanten.some((c) => c.id === north.id), 'cancel deleted the newsletter');
+assert.ok((await get('customers')).mandanten.some((c) => c.id === north.id), 'cancel deleted the newsletter');
 
 // The gentle way out of the dialog: Stilllegen.
 await button(`${SOUTH} endgültig löschen`).click();
@@ -153,7 +154,7 @@ await dialog().getByText('Ein paar Mails sind noch unterwegs', { exact: false })
 await dialog().getByLabel('Zum Bestätigen den Namen eintippen').fill(NORTH);
 await dialog().getByRole('checkbox').check();
 assert.ok(await button('Endgültig löschen', dialog()).isDisabled(), 'delete possible with mails on their way');
-assert.ok((await get('mandanten')).mandanten.some((c) => c.id === north.id), 'deleted with mails on their way');
+assert.ok((await get('customers')).mandanten.some((c) => c.id === north.id), 'deleted with mails on their way');
 await images('delete-blocked');
 await button('Abbrechen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
@@ -165,9 +166,10 @@ await dialog().getByRole('checkbox').check();
 await button('Endgültig löschen', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
 await message(`„${NORTH}“ ist gelöscht.`);
-assert.equal(await p.getByText(NORTH, { exact: true }).count(), 0, 'still listed after deleting');
-assert.ok(!(await get('mandanten')).mandanten.some((c) => c.id === north.id), 'still there after deleting');
-assert.equal((await (await ctx.request.get(`${BASE}/k/${north.kennung}/anmelden`)).status()), 404, 'sign-up page after deleting');
+// The message comes first, the list reloads right after it: wait until the entry is gone instead of counting at once.
+await p.getByText(NORTH, { exact: true }).first().waitFor({ state: 'detached' });
+assert.ok(!(await get('customers')).mandanten.some((c) => c.id === north.id), 'still there after deleting');
+assert.equal((await (await ctx.request.get(`${BASE}/c/${north.kennung}/subscribe`)).status()), 404, 'sign-up page after deleting');
 await images('deleted');
 
 assert.deepEqual(errors, [], 'errors in the browser console');

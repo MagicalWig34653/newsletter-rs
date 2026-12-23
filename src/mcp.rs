@@ -15,6 +15,7 @@
 //! - Import nur aus einem eingetragenen Ordner (`NEWSLETTER_MCP_IMPORT_DIR`) und erst nach einem
 //!   Probelauf: Gespeichert wird nur mit dem Code genau dieses Probelaufs.
 
+use crate::german_time::german_time;
 use crate::import::{self, Art, Optionen};
 use crate::link_address::{AddressError, Checker};
 use crate::mailer::Mailer;
@@ -55,14 +56,16 @@ einen neuen Code. \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
 Gibt es mehrere Newsletter, gib bei jedem Werkzeug newsletter an (die Namen zeigt newsletters); frag die Person, \
-für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die ihre \
-Gruppe Rechte hat. \
+für welchen Newsletter es gehen soll, und rate nie. Die Person sieht und ändert nur die Newsletter, für die sie \
+eine Rolle hat. \
 5. bericht zeigt, wie viele Mails raus sind und welche Adressen nicht erreichbar waren. Ob nach dem \
 Versand eine Rückmeldung per Mail kommt, sagt die Antwort von freigeben. Ohne Nummer hilft campaign_list. \
-Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Die Person kann keine Adressen eintragen oder ändern: Leser \
-kommen über die Anmeldung auf der Website dazu (außer der einmaligen Übernahme aus Mailchimp über \
-import_mailchimp), wer eine neue Adresse hat, meldet sich dort damit an. Schlag \
-keinen anderen Weg vor und nenn keine Quellen oder Listen, die du nicht aus den Werkzeugen kennst. \
+Nicht erreichbare Adressen nennst du mit Grund; steht im bericht ein Hinweis „Was tun?“, gib ihn weiter. Will die Person eine Adresse eintragen, nimm contact_add; hat sich die Adresse eines Empfängers geändert, \
+contact_change_address. Beides nur auf ausdrücklichen Wunsch und nur mit Adressen, die die Person selbst nennt. Immer \
+geht eine Bestätigungs-Mail raus: angemeldet bzw. umgestellt ist erst nach dem Klick auf den Link; sag der Person das. \
+Ohne Bestätigung trägst du niemanden ein. Sonst kommen Leser über die Anmeldung auf der Website dazu (außer der \
+einmaligen Übernahme aus Mailchimp über import_mailchimp). Schlag keinen anderen Weg vor und nenn keine Quellen \
+oder Listen, die du nicht aus den Werkzeugen kennst. \
 Tags sind Merkmale an Adressen (z. B. wer sich für etwas vorgemerkt hat): tags zeigt sie, \
 interessenten die Personen dazu, tag_setzen, tag_speichern und tag_loeschen ändern sie nur auf ausdrücklichen \
 Wunsch; ein Tag meldet niemanden für den Newsletter an. \
@@ -147,6 +150,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     match tool {
         "person_newsletters"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "person_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -189,6 +193,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_link_check"
         | "mail_servers"
         | "mail_server_check"
+        | "senders"
         | "media_list"
         | "media_get"
         | "audit_log"
@@ -196,7 +201,9 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_read"
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
-        "entwurf_speichern"
+        // Calls a paid outside API and uses up the daily limit: only with the right to send.
+        "ai_assist"
+        | "entwurf_speichern"
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
@@ -228,6 +235,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "newsletter_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -238,6 +246,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "newsletter_group_delete"
         | "newsletter_settings_save"
         | "signup_protection_save"
+        | "status_line_save"
         | "role_save"
         | "role_delete"
         | "draft_copy"
@@ -250,11 +259,18 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_create_from_template"
         | "contact_delete"
         | "contact_resubscribe"
-        | "mail_server_default"
+        | "contact_add"
+        | "contact_change_address"
         | "mail_server_test"
-        | "mail_server_assign"
         | "mail_server_save"
         | "mail_server_delete"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
+        | "sender_assign"
+        | "sender_save"
+        | "sender_default"
+        | "sender_delete"
         | "signup_mail_save"
         | "signup_mail_test"
         | "signup_mail_publish"
@@ -293,10 +309,13 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "template_save"
         | "template_rename"
         | "template_delete"
-        | "draft_create_from_template" => Some("versand.bearbeiten"),
+        | "draft_create_from_template"
+        | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
         "audit_log" => Some("benutzer.verwalten"),
-        "newsletter_settings_save" | "signup_protection_save" => Some("kunde.verwalten"),
+        "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
+            Some("kunde.verwalten")
+        }
         "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
@@ -304,15 +323,22 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "contact_note_save"
         | "group_save"
         | "group_members"
-        | "group_delete" => Some("kontakte.aendern"),
+        | "group_delete"
+        | "contact_change_address" => Some("kontakte.aendern"),
+        "contact_add" => Some("kontakte.anlegen"),
         "contact_delete" => Some("kontakte.loeschen"),
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
         "optin_way_link_address" => Some("kunde.verwalten"),
-        "mail_servers" | "mail_server_check" | "mail_server_assign" | "mail_server_test" => {
-            Some("mailserver.verwalten")
-        }
+        "mail_servers"
+        | "mail_server_check"
+        | "mail_server_test"
+        | "senders"
+        | "sender_dns"
+        | "sender_test"
+        | "sender_signature_check"
+        | "sender_assign" => Some("mailserver.verwalten"),
         _ => None,
     }
 }
@@ -341,6 +367,7 @@ pub fn adressliste(liste: &str) -> Vec<String> {
         .collect()
 }
 
+mod ai_assist;
 mod assign;
 mod audit;
 mod contacts;
@@ -352,6 +379,7 @@ mod media;
 mod newsletter_groups;
 mod overview;
 mod people;
+mod senders;
 mod signup_mails;
 mod signup_protection;
 mod tags;
@@ -691,6 +719,7 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_address_set" => return self.newsletter_address_set(args, user).await,
             "newsletter_create" => return self.newsletter_create(args, user).await,
             "newsletter_archive" => return self.newsletter_archive(args, user).await,
             "newsletter_restore" => return self.newsletter_restore(args, user).await,
@@ -702,8 +731,10 @@ impl Server {
             "newsletter_group_delete" => return self.newsletter_group_delete(args, user).await,
             // Mail servers belong to the installation: no newsletter selection, superadmins only.
             "mail_server_save" => return self.mail_server_save(args, user).await,
-            "mail_server_default" => return self.mail_server_default(args, user).await,
             "mail_server_delete" => return self.mail_server_delete(args, user).await,
+            "sender_save" => return self.sender_save(args, user).await,
+            "sender_default" => return self.sender_default(args, user).await,
+            "sender_delete" => return self.sender_delete(args, user).await,
             _ => {}
         }
         if scope(name).is_none() {
@@ -728,22 +759,42 @@ impl Server {
         }
         let customer = named.as_deref();
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
-        // `newsletter` that only named the whole newsletter is not a list inside it.
-        if customer.is_some() && args["newsletter"].is_string() {
+        // A named newsletter must be the one the tool now works for, or a list inside it. It is never silently
+        // replaced by the only newsletter the person may work on.
+        let wanted = match &args["newsletter"] {
+            Value::Null => None,
+            Value::String(t) if t.trim().is_empty() => None,
+            v => Some(v.clone()),
+        };
+        if let Some(wanted) = wanted {
+            let id = wanted.as_u64();
+            let text = wanted.as_str().map(|t| t.trim().to_lowercase());
+            let is = |name: &str, key: Option<&str>| {
+                text.as_deref().is_some_and(|t| {
+                    t == name.to_lowercase() || key.is_some_and(|k| t == k.to_lowercase())
+                })
+            };
             let lists = s
                 .store
                 .newsletter_liste()
                 .await
                 .map_err(|e| e.to_string())?;
-            let wanted = args["newsletter"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase();
             if !lists
                 .iter()
-                .any(|l| l.name.to_lowercase() == wanted || l.kennung.to_lowercase() == wanted)
+                .any(|l| id == Some(l.id) || is(&l.name, Some(&l.kennung)))
             {
+                // The whole newsletter named: the tool itself must not take it for a list.
+                let allowed = self.erlaubte(user, name).await?;
+                if !allowed
+                    .iter()
+                    .any(|m| m.id == s.store.mandant() && is(&m.name, m.kennung.as_deref()))
+                {
+                    let names: Vec<&str> = allowed.iter().map(|m| m.name.as_str()).collect();
+                    return Err(format!(
+                        "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
+                        names.join(", ")
+                    ));
+                }
                 args.as_object_mut().map(|o| o.remove("newsletter"));
             }
         }
@@ -759,6 +810,7 @@ impl Server {
             "newsletter_settings_save" => s.newsletter_settings_save(args, user).await,
             "signup_protection" => s.signup_protection().await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
+            "status_line_save" => s.status_line_save(args, user).await,
             "roles" => s.roles().await,
             "role_save" => s.role_save(args, user).await,
             "role_delete" => s.role_delete(args, user).await,
@@ -766,6 +818,7 @@ impl Server {
             "draft_convert_blocks" => s.draft_convert_blocks(args, &u).await,
             "draft_delete" => s.draft_delete(args, &u, user).await,
             "draft_read" => s.draft_read(args, &u).await,
+            "ai_assist" => s.ai_assist(args, user).await,
             "template_save" => s.template_save(args, &u, user).await,
             "template_list" => s.template_list(&u).await,
             "template_rename" => s.template_rename(args, &u, user).await,
@@ -800,6 +853,8 @@ impl Server {
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
             "contact_resubscribe" => s.contact_resubscribe(args, &z, user).await,
+            "contact_add" => s.contact_add(args, &u, &z, user).await,
+            "contact_change_address" => s.contact_change_address(args, &u, &z, user).await,
             "groups" => s.groups(&z).await,
             "group_save" => s.group_save(args, &z, user).await,
             "group_members" => s.group_members(args, &z, user).await,
@@ -811,7 +866,11 @@ impl Server {
             "newsletter_link_check" => s.newsletter_link_check().await,
             "mail_servers" => s.mail_servers(user).await,
             "mail_server_check" => s.mail_server_check(args, user).await,
-            "mail_server_assign" => s.mail_server_assign(args, user).await,
+            "senders" => s.senders().await,
+            "sender_dns" => s.sender_dns(args, user).await,
+            "sender_test" => s.sender_test(args, user).await,
+            "sender_signature_check" => s.sender_signature_check(args, user).await,
+            "sender_assign" => s.sender_assign(args, user).await,
             "mail_server_test" => s.mail_server_test(args, user).await,
             "optin_way_save" => s.optin_way_save(args, &z, user).await,
             "optin_way_delete" => s.optin_way_delete(args, &z, user).await,
@@ -863,6 +922,7 @@ impl Server {
                     Ok((text, mut daten)) => {
                         // Manche Clients geben dem Modell nur die strukturierte Antwort weiter; die
                         // Meldung mit dem nächsten Schritt gehört deshalb auch dort hinein.
+                        german_stamps(&mut daten);
                         if let Some(o) = daten.as_object_mut() {
                             o.insert("meldung".into(), json!(text));
                         }
@@ -1239,14 +1299,19 @@ impl Server {
             .as_ref()
             .map(|r| format!("\n\n{}", r.summary()))
             .unwrap_or_default();
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w} Versenden geht trotzdem; sag es der Person."))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Test-Mail „[Test] {}“ an {adresse} verschickt. {folge} Oben in der Test-Mail steht der \
                  Freigabe-Code. Freigeben erst, wenn die Person die Test-Mail gesehen hat, den Versand an \
-                 alle ausdrücklich verlangt und dir den Code nennt.{hints}",
+                 alle ausdrücklich verlangt und dir den Code nennt.{hints}{sender}",
                 c.subject
             ),
-            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment}),
+            json!({"id": id, "betreff": c.subject, "an": adresse, "empfaenger": n, "spam_check": assessment, "sender_warning": warning}),
         ))
     }
 
@@ -1278,7 +1343,7 @@ impl Server {
             .map(|v| {
                 let when = v
                     .edited_at
-                    .map(|t| t.format("%d.%m. %H:%M").to_string())
+                    .map(zeit_de)
                     .unwrap_or_else(|| "ohne Zeit".into());
                 let by = v.edited_by.as_deref().unwrap_or("Assistent oder Programm");
                 format!(
@@ -1291,7 +1356,7 @@ impl Server {
             format!("Entwurf {id} hat noch keine früheren Fassungen.")
         } else {
             format!(
-                "Frühere Fassungen von Entwurf {id} (neueste zuerst, Zeiten UTC):\n{}",
+                "Frühere Fassungen von Entwurf {id} (neueste zuerst, deutsche Zeit):\n{}",
                 lines.join("\n")
             )
         };
@@ -1385,13 +1450,18 @@ impl Server {
                 self.rueckmeldung.join(", ")
             )
         };
+        let warning = self.store.campaign_sender_warning(id).await.ok().flatten();
+        let sender = warning
+            .as_ref()
+            .map(|w| format!("\n\nAbsender: {w}"))
+            .unwrap_or_default();
         Ok((
             format!(
                 "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
                  Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. {danach}"
+                 Rest. {danach}{sender}"
             ),
-            json!({"id": id, "empfaenger": n}),
+            json!({"id": id, "empfaenger": n, "sender_warning": warning}),
         ))
     }
 
@@ -1612,10 +1682,50 @@ fn im_ordner(ordner: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Zeitpunkt aus der Datenbank (UTC) in deutscher Zeit, wie ihn die Person erwartet.
 fn zeit_de(utc: chrono::NaiveDateTime) -> String {
-    utc.and_utc()
-        .with_timezone(&chrono_tz::Europe::Berlin)
-        .format("%d.%m.%Y %H:%M Uhr")
+    german_time(utc.and_utc())
+        .format("%d.%m.%Y, %H:%M Uhr")
         .to_string()
+}
+
+/// The assistant may read the data instead of the text, where a time without an offset passes for German time:
+/// every timestamp field of an answer goes out on the German clock, with its offset. Only fields named like a
+/// time are touched, so that a subject or a note that looks like one stays as written.
+fn german_stamps(value: &mut Value) {
+    match value {
+        Value::Array(rows) => rows.iter_mut().for_each(german_stamps),
+        Value::Object(fields) => {
+            for (key, v) in fields {
+                let time = key.ends_with("_at")
+                    || key.ends_with("_until")
+                    || [
+                        "at",
+                        "angelegt",
+                        "zuletzt",
+                        "bis",
+                        "letzte_anmeldung",
+                        "bestaetigt",
+                        "last_seen",
+                    ]
+                    .contains(&key.as_str());
+                match v.as_str().filter(|_| time).and_then(utc_stamp) {
+                    Some(at) => *v = json!(german_time(at).to_rfc3339()),
+                    None => german_stamps(v),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A timestamp as answers carry it: with offset, or without one as stored (UTC).
+fn utc_stamp(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(at) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(at.to_utc());
+    }
+    s.replacen(' ', "T", 1)
+        .parse::<chrono::NaiveDateTime>()
+        .ok()
+        .map(|at| at.and_utc())
 }
 
 /// Zahlen eines Berichts in einem Satz.
@@ -1921,6 +2031,7 @@ fn werkzeuge() -> Value {
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
         l.push(contacts::resubscribe_tool());
+        l.extend(contacts::address_tools());
         l.push(audit::tool());
         l.extend(media::tools());
         l.extend(assign::tools());
@@ -1929,8 +2040,10 @@ fn werkzeuge() -> Value {
         l.extend(convert::tools());
         l.extend(newsletter_groups::tools());
         l.extend(templates::tools());
+        l.extend(ai_assist::tools());
         l.extend(signup_protection::tools());
         l.extend(mail_servers::tools());
+        l.extend(senders::tools());
         l.extend(signup_mails::tools());
         l.push(json!({
             "name": "newsletter_link_check",
@@ -1959,11 +2072,11 @@ mod tests {
         let t = |s| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
         assert_eq!(
             super::zeit_de(t("2026-12-03 22:02")),
-            "03.12.2026 23:02 Uhr"
+            "03.12.2026, 23:02 Uhr"
         );
         assert_eq!(
             super::zeit_de(t("2026-07-01 10:00")),
-            "01.07.2026 12:00 Uhr"
+            "01.07.2026, 12:00 Uhr"
         );
     }
 }

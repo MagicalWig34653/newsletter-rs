@@ -111,7 +111,7 @@ const FORM_HINTS = {
   'forms-published-without-test': 'Hier prüfen: Nach dem Freischalten ohne Test steht „Für alle frei“ am Formular.',
   'forms-ready-to-publish': 'Hier prüfen: Nach bestandenem Test lässt sich das Formular für alle freischalten.',
   'forms-published': 'Hier prüfen: Die Liste zeigt „Für alle frei“ am Formular.',
-  'forms-recipient-tag': 'Hier prüfen: Die Vormerkung zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
+  'forms-recipient-tag': 'Hier prüfen: Die Eintragung zum Tag zeigt Tag, Zustand und Wortlaut, ohne interne Kennung; woher die Adresse kam, steht nur im Verlauf.',
   'forms-read-only': 'Hier prüfen: Ohne Recht zum Ändern gibt es keine Knöpfe zum Anlegen oder Ändern.',
 };
 async function hint(p, name) {
@@ -130,7 +130,7 @@ async function hint(p, name) {
   }
   if (name === 'forms-recipient-tag') {
     await p.evaluate(() => {
-      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Vormerkungen');
+      const h = [...document.querySelectorAll('h2,h3')].find((e) => e.textContent.trim() === 'Eintragungen zu Tags');
       const card = h?.closest('section,div[class*="rounded"]');
       if (card) { card.style.outline = '3px solid #e11d48'; card.style.outlineOffset = '4px'; }
     });
@@ -219,14 +219,14 @@ async function vormerken(tag, email, readerIp = '198.51.100.7') {
 /** The reader confirms the one newsletter mail (a tag has none of its own); the same click sets the tag. */
 async function newsletterBestaetigen(seite, email) {
   const text = await mail(email, 'Bitte bestätigen Sie Ihre Newsletter-Anmeldung');
-  assert.doesNotMatch(text, /vormerkung/, 'ein Tag hat keine eigene Bestätigung');
-  await seite.goto(link(text, '/bestaetigen'));
+  assert.doesNotMatch(text, /preregistration/, 'ein Tag hat keine eigene Bestätigung');
+  await seite.goto(link(text, '/confirm'));
   await seite.locator('button[type=submit]').click();
   await h1(seite, 'Sie sind angemeldet');
 }
 /** Link to leave the tag of an entry (it is in every mail to the tag; read from the test database here). */
 const austragenLink = (email, tag) =>
-  `${BASE}/vormerkung/abmelden?token=${sql(`SELECT token FROM tag_anmeldungen WHERE email_norm = '${email}' AND tag_name = '${tag}' AND widerrufen_at IS NULL ORDER BY id DESC LIMIT 1`)}`;
+  `${BASE}/preregistration/unsubscribe?token=${sql(`SELECT token FROM tag_anmeldungen WHERE email_norm = '${email}' AND tag_name = '${tag}' AND widerrufen_at IS NULL ORDER BY id DESC LIMIT 1`)}`;
 
 const p = await neueSeite();
 await passkeyEinrichten(p, VERWALTER_LINK);
@@ -280,15 +280,11 @@ await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 const zeile = (name) => p.getByRole('row', { name: new RegExp(name) });
 assert.match(await zeile('Kartenverkauf').innerText(), /Noch niemand/);
 
-// ---------------------------------------------------------------- Bearbeiten: Kennung zum Kopieren, Mail-Text
+// ---------------------------------------------------------------- Bearbeiten: nur der Name
 await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
 await zeile('Kartenverkauf').getByRole('button', { name: /bearbeiten/i }).click();
-const fuerWebsite = dialog(p).getByLabel('Für die Website');
-assert.equal(await fuerWebsite.inputValue(), 'kartenverkauf');
-assert.equal(await fuerWebsite.getAttribute('readonly'), '');
-await dialog(p).getByRole('button', { name: 'Kopieren' }).click();
-await dialog(p).getByRole('button', { name: 'Kopiert' }).waitFor();
-assert.equal(await p.evaluate(() => navigator.clipboard.readText()), 'kartenverkauf');
+// The website signs up through a form, so the tag has nothing to copy into a website.
+assert.equal(await dialog(p).getByLabel('Für die Website').count(), 0);
 assert.doesNotMatch(await dialog(p).innerText(), /Token|Slug|Kennung/);
 await bilder(p, 'tag-bearbeiten');
 // Tags have no own mail texts (Lino 20.12.): no subject or text field in the tag window.
@@ -345,8 +341,8 @@ await filter.waitFor({state:'hidden'});
 // ---------------------------------------------------------------- Empfänger einzeln
 await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
-const tags = p.getByRole('region', { name: 'Tags' });
-const vormerkungen = p.getByRole('region', { name: 'Vormerkungen' });
+const tags = p.getByRole('region', { name: 'Tags', exact: true });
+const vormerkungen = p.getByRole('region', { name: 'Eintragungen zu Tags' });
 await tags.getByText('Kartenverkauf', { exact: true }).waitFor();
 await vormerkungen.getByText(/bestätigt am/).waitFor();
 await vormerkungen.getByText(/Stand Dezember 2026/).waitFor();
@@ -372,12 +368,12 @@ await dialog(p).getByRole('button', { name: 'Erneut versuchen' }).click();
 await dialog(p).getByLabel('Tag', { exact: true }).waitFor();
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await p.route(liste, (route) => route.fulfill({ status: 500, json: {} }));
-await p.goto(`${BASE}/verwaltung/empfaenger`);
+await p.goto(`${BASE}/admin/recipients`);
 await meldung.waitFor();
 assert.doesNotMatch(await meldung.innerText(), /nicht geklappt/, 'Fehler doppelt gesagt');
 await p.unroute(liste);
 // Ein alter Link auf einen gelöschten Tag zeigt wieder alle.
-await p.goto(`${BASE}/verwaltung/empfaenger?tag=999999`);
+await p.goto(`${BASE}/admin/recipients?tag=999999`);
 await h1(p, 'Empfänger');
 await p.getByRole('row', { name: new RegExp(LESER) }).waitFor();
 await filter.waitFor({state:'hidden'});
@@ -386,7 +382,7 @@ await p.getByRole('link', { name: LESER }).first().click();
 await h1(p, LESER);
 
 // Ohne Änderungsrechte: dieselben Seiten nur zum Ansehen (der Server prüft die Rechte selbst).
-const sitzung = (url) => url.pathname.endsWith('/api/sitzung');
+const sitzung = (url) => url.pathname.endsWith('/api/session');
 await p.route(sitzung, async (route) => {
   const antwort = await route.fetch();
   const s = await antwort.json();
@@ -421,23 +417,23 @@ await bilder(leser, 'link-austragen');
 await leser.getByRole('button', { name: 'Austragen' }).click();
 await h1(leser, 'Sie sind ausgetragen.');
 await bilder(leser, 'link-ausgetragen');
-await leser.goto(`${BASE}/vormerkung/bestaetigen?token=falsch`);
+await leser.goto(`${BASE}/preregistration/confirm?token=falsch`);
 await h1(leser, 'Dieser Link ist nicht mehr gültig.');
 await leser.getByText('Bitte tragen Sie sich auf der Website noch einmal ein.').waitFor();
 await bilder(leser, 'link-ungueltig');
-await leser.goto(`${BASE}/vormerkung/abmelden?token=falsch`);
+await leser.goto(`${BASE}/preregistration/unsubscribe?token=falsch`);
 await h1(leser, 'Dieser Link ist nicht mehr gültig.');
 await leser.getByText('Wenn Sie keine Mails mehr möchten, antworten Sie auf die Mail, die Sie bekommen haben.').waitFor();
-assert.equal(await leser.locator('input, a[href*="/anmelden"]').count(), 0);
+assert.equal(await leser.locator('input, a[href*="/subscribe"]').count(), 0);
 await bilder(leser, 'link-austragen-ungueltig');
 
 // Störung auf der Link-Seite: ein Satz, kein Weg zur Newsletter-Anmeldung.
-await leser.route('**/api/interesse/**', (route) => route.fulfill({ status: 500, json: {} }));
-await leser.goto(`${BASE}/vormerkung/bestaetigen?token=irgendeiner`);
+await leser.route('**/api/preregistration/**', (route) => route.fulfill({ status: 500, json: {} }));
+await leser.goto(`${BASE}/preregistration/confirm?token=irgendeiner`);
 await h1(leser, 'Das hat leider nicht geklappt');
-assert.equal(await leser.locator('a[href*="/anmelden"]').count(), 0);
+assert.equal(await leser.locator('a[href*="/subscribe"]').count(), 0);
 await bilder(leser, 'link-stoerung');
-await leser.unroute('**/api/interesse/**');
+await leser.unroute('**/api/preregistration/**');
 
 // ---------------------------------------------------------------- Liste mit Vorgemerkten: Einzahl und Mehrzahl
 for (const [tag, name, email] of [
@@ -490,38 +486,12 @@ async function ausschnitt(seite, ziel, name) {
   await seite.setViewportSize(RECHNER);
 }
 
-// Je Tag: Vorgabe an, mit der Tastatur aus, bleibt nach dem Neuladen.
+// A tag has no confirmation switch of its own (card 0192E472): the dialog only names the tag.
 const schalter = (ort) => ort.getByRole('switch', { name: 'Bestätigungs-Mail' });
 await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'true');
-await ausschnitt(p, dialog(p), 'mail-tag-an');
-await schalter(dialog(p)).focus();
-await p.keyboard.press('Space');
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
-await dialog(p).getByText(/Es geht keine Mail raus, also auch kein Link zum Austragen/).waitFor();
-assert.equal(await dialog(p).getByLabel('Betreff der Bestätigungs-Mail').count(), 0);
-assert.match(await schalter(dialog(p)).getAttribute('aria-describedby'), /tag-mail-hinweis/);
-await ausschnitt(p, dialog(p), 'mail-tag-aus');
-await dialog(p).getByRole('button', { name: 'Speichern' }).click();
-await dialog(p).waitFor({ state: 'hidden' });
-await p.reload();
-await zeile('Adventsmarkt').getByText('ohne Bestätigungs-Mail').waitFor();
-assert.equal(await zeile('Kartenverkauf').getByText('ohne Bestätigungs-Mail').count(), 0);
-await ausschnitt(p, p.locator('main'), 'mail-tag-liste');
-await zeile('Adventsmarkt').getByRole('button', { name: /bearbeiten/i }).click();
-assert.equal(await schalter(dialog(p)).getAttribute('aria-checked'), 'false');
+assert.equal(await schalter(dialog(p)).count(), 0, 'the tag still offers a confirmation switch');
+await ausschnitt(p, dialog(p), 'tag-without-mail-switch');
 await dialog(p).getByRole('button', { name: 'Abbrechen' }).click();
-
-// Ohne Mail: sofort eingetragen, in der Ansicht der Person als solches benannt.
-const sofort = `tags-sofort-${lauf}@example.test`;
-await vormerken('adventsmarkt', sofort, '198.51.100.8');
-await zeile('Adventsmarkt').getByText('Noch niemand', { exact: true }).waitFor();
-await p.reload();
-await zeile('Adventsmarkt').getByRole('link', { name: '1 Person' }).click();
-await p.getByRole('link', { name: sofort }).first().click();
-await h1(p, sofort);
-await vormerkungen.getByText('ohne Bestätigungs-Mail eingetragen', { exact: false }).waitFor();
-await ausschnitt(p, vormerkungen, 'mail-nachweis-tag');
 
 // Anmeldeformular: Einstellungen, Vorgabe an, mit der Tastatur aus.
 await nav(p, 'Einstellungen');
@@ -541,9 +511,9 @@ assert.equal(await schalter(form).getAttribute('aria-checked'), 'false');
 await ausschnitt(p, form, 'mail-newsletter-aus');
 
 // The hosted page refuses immediate signups until its signup protection is enabled.
-const signupUrl = `${BASE}/api/anmelden`;
+const signupUrl = `${BASE}/api/subscribe`;
 const unprotected = await neueSeite(signupUrl);
-await unprotected.goto(`${BASE}/anmelden`);
+await unprotected.goto(`${BASE}/subscribe`);
 await unprotected.getByLabel(/E-Mail-Adresse/).fill(`tags-protection-required-${lauf}@example.test`);
 await unprotected.getByRole('checkbox').click();
 const refused = unprotected.waitForResponse((response) =>
@@ -559,7 +529,7 @@ await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).cl
 await protection.getByRole('button', { name: 'Schutz speichern' }).click();
 await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
 const gast = await neueSeite();
-await gast.goto(`${BASE}/anmelden`);
+await gast.goto(`${BASE}/subscribe`);
 const direkt = `tags-direkt-${lauf}@example.test`;
 await gast.getByLabel(/E-Mail-Adresse/).fill(direkt);
 await gast.getByRole('checkbox').click();
@@ -716,7 +686,7 @@ try {
     await bilder(message, 'forms-delivered-mail');
     await mailbox.close();
   }
-  await guest.goto(link(testMail, '/bestaetigen'));
+  await guest.goto(link(testMail, '/confirm'));
   await guest.locator('button[type=submit]').click();
   await h1(guest, 'Sie sind angemeldet');
 
@@ -732,7 +702,7 @@ try {
   const publicEmail = 'kartenverkauf-leser@example.test';
   await enter(publicEmail);
   await guest.getByRole('status').filter({ hasText: /Danke! Bitte schauen Sie in Ihr Postfach/ }).waitFor();
-  await guest.goto(link(await mail(publicEmail, subject), '/bestaetigen'));
+  await guest.goto(link(await mail(publicEmail, subject), '/confirm'));
   await guest.locator('button[type=submit]').click();
   await h1(guest, 'Sie sind angemeldet');
   await guest.context().close();
@@ -807,7 +777,7 @@ try {
     const signup = await submitted;
     assert.equal(signup.status(), 200, await signup.text());
     await guest.getByRole('status').filter({ hasText: /Bitte schauen Sie in Ihr Postfach/ }).waitFor();
-    const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/bestaetigen');
+    const confirmLink = link(await mail(plainTest, 'Bitte bestätigen Sie'), '/confirm');
     await guest.goto(confirmLink);
     await guest.locator('button[type=submit]').click();
     await h1(guest, 'Sie sind angemeldet');
@@ -1026,7 +996,7 @@ await p.route(sitzung, async (route) => {
   if (session.superadmin !== undefined) session.superadmin = false;
   await route.fulfill({ response, json: session });
 });
-await p.goto(`${BASE}/verwaltung/formulare`);
+await p.goto(`${BASE}/admin/forms`);
 await p.getByText('Sie dürfen Formulare ansehen, aber nicht ändern.').waitFor();
 await formRow(domainName).getByRole('button', { name: /Code für.*anzeigen/ }).waitFor();
 assert.equal(await p.getByRole('button', { name: /Neues Formular|bearbeiten|Einbau und Test/i }).count(), 0);
@@ -1057,7 +1027,7 @@ await p.getByText('„Shop-Eröffnung“ gilt jetzt für 1 Adresse. Es ging kein
 const SUBJECT = 'Unser Shop ist eröffnet';
 await nav(p, 'Entwürfe');
 // The list of tag choices; a saved draft names itself, the count of a selection (`?ids=`) stays untouched.
-const audienceTags = /\/verwaltung\/api\/versaende\/tags(\?versand=\d+)?$/;
+const audienceTags = /\/admin\/api\/campaigns\/tags(\?versand=\d+)?$/;
 const rightsSentence = /Rechten für alle Newsletter/;
 const loadError = /Die Empfängerauswahl konnte nicht geladen werden/;
 // A new draft never goes to everybody just because the tag list failed: say so, offer a retry, block creating.
@@ -1132,7 +1102,7 @@ await bilder(p, 'send-report');
 await nav(p, 'Versände');
 await p.getByText('Tag „Shop-Eröffnung“ · 3 Empfänger').waitFor();
 await bilder(p, 'send-list');
-await leser.goto(link(shopMail, '/vormerkung/abmelden'));
+await leser.goto(link(shopMail, '/preregistration/unsubscribe'));
 await leser.getByRole('button', { name: /Austragen|löschen/i }).click();
 await leser.locator('h1').filter({ hasText: /ausgetragen|gelöscht/i }).waitFor();
 await nav(p, 'Entwürfe');
@@ -1302,7 +1272,7 @@ assert.equal(await bucketSelect('Workshops').inputValue(), 'none');
 await bilder(p, 'send-buckets-saved');
 
 // The count of an unsaved choice fails: say so and offer a retry instead of counting for ever.
-const counting = '**/verwaltung/api/versaende/tags?*';
+const counting = '**/admin/api/campaigns/tags?*';
 await nav(p, 'Entwürfe');
 await p.getByRole('link', { name: 'Neuer Entwurf' }).click();
 await p.route(counting, (route) => route.fulfill({ status: 500, json: {} }));
@@ -1315,7 +1285,7 @@ await p.getByRole('button', { name: 'Erneut zählen' }).click();
 await p.getByText(/Geht an 2 Personen mit dem Tag „Stammkunden“\./).waitFor();
 
 // One click on the link of a mail to two tags leaves both.
-await leser.goto(link(bothMail, '/vormerkung/abmelden'));
+await leser.goto(link(bothMail, '/preregistration/unsubscribe'));
 await leser.getByText(/Stammkunden und Workshops/).first().waitFor();
 await leser.getByText('Ein Newsletter-Abo bleibt bestehen.', { exact: false }).waitFor();
 await bilder(leser, 'send-several-unsubscribe');

@@ -1,5 +1,5 @@
 // Erzeugt die Bilddateien des Newsletter-Icons aus den SVG-Quellen in frontend/icon/ nach frontend/public/icon/
-// (Vite kopiert sie in die gebaute Oberfläche, der Server liefert sie unter /verwaltung/icon/ aus).
+// (Vite kopiert sie in die gebaute Oberfläche, der Server liefert sie unter /admin/icon/ aus).
 // Aufruf über scripts/icons.sh; die erzeugten Dateien sind eingecheckt, damit der Bau ohne Browser auskommt.
 //   klein-16.svg  -> favicon-16.png   (vereinfachte Fassung für 16 px: Verläufe und Tempo-Streifen verschwimmen dort)
 //   gross.svg     -> favicon-32.png   (große Fassung ab 32 px)

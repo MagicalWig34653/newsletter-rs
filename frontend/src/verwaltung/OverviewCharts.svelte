@@ -136,7 +136,7 @@
       {/if}
     {:else if which === 'subscribers'}
       <p class="m-0">Noch niemand angemeldet. Sobald sich jemand anmeldet, erscheint hier der Verlauf.</p>
-      <a class="font-medium text-brand underline underline-offset-4" href={href('/formulare')}>Anmeldeformular einrichten</a>
+      <a class="font-medium text-brand underline underline-offset-4" href={href('/forms')}>Anmeldeformular einrichten</a>
     {:else}
       <p class="m-0">Hier erscheinen neue Anmeldungen und Abmeldungen, sobald es sie gibt.</p>
     {/if}

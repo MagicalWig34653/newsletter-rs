@@ -2,7 +2,7 @@
 //! `signup_mails::service`. Each needs the chat right and `newsletter.verwalten`; test mails go only to the
 //! customer's test addresses.
 
-use super::{Ergebnis, Server, text};
+use super::{Ergebnis, Server, text, zeit_de};
 use crate::rechte::Umfang;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Input};
@@ -111,16 +111,13 @@ impl Server {
                 let when = if x["published_at"].is_null() {
                     "nicht übernommene Änderung".to_string()
                 } else {
-                    format!(
-                        "übernommen {}",
-                        x["published_at"].as_str().unwrap_or_default()
-                    )
+                    format!("übernommen {}", german(&x["published_at"]))
                 };
                 format!(
                     "- version {}: „{}“ ({when}, ersetzt {})",
                     x["id"],
                     x["subject"].as_str().unwrap_or_default(),
-                    x["replaced_at"].as_str().unwrap_or_default()
+                    german(&x["replaced_at"])
                 )
             })
             .collect();
@@ -484,4 +481,12 @@ pub(super) fn tools() -> Vec<Value> {
             }, "required": ["enabled"]},
             "annotations": change(false)}),
     ]
+}
+
+/// A stored time of the JSON answer as the person reads it.
+fn german(at: &Value) -> String {
+    at.as_str()
+        .and_then(|s| s.parse().ok())
+        .map(zeit_de)
+        .unwrap_or_default()
 }

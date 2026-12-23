@@ -22,7 +22,7 @@ async fn newsletter_key(app: &App, w: &Verwalter, kind: &str) -> String {
 async fn confirm(app: &App, email: &str) {
     let l = app.signup_link(email).await;
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&l)}))
+        .post_json("/api/confirm", json!({"token": token(&l)}))
         .await;
     assert_eq!(r.status(), 200);
 }
@@ -97,7 +97,7 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
     assert_eq!(status, 409, "{v}");
     let early = unique("early");
     app.post_json(
-        "/api/anmelden",
+        "/api/subscribe",
         json!({"email": early, "einwilligung": true}),
     )
     .await;
@@ -126,7 +126,7 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
     // The next signup gets the published version, with the fixed footer, and its link confirms.
     let reader = unique("reader");
     app.post_json(
-        "/api/anmelden",
+        "/api/subscribe",
         json!({"email": reader, "einwilligung": true}),
     )
     .await;
@@ -144,8 +144,8 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
     );
     let r = app
         .post_json(
-            "/api/bestaetigen",
-            json!({"token": token(&link(&mail, "/bestaetigen"))}),
+            "/api/confirm",
+            json!({"token": token(&link(&mail, "/confirm"))}),
         )
         .await;
     assert_eq!(r.status(), 200);
@@ -159,7 +159,7 @@ async fn signup_mails_confirm_mail_is_changed_tested_published_and_sent() {
     assert_eq!(v["state"], "default", "{v}");
     let later = unique("later");
     app.post_json(
-        "/api/anmelden",
+        "/api/subscribe",
         json!({"email": later, "einwilligung": true}),
     )
     .await;
@@ -188,7 +188,7 @@ async fn signup_mails_welcome_mail_is_changed_and_can_be_switched_off() {
     confirm(&app, &reader).await;
     let mail = app.mail_text(&app.mail_id(&reader, &subject).await).await;
     // The unsubscribe link is a fixed part, even though the text does not mention it.
-    let unsubscribe = link(&mail, "/abmelden");
+    let unsubscribe = link(&mail, "/unsubscribe");
     assert!(!unsubscribe.is_empty(), "{mail}");
 
     let (status, v) = app
@@ -281,8 +281,8 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
         .await
         .replace("\r\n", "\n");
     assert!(mail.contains("\n-- \nSie erhalten diese E-Mail"), "{mail}");
-    assert!(!link(&mail, "/bestaetigen").is_empty(), "{mail}");
-    assert!(!mail.contains("/vormerkung/"), "{mail}");
+    assert!(!link(&mail, "/confirm").is_empty(), "{mail}");
+    assert!(!mail.contains("/preregistration/"), "{mail}");
 }
 
 #[tokio::test]
@@ -340,7 +340,7 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
 
     let reader = unique("mcp-reader");
     app.post_json(
-        "/api/anmelden",
+        "/api/subscribe",
         json!({"email": reader, "einwilligung": true}),
     )
     .await;
@@ -363,9 +363,22 @@ async fn signup_mails_assistant_changes_tests_publishes_and_resets() {
     assert_eq!(mail["state"], "default", "{mail}");
 
     // The own text stays among the earlier versions and comes back as a change to test and publish.
+    // Kept shortly before midnight UTC: in Germany it is the next day already.
+    sqlx::query("UPDATE signup_mail_versions SET published_at = '2026-01-15 23:30:00', replaced_at = '2026-01-15 23:30:00'")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
     let (err, text, mail) = mcp.werkzeug("signup_mail_read", json!({"kind": "confirm"}));
     assert!(!err, "{text}");
     assert!(text.contains("Frühere Fassungen"), "{text}");
+    assert!(
+        text.contains("(übernommen 16.01.2026, 00:30 Uhr, ersetzt 16.01.2026, 00:30 Uhr)"),
+        "{text}"
+    );
+    assert_eq!(
+        mail["versions"][0]["published_at"], "2026-01-16T00:30:00+01:00",
+        "{mail}"
+    );
     let version = mail["versions"][0]["id"]
         .as_u64()
         .unwrap_or_else(|| panic!("{mail}"));
@@ -510,7 +523,7 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
     let (status, v) = app
         .v_post(
             &chef,
-            "einstellungen",
+            "settings",
             json!({"impressum_url": "", "datenschutz_url": ""}),
         )
         .await;
@@ -526,7 +539,7 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
     let (status, v) = app
         .v_post(
             &chef,
-            "einstellungen",
+            "settings",
             json!({"impressum_url": "https://praxis.example.test/impressum", "datenschutz_url": ""}),
         )
         .await;
@@ -567,7 +580,7 @@ async fn signup_mails_say_when_the_imprint_is_missing_or_the_mail_is_switched_of
     assert!(text.contains("Im Fuß fehlt Datenschutzerklärung"), "{text}");
 
     // The switch in the settings leads to the text of this mail.
-    let (status, v) = app.v_get(&chef, "einstellungen").await;
+    let (status, v) = app.v_get(&chef, "settings").await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["confirm_mail"], key, "{v}");
 }
@@ -577,7 +590,7 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
     let app = start().await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let public = || async {
-        app.get("/api/einstellungen")
+        app.get("/api/settings")
             .await
             .json::<serde_json::Value>()
             .await
@@ -591,14 +604,14 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
     let (status, v) = app
         .v_post(
             &chef,
-            "einstellungen",
+            "settings",
             json!({"contact_name": "  Beispielpraxis am Markt ", "contact_street": "Musterweg 1",
                    "contact_city": "12345 Musterstadt", "contact_phone": "+49 30 1234567",
                    "contact_email": " Praxis@Example.test ", "contact_website": "https://praxis.example.test"}),
         )
         .await;
     assert_eq!(status, 200, "{v}");
-    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    let (_, v) = app.v_get(&chef, "settings").await;
     assert_eq!(
         v["eigene"]["contact_name"], "Beispielpraxis am Markt",
         "{v}"
@@ -615,9 +628,7 @@ async fn signup_mails_contact_details_are_saved_in_settings_and_by_the_assistant
         ("contact_phone", "no number", "Telefon"),
         ("contact_street", "a\nb", "Straße"),
     ] {
-        let (status, v) = app
-            .v_post(&chef, "einstellungen", json!({field: value}))
-            .await;
+        let (status, v) = app.v_post(&chef, "settings", json!({field: value})).await;
         assert_eq!(status, 422, "{field} {value}: {v}");
         assert!(v["fehler"].as_str().unwrap().starts_with(named), "{v}");
     }
@@ -667,19 +678,15 @@ async fn signup_mails_logo_is_chosen_from_media_and_counts_as_a_use() {
     let id = upload_logo(&app, &chef).await;
 
     let (status, v) = app
-        .v_post(&chef, "einstellungen", json!({"logo_media_id": "999999"}))
+        .v_post(&chef, "settings", json!({"logo_media_id": "999999"}))
         .await;
     assert!(status == 409 || status == 422, "{status} {v}");
 
     let (status, v) = app
-        .v_post(
-            &chef,
-            "einstellungen",
-            json!({"logo_media_id": id.to_string()}),
-        )
+        .v_post(&chef, "settings", json!({"logo_media_id": id.to_string()}))
         .await;
     assert_eq!(status, 200, "{v}");
-    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    let (_, v) = app.v_get(&chef, "settings").await;
     assert_eq!(v["eigene"]["logo_media_id"], id, "{v}");
     assert_eq!(v["logo_choices"][0]["id"], id, "{v}");
 
@@ -698,7 +705,7 @@ async fn signup_mails_logo_is_chosen_from_media_and_counts_as_a_use() {
     assert_eq!(data["logo_media_id"], id, "{data}");
     let (err, text, _) = mcp.werkzeug("newsletter_settings_save", json!({"logo_media_id": ""}));
     assert!(!err, "{text}");
-    let (_, v) = app.v_get(&chef, "einstellungen").await;
+    let (_, v) = app.v_get(&chef, "settings").await;
     assert!(v["eigene"]["logo_media_id"].is_null(), "{v}");
 }
 
@@ -732,6 +739,16 @@ fn assert_frame(mail: &serde_json::Value, what: &str) {
         "{what}: {mail}"
     );
     assert!(html.contains("<h1"), "{what}: {html}");
+    // Text, button and footer are inset like on the reader pages: 48 px, on a phone 24 px.
+    for part in [
+        "padding:32px 48px 8px",
+        "padding:8px 48px 20px",
+        "@media (max-width:480px){.nl-text,.nl-footer{padding-left:24px!important;padding-right:24px!important}}",
+    ] {
+        assert!(html.contains(part), "{what} {part}: {html}");
+    }
+    assert!(!text.contains("von Beispielpraxis"), "{what}: {text}");
+    assert!(!text.contains("bei Beispielpraxis"), "{what}: {text}");
     for part in [
         "Beispielpraxis am Markt",
         "Musterweg 1",
@@ -759,7 +776,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     let (status, v) = app
         .v_post(
             &chef,
-            "einstellungen",
+            "settings",
             json!({"logo_media_id": id.to_string(), "contact_name": "Beispielpraxis am Markt",
                    "contact_street": "Musterweg 1", "contact_city": "12345 Musterstadt",
                    "contact_phone": "+49 30 1234567", "contact_email": "praxis@example.test",
@@ -776,6 +793,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     let html = confirm_mail["HTML"].as_str().unwrap();
     assert!(html.contains("Fast geschafft!"), "{html}");
     assert!(html.contains("Falls der Knopf nicht geht"), "{html}");
+    assert!(html.contains("von der Beispielpraxis"), "{html}");
     let text = confirm_mail["Text"].as_str().unwrap();
     assert!(
         text.contains("Nicht angemeldet? Dann tun Sie einfach nichts."),
@@ -783,14 +801,14 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     );
 
     let r = app
-        .post_json("/api/bestaetigen", json!({"token": token(&link_url)}))
+        .post_json("/api/confirm", json!({"token": token(&link_url)}))
         .await;
     assert_eq!(r.status(), 200);
     let welcome = app.mail_id(&reader, "Willkommen").await;
     assert_frame(&received(&app, &welcome).await, "welcome");
 
     let r = app
-        .post_json("/api/abmeldelink", json!({"email": reader}))
+        .post_json("/api/unsubscribe-link", json!({"email": reader}))
         .await;
     assert_eq!(r.status(), 200);
     let unsubscribe = app.mail_id(&reader, "Vom Newsletter abmelden").await;
@@ -816,7 +834,7 @@ async fn signup_mails_system_mails_share_logo_frame_and_contact_footer() {
     assert_frame(&test, "already subscribed");
 
     // The pages get the logo and the contact details.
-    let public: serde_json::Value = app.get("/api/einstellungen").await.json().await.unwrap();
+    let public: serde_json::Value = app.get("/api/settings").await.json().await.unwrap();
     assert!(
         public["logo"]["src"]
             .as_str()

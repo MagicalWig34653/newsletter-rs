@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, app, BASIS, datum, geheZu, href, uhrzeit, zahl, zeit } from '../api.svelte';
+  import { API, anfrage, app, BASIS, datum, geheZu, germanDay, href, timeZone, uhrzeit, zahl, zeit } from '../api.svelte';
   import FilterBar, { type FilterKind } from '../FilterBar.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -37,7 +37,7 @@
   const csvLink = $derived.by(() => {
     const q = new URLSearchParams(Object.entries(values).filter(([k]) => kinds.some((x) => x.keys.includes(k))));
     q.set('kunde', String(app.sitzung?.mandant.id));
-    return `${BASIS}/api/audit-log/export?${q}`;
+    return `${API}/audit-log/export?${q}`;
   });
 
   let log = $state<Log | null>(null);
@@ -81,9 +81,7 @@
 
   /** A day as the server expects it, `back` days before today. */
   function day(back = 0) {
-    const d = new Date();
-    d.setDate(d.getDate() - back);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return germanDay(new Date(), back);
   }
   const presets = [
     { label: 'Heute', back: 0 },
@@ -143,12 +141,9 @@
 
   function dayName(at: string) {
     const d = new Date(at);
-    const key = (x: Date) => x.toDateString();
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    if (key(d) === key(new Date())) return 'Heute';
-    if (key(d) === key(yesterday)) return 'Gestern';
-    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (germanDay(d) === germanDay()) return 'Heute';
+    if (germanDay(d) === germanDay(new Date(), 1)) return 'Gestern';
+    return d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone });
   }
   const days = $derived.by(() => {
     const out: { name: string; entries: Entry[] }[] = [];
@@ -162,7 +157,7 @@
   const initials = (name: string) =>
     name
       .split(/[\s@.]+/)
-      .filter(Boolean)
+      .filter((w) => /^\p{L}/u.test(w))
       .slice(0, 2)
       .map((w) => w[0].toUpperCase())
       .join('');
@@ -173,7 +168,7 @@
 {/if}
 <Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Newsletter. Ohne Adressen von Empfängern.">
   {#snippet actions()}
-    <a class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
+    <a class="inline-flex min-h-10 items-center pointer-coarse:min-h-11 gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
   {/snippet}
 </Kopf>
 
@@ -267,7 +262,7 @@
                   <time class="block text-xs tabular-nums text-muted-foreground sm:hidden" datetime={e.at}>{uhrzeit(new Date(e.at))} Uhr</time>
                 </p>
                 <button
-                  class="grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent"
+                  class="grid size-9 shrink-0 pointer-coarse:w-11 place-items-center rounded-md hover:bg-accent"
                   aria-expanded={opened === e.id}
                   aria-label={`Einzelheiten: ${e.text}, ${uhrzeit(new Date(e.at))} Uhr`}
                   onclick={() => (opened = opened === e.id ? null : e.id)}

@@ -25,7 +25,7 @@ fn check_name(name: &str) -> Result<&str, StoreError> {
 fn duplicate(e: sqlx::Error) -> StoreError {
     match e.as_database_error() {
         Some(d) if d.is_unique_violation() => {
-            StoreError::State("Diese Gruppe gibt es schon.".into())
+            StoreError::State("Diese Adressgruppe gibt es schon.".into())
         }
         _ => e.into(),
     }

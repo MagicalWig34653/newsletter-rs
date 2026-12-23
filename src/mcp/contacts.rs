@@ -1,12 +1,30 @@
 use super::tags::{fehler as tag_error, umfang};
-use super::{Ergebnis, Server};
+use super::{Ergebnis, Server, zeit_de};
 use crate::{
+    abos::{AddPlan, Newsletter, NoMail},
     entries::NOTE_MAX_CHARS,
+    mailserver::Mailserver,
+    mandanten::Mandant,
     rechte::{Umfang, Zugriff},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
 };
 use serde_json::{Value, json};
+
+/// Lifting the block of a deleted address needs the chat right and the right to delete recipients.
+fn may_delete(z: &Zugriff) -> Umfang {
+    z.umfang("assistent.versenden")
+        .schnitt(&z.umfang("kontakte.loeschen"))
+}
+
+fn valid_address(args: &Value, field: &str) -> Result<String, String> {
+    args[field]
+        .as_str()
+        .and_then(|e| crate::web::normalize_email(e.trim()))
+        .ok_or_else(|| {
+            format!("{field}: bitte eine gültige E-Mail-Adresse, zum Beispiel name@example.org.")
+        })
+}
 
 impl Server {
     /// One address with its note, its tags and every way it came in.
@@ -39,7 +57,7 @@ impl Server {
         lines.extend(
             entries
                 .iter()
-                .map(|e| format!("{} · {}", e.at.format("%d.%m.%Y %H:%M"), e.text)),
+                .map(|e| format!("{} · {}", zeit_de(e.at), e.text)),
         );
         let history: Vec<Value> = entries
             .iter()
@@ -202,7 +220,7 @@ impl Server {
         z: &crate::rechte::Zugriff,
         user: Option<u64>,
     ) -> Ergebnis {
-        use crate::assignments::{Actor, Confirmation, Target};
+        use crate::assignments::{Actor, Confirmation};
         let confirmation = match args["confirmation"].as_str() {
             None | Some("email") => Confirmation::Email,
             Some("none") => Confirmation::None,
@@ -219,18 +237,14 @@ impl Server {
             }
             scope = scope.schnitt(&z.umfang("assistent.versenden"));
         }
-        if self
+        let lists = self
             .store
-            .newsletter_target()
+            .newsletter_liste()
             .await
-            .map_err(|e| e.to_string())?
-            .is_none()
-        {
-            return Err(
-                "Wieder anmelden geht nur, solange es einen einzigen Newsletter gibt.".into(),
-            );
+            .map_err(|e| e.to_string())?;
+        if !lists.iter().any(|l| scope.enthaelt(l.id)) {
+            return Err("Dafür fehlt dir das Recht für diesen Newsletter.".into());
         }
-        self.target_allowed(Target::Newsletter, &scope).await?;
         let (ids, unknown) = self.address_ids(args, &scope).await?;
         let actor = Actor {
             user,
@@ -238,7 +252,7 @@ impl Server {
         };
         let o = self
             .store
-            .resubscribe(confirmation, &ids, actor, false, chrono::Utc::now())
+            .resubscribe(confirmation, &ids, &scope, actor, false, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
         let mut text = if confirmation == Confirmation::Email {
@@ -262,6 +276,220 @@ impl Server {
             text,
             json!({"queued": o.queued, "assigned": o.assigned, "skipped": o.skipped, "unknown": unknown}),
         ))
+    }
+
+    /// Adds an address like „Empfänger hinzufügen“ in the administration: always the normal signup with a
+    /// confirmation mail.
+    pub(super) async fn contact_add(
+        &self,
+        args: &Value,
+        scope: &Umfang,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let email = valid_address(args, "email")?;
+        let list = self.newsletter_waehlen(scope, args).await?;
+        let newsletter = self.store.newsletter(list).await.map_err(tag_error)?;
+        let ms = newsletter.absender(&self.standard_mail_server().await?);
+        let lift = self
+            .block_check(&email, args, may_delete(z).enthaelt(list))
+            .await?;
+        let now = chrono::Utc::now();
+        let (status, no_mail) = match self
+            .store
+            .plan_add_recipient(&newsletter, &email, now)
+            .await
+            .map_err(tag_error)?
+        {
+            AddPlan::Elsewhere => {
+                return Ok((
+                    format!(
+                        "{email} steht schon in der Liste. Es wurde nichts geändert und keine Mail verschickt."
+                    ),
+                    json!({"id": null, "confirmation_sent": false}),
+                ));
+            }
+            AddPlan::Proceed { status, no_mail } => (status, no_mail),
+        };
+        if lift {
+            self.lift_block(&email, user).await?;
+        }
+        // Read before the change: nothing is left without a mail if this fails.
+        let customer = self.store.kunde().await.map_err(tag_error)?;
+        // No visitor address: the assistant is not the reader.
+        let added = self
+            .store
+            .add_recipient(&newsletter, &email, String::new(), status.is_none(), now)
+            .await
+            .map_err(tag_error)?;
+        let sent = added.token.is_some();
+        let detail = match no_mail {
+            _ if sent => "",
+            Some(reason) => reason.log_detail(),
+            None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+        };
+        self.protokoll(user, "kontakt.anlegen", ("contact", added.id), detail)
+            .await;
+        if let Some(token) = &added.token {
+            self.send_confirmation(&customer, &newsletter, ms, &added.email, token)
+                .await?;
+        }
+        let text = match no_mail {
+            _ if sent => format!(
+                "{email} eingetragen. Die Bestätigungs-Mail ist raus; angemeldet ist die Adresse erst nach dem \
+                 Klick auf den Link."
+            ),
+            Some(NoMail::Subscribed) => {
+                format!("{email} ist schon angemeldet und bestätigt. Es geht keine Mail raus.")
+            }
+            Some(NoMail::Cooldown) => format!(
+                "{email} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: zwischen zwei \
+                 Mails liegen mindestens 15 Minuten, je Adresse höchstens 5 in 24 Stunden."
+            ),
+            None => format!("{email} eingetragen, es ging keine Bestätigungs-Mail raus."),
+        };
+        Ok((text, json!({"id": added.id, "confirmation_sent": sent})))
+    }
+
+    /// Changes the address like „Adresse ändern“ in the administration: the new address confirms by mail.
+    pub(super) async fn contact_change_address(
+        &self,
+        args: &Value,
+        scope: &Umfang,
+        z: &Zugriff,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let new = valid_address(args, "new_email")?;
+        // A named newsletter the person has no role for is refused, never silently swapped for their own.
+        if args["newsletter"]
+            .as_str()
+            .is_some_and(|n| !n.trim().is_empty())
+        {
+            self.newsletter_waehlen(scope, args).await?;
+        }
+        let (ids, _) = self
+            .address_ids(&json!({"email": args["email"]}), scope)
+            .await?;
+        let id = ids[0];
+        let old = crate::store::contact_by_id(self.store.pool(), id)
+            .await
+            .map_err(tag_error)?
+            .email;
+        let ms = self.standard_mail_server().await?;
+        let may_lift = crate::rechte::kontakt_im_umfang(&self.store, id, &may_delete(z))
+            .await
+            .map_err(tag_error)?;
+        let lift = self.block_check(&new, args, may_lift).await?;
+        let customer = self.store.kunde().await.map_err(tag_error)?;
+        // A changed address belongs to no newsletter; the standard newsletter's confirmation mail applies.
+        let standard = self
+            .store
+            .newsletter_liste()
+            .await
+            .map_err(tag_error)?
+            .into_iter()
+            .next()
+            .ok_or("kein Newsletter")?;
+        if lift {
+            self.lift_block(&new, user).await?;
+        }
+        let token = self
+            .store
+            .adresse_aendern(id, &new, chrono::Utc::now())
+            .await
+            .map_err(tag_error)?;
+        let Some(token) = token else {
+            self.protokoll(user, "kontakt.aendern_verwerfen", ("contact", id), "")
+                .await;
+            return Ok((
+                format!("Der offene Wechsel ist verworfen, {old} bleibt. Es geht keine Mail raus."),
+                json!({"id": id, "confirmation_sent": false}),
+            ));
+        };
+        self.protokoll(user, "kontakt.aendern", ("contact", id), "")
+            .await;
+        self.send_confirmation(&customer, &standard, ms, &new, &token)
+            .await?;
+        // A confirmed address stays in use until the click; a never confirmed one is replaced at once.
+        let note = if self.store.contact_by_email(&old).await.is_ok() {
+            format!("Bis zum Klick auf den Link geht der Newsletter weiter an {old}.")
+        } else {
+            format!(
+                "{old} war nie bestätigt und ist ersetzt; Newsletter gehen erst nach dem Klick an {new}."
+            )
+        };
+        Ok((
+            format!("Bestätigungs-Mail an {new} verschickt. {note}"),
+            json!({"id": id, "confirmation_sent": true}),
+        ))
+    }
+
+    async fn standard_mail_server(&self) -> Result<Mailserver, String> {
+        self.store
+            .mailserver_standard(self.store.mandant())
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| crate::versand::KEIN_MAILSERVER.to_string())
+    }
+
+    /// A deleted and blocked address comes back only with `unblock` and the right to delete recipients. `true`: the
+    /// block is to be lifted.
+    async fn block_check(&self, email: &str, args: &Value, may_lift: bool) -> Result<bool, String> {
+        let mut c = self
+            .store
+            .pool()
+            .acquire()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !removal::is_blocked(&mut c, self.store.mandant(), email)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            return Ok(false);
+        }
+        if args["unblock"].as_bool() != Some(true) {
+            return Err(format!(
+                "{email} wurde gelöscht und gesperrt, damit sie nicht wieder eingetragen wird. Nur wenn die Person \
+                 die Sperre ausdrücklich aufheben will, noch einmal mit unblock: true aufrufen."
+            ));
+        }
+        if !may_lift {
+            return Err("Die Sperre aufheben darf nur, wer Empfänger löschen darf.".into());
+        }
+        Ok(true)
+    }
+
+    async fn lift_block(&self, email: &str, user: Option<u64>) -> Result<(), String> {
+        removal::unblock(&self.store, email, (user, "mcp"), chrono::Utc::now())
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    async fn send_confirmation(
+        &self,
+        customer: &Mandant,
+        newsletter: &Newsletter,
+        ms: Mailserver,
+        email: &str,
+        token: &str,
+    ) -> Result<(), String> {
+        let link = crate::links::confirm_link(&customer.basis(&self.settings.public_url), token);
+        let mail = crate::signup_mails::newsletter_confirm(
+            &self.store,
+            customer,
+            newsletter,
+            &ms.absender_name,
+            email,
+            &link,
+        )
+        .await;
+        self.mailer.send(&ms, mail).await.map_err(|e| {
+            tracing::error!("Confirmation mail: {e}");
+            "Die Adresse ist gespeichert, aber die Bestätigungs-Mail ließ sich nicht verschicken. Versuch es in \
+             15 Minuten noch einmal."
+                .to_string()
+        })
     }
 
     pub(super) async fn contacts(
@@ -337,7 +565,7 @@ pub(super) fn tool() -> Value {
     let date = json!({"type":"string","format":"date"});
     json!({
         "name":"contacts","title":"Empfänger filtern",
-        "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Gruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
+        "description":"Zählt Treffer und zeigt 50 Adressen je Seite. Tag- und Adressgruppen-IDs aus tags und groups. Alle tags_all, mindestens ein tags_any, kein tags_none. Zeitraum einschließlich beider Tage (Berlin).",
         "inputSchema":{"type":"object","properties":{
             "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "search":{"type":"string"},"campaign":{"type":"integer","minimum":1,"description":"Nummer eines Entwurfs: nur wer ihn bekommt (campaign_part included) oder nicht dabei ist (excluded)"},"campaign_part":{"type":"string","enum":["included","excluded"]},"page":{"type":"integer","minimum":1},
@@ -355,12 +583,32 @@ pub(super) fn resubscribe_tool() -> Value {
         "name":"contact_resubscribe","title":"Abgemeldete Adressen wieder anmelden",
         "description":"Meldet Adressen wieder an, die sich abgemeldet haben. Standard: jede Adresse bekommt eine Bestätigungs-Mail und ist erst nach dem Klick darauf wieder angemeldet. confirmation=none meldet sofort an, ohne Mail: nur mit dem Recht dafür und nur, wenn die Einwilligung der Person schon vorliegt (steht im Protokoll). Dauerhaft nicht erreichbare Adressen und Adressen, die nicht in der Liste stehen (auch gelöschte), werden nie angemeldet. Nur auf ausdrücklichen Wunsch.",
         "inputSchema":{"type":"object","properties":{
+            "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
             "addresses":{"type":"array","items":{"type":"string"},"maxItems":200,"description":"Adressen der Empfänger"},
             "email":{"type":"string","description":"Eine Adresse statt addresses"},
             "confirmation":{"type":"string","enum":["email","none"],"description":"email (Standard): Bestätigungs-Mail; none: ohne Bestätigung, nur mit Recht"}
         }},
         "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
     })
+}
+
+pub(super) fn address_tools() -> Vec<Value> {
+    let newsletter = json!({"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"});
+    let unblock = json!({"type":"boolean","description":"Nur wenn die Adresse gelöscht und gesperrt ist und die Person die Sperre ausdrücklich aufheben will"});
+    vec![
+        json!({
+            "name":"contact_add","title":"Empfänger hinzufügen",
+            "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue Adresse"},"unblock":unblock.clone()},"required":["email"]},
+            "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}
+        }),
+        json!({
+            "name":"contact_change_address","title":"Adresse eines Empfängers ändern",
+            "description":"Ändert die Adresse eines Empfängers, wie „Adresse ändern“ in der Verwaltung: Die neue Adresse bekommt eine Bestätigungs-Mail. Eine bestätigte Adresse bleibt bis zum Klick in Gebrauch, eine nie bestätigte wird sofort ersetzt. Nur auf ausdrücklichen Wunsch und nur mit Adressen, die die Person selbst nennt.",
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter,"email":{"type":"string","description":"Bisherige Adresse, schon in der Liste"},"new_email":{"type":"string","description":"Neue Adresse"},"unblock":unblock},"required":["email","new_email"]},
+            "annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}
+        }),
+    ]
 }
 
 pub(super) fn delete_tool() -> Value {

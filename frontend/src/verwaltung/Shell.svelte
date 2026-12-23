@@ -4,7 +4,7 @@
   import { ChevronRight, ChevronsUpDown, LogOut, Palette, PanelLeft, UserRound, X } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { abmelden, app, href, kundeWechseln, teilpfad, type NewsletterShort } from './api.svelte';
-  import { BEREICHE, bereichZu, sichtbar } from './navigation';
+  import { BEREICHE, MENU_GROUPS, bereichZu, sichtbar } from './navigation';
   import Darstellung from './Darstellung.svelte';
 
   let { titel, children }: { titel: string; children: Snippet } = $props();
@@ -54,7 +54,7 @@
   }
 
   const teil = $derived(teilpfad());
-  const aktiv = $derived(teil === '/konto' ? null : bereichZu(teil));
+  const aktiv = $derived(teil === '/account' ? null : bereichZu(teil));
   const eintraege = $derived(BEREICHE.filter((b) => sichtbar(b, (r) => app.darf(r))));
   // Kopf der Seitenleiste: der aktive Newsletter. Der erste heißt ab Werk „Standard“; allein und nicht umbenannt ist das
   // kein Name, dann steht dort nur „Newsletter“.
@@ -178,7 +178,7 @@
     {/if}
     {#snippet home(props: Record<string, unknown>)}
       <a {...props} class="mb-3 flex items-center gap-2.5 rounded-lg border border-transparent py-2 hover:border-border hover:bg-muted {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>
-        <img class="size-9 shrink-0 rounded-lg" src="/verwaltung/icon/kachel.svg" alt="" width="36" height="36" />
+        <img class="size-9 shrink-0 rounded-lg" src="/admin/icon/kachel.svg" alt="" width="36" height="36" />
         <span class="min-w-0 leading-tight {collapsed ? 'sr-only' : ''}">
           <strong class="block truncate text-[15px] tracking-tight">{name}</strong>
           {#if name !== 'Newsletter'}<span class="block text-xs text-muted-foreground">Newsletter</span>{/if}
@@ -218,31 +218,33 @@
     {/if}
 
     <nav class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" aria-label="Hauptnavigation">
-      {#each ['Newsletter', 'Verwaltung'] as gruppe (gruppe)}
-        {@const liste = eintraege.filter((b) => b.gruppe === gruppe)}
-        {#if liste.length}
-          {#if collapsed}
-            <div class="mx-1 my-2 border-t"><span class="sr-only">{gruppe}</span></div>
-          {:else}
-            <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{gruppe}</div>
-          {/if}
-          {#each liste as b (b.id)}
-            {@const hier = aktiv?.id === b.id}
-            {#snippet entry(props: Record<string, unknown>)}
-              <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
-                <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span class={label}>{b.titel}</span>
-              </a>
-            {/snippet}
-            {@render tip(b.titel, entry)}
-          {/each}
+      {#each MENU_GROUPS as group (group)}
+        {@const list = eintraege.filter((b) => b.group === group)}
+        {#if list.length}
+          <div role={group ? 'group' : undefined} aria-label={group || undefined}>
+            {#if group && collapsed}
+              <div class="mx-1 my-2 border-t"></div>
+            {:else if group}
+              <div class="px-2.5 pt-4 pb-1.5 text-xs font-medium text-muted-foreground" aria-hidden="true">{group}</div>
+            {/if}
+            {#each list as b (b.id)}
+              {@const hier = aktiv?.id === b.id}
+              {#snippet entry(props: Record<string, unknown>)}
+                <a {...props} class="{link} {hier ? 'bg-secondary font-medium' : ''}" href={href(b.pfad)} aria-current={hier ? 'page' : undefined} title={collapsed ? undefined : b.beschreibung}>
+                  <b.icon size={18} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class={label}>{b.titel}</span>
+                </a>
+              {/snippet}
+              {@render tip(b.titel, entry)}
+            {/each}
+          </div>
         {/if}
       {/each}
     </nav>
 
     <div class="mt-auto border-t pt-3">
       {#snippet account(props: Record<string, unknown>)}
-        <a {...props} class="{link} {teil === '/konto' ? 'bg-secondary font-medium' : ''}" href={href('/konto')} aria-current={teil === '/konto' ? 'page' : undefined}>
+        <a {...props} class="{link} {teil === '/account' ? 'bg-secondary font-medium' : ''}" href={href('/account')} aria-current={teil === '/account' ? 'page' : undefined}>
           <UserRound size={16} class="shrink-0" aria-hidden="true" /><span class={label}>{app.sitzung?.benutzer.name ?? 'Konto'}</span>
         </a>
       {/snippet}
@@ -289,7 +291,7 @@
       <!-- Phone and collapsed sidebar: the choice is out of sight, the active customer must still show. -->
       {#if kunde}<strong class="block truncate text-sm {collapsed ? '' : 'lg:hidden'}"><span class="sr-only">Newsletter: </span>{kunde}</strong>{/if}
       <nav class="flex min-w-0 items-center gap-1 text-sm text-muted-foreground" aria-label="Pfad">
-        <img class="mr-1 size-6 shrink-0 rounded-md" src="/verwaltung/icon/kachel.svg" alt="" width="24" height="24" />
+        <img class="mr-1 size-6 shrink-0 rounded-md" src="/admin/icon/kachel.svg" alt="" width="24" height="24" />
         <span class="hidden sm:inline">Newsletter</span>
         <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
         {#if app.detail && aktiv}
@@ -297,7 +299,7 @@
           <ChevronRight size={14} class="hidden shrink-0 sm:inline" aria-hidden="true" />
           <span class="truncate text-foreground" aria-current="page">{app.detail}</span>
         {:else}
-          <span class="truncate">{teil === '/konto' ? 'Mein Konto' : (aktiv?.titel ?? titel)}</span>
+          <span class="truncate">{teil === '/account' ? 'Mein Konto' : (aktiv?.titel ?? titel)}</span>
         {/if}
       </nav>
       </div>

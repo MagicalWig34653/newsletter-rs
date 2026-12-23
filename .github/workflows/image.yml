@@ -76,7 +76,18 @@ jobs:
       - name: Chromium für Playwright (Anmeldung im Swarm-Smoke)
         run: npx -y playwright@1.65.1 install --with-deps chromium
       - name: Swarm-Smoke ${{ matrix.platform }} (Wegwerf-Swarm, update.sh mit Erstinstallation, Update und Rückweg)
-        run: scripts/swarm-smoke.sh newsletter-rs:abnahme
+        # The two halves run side by side, each on its own throwaway swarm; both must be green.
+        run: |
+          CONTAINER_PRAEFIX=newsletter-rs-upgrade SMOKE_PART=upgrade scripts/swarm-smoke.sh newsletter-rs:abnahme \
+            >"$RUNNER_TEMP/upgrade.log" 2>&1 &
+          upgrade=$!
+          install_rc=0 upgrade_rc=0
+          SMOKE_PART=install scripts/swarm-smoke.sh newsletter-rs:abnahme || install_rc=$?
+          wait "$upgrade" || upgrade_rc=$?
+          echo "::group::Upgrade half (steps 7–8), exit $upgrade_rc"
+          cat "$RUNNER_TEMP/upgrade.log"
+          echo "::endgroup::"
+          [[ $install_rc == 0 && $upgrade_rc == 0 ]] || { tail -40 "$RUNNER_TEMP/upgrade.log"; exit 1; }
       - id: push
         name: Per Digest pushen (gleicher Build aus dem Cache)
         if: env.PUSH == 'true'

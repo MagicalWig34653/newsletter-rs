@@ -6,7 +6,7 @@
 # Skripte: --yes (alle Rückfragen mit „ja“, Pflichtangaben als Optionen), --no-tui (nur Zeilenabfrage), --no-color
 # oder NO_COLOR=1 (keine Farben). Umgebung: NEWSLETTER_UI=tui|zeile|auto, NEWSLETTER_FARBE=an|aus|auto.
 # Ohne Terminal und ohne --yes bricht jede Rückfrage mit einer klaren Meldung ab, statt zu hängen.
-# shellcheck disable=SC2034  # Variablen werden von den ladenden Skripten gelesen
+# shellcheck disable=SC2034,SC1111  # German quotes in user texts; Variablen werden von den ladenden Skripten gelesen
 
 # ---------------------------------------------------------------- Farben und Meldungen
 C_ROT="" C_GRUEN="" C_GELB="" C_FETT="" C_BLASS="" C_AUS=""
@@ -29,6 +29,45 @@ warn() { printf '    %sAchtung:%s %s\n' "$C_GELB$C_FETT" "$C_AUS" "$*" >&2; }
 hinweis() { printf '    %s%s%s\n' "$C_BLASS" "$*" "$C_AUS"; }
 trocken() { printf '    %s[trocken]%s %s\n' "$C_GELB" "$C_AUS" "$*"; }
 
+# ---------------------------------------------------------------- Retired .env names
+# Names earlier releases read from the .env. Fixed list: they are a note, never a typo, and can be cleaned up.
+RETIRED_TO_ADMIN=(SMTP_HOST SMTP_PORT SMTP_TLS SMTP_USER SMTP_PASS SMTP_FROM NEWSLETTER_SENDER_NAME
+  NEWSLETTER_SEND_PER_MINUTE NEWSLETTER_SEND_PER_HOUR NEWSLETTER_SEND_PER_DAY NEWSLETTER_SIGNUP_HEADING
+  NEWSLETTER_SIGNUP_INTRO NEWSLETTER_SIGNUP_BUTTON NEWSLETTER_TOPIC NEWSLETTER_ACCENT_COLOR NEWSLETTER_CONSENT_VERSION
+  NEWSLETTER_REPORT_TO NEWSLETTER_MCP_TEST_ADDRESSES NEWSLETTER_MCP_HTTP NEWSLETTER_FOTO_QUELLEN
+  NEWSLETTER_TRUSTED_PROXIES NEWSLETTER_WEBSITE_KEY NEWSLETTER_TURNSTILE_SECRET WEBSITE_KEY_SECRET
+  TURNSTILE_SECRET_SECRET)
+RETIRED_FIXED=(NEWSLETTER_IMAGE NEWSLETTER_CPU_LIMIT NEWSLETTER_MEMORY_LIMIT NEWSLETTER_SEND_MAX_ATTEMPTS
+  NEWSLETTER_SEND_POLL_MS NEWSLETTER_TURNSTILE_VERIFY_URL RUST_LOG DATABASE_URL_SECRET)
+is_retired() { case " ${RETIRED_TO_ADMIN[*]} ${RETIRED_FIXED[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+retired_in_file() { # FILE -> retired names set in it, one per line
+  local k
+  sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1" | sort -u | while IFS= read -r k; do
+    ! is_retired "$k" || printf '%s\n' "$k"
+  done
+}
+CLEANUP_OFFERED="# update.sh: cleanup of retired lines already offered (settings.sh: „Alte Zeilen aufräumen“)"
+# update.sh offers the cleanup once; without a person at the terminal it only says where to find it.
+offer_cleanup() { # ENV_FILE SETTINGS_SH
+  local n
+  [ "${DRY:-0}" != 1 ] || return 0
+  n="$(retired_in_file "$1" | wc -l | tr -d ' ')"
+  [ "$n" != 0 ] || return 0
+  ! grep -qxF -- "$CLEANUP_OFFERED" "$1" || return 0
+  if [ "${YES:-0}" = 1 ] || { [ ! -t 0 ] && [ "${NEWSLETTER_UI:-}" != tui ]; }; then
+    hinweis "In der .env stehen $n alte Zeile(n) ohne Wirkung. Aufräumen: $2, Menüpunkt „Alte Zeilen aufräumen“."
+    return 0
+  fi
+  if ui_yesno "Alte Zeilen aufräumen" "In der .env stehen $n Zeile(n), die nicht mehr gebraucht werden. Zeilen mit Passwörtern oder Schlüsseln werden gelöscht, die übrigen auskommentiert; vorher wird eine Sicherung angelegt. Jetzt aufräumen?" --defaultyes; then
+    ! declare -F sperre_geben >/dev/null || sperre_geben # settings.sh takes the deploy lock itself
+    "$BASH" "$2" --env "$1" --cleanup || warn "nicht aufgeräumt; später: $2, Menüpunkt „Alte Zeilen aufräumen“"
+  else
+    [ -z "$(tail -c 1 "$1")" ] || echo >> "$1"
+    printf '%s\n' "$CLEANUP_OFFERED" >> "$1"
+    hinweis "Nicht aufgeräumt. Später jederzeit: $2, Menüpunkt „Alte Zeilen aufräumen“."
+  fi
+}
+
 # ---------------------------------------------------------------- Terminal-Oberfläche
 UI_MODE="" UI_TOOL="" UI_OUT="" UI_HE=12 UI_H=22 UI_W=76 UI_LH=12
 ui_backtitle() { echo "Newsletter"; }
@@ -47,7 +86,7 @@ ui_init() { # Menü verlangt einen Dialog (settings.sh ohne Aktion)
   elif command -v dialog >/dev/null 2>&1; then UI_TOOL=dialog
   else
     echo "whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar (apt install whiptail)." >&2
-    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --info KEY, --check" >&2
+    echo "Ohne Menü: --list, --get KEY, --set KEY=WERT, --unset KEY, --cleanup, --info KEY, --check" >&2
     exit 1
   fi
   UI_MODE=tui
@@ -265,58 +304,31 @@ stable_ziel() { # -> TAG (liest CUR); nie still auf einen älteren Stand, denn d
   TAG="$CUR"
   hinweis "Kanal stable: Release $rel enthält den laufenden Stand $CUR noch nicht; nichts geändert, das nächste Release abwarten."
 }
-# The server folder holds the operating files only: branch deploy, fetched without history. A normal clone or pull
-# brings every branch with all its pictures and PDFs along (hundreds of MB). Untracked files (.env, backups/) stay;
-# local commits and conflicting edits of the operator stop it instead of being overwritten.
-pull_deploy_branch() {
-  local known
-  known="$(git -C "$ROOT" rev-parse -q --verify refs/remotes/origin/deploy)" || known=""
-  if [ -n "$known" ] && git -C "$ROOT" rev-parse -q --verify refs/heads/deploy >/dev/null &&
-    ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy "$known"; then
-    # A shallow fetch by hand cuts that connection: load the history of deploy alone (small) and look again.
-    git -C "$ROOT" fetch -q --depth 2147483647 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1
-    if ! git -C "$ROOT" merge-base --is-ancestor refs/heads/deploy refs/remotes/origin/deploy; then
-      git -C "$ROOT" update-ref refs/remotes/origin/deploy "$known"
-      warn "Der Branch deploy hat eigene Commits auf diesem Server: erst als Pull Request zurückgeben (git log in $ROOT)."
-      return 1
-    fi
-  fi
-  git -C "$ROOT" config --replace-all remote.origin.fetch +refs/heads/deploy:refs/remotes/origin/deploy # plain git pull stays small too
-  git -C "$ROOT" fetch -q --depth 1 --no-tags origin +refs/heads/deploy:refs/remotes/origin/deploy || return 1
-  { git -C "$ROOT" checkout -q deploy && git -C "$ROOT" reset -q --keep refs/remotes/origin/deploy; } && return 0
-  # Keep the last state that was applied as the known one, otherwise the next run would see local commits.
-  [ -z "$known" ] || git -C "$ROOT" update-ref refs/remotes/origin/deploy "$known"
-  return 1
-}
-# Skripte und Stack-Datei müssen zum Release passen, der Branch deploy folgt aber main: deploy-branch.yml legt je
-# Release das Tag deploy-<Version> an. Rückgabe 10 = Checkout gewechselt, der Aufrufer startet sich neu.
-skripte_zum_kanal() { # TAG
-  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+# Skripte und Stack-Datei gehören zum Kanal: rolling folgt dem Branch deploy, stable dem Stand deploy-<Version>, den
+# deploy-branch.yml je Release anlegt. All git work lives in scripts/pull-deploy.sh.
+# Returns 10 when the operating files changed (the caller restarts itself). An empty TAG in stable only shrinks.
+sync_operating_files() { # TAG
+  local args=(--dir "$ROOT" --report-change) rc=0
   if [ "$(kanal)" = stable ]; then
-    local ref="deploy-$1"
-    git -C "$ROOT" fetch -q --depth 1 --no-tags origin "refs/tags/$ref:refs/tags/$ref" 2>/dev/null ||
-      { hinweis "Kein Skriptstand $ref (Release von vor dem Kanal): die Skripte bleiben, wie sie sind."; return 0; }
-    [ "$(git -C "$ROOT" rev-parse HEAD)" != "$(git -C "$ROOT" rev-parse "$ref^{commit}")" ] || return 0
-    [ "${DRY:-0}" != 1 ] || { trocken "git checkout $ref (Skripte zum Release)"; return 0; }
-    git -C "$ROOT" checkout -q --detach "$ref" || fail "Skripte nicht auf $ref gewechselt (git status in $ROOT)"
-    ok "Skripte auf dem Stand des Release ($ref)"
-    # Scripts of an older release only know the former name; without it they would treat this install as rolling.
-    grep -q NEWSLETTER_RELEASE_CHANNEL "$ROOT/deploy/swarm/lib.sh" 2>/dev/null || set_env NEWSLETTER_RELEASE_KANAL stable
-    return 10
+    if [ -n "$1" ]; then args+=(--tag "deploy-$1"); else args+=(--shrink-only); fi
   fi
-  git -C "$ROOT" symbolic-ref -q HEAD >/dev/null && return 0 # rolling: auf einem Branch bleibt alles
-  [ "${DRY:-0}" != 1 ] || { trocken "scripts/pull-deploy.sh (Skripte vom Branch deploy)"; return 0; }
-  pull_deploy_branch ||
-    fail "Skripte nicht zurück auf den Branch deploy (git status in $ROOT)"
-  ok "Skripte wieder auf dem Branch deploy"
-  return 10
+  [ "${DRY:-0}" != 1 ] || args+=(--dry-run)
+  "$BASH" "$(dirname "${BASH_SOURCE[0]}")/../../scripts/pull-deploy.sh" "${args[@]}" || rc=$?
+  # Scripts of an older release only know the former name; without it they would treat this install as rolling.
+  if [ "$rc" = 10 ] && [ "$(kanal)" = stable ] && ! grep -q NEWSLETTER_RELEASE_CHANNEL "$ROOT/deploy/swarm/lib.sh" 2>/dev/null; then
+    set_env NEWSLETTER_RELEASE_KANAL stable
+  fi
+  return "$rc"
 }
 
 ziel_tag() { # -> TAG aus --tag, sonst je Kanal; fest, sonst Abbruch
   if [ -z "$TAG" ] && [ "$(kanal)" = stable ]; then
     step "Tag bestimmen: neuestes GitHub-Release (Kanal stable)"
-    if [ "${DRY:-0}" = 1 ]; then trocken "neuestes Release bei GitHub abfragen"; TAG="<neuestes Release>"; return 0; fi
-    stable_ziel
+    if [ "${DRY:-0}" != 1 ]; then stable_ziel
+    # A dry run reads the release too, but carries on without it.
+    elif ! { TAG="$({ stable_ziel >&4; printf '%s' "$TAG"; })"; } 4>&1; then TAG="<neuestes Release>"
+    else trocken "neuestes Release bei GitHub: $TAG"
+    fi
   elif [ -z "$TAG" ]; then
     step "Tag bestimmen: sha-<kurzer Commit-SHA> hinter $IMAGE:latest (Label org.opencontainers.image.revision)"
     if [ "$DRY" = 1 ]; then
@@ -347,17 +359,83 @@ stand_merken() { # TAG VORGAENGER: erst aufrufen, wenn TAG wirklich ausgerollt i
 
 # ---------------------------------------------------------------- Compose (deploy/compose/*.sh)
 # compose_init liest die .env im Projektordner (zwei Ebenen über deploy/compose) und setzt ROOT, ENV_FILE, COMPOSE_FILE.
-# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
-# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
-trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+# What an image can do is read from its program, so it also works for images already published.
+image_contains() { # IMAGE TEXT -> 0: yes, 1: no, 2: cannot tell
   local cid tmp rc=0
   cid="$(docker create "$1")" || cid=""
-  [ -n "$cid" ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
+  [ -n "$cid" ] || return 2
   tmp="$(mktemp -d)"
-  if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/programm" >/dev/null; then grep -q mandant_mitglieder "$tmp/programm" || rc=1
+  if docker cp "$cid:/usr/local/bin/newsletter" "$tmp/program" >/dev/null; then LC_ALL=C grep -aq -- "$2" "$tmp/program" || rc=1
   else rc=2; fi
   docker rm "$cid" >/dev/null 2>&1 || true
   rm -rf "$tmp"
+  return "$rc"
+}
+
+# ---------------------------------------------------------------- Preflight of the new version (update.sh, both ways)
+# Deploy standard: what a version needs checked runs here, with the new image, before anything changes (also in
+# --dry-run). Nobody runs it by hand.
+PREFLIGHT_MARKER="Die Vorprüfung ist nicht bestanden" # printed by images that know `access preflight`
+preflight_ref() { # -> PREFLIGHT_REF, empty = nothing to check (reads CUR, TAG, IMAGE)
+  PREFLIGHT_REF=""
+  [ -n "$CUR" ] || return 0 # installation
+  # A version that runs or ran here (rollback, then forward again) has passed already.
+  [ "$TAG" != "$CUR" ] && [ "$TAG" != "${NEWSLETTER_IMAGE_TAG_PREVIOUS:-}" ] || return 0
+  case "$TAG" in
+    "sha-<"*) PREFLIGHT_REF="$IMAGE:latest" ;; # dry run: the build behind latest is the target
+    "<"*) trocken "Vorabprüfung: Zielversion unbekannt (GitHub nicht erreichbar), nicht geprüft" ;;
+    *) PREFLIGHT_REF="$IMAGE:$TAG" ;;
+  esac
+}
+# The report without Docker's progress lines and the program's own error line (the script says that itself).
+preflight_text() { grep -v -e '^Error:' -e 'Abbruch:' -e '^ *Container ' <<<"$PREFLIGHT_LOG" || true; }
+# The findings for the operator. Published images print them in their own words, which name things the administration
+# does not show, so they are said again here (the two sentences come from src/access_preflight.rs).
+preflight_findings() {
+  echo "Vorher zu klären:"
+  sed -n \
+    -e 's/^  - \(.*\): die inneren Listen zu einer zusammenlegen\.$/  - \1: mehr als eine interne Adressliste. In der Verwaltung lässt sich das nicht ändern./' \
+    -e 's/^  - \(.*\): die eine vorgemerkte Person bestätigen lassen oder löschen\.$/  - \1: 1 vorgemerkte Person (noch ohne Newsletter)./' \
+    -e 's/^  - \(.*\): die \([0-9]*\) Vorgemerkten bestätigen lassen oder löschen\.$/  - \1: \2 vorgemerkte Personen (noch ohne Newsletter)./' \
+    -e '/^  - /p' <<<"$PREFLIGHT_LOG"
+}
+preflight() { # RUNNER: „RUNNER pull“ loads PREFLIGHT_REF, „RUNNER run“ checks and sets PREFLIGHT_LOG
+  local rc=0 next="" reason
+  preflight_ref
+  [ -n "$PREFLIGHT_REF" ] || return 0
+  local same="Am laufenden System wurde nichts geändert (Dienst, .env, Datenbank): $CUR läuft unverändert weiter."
+  "$1" pull || fail "Neues Abbild $PREFLIGHT_REF nicht ladbar (Meldung von Docker oben). $same \
+Nächster Schritt: Netz und Versionsnummer prüfen, dann denselben Befehl erneut ausführen."
+  image_contains "$PREFLIGHT_REF" "$PREFLIGHT_MARKER" || rc=$?
+  [ "$rc" != 1 ] || return 0 # this version has nothing to check
+  [ "$rc" = 0 ] || fail "Neues Abbild $PREFLIGHT_REF nicht prüfbar (Meldung von Docker oben). $same \
+Nächster Schritt: denselben Befehl erneut ausführen."
+  step "Vorabprüfung mit dem neuen Abbild $PREFLIGHT_REF (liest nur, ändert nichts)"
+  if "$1" run; then preflight_text; ok "Vorabprüfung bestanden"; return 0; fi
+  if grep -q "$PREFLIGHT_MARKER" <<<"$PREFLIGHT_LOG"; then
+    preflight_findings >&2
+    reason="Die neue Version kann so nicht übernommen werden (Gründe oben)"
+    if grep -q 'die inneren Listen' <<<"$PREFLIGHT_LOG"; then
+      next="diese Ausgabe an die Entwicklung weitergeben (sie nennt den Newsletter, also nicht öffentlich)"
+    fi
+    if grep -q 'vorgemerkte Person\|Vorgemerkten' <<<"$PREFLIGHT_LOG"; then
+      echo '  Vorgemerkte finden: Verwaltung, Seite „Empfänger“, Filter „Status: Kein Newsletter“.' >&2
+      next="${next:+$next; }die vorgemerkten Personen bestätigen lassen oder löschen"
+    fi
+    next="${next:-die genannten Punkte klären}, dann denselben Befehl erneut ausführen"
+  else
+    printf '%s\n' "$PREFLIGHT_LOG" >&2
+    reason="Die Vorabprüfung ließ sich nicht ausführen (Meldung oben)"
+    next="prüfen, ob die Datenbank läuft und die Zugangsdaten stimmen, dann denselben Befehl erneut ausführen"
+  fi
+  fail "$reason. $same Nächster Schritt: $next."
+}
+
+# Rückweg-Sperre: Abbilder vor der Kundentrennung kennen die Tabelle mandant_mitglieder nicht (am Programm selbst
+# geprüft, damit es auch für schon veröffentlichte Abbilder gilt) und schickten jeden Newsletter an alle Kunden.
+trennt_kunden() { # ABBILD -> 0: trennt, 1: trennt nicht; nicht prüfbar: Abbruch
+  local rc=0
+  image_contains "$1" mandant_mitglieder || rc=$?
   [ "$rc" != 2 ] || fail "Rückweg abgebrochen: Abbild $1 nicht prüfbar (Meldung von Docker oben)"
   return "$rc"
 }

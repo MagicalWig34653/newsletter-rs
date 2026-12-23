@@ -53,11 +53,11 @@ await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await h1('Übersicht');
 const { post } = await verwaltungsApi(ctx, BASE);
-await post('mandanten', { name: NORTH });
-await post('mandanten', { name: SOUTH });
+await post('customers', { name: NORTH });
+await post('customers', { name: SOUTH });
 
 // ---------------------------------------------------------------- No group yet: nothing about groups is in the way
-await p.goto(`${BASE}/verwaltung/newsletter`);
+await p.goto(`${BASE}/admin/newsletter`);
 await h1('Newsletter');
 await p.locator('main').getByText(NORTH, { exact: true }).waitFor();
 assert.equal(await p.getByRole('button', { name: /Gruppe .*ändern/ }).count(), 0, 'group choice without a group');
@@ -113,18 +113,19 @@ await images('group-delete-question');
 await button('Gruppe endgültig löschen', dialog()).click();
 await message('Gruppe Mitgliedsvereine ist gelöscht. Die Newsletter darin sind jetzt ohne Gruppe.');
 await ungrouped().getByText(NORTH, { exact: true }).waitFor();
-assert.equal(await switcher().locator('optgroup').count(), 0, 'switcher still shows the deleted group');
+// The message appears before the session (and with it the switcher) has reloaded.
+await switcher().locator('optgroup').waitFor({ state: 'detached' });
 await images('group-deleted');
 
 // ---------------------------------------------------------------- History tells what happened
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 for (const text of ['Newsletter-Gruppe angelegt', 'Newsletter-Gruppe umbenannt', 'Newsletter-Gruppe gelöscht']) {
   await p.getByText(text).first().waitFor();
 }
 // Moving a newsletter into a group is written at that newsletter.
 await switcher().selectOption({ label: NORTH });
 await h1('Übersicht');
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 await p.getByText('Gruppe eines Newsletters geändert').first().waitFor();
 
 assert.deepEqual(errors, [], 'console errors');

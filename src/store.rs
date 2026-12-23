@@ -172,7 +172,7 @@ impl Store {
             .filter(|m| !m.migration_type.is_down_migration())
             .all(|m| eingespielt.contains(&m.version));
         // The tables alone grant nothing: rights count as current only once they are converted.
-        Ok(migrated && crate::access_conversion::done(self).await?)
+        Ok(migrated && crate::access_conversion::done(&self.pool).await?)
     }
 
     /// Spielt die Migrationen unter einer benannten Sperre ein, damit mehrere gleichzeitig startende
@@ -236,7 +236,7 @@ impl Store {
         }
         // Before the first change: is the stock fit for roles? If not, the database stays as the previous version
         // left it, which keeps running.
-        if !crate::access_conversion::done(self).await? {
+        if !crate::access_conversion::done(&self.pool).await? {
             let preflight = crate::access_preflight::run(&self.pool).await?;
             if !preflight.passes() {
                 return Err(StoreError::State(preflight.report()));
@@ -592,10 +592,52 @@ pub(crate) async fn contact_by_id<'e, E: sqlx::MySqlExecutor<'e>>(
         .await?)
 }
 
-/// Hilfen für Tests mit echter Datenbank: je Test eine frische Datenbank.
+/// Test helpers with a real database: a fresh database per test, removed again when the test run ends.
+///
+/// A test run is one test process. Its databases are named `t_<run>_<random>` and its temporary folder
+/// `newsletter-testrun-<run>`. They are dropped when the process ends (also with failing tests). After an abort the
+/// next run removes them: a run holds the database lock `newsletter_testrun_<run>` and a file lock in its folder for
+/// as long as it lives, so only leftovers of dead runs are touched.
 #[cfg(any(test, feature = "testhilfen"))]
 pub mod testdb {
     use super::Store;
+    use sqlx::Connection;
+    use sqlx::mysql::MySqlConnection;
+    use std::fs::File;
+    use std::path::{Path, PathBuf};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    const FOLDER_PREFIX: &str = "newsletter-testrun-";
+    /// Databases without a run in their name (older test code) are removed once nothing in them is newer.
+    const UNNAMED_RUN_MIN_AGE: Duration = Duration::from_secs(6 * 3600);
+
+    struct Run {
+        id: String,
+        folder: PathBuf,
+        /// Held until the process dies.
+        _folder_lock: File,
+    }
+
+    static RUN: OnceLock<Run> = OnceLock::new();
+    static FINISH: AtomicBool = AtomicBool::new(false);
+    static FINISHED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "C" {
+        fn atexit(callback: extern "C" fn()) -> std::ffi::c_int;
+    }
+
+    fn server_url() -> String {
+        std::env::var("TEST_DATABASE_URL")
+            .expect("TEST_DATABASE_URL fehlt (z. B. mysql://root:pw@127.0.0.1:3306); make test startet eine MariaDB")
+            .trim_end_matches('/')
+            .to_string()
+    }
+
+    fn random(len: usize) -> String {
+        crate::links::new_token().replace(['-', '_'], "x")[..len].to_lowercase()
+    }
 
     /// Erwartet `TEST_DATABASE_URL` (Server-Adresse mit Rechten zum Anlegen von Datenbanken).
     pub async fn fresh() -> Store {
@@ -606,13 +648,8 @@ pub mod testdb {
 
     /// Legt eine leere Datenbank an und liefert ihre Adresse.
     pub async fn fresh_url() -> String {
-        let base = std::env::var("TEST_DATABASE_URL")
-            .expect("TEST_DATABASE_URL fehlt (z. B. mysql://root:pw@127.0.0.1:3306); make test startet eine MariaDB");
-        let base = base.trim_end_matches('/').to_string();
-        let name = format!(
-            "t_{}",
-            crate::links::new_token().replace(['-', '_'], "x")[..16].to_lowercase()
-        );
+        let base = server_url();
+        let name = format!("t_{}_{}", current_run().id, random(8));
         let pool = sqlx::mysql::MySqlPoolOptions::new()
             .max_connections(1)
             .connect(&base)
@@ -624,6 +661,191 @@ pub mod testdb {
             .expect("Datenbank anlegen");
         pool.close().await;
         format!("{base}/{name}")
+    }
+
+    /// The temporary folder of this test run; use it instead of `std::env::temp_dir()`.
+    pub fn temp_dir() -> PathBuf {
+        current_run().folder.clone()
+    }
+
+    /// Starts the run on first use: locks, removes leftovers of dead runs and registers the cleanup.
+    fn current_run() -> &'static Run {
+        RUN.get_or_init(|| {
+            let id = random(12);
+            let (folder, lock) = create_folder(&id);
+            let (ready, is_ready) = std::sync::mpsc::channel();
+            let (base, run_id) = (server_url(), id.clone());
+            let own_folder = folder.clone();
+            // Own thread and runtime: the lock connection has to outlive the runtime of every single test.
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("runtime")
+                    .block_on(keep(&base, &run_id, &own_folder, ready));
+            });
+            is_ready
+                .recv()
+                .expect("Verbindung zur Test-MariaDB (Aufräumen)");
+            // SAFETY: `finish` is a plain function without arguments that does not unwind.
+            unsafe { atexit(finish) };
+            Run {
+                id,
+                folder,
+                _folder_lock: lock,
+            }
+        })
+    }
+
+    /// Runs at the end of the process. Only atomics and sleep: thread locals may be gone already.
+    extern "C" fn finish() {
+        FINISH.store(true, Ordering::SeqCst);
+        let start = Instant::now();
+        while !FINISHED.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(600) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    async fn keep(base: &str, id: &str, folder: &Path, ready: std::sync::mpsc::Sender<()>) {
+        let mut conn = MySqlConnection::connect(base)
+            .await
+            .expect("Verbindung zur Test-MariaDB");
+        sqlx::query("SELECT GET_LOCK(?, 0)")
+            .bind(lock_name(id))
+            .execute(&mut conn)
+            .await
+            .expect("lock of the test run");
+        // Never wait forever for a database somebody still uses; the next run tries again.
+        let _ = sqlx::query("SET SESSION lock_wait_timeout = 10")
+            .execute(&mut conn)
+            .await;
+        sweep_dead_runs(&mut conn).await;
+        sweep_unnamed(&mut conn, "t\\_%", UNNAMED_RUN_MIN_AGE).await;
+        let _ = ready.send(());
+
+        let mut pinged = Instant::now();
+        while !FINISH.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if pinged.elapsed() > Duration::from_secs(30) {
+                let _ = conn.ping().await;
+                pinged = Instant::now();
+            }
+        }
+        for name in databases(&mut conn, &format!("t\\_{id}\\_%")).await {
+            drop_database(&mut conn, &name).await;
+        }
+        let _ = std::fs::remove_dir_all(folder);
+        FINISHED.store(true, Ordering::SeqCst);
+    }
+
+    /// Removes databases and temporary folders of runs that are gone. Every run does this when it starts; a test
+    /// that kills a run itself calls it right away.
+    pub async fn sweep_dead_runs(conn: &mut MySqlConnection) {
+        sweep_runs(conn).await;
+        sweep_folders(&std::env::temp_dir());
+    }
+
+    fn lock_name(id: &str) -> String {
+        format!("newsletter_testrun_{id}")
+    }
+
+    async fn databases(conn: &mut MySqlConnection, like: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT CAST(schema_name AS CHAR) FROM information_schema.schemata WHERE schema_name LIKE ?",
+        )
+        .bind(like)
+        .fetch_all(conn)
+        .await
+        .expect("list of test databases")
+    }
+
+    async fn drop_database(conn: &mut MySqlConnection, name: &str) {
+        // Another run may sweep the same leftover at the same time.
+        let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS `{name}`"
+        )))
+        .execute(conn)
+        .await;
+    }
+
+    fn is_random(part: &str, len: usize) -> bool {
+        part.len() == len
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    }
+
+    /// Removes the databases of runs that no longer hold their lock.
+    async fn sweep_runs(conn: &mut MySqlConnection) {
+        for name in databases(conn, "t\\_%").await {
+            let Some((id, rest)) = name.strip_prefix("t_").and_then(|n| n.split_once('_')) else {
+                continue;
+            };
+            if !is_random(id, 12) || !is_random(rest, 8) {
+                continue;
+            }
+            let dead: i64 = sqlx::query_scalar("SELECT IS_USED_LOCK(?) IS NULL")
+                .bind(lock_name(id))
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap_or(0);
+            if dead == 1 {
+                drop_database(conn, &name).await;
+            }
+        }
+    }
+
+    /// Removes databases named `t_<16 characters>` by older test code, which holds no lock: only when they have
+    /// tables, none of them is newer than `min_age` and nobody is connected to them.
+    pub async fn sweep_unnamed(conn: &mut MySqlConnection, like: &str, min_age: Duration) {
+        for name in databases(conn, like).await {
+            if !name.strip_prefix("t_").is_some_and(|n| is_random(n, 16)) {
+                continue;
+            }
+            let unused: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(create_time) <= NOW() - INTERVAL ? SECOND, 0) \
+                 AND NOT EXISTS (SELECT 1 FROM information_schema.processlist WHERE db = ?) \
+                 FROM information_schema.tables WHERE table_schema = ?",
+            )
+            .bind(min_age.as_secs())
+            .bind(&name)
+            .bind(&name)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap_or(0);
+            if unused == 1 {
+                drop_database(conn, &name).await;
+            }
+        }
+    }
+
+    /// The folder is locked before it gets its name, so a sweeping run never sees it unlocked.
+    fn create_folder(id: &str) -> (PathBuf, File) {
+        let tmp = std::env::temp_dir();
+        let new = tmp.join(format!(".new-{FOLDER_PREFIX}{id}"));
+        std::fs::create_dir_all(&new).expect("temporary folder");
+        let lock = File::create(new.join(".lock")).expect("lock file");
+        lock.lock().expect("lock of the temporary folder");
+        let folder = tmp.join(format!("{FOLDER_PREFIX}{id}"));
+        std::fs::rename(&new, &folder).expect("temporary folder");
+        (folder, lock)
+    }
+
+    fn sweep_folders(tmp: &Path) {
+        for entry in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(FOLDER_PREFIX)
+            {
+                continue;
+            }
+            if let Ok(lock) = File::open(entry.path().join(".lock"))
+                && lock.try_lock().is_ok()
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
     }
 }
 

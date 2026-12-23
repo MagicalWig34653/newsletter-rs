@@ -183,11 +183,11 @@ impl Env {
     /// Anmeldung wie im Browser: Optionen holen, Gerät antworten lassen, Antwort schicken.
     async fn anmelden(&self, g: &mut Geraet) -> Resp {
         let o = self
-            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .post(None, "/admin/api/passkey/options", json!({}))
             .await;
         assert_eq!(o.status, StatusCode::OK, "{}", o.body);
         let c = g.holen(&o.json());
-        self.post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+        self.post(None, "/admin/api/sign-in", json!({"credential": c}))
             .await
     }
 
@@ -225,7 +225,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     let (_, _, mut g) = e.verwalter_mit_geraet().await;
     // Optionen: Benutzerprüfung am Gerät Pflicht, keine Liste der Passkeys (verrät keine Konten).
     let o = e
-        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .post(None, "/admin/api/passkey/options", json!({}))
         .await
         .json();
     assert_eq!(o["rpId"], "news.example.test");
@@ -241,7 +241,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
         .unwrap()
         .to_string();
     assert!(c.starts_with("nl_verwaltung="), "{c}");
-    for teil in ["HttpOnly", "SameSite=Strict", "Path=/verwaltung"] {
+    for teil in ["HttpOnly", "SameSite=Strict", "Path=/admin"] {
         assert!(c.contains(teil), "{teil} fehlt: {c}");
     }
     // Das Cookie hat eine Ablaufzeit (übersteht das Schließen des Browsers) und gilt höchstens so lange wie die Sitzung.
@@ -263,7 +263,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
         csrf: j["csrf"].as_str().unwrap().into(),
     };
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&w), "/admin/api/session").await.status,
         StatusCode::OK
     );
 
@@ -276,7 +276,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     fremd.erzeugen(&o);
     let unbekannt = e.anmelden(&mut fremd).await;
     let o = e
-        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .post(None, "/admin/api/passkey/options", json!({}))
         .await
         .json();
     let mut c = g.holen(&o);
@@ -284,7 +284,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
         "MEQCIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     );
     let falsch = e
-        .post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+        .post(None, "/admin/api/sign-in", json!({"credential": c}))
         .await;
     g.origin = "http://boese.example.test".into();
     let phishing = e.anmelden(&mut g).await;
@@ -298,7 +298,7 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
     let r = e
         .post(
             None,
-            "/verwaltung/api/anmelden",
+            "/admin/api/sign-in",
             json!({"email": "chef@example.test", "passwort": "irgendwas-langes"}),
         )
         .await;
@@ -310,26 +310,26 @@ async fn anmelden_setzt_sicheres_cookie_und_gleiche_antwort_bei_fehlern() {
 async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
     let e = env().await;
     assert_eq!(
-        e.get(None, "/verwaltung/api/uebersicht").await.status,
+        e.get(None, "/admin/api/overview").await.status,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        e.get(None, "/verwaltung/api/sitzung").await.status,
+        e.get(None, "/admin/api/session").await.status,
         StatusCode::UNAUTHORIZED
     );
     let (w_id, w) = e.verwalter().await;
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&w), "/admin/api/session").await.status,
         StatusCode::OK
     );
     // Nach 7 Std 59 Min ohne Nutzung noch angemeldet, nach 8 Std 1 Min Pause nicht mehr.
     *e.now.lock().unwrap() += Duration::hours(7) + Duration::minutes(59);
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
+        e.get(Some(&w), "/admin/api/overview").await.status,
         StatusCode::OK
     );
     *e.now.lock().unwrap() += Duration::hours(8) + Duration::minutes(1);
-    let r = e.get(Some(&w), "/verwaltung/api/uebersicht").await;
+    let r = e.get(Some(&w), "/admin/api/overview").await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert_eq!(r.json()["fehler"], "sitzung");
     // Abmelden beendet die Sitzung.
@@ -340,17 +340,15 @@ async fn ohne_sitzung_401_und_sitzung_laeuft_ab() {
             .unwrap();
         (id, Wer { token, csrf })
     };
-    let r = e
-        .post(Some(&w), "/verwaltung/api/abmelden", json!({}))
-        .await;
+    let r = e.post(Some(&w), "/admin/api/sign-out", json!({})).await;
     assert_eq!(r.status, StatusCode::OK);
     // Gelöscht wird mit denselben Merkmalen wie gesetzt.
     assert_eq!(
         r.headers["set-cookie"],
-        "nl_verwaltung=; Path=/verwaltung; HttpOnly; SameSite=Strict; Max-Age=0"
+        "nl_verwaltung=; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=0"
     );
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&w), "/admin/api/session").await.status,
         StatusCode::UNAUTHORIZED
     );
 }
@@ -385,79 +383,84 @@ fn routen_im_quelltext() -> BTreeSet<(&'static str, String)> {
 
 /// Ohne Anmeldung erreichbar: Oberfläche, Anmelden, Einrichten und Links aus Mails.
 const OEFFENTLICH: &[(&str, &str)] = &[
-    ("GET", "/verwaltung"),
-    ("GET", "/verwaltung/"),
-    ("GET", "/verwaltung/thema.js"),
-    ("GET", "/verwaltung/icon/{datei}"),
-    ("GET", "/verwaltung/{*rest}"),
-    ("GET", "/verwaltung/vorschau/{token}"),
-    ("GET", "/verwaltung/text-edit/{token}"),
-    ("GET", "/verwaltung/page-preview/{token}"),
-    ("POST", "/verwaltung/api/passkey/optionen"),
-    ("POST", "/verwaltung/api/anmelden"),
-    ("POST", "/verwaltung/api/anmelden/passwort"),
-    ("POST", "/verwaltung/api/anmelden/code"),
-    ("GET", "/verwaltung/api/passwort-vorschlag"),
-    ("POST", "/verwaltung/api/einrichten/passwort"),
-    ("GET", "/verwaltung/api/einrichten"),
-    ("POST", "/verwaltung/api/einrichten"),
-    ("POST", "/verwaltung/api/einrichten/optionen"),
-    ("POST", "/verwaltung/api/link-anfordern"),
-    ("GET", "/verwaltung/api/adresse"),
-    ("POST", "/verwaltung/api/adresse"),
+    ("GET", "/admin"),
+    ("GET", "/admin/"),
+    ("GET", "/admin/theme.js"),
+    ("GET", "/admin/icon/{datei}"),
+    ("GET", "/admin/{*rest}"),
+    ("GET", "/admin/preview/{token}"),
+    ("GET", "/admin/text-edit/{token}"),
+    ("GET", "/admin/page-preview/{token}"),
+    ("POST", "/admin/api/passkey/options"),
+    ("POST", "/admin/api/sign-in"),
+    ("POST", "/admin/api/sign-in/password"),
+    ("POST", "/admin/api/sign-in/code"),
+    ("GET", "/admin/api/password-suggestion"),
+    ("POST", "/admin/api/setup/password"),
+    ("GET", "/admin/api/setup"),
+    ("POST", "/admin/api/setup"),
+    ("POST", "/admin/api/setup/options"),
+    ("POST", "/admin/api/request-link"),
+    ("GET", "/admin/api/address"),
+    ("POST", "/admin/api/address"),
 ];
 
 /// Für jede angemeldete Person, ohne besonderes Recht: nur das eigene Konto.
 const ANGEMELDET: &[(&str, &str)] = &[
-    ("GET", "/verwaltung/api/sitzung"),
-    ("POST", "/verwaltung/api/abmelden"),
-    ("GET", "/verwaltung/api/konto/anmeldung"),
-    ("POST", "/verwaltung/api/konto/passwort"),
-    ("POST", "/verwaltung/api/konto/passwort/entfernen"),
-    ("POST", "/verwaltung/api/konto/zweistufig/beginnen"),
-    ("POST", "/verwaltung/api/konto/zweistufig/aktivieren"),
-    ("POST", "/verwaltung/api/konto/zweistufig/aus"),
-    ("POST", "/verwaltung/api/konto/geraete/{id}/entfernen"),
-    ("GET", "/verwaltung/api/konto/passkeys"),
-    ("POST", "/verwaltung/api/konto/passkeys"),
-    ("POST", "/verwaltung/api/konto/passkeys/optionen"),
-    ("POST", "/verwaltung/api/konto/passkeys/{id}/name"),
-    ("POST", "/verwaltung/api/konto/passkeys/{id}/entfernen"),
-    ("GET", "/verwaltung/api/konto/sitzungen"),
-    ("POST", "/verwaltung/api/konto/sitzungen/andere-abmelden"),
-    ("POST", "/verwaltung/api/konto/sitzungen/{id}/abmelden"),
-    ("POST", "/verwaltung/api/konto/name"),
-    ("POST", "/verwaltung/api/konto/adresse"),
-    ("GET", "/verwaltung/api/bestaetigung"),
-    ("POST", "/verwaltung/api/bestaetigung"),
-    ("POST", "/verwaltung/api/bestaetigung/optionen"),
+    ("GET", "/admin/api/session"),
+    ("POST", "/admin/api/sign-out"),
+    ("GET", "/admin/api/account/sign-in"),
+    ("POST", "/admin/api/account/password"),
+    ("POST", "/admin/api/account/password/remove"),
+    ("POST", "/admin/api/account/two-factor/begin"),
+    ("POST", "/admin/api/account/two-factor/activate"),
+    ("POST", "/admin/api/account/two-factor/disable"),
+    ("POST", "/admin/api/account/devices/{id}/remove"),
+    ("GET", "/admin/api/account/passkeys"),
+    ("POST", "/admin/api/account/passkeys"),
+    ("POST", "/admin/api/account/passkeys/options"),
+    ("POST", "/admin/api/account/passkeys/{id}/name"),
+    ("POST", "/admin/api/account/passkeys/{id}/remove"),
+    ("GET", "/admin/api/account/sessions"),
+    ("POST", "/admin/api/account/sessions/sign-out-others"),
+    ("POST", "/admin/api/account/sessions/{id}/sign-out"),
+    ("POST", "/admin/api/account/name"),
+    ("POST", "/admin/api/account/address"),
+    ("GET", "/admin/api/confirmation"),
+    ("POST", "/admin/api/confirmation"),
+    ("POST", "/admin/api/confirmation/options"),
 ];
 
 /// Nur für den Betreiber (Superadmin); kein Recht einer Gruppe reicht.
 const SUPERADMIN: &[(&str, &str)] = &[
-    ("POST", "/verwaltung/api/mandanten"),
-    ("POST", "/verwaltung/api/mandanten/{id}/group"),
-    ("GET", "/verwaltung/api/newsletter-groups"),
-    ("POST", "/verwaltung/api/newsletter-groups"),
-    ("POST", "/verwaltung/api/newsletter-groups/{id}"),
-    ("POST", "/verwaltung/api/newsletter-groups/{id}/delete"),
-    ("POST", "/verwaltung/api/customers/{id}/archive"),
-    ("POST", "/verwaltung/api/customers/{id}/restore"),
-    ("GET", "/verwaltung/api/customers/{id}/deletion"),
-    ("POST", "/verwaltung/api/customers/{id}/delete"),
-    ("GET", "/verwaltung/api/customers/{id}/consent-proofs.csv"),
-    ("GET", "/verwaltung/api/installation"),
-    ("POST", "/verwaltung/api/installation"),
-    ("POST", "/verwaltung/api/people/{id}/customers"),
-    ("POST", "/verwaltung/api/people/{id}/manages-all"),
-    ("GET", "/verwaltung/api/assign/targets"),
-    ("POST", "/verwaltung/api/assign/preview"),
-    ("POST", "/verwaltung/api/assign"),
+    ("POST", "/admin/api/customers"),
+    ("POST", "/admin/api/customers/{id}/group"),
+    ("GET", "/admin/api/newsletter-groups"),
+    ("POST", "/admin/api/newsletter-groups"),
+    ("POST", "/admin/api/newsletter-groups/{id}"),
+    ("POST", "/admin/api/newsletter-groups/{id}/delete"),
+    ("POST", "/admin/api/customers/{id}/archive"),
+    ("POST", "/admin/api/customers/{id}/restore"),
+    ("GET", "/admin/api/customers/{id}/deletion"),
+    ("POST", "/admin/api/customers/{id}/delete"),
+    ("GET", "/admin/api/customers/{id}/consent-proofs.csv"),
+    ("GET", "/admin/api/installation"),
+    ("POST", "/admin/api/installation"),
+    ("POST", "/admin/api/people/{id}/customers"),
+    ("POST", "/admin/api/people/{id}/manages-all"),
+    ("GET", "/admin/api/assign/targets"),
+    ("POST", "/admin/api/assign/preview"),
+    ("POST", "/admin/api/assign"),
     // Mail servers belong to the installation (card 9BF35111).
-    ("POST", "/verwaltung/api/mailserver"),
-    ("POST", "/verwaltung/api/mailserver/{id}"),
-    ("POST", "/verwaltung/api/mailserver/{id}/standard"),
-    ("POST", "/verwaltung/api/mailserver/{id}/loeschen"),
+    ("POST", "/admin/api/mail-servers"),
+    ("POST", "/admin/api/mail-servers/{id}"),
+    ("POST", "/admin/api/mail-servers/{id}/delete"),
+    ("POST", "/admin/api/mail-servers/{id}/bounces"),
+    // Senders and their keys belong to the installation as well (card CE415332).
+    ("POST", "/admin/api/senders"),
+    ("POST", "/admin/api/senders/{id}"),
+    ("POST", "/admin/api/senders/{id}/delete"),
+    ("POST", "/admin/api/senders/{id}/default"),
 ];
 
 /// Jede Route verlangt genau ein Recht: ohne dieses Recht `403` (auch mit allen anderen), mit nur diesem Recht der
@@ -512,6 +515,12 @@ async fn jede_route_genau_ein_recht() {
         )
         .await
         .unwrap();
+    // The server's first sender, made together with it from the sender fields.
+    let sender2: u64 = sqlx::query_scalar("SELECT id FROM senders WHERE mail_server_id = ?")
+        .bind(ms2)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
     let nl: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = 1")
         .fetch_one(e.st.pool())
         .await
@@ -562,124 +571,132 @@ async fn jede_route_genau_ein_recht() {
     // (Methode, Route, `{id}`, Recht, Körper, Status mit dem Recht)
     #[rustfmt::skip]
     let routen: Vec<(&str, &str, u64, &str, Value, StatusCode)> = vec![
-        ("GET", "/verwaltung/api/uebersicht", 0, "kontakte.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/empfaenger", 0, "kontakte.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/empfaenger/{id}", k, "kontakte.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/empfaenger", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/abmelden", k, "kontakte.abmelden", leer.clone(), OK),
+        ("GET", "/admin/api/overview", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/overview/series", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/recipients", 0, "kontakte.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/recipients/{id}", k, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/recipients", 0, "kontakte.anlegen", json!({"email": "neu@example.test"}), OK),
+        ("POST", "/admin/api/recipients/{id}/unsubscribe", k, "kontakte.abmelden", leer.clone(), OK),
         // A number nobody has: the right is checked, nothing is deleted.
-        ("POST", "/verwaltung/api/contacts/delete", 0, "kontakte.loeschen", json!({"contacts": [999_999], "confirm": true}), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/adresse", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
-        ("GET", "/verwaltung/api/empfaenger.csv", 0, "kontakte.export", leer.clone(), OK),
-        ("GET", "/verwaltung/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/tags", 0, "newsletter.verwalten", json!({"name": "Angelegt"}), OK),
-        ("POST", "/verwaltung/api/tags/{id}", tag, "newsletter.verwalten", json!({"name": "Umbenannt"}), OK),
-        ("POST", "/verwaltung/api/tags/{id}/loeschen", tag2, "newsletter.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/ways", 0, "kontakte.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/ways", 0, "newsletter.verwalten", json!({"name": "Neu", "tag_id": tag}), OK),
-        ("POST", "/verwaltung/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
-        ("POST", "/verwaltung/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
-        ("POST", "/verwaltung/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
-        ("POST", "/verwaltung/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
-        ("POST", "/verwaltung/api/empfaenger/{id}/note", k2, "kontakte.aendern", json!({"note": "Hinweis"}), OK),
-        ("GET", "/verwaltung/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
-        ("POST", "/verwaltung/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
-        ("POST", "/verwaltung/api/contact-groups/{id}/members", group, "kontakte.aendern", json!({"contacts": [k2], "active": true}), OK),
-        ("POST", "/verwaltung/api/contact-groups/{id}/delete", group2, "kontakte.aendern", leer.clone(), OK),
-        ("GET", "/verwaltung/api/tag-assignments/targets", 0, "kontakte.aendern", leer.clone(), OK),
-        ("GET", "/verwaltung/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
-        ("POST", "/verwaltung/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
-        ("POST", "/verwaltung/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
-        ("POST", "/verwaltung/api/resubscribe/preview", 0, "kontakte.aendern", resubscribe.clone(), OK),
-        ("POST", "/verwaltung/api/resubscribe", 0, "kontakte.aendern", resubscribe.clone(), OK),
-        ("POST", "/verwaltung/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
-        ("GET", "/verwaltung/api/versaende", 0, "versand.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/vorschau", 0, "versand.lesen", json!({"id": c}), OK),
-        ("POST", "/verwaltung/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
-        ("POST", "/verwaltung/api/versaende/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
-        ("POST", "/verwaltung/api/versaende/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
-        ("GET", "/verwaltung/api/versaende/tags", 0, "versand.bearbeiten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/versaende/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
-        ("GET", "/verwaltung/api/versaende/{id}", c, "versand.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/versaende/{id}/versions", c, "versand.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/versaende/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
-        ("POST", "/verwaltung/api/versaende/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
-        ("POST", "/verwaltung/api/versaende", 0, "versand.bearbeiten", entwurf.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
-        ("POST", "/verwaltung/api/versaende/{id}/freigeben", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
-        ("POST", "/verwaltung/api/versaende/{id}/anhalten", c, "versand.freigeben", leer.clone(), ZUSTAND),
-        ("POST", "/verwaltung/api/versaende/{id}/fortsetzen", c, "versand.freigeben", leer.clone(), ZUSTAND),
-        ("GET", "/verwaltung/api/templates", 0, "versand.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
-        ("POST", "/verwaltung/api/templates/{id}", tpl, "versand.bearbeiten", json!({"name": "Vorlage eins neu"}), OK),
-        ("POST", "/verwaltung/api/templates/{id}/draft", tpl, "versand.bearbeiten", json!({"name": ""}), OK),
-        ("POST", "/verwaltung/api/templates/{id}/delete", tpl2, "versand.bearbeiten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/media", 0, "versand.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/media/{id}", medium, "versand.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/media", 0, "versand.bearbeiten", json!({"filename": "neu.png", "data": PIXEL}), OK),
-        ("POST", "/verwaltung/api/media/{id}/alt-text", medium, "versand.bearbeiten", json!({"alt_text": "Punkt"}), OK),
-        ("POST", "/verwaltung/api/media/{id}/replace", medium, "versand.bearbeiten", json!({"data": PIXEL}), OK),
-        ("POST", "/verwaltung/api/media/{id}/restore", medium, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/media/{id}/delete", medium2, "versand.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/import", 0, "import.ausfuehren", json!({"ausfuehren": true, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
-        ("GET", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "roles": ["Ziel"]}), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/sperren", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/entsperren", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/roles", ziel, "benutzer.verwalten", json!({"roles": ["Ziel"]}), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/benutzer/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/audit-log/export", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/contacts/delete", 0, "kontakte.loeschen", json!({"contacts": [999_999], "confirm": true}), OK),
+        ("POST", "/admin/api/recipients/{id}/address", k2, "kontakte.aendern", json!({"email": "anders@example.test"}), OK),
+        ("GET", "/admin/api/recipients.csv", 0, "kontakte.export", leer.clone(), OK),
+        ("GET", "/admin/api/tags", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/tags", 0, "newsletter.verwalten", json!({"name": "Angelegt"}), OK),
+        ("POST", "/admin/api/tags/{id}", tag, "newsletter.verwalten", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/admin/api/tags/{id}/delete", tag2, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/ways", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/ways", 0, "newsletter.verwalten", json!({"name": "Neu", "tag_id": tag}), OK),
+        ("POST", "/admin/api/ways/{id}", weg, "newsletter.verwalten", json!({"name": "Anders", "tag_id": tag}), OK),
+        ("POST", "/admin/api/ways/{id}/test", weg, "newsletter.verwalten", json!({"email": "test@example.test"}), OK),
+        ("POST", "/admin/api/ways/{id}/publish", weg, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/ways/{id}/link-address", weg, "kunde.verwalten", json!({"mode": "default"}), OK),
+        ("POST", "/admin/api/ways/{id}/delete", weg2, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/recipients/{id}/tags", k2, "kontakte.aendern", json!({"tag_id": tag, "aktiv": false}), OK),
+        ("POST", "/admin/api/recipients/{id}/note", k2, "kontakte.aendern", json!({"note": "Hinweis"}), OK),
+        ("GET", "/admin/api/contact-groups", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/contact-groups", 0, "kontakte.aendern", json!({"name": "Angelegt"}), OK),
+        ("POST", "/admin/api/contact-groups/{id}", group, "kontakte.aendern", json!({"name": "Umbenannt"}), OK),
+        ("POST", "/admin/api/contact-groups/{id}/members", group, "kontakte.aendern", json!({"contacts": [k2], "active": true}), OK),
+        ("POST", "/admin/api/contact-groups/{id}/delete", group2, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/admin/api/tag-assignments/targets", 0, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/admin/api/tag-assignments/failed", 0, "kontakte.aendern", leer.clone(), OK),
+        ("POST", "/admin/api/tag-assignments/preview", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/admin/api/tag-assignments", 0, "kontakte.aendern", assignment.clone(), OK),
+        ("POST", "/admin/api/resubscribe/preview", 0, "kontakte.aendern", resubscribe.clone(), OK),
+        ("POST", "/admin/api/resubscribe", 0, "kontakte.aendern", resubscribe.clone(), OK),
+        ("POST", "/admin/api/tag-assignments/retry", 0, "kontakte.aendern", leer.clone(), OK),
+        ("GET", "/admin/api/campaigns", 0, "versand.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/campaigns/preview", 0, "versand.lesen", json!({"id": c}), OK),
+        ("POST", "/admin/api/mail-blocks/render", 0, "versand.lesen", json!({"blocks": [{"type": "divider"}]}), OK),
+        ("POST", "/admin/api/campaigns/text-edit", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>"}), OK),
+        ("POST", "/admin/api/campaigns/text-edit/apply", 0, "versand.bearbeiten", json!({"html": "<p>Hallo</p>", "texts": [{"index": 0, "value": "Hi"}]}), OK),
+        ("GET", "/admin/api/campaigns/tags", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("GET", "/admin/api/campaigns/{id}/spam-check", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/ai-assist/status", 0, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/ai-assist", 0, "versand.bearbeiten", json!({"action": "repair", "html": "<p>x"}), ZUSTAND),
+        ("POST", "/admin/api/mail-blocks/convert", 0, "versand.lesen", json!({"html": "<h1>Hallo</h1>"}), OK),
+        ("GET", "/admin/api/campaigns/{id}", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/campaigns/{id}/versions", c, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/campaigns/{id}/versions/{version}", c, "versand.lesen", leer.clone(), StatusCode::NOT_FOUND),
+        ("POST", "/admin/api/campaigns/{id}/versions/restore", c, "versand.bearbeiten", json!({"version": 999_999}), StatusCode::NOT_FOUND),
+        ("POST", "/admin/api/campaigns", 0, "versand.bearbeiten", entwurf.clone(), OK),
+        ("POST", "/admin/api/campaigns/{id}", c, "versand.bearbeiten", entwurf.clone(), OK),
+        ("POST", "/admin/api/campaigns/{id}/test", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/campaigns/{id}/copy", c, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/drafts/delete", 0, "versand.bearbeiten", json!({"ids": [throwaway], "confirm": true}), OK),
+        ("POST", "/admin/api/campaigns/{id}/release", c, "versand.freigeben", json!({"code": "000000"}), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/pause", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/resume", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("GET", "/admin/api/templates", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
+        ("POST", "/admin/api/templates/{id}", tpl, "versand.bearbeiten", json!({"name": "Vorlage eins neu"}), OK),
+        ("POST", "/admin/api/templates/{id}/draft", tpl, "versand.bearbeiten", json!({"name": ""}), OK),
+        ("POST", "/admin/api/templates/{id}/delete", tpl2, "versand.bearbeiten", leer.clone(), OK),
+        ("GET", "/admin/api/media", 0, "versand.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/media/{id}", medium, "versand.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/media", 0, "versand.bearbeiten", json!({"filename": "neu.png", "data": PIXEL}), OK),
+        ("POST", "/admin/api/media/{id}/alt-text", medium, "versand.bearbeiten", json!({"alt_text": "Punkt"}), OK),
+        ("POST", "/admin/api/media/{id}/replace", medium, "versand.bearbeiten", json!({"data": PIXEL}), OK),
+        ("POST", "/admin/api/media/{id}/restore", medium, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/media/{id}/delete", medium2, "versand.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/import", 0, "import.ausfuehren", json!({"ausfuehren": true, "dateien": [{"art": "angemeldet", "name": "x.csv", "inhalt": "Email Address\nimport@example.test\n"}]}), OK),
+        ("GET", "/admin/api/users", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/users", 0, "benutzer.verwalten", json!({"email": "eingeladen@example.test", "name": "Neu", "roles": ["Ziel"]}), OK),
+        ("POST", "/admin/api/users/{id}/block", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/users/{id}/unblock", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/users/{id}/roles", ziel, "benutzer.verwalten", json!({"roles": ["Ziel"]}), OK),
+        ("POST", "/admin/api/users/{id}/link", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/users/{id}/remove", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/audit-log", 0, "benutzer.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/audit-log/export", 0, "benutzer.verwalten", leer.clone(), OK),
         // Without an object there is nothing to ask for: the right was checked first.
-        ("GET", "/verwaltung/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
-        ("GET", "/verwaltung/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
-        ("POST", "/verwaltung/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
-        ("POST", "/verwaltung/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
-        ("GET", "/verwaltung/api/roles", 0, "gruppen.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/roles", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rights": []}), OK),
-        ("POST", "/verwaltung/api/roles/{id}/rights", gid, "gruppen.verwalten", json!({"rights": []}), OK),
-        ("POST", "/verwaltung/api/roles/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "description": "Neu"}), OK),
+        ("GET", "/admin/api/audit-log/last", 0, "benutzer.verwalten", leer.clone(), StatusCode::BAD_REQUEST),
+        ("GET", "/admin/api/people/{id}", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/people/{id}/name", ziel, "benutzer.verwalten", json!({"name": "Ziel neu"}), OK),
+        ("POST", "/admin/api/people/{id}/email", ziel, "benutzer.verwalten", json!({"email": "ziel-neu@example.test"}), OK),
+        ("POST", "/admin/api/people/{id}/sign-out", ziel, "benutzer.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/people/{id}/setup-link", ziel, "benutzer.verwalten", leer.clone(), ZUSTAND),
+        ("GET", "/admin/api/roles", 0, "gruppen.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/roles", 0, "gruppen.verwalten", json!({"name": "Angelegt", "rights": []}), OK),
+        ("POST", "/admin/api/roles/{id}/rights", gid, "gruppen.verwalten", json!({"rights": []}), OK),
+        ("POST", "/admin/api/roles/{id}", gid, "gruppen.verwalten", json!({"name": "Ziel", "description": "Neu"}), OK),
         // The role of the target is held by somebody: it stays, the answer says so (after the right was checked).
-        ("POST", "/verwaltung/api/roles/{id}/delete", gid, "gruppen.verwalten", leer.clone(), ZUSTAND),
-        ("POST", "/verwaltung/api/newsletter/{id}/kennung", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
+        ("POST", "/admin/api/roles/{id}/delete", gid, "gruppen.verwalten", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/newsletter/{id}/slug", nl, "newsletter.verwalten", json!({"kennung": "neu"}), OK),
         // The page „Newsletter“ for who may rename: its list and the name; `{id}` is the newsletter itself.
-        ("GET", "/verwaltung/api/mandanten", 0, "newsletter.bearbeiten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mandanten/{id}", 1, "newsletter.bearbeiten", json!({"name": "Umbenannt"}), OK),
+        ("GET", "/admin/api/customers", 0, "newsletter.bearbeiten", leer.clone(), OK),
+        ("POST", "/admin/api/customers/{id}", 1, "newsletter.bearbeiten", json!({"name": "Umbenannt"}), OK),
         // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
-        ("GET", "/verwaltung/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
-        ("GET", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}/preview", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
-        ("POST", "/verwaltung/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
-        ("GET", "/verwaltung/api/einstellungen", 0, "einstellungen.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
-        ("GET", "/verwaltung/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
-        ("GET", "/verwaltung/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
-        ("POST", "/verwaltung/api/einstellungen", 0, "kunde.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
-        ("POST", "/verwaltung/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
-        ("POST", "/verwaltung/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
-        ("GET", "/verwaltung/api/mailserver", 0, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/verwaltung/api/mailserver/assignment", 0, "mailserver.verwalten", json!({"mailserver": ms2}), OK),
+        ("GET", "/admin/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/admin/api/signup-mails/{key}/preview", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
+        ("POST", "/admin/api/signup-mails/{key}/test", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/signup-mails/{key}/publish", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/signup-mails/{key}/reset", nl, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
+        ("POST", "/admin/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
+        ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
+        ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
+        ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
+        ("POST", "/admin/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
+        ("POST", "/admin/api/link-address/remove", 0, "kunde.verwalten", json!({"host": "alt.example.test"}), OK),
+        ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/test", sender2, "mailserver.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/senders/{id}/signature", sender2, "mailserver.verwalten", json!({"mail": ""}), OK),
+        ("POST", "/admin/api/senders/assignment", 0, "mailserver.verwalten", json!({"sender": sender2}), OK),
     ];
 
     // Vollständigkeit: jede Route des Programms genau einmal eingeordnet, keine erfundene dabei.
@@ -731,7 +748,11 @@ async fn jede_route_genau_ein_recht() {
         .await;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{m} {p}: {}", r.body);
         // The newsletter lifecycle routes answer with the English key.
-        let key = if p.contains("/customers/") && !p.ends_with(".csv") {
+        let key = if p.contains("/customers/")
+            && ["/archive", "/restore", "/deletion", "/delete"]
+                .iter()
+                .any(|end| p.ends_with(end))
+        {
             "error"
         } else {
             "fehler"
@@ -903,7 +924,7 @@ async fn login_and_account_routes_write_one_row_each() {
     let r = e
         .post(
             None,
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             json!({"email": "chef@example.test", "passwort": "falsch"}),
         )
         .await;
@@ -915,7 +936,7 @@ async fn login_and_account_routes_write_one_row_each() {
     let r = e
         .post(
             None,
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             json!({"email": "niemand@example.test", "passwort": "falsch"}),
         )
         .await;
@@ -925,7 +946,7 @@ async fn login_and_account_routes_write_one_row_each() {
     let seit = letzte_zeile(&e).await;
     e.post(
         Some(&w),
-        "/verwaltung/api/konto/name",
+        "/admin/api/account/name",
         json!({"name": "Clara Chef"}),
     )
     .await
@@ -933,10 +954,7 @@ async fn login_and_account_routes_write_one_row_each() {
     eine_zeile(&e, seit, "konto.name", "name").await;
     // Sessions: a second device, end it, a third, end all others
     e.anmelden_von(&mut g, IPHONE).await;
-    let l = e
-        .get(Some(&w), "/verwaltung/api/konto/sitzungen")
-        .await
-        .json();
+    let l = e.get(Some(&w), "/admin/api/account/sessions").await.json();
     let fremd = l["sitzungen"]
         .as_array()
         .unwrap()
@@ -948,7 +966,7 @@ async fn login_and_account_routes_write_one_row_each() {
     let seit = letzte_zeile(&e).await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/konto/sitzungen/{fremd}/abmelden"),
+        &format!("/admin/api/account/sessions/{fremd}/sign-out"),
         json!({}),
     )
     .await
@@ -958,7 +976,7 @@ async fn login_and_account_routes_write_one_row_each() {
     let seit = letzte_zeile(&e).await;
     e.post(
         Some(&w),
-        "/verwaltung/api/konto/sitzungen/andere-abmelden",
+        "/admin/api/account/sessions/sign-out-others",
         json!({}),
     )
     .await
@@ -966,7 +984,7 @@ async fn login_and_account_routes_write_one_row_each() {
     eine_zeile(&e, seit, "anmeldung.andere_beendet", "end the others").await;
     // Logout
     let seit = letzte_zeile(&e).await;
-    e.post(Some(&w), "/verwaltung/api/abmelden", json!({}))
+    e.post(Some(&w), "/admin/api/sign-out", json!({}))
         .await
         .ok();
     eine_zeile(&e, seit, "anmeldung.abgemeldet", "logout").await;
@@ -990,59 +1008,65 @@ async fn audit_zeilen(e: &Env) -> i64 {
 
 /// POST routes that only look: preview, dry run. They write no audit row.
 const NICHTS_GEAENDERT: &[&str] = &[
-    "/verwaltung/api/versaende/vorschau",
+    "/admin/api/campaigns/preview",
     // "Text ändern" only computes; the draft page saves the result like any change (logged there).
-    "/verwaltung/api/versaende/text-edit",
-    "/verwaltung/api/versaende/text-edit/apply",
-    "/verwaltung/api/tag-assignments/preview",
-    "/verwaltung/api/resubscribe/preview",
-    "/verwaltung/api/mail-blocks/render",
-    "/verwaltung/api/mail-blocks/convert",
-    "/verwaltung/api/signup-mails/{key}/preview",
-    "/verwaltung/api/mail-blocks/render",
+    "/admin/api/campaigns/text-edit",
+    "/admin/api/campaigns/text-edit/apply",
+    "/admin/api/tag-assignments/preview",
+    "/admin/api/resubscribe/preview",
+    "/admin/api/mail-blocks/render",
+    "/admin/api/mail-blocks/convert",
+    "/admin/api/signup-mails/{key}/preview",
+    "/admin/api/mail-blocks/render",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    // Without a key there is nothing to ask; the named test asks with a key (and a fake Claude) and checks that
+    // nothing is saved or logged by a proposal.
     (
-        "/verwaltung/api/roles/{id}/delete",
+        "/admin/api/ai-assist",
+        "generate_gives_a_proposal_and_changes_nothing_by_itself",
+    ),
+    (
+        "/admin/api/roles/{id}/delete",
         "role_api_creates_shows_changes_and_deletes",
     ),
     (
-        "/verwaltung/api/signup-mails/{key}/restore",
+        "/admin/api/signup-mails/{key}/restore",
         "signup_mails_earlier_versions_come_back_and_concurrent_changes_are_noticed",
     ),
     (
-        "/verwaltung/api/contacts/delete",
+        "/admin/api/contacts/delete",
         "contact_delete_over_http_one_and_several_with_block",
     ),
     (
-        "/verwaltung/api/people/{id}/setup-link",
+        "/admin/api/people/{id}/setup-link",
         "access_person_without_mail_gets_a_link_to_hand_over",
     ),
     (
-        "/verwaltung/api/resubscribe",
+        "/admin/api/resubscribe",
         "resubscribing_without_confirmation_needs_its_own_right_and_is_logged",
     ),
     (
-        "/verwaltung/api/tag-assignments/retry",
+        "/admin/api/tag-assignments/retry",
         "failed_confirmation_mails_are_listed_and_can_be_sent_again",
     ),
     (
-        "/verwaltung/api/versaende/{id}/versions/restore",
+        "/admin/api/campaigns/{id}/versions/restore",
         "earlier_versions_come_back_in_the_ui_and_for_the_assistant",
     ),
     (
-        "/verwaltung/api/versaende/{id}/freigeben",
+        "/admin/api/campaigns/{id}/release",
         "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
     ),
     (
-        "/verwaltung/api/versaende/{id}/anhalten",
+        "/admin/api/campaigns/{id}/pause",
         "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
     ),
     (
-        "/verwaltung/api/versaende/{id}/fortsetzen",
+        "/admin/api/campaigns/{id}/resume",
         "versand_entwurf_test_an_mich_freigabe_mit_code_bericht",
     ),
 ];
@@ -1052,7 +1076,7 @@ async fn csrf_schutz_aendert_nichts() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let k = e.kontakt("leser@example.test").await;
-    let uri = format!("/verwaltung/api/empfaenger/{k}/abmelden");
+    let uri = format!("/admin/api/recipients/{k}/unsubscribe");
     // Ohne Token.
     let b = Request::builder()
         .method("POST")
@@ -1119,7 +1143,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/benutzer/{chef}/sperren"),
+            &format!("/admin/api/users/{chef}/block"),
             json!({}),
         )
         .await;
@@ -1129,7 +1153,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/benutzer/{chef}/roles"),
+            &format!("/admin/api/users/{chef}/roles"),
             json!({"roles": ["Adresspflege"]}),
         )
         .await;
@@ -1142,7 +1166,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
     );
     assert!(benutzer::aktiv(&e.st, chef).await.unwrap());
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&w), "/admin/api/session").await.status,
         StatusCode::OK
     );
 }
@@ -1151,7 +1175,7 @@ async fn letzter_verwalter_nicht_sperrbar() {
 async fn sperren_nur_wo_es_geht_mit_grund() {
     let e = env().await;
     let (chef, w) = e.verwalter().await;
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     let ich = &l["benutzer"][0];
     assert_eq!(ich["id"], chef);
     assert_eq!(ich["sperrbar"], false);
@@ -1171,7 +1195,7 @@ async fn sperren_nur_wo_es_geht_mit_grund() {
     )
     .await
     .unwrap();
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     let zeile = |id: u64| {
         l["benutzer"]
             .as_array()
@@ -1188,7 +1212,7 @@ async fn sperren_nur_wo_es_geht_mit_grund() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/benutzer/{chef}/sperren"),
+            &format!("/admin/api/users/{chef}/block"),
             json!({}),
         )
         .await;
@@ -1201,8 +1225,8 @@ async fn sperren_nur_wo_es_geht_mit_grund() {
 async fn rechte_namen_aus_einer_quelle() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    let sitzung = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
-    let gruppen = e.get(Some(&w), "/verwaltung/api/roles").await.json();
+    let sitzung = e.get(Some(&w), "/admin/api/session").await.json();
+    let gruppen = e.get(Some(&w), "/admin/api/roles").await.json();
     // Konto (Sitzung) und „Rollen“ zeigen dieselben Namen mit Bereich.
     assert_eq!(sitzung["rechte_namen"], gruppen["rights"]);
     let r = &gruppen["rights"][0];
@@ -1218,7 +1242,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/benutzer",
+            "/admin/api/users",
             json!({"email": "pflege@example.test", "name": "Pflege", "roles": ["Adresspflege"]}),
         )
         .await;
@@ -1235,13 +1259,13 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let link = m
         .body
         .lines()
-        .find(|l| l.contains("/verwaltung/einrichten?token="))
+        .find(|l| l.contains("/admin/setup?token="))
         .unwrap()
         .trim()
         .to_string();
     assert!(link.starts_with(PUBLIC));
     let token = link.split("token=").nth(1).unwrap();
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     let p = l["benutzer"]
         .as_array()
         .unwrap()
@@ -1252,31 +1276,21 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     assert_eq!(p["eingerichtet"], false, "Einladung offen");
 
     let r = e
-        .get(None, &format!("/verwaltung/api/einrichten?token={token}"))
+        .get(None, &format!("/admin/api/setup?token={token}"))
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["name"], "Pflege");
     assert_eq!(
-        e.get(None, "/verwaltung/api/einrichten?token=falsch")
-            .await
-            .status,
+        e.get(None, "/admin/api/setup?token=falsch").await.status,
         StatusCode::NOT_FOUND
     );
     // Optionen nur mit gültigem Link.
     let o = e
-        .post(
-            None,
-            "/verwaltung/api/einrichten/optionen",
-            json!({"token": "falsch"}),
-        )
+        .post(None, "/admin/api/setup/options", json!({"token": "falsch"}))
         .await;
     assert_eq!(o.status, StatusCode::NOT_FOUND);
     let o = e
-        .post(
-            None,
-            "/verwaltung/api/einrichten/optionen",
-            json!({"token": token}),
-        )
+        .post(None, "/admin/api/setup/options", json!({"token": token}))
         .await;
     assert_eq!(o.status, StatusCode::OK, "{}", o.body);
     let o = o.json();
@@ -1288,7 +1302,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let r = e
         .post(
             None,
-            "/verwaltung/api/einrichten",
+            "/admin/api/setup",
             json!({"token": token, "name": "Büro-PC", "credential": c}),
         )
         .await;
@@ -1310,7 +1324,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
         csrf: r.json()["csrf"].as_str().unwrap().into(),
     };
     let l = e
-        .get(Some(&paula), "/verwaltung/api/konto/passkeys")
+        .get(Some(&paula), "/admin/api/account/passkeys")
         .await
         .json();
     assert!(
@@ -1321,7 +1335,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
     let r = e
         .post(
             None,
-            "/verwaltung/api/einrichten",
+            "/admin/api/setup",
             json!({"token": token, "name": "nochmal", "credential": c}),
         )
         .await;
@@ -1333,31 +1347,23 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
 
     // Neuer Link vom Verwalter (Gerät verloren).
     let r = e
-        .post(
-            Some(&w),
-            &format!("/verwaltung/api/benutzer/{id}/link"),
-            json!({}),
-        )
+        .post(Some(&w), &format!("/admin/api/users/{id}/link"), json!({}))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let m = e.sent().await;
     assert!(
         m.iter()
             .filter(|m| m.to == "pflege@example.test")
-            .any(|m| m.body.contains("/verwaltung/einrichten?token=")
+            .any(|m| m.body.contains("/admin/setup?token=")
                 && m.subject.contains("Neuer Zugangslink"))
     );
 
     let r = e
-        .post(
-            Some(&w),
-            &format!("/verwaltung/api/benutzer/{id}/sperren"),
-            json!({}),
-        )
+        .post(Some(&w), &format!("/admin/api/users/{id}/block"), json!({}))
         .await;
     assert_eq!(r.status, StatusCode::OK);
     assert!(!benutzer::aktiv(&e.st, id).await.unwrap());
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     let p = l["benutzer"]
         .as_array()
         .unwrap()
@@ -1373,7 +1379,7 @@ async fn benutzer_einladen_passkey_einrichten_und_sperren() {
             .iter()
             .any(|g| g == "Adresspflege")
     );
-    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     assert!(
         log["entries"]
             .as_array()
@@ -1390,14 +1396,14 @@ async fn kein_passkey_zur_hand_antwortet_immer_gleich() {
     let a = e
         .post(
             None,
-            "/verwaltung/api/link-anfordern",
+            "/admin/api/request-link",
             json!({"email": "chef@example.test"}),
         )
         .await;
     let b = e
         .post(
             None,
-            "/verwaltung/api/link-anfordern",
+            "/admin/api/request-link",
             json!({"email": "wer@example.test"}),
         )
         .await;
@@ -1407,12 +1413,9 @@ async fn kein_passkey_zur_hand_antwortet_immer_gleich() {
     assert_eq!(m.len(), 1);
     assert_eq!(m[0].to, "chef@example.test");
     assert!(m[0].body.contains("60 Minuten"));
-    assert!(m[0].body.contains("/verwaltung/einrichten?token="));
+    assert!(m[0].body.contains("/admin/setup?token="));
     // Die alten Passwort-Routen gibt es nicht mehr.
-    for p in [
-        "/verwaltung/api/passwort-vergessen",
-        "/verwaltung/api/passwort",
-    ] {
+    for p in ["/admin/api/passwort-vergessen", "/admin/api/password"] {
         let r = e.post(None, p, json!({"email": "chef@example.test"})).await;
         assert!(
             r.status == StatusCode::NOT_FOUND || r.status == StatusCode::METHOD_NOT_ALLOWED,
@@ -1428,20 +1431,17 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let (id, w, mut g) = e.verwalter_mit_geraet().await;
     // Ohne Sitzung nichts.
     assert_eq!(
-        e.get(None, "/verwaltung/api/konto/passkeys").await.status,
+        e.get(None, "/admin/api/account/passkeys").await.status,
         StatusCode::UNAUTHORIZED
     );
-    let l = e
-        .get(Some(&w), "/verwaltung/api/konto/passkeys")
-        .await
-        .json();
+    let l = e.get(Some(&w), "/admin/api/account/passkeys").await.json();
     let erster = l["passkeys"][0]["id"].as_u64().unwrap();
     assert_eq!(l["passkeys"].as_array().unwrap().len(), 1);
     // Der letzte lässt sich nicht entfernen.
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"),
+            &format!("/admin/api/account/passkeys/{erster}/remove"),
             json!({}),
         )
         .await;
@@ -1454,11 +1454,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     );
     // Zweiter Passkey.
     let o = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/konto/passkeys/optionen",
-            json!({}),
-        )
+        .post(Some(&w), "/admin/api/account/passkeys/options", json!({}))
         .await;
     assert_eq!(o.status, StatusCode::OK, "{}", o.body);
     let mut handy = Geraet::neu(PUBLIC);
@@ -1466,7 +1462,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/konto/passkeys",
+            "/admin/api/account/passkeys",
             json!({"name": "Handy", "credential": c}),
         )
         .await;
@@ -1476,7 +1472,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/konto/passkeys",
+            "/admin/api/account/passkeys",
             json!({"name": "Handy", "credential": c}),
         )
         .await;
@@ -1485,7 +1481,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/konto/passkeys/{zweiter}/name"),
+            &format!("/admin/api/account/passkeys/{zweiter}/name"),
             json!({"name": "Handy privat"}),
         )
         .await;
@@ -1493,15 +1489,12 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/konto/passkeys/{zweiter}/name"),
+            &format!("/admin/api/account/passkeys/{zweiter}/name"),
             json!({"name": "x".repeat(65)}),
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let l = e
-        .get(Some(&w), "/verwaltung/api/konto/passkeys")
-        .await
-        .json();
+    let l = e.get(Some(&w), "/admin/api/account/passkeys").await.json();
     assert_eq!(l["passkeys"][1]["name"], "Handy privat");
     // Beide melden an.
     assert_eq!(e.anmelden(&mut handy).await.json()["benutzer"]["id"], id);
@@ -1509,7 +1502,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     // Ohne CSRF-Token wird nichts entfernt.
     let b = Request::builder()
         .method("POST")
-        .uri(format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"))
+        .uri(format!("/admin/api/account/passkeys/{erster}/remove"))
         .header("content-type", "application/json")
         .header("origin", PUBLIC)
         .header("cookie", format!("nl_verwaltung={}", w.token));
@@ -1518,7 +1511,7 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/konto/passkeys/{erster}/entfernen"),
+            &format!("/admin/api/account/passkeys/{erster}/remove"),
             json!({}),
         )
         .await;
@@ -1529,12 +1522,12 @@ async fn eigene_passkeys_anlegen_umbenennen_letzter_bleibt() {
     let r = e
         .post(
             Some(&andere),
-            &format!("/verwaltung/api/konto/passkeys/{zweiter}/entfernen"),
+            &format!("/admin/api/account/passkeys/{zweiter}/remove"),
             json!({}),
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     for a in ["passkey.anlegen", "passkey.umbenennen", "passkey.entfernen"] {
         assert!(
             log["entries"]
@@ -1554,7 +1547,7 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "neu@example.test"}),
         )
         .await;
@@ -1570,12 +1563,12 @@ async fn empfaenger_anlegen_schickt_bestaetigung_und_bleibt_unbestaetigt() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "kein-at"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     assert!(
         log["entries"]
             .as_array()
@@ -1596,8 +1589,8 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
         let s = m.body.split("token=").nth(1).unwrap();
         s.split_whitespace().next().unwrap().to_string()
     };
-    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
-    let einzeln = format!("/verwaltung/api/empfaenger/{id}");
+    let uri = format!("/admin/api/recipients/{id}/address");
+    let einzeln = format!("/admin/api/recipients/{id}");
     let aendern = |email: &str| e.post(Some(&w), &uri, json!({"email": email}));
 
     // Unbestätigt: die Adresse war nie gültig und wird sofort ersetzt, bleibt aber unbestätigt.
@@ -1749,7 +1742,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let m = e.sent().await.pop().unwrap();
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
+        &format!("/admin/api/recipients/{id}/unsubscribe"),
         json!({}),
     )
     .await;
@@ -1759,7 +1752,7 @@ async fn empfaenger_adresse_aendern_erst_nach_bestaetigung() {
     let r = aendern("doch@example.test").await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 
-    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     assert!(log.to_string().contains("kontakt.aendern"));
     assert!(!log.to_string().contains("vertan@"));
 }
@@ -1772,12 +1765,12 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
     e.kontakt("bert@example.test").await;
     e.post(
         Some(&w),
-        &format!("/verwaltung/api/empfaenger/{a}/abmelden"),
+        &format!("/admin/api/recipients/{a}/unsubscribe"),
         json!({}),
     )
     .await;
     let l = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?status=abgemeldet")
+        .get(Some(&w), "/admin/api/recipients?status=abgemeldet")
         .await
         .json();
     let liste = l["empfaenger"].as_array().unwrap();
@@ -1785,17 +1778,17 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
     assert_eq!(liste[0]["email"], "anna@example.test");
     assert_eq!(l["gesamt"], 1);
     let l = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?suche=BERT")
+        .get(Some(&w), "/admin/api/recipients?suche=BERT")
         .await
         .json();
     assert_eq!(l["empfaenger"].as_array().unwrap().len(), 1);
     let l = e
-        .get(Some(&w), "/verwaltung/api/empfaenger?status=unbestaetigt")
+        .get(Some(&w), "/admin/api/recipients?status=unbestaetigt")
         .await
         .json();
     assert_eq!(l["empfaenger"][0]["email"], "bert@example.test");
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{a}"))
+        .get(Some(&w), &format!("/admin/api/recipients/{a}"))
         .await
         .json();
     assert_eq!(d["kontakt"]["status"], "unsubscribed");
@@ -1813,7 +1806,7 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
         .await
         .unwrap();
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{a}"))
+        .get(Some(&w), &format!("/admin/api/recipients/{a}"))
         .await
         .json();
     assert_eq!(d["kontakt"]["herkunft_text"], "Anmeldeseite");
@@ -1822,10 +1815,10 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
         text.contains("Anmeldeseite") && !text.contains("website"),
         "{text}"
     );
-    let l = e.get(Some(&w), "/verwaltung/api/empfaenger").await.json();
+    let l = e.get(Some(&w), "/admin/api/recipients").await.json();
     assert_eq!(l["empfaenger"][0]["herkunft_text"], "Anmeldeseite");
     let csv = e
-        .get(Some(&w), "/verwaltung/api/empfaenger.csv?status=alle")
+        .get(Some(&w), "/admin/api/recipients.csv?status=alle")
         .await;
     assert_eq!(csv.status, StatusCode::OK);
     assert!(
@@ -1843,9 +1836,7 @@ async fn empfaenger_suche_filter_einzelansicht_export() {
     assert!(csv.body.starts_with("email;status;"), "{}", csv.body);
     assert_eq!(csv.body.lines().count(), 3);
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/empfaenger/999999")
-            .await
-            .status,
+        e.get(Some(&w), "/admin/api/recipients/999999").await.status,
         StatusCode::NOT_FOUND
     );
 }
@@ -1863,7 +1854,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Neuigkeiten", "text": "Hallo"}),
         )
         .await;
@@ -1872,7 +1863,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}"),
+            &format!("/admin/api/campaigns/{id}"),
             json!({"betreff": "Neuigkeiten im Dezember", "text": "Hallo zusammen"}),
         )
         .await;
@@ -1881,7 +1872,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            &format!("/admin/api/campaigns/{id}/release"),
             json!({"code": "000000"}),
         )
         .await;
@@ -1890,7 +1881,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/test"),
+            &format!("/admin/api/campaigns/{id}/test"),
             json!({"adresse": "fremd@example.test"}),
         )
         .await;
@@ -1907,7 +1898,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/freigeben"),
+            &format!("/admin/api/campaigns/{id}/release"),
             json!({"code": code}),
         )
         .await;
@@ -1915,19 +1906,19 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}/anhalten"),
+            &format!("/admin/api/campaigns/{id}/pause"),
             json!({}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = e
-        .get(Some(&w), &format!("/verwaltung/api/versaende/{id}"))
+        .get(Some(&w), &format!("/admin/api/campaigns/{id}"))
         .await
         .json();
     assert_eq!(d["versand"]["status"], "paused");
     assert_eq!(d["versand"]["betreff"], "Neuigkeiten im Dezember");
     assert!(d["bericht"]["total"].is_number());
-    let l = e.get(Some(&w), "/verwaltung/api/versaende").await.json();
+    let l = e.get(Some(&w), "/admin/api/campaigns").await.json();
     assert_eq!(l["versaende"][0]["id"], id);
     // Die Liste „Versände“ zeigt je Zeile Empfängerzahl, Zugestelltes und Gescheitertes.
     assert_eq!(l["versaende"][0]["empfaenger"], 1, "{l}");
@@ -1935,7 +1926,7 @@ async fn versand_entwurf_test_an_mich_freigabe_mit_code_bericht() {
     assert!(l["versaende"][0]["gescheitert"].is_number(), "{l}");
     // Angehalten: die Liste sagt, wie viele noch offen sind.
     assert_eq!(l["versaende"][0]["offen"], 1, "{l}");
-    let log = e.get(Some(&w), "/verwaltung/api/audit-log").await.json();
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.json();
     let z = log["entries"].as_array().unwrap();
     assert!(z.iter().any(|z| z["action"] == "versand.freigeben"));
     assert!(z.iter().any(|z| z["action"] == "versand.anhalten"));
@@ -1946,7 +1937,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     e.kontakt("anna@example.test").await;
-    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
     assert_eq!(u["unbestaetigt"], 1);
     assert_eq!(u["angemeldet"], 0);
     assert!(u["warnungen"].is_array());
@@ -1955,9 +1946,9 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     e.st.create_campaign("Betreff", "Text", None, e.t())
         .await
         .unwrap();
-    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
     assert_eq!(u["hat_entwurf"], true, "{u}");
-    let s = e.get(Some(&w), "/verwaltung/api/einstellungen").await;
+    let s = e.get(Some(&w), "/admin/api/settings").await;
     let j = s.json();
     assert_eq!(j["absender"], "Beispielpraxis");
     // Versandgrenzen stehen je Mailserver (Seite „Mailserver“), nicht mehr unter den Einstellungen.
@@ -1999,7 +1990,7 @@ async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
         .execute(e.st.pool())
         .await
         .unwrap();
-    let u = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
     let warnung = |art: &str| {
         u["warnungen"]
             .as_array()
@@ -2025,9 +2016,7 @@ async fn import_probelauf_speichert_nichts() {
     let (_, w) = e.verwalter().await;
     let csv = std::fs::read_to_string("tests/fixtures/mailchimp/angemeldet.csv").unwrap();
     let body = json!({"dateien": [{"art": "angemeldet", "name": "angemeldet.csv", "inhalt": csv}], "zeitzone": "Europe/Berlin"});
-    let r = e
-        .post(Some(&w), "/verwaltung/api/import", body.clone())
-        .await;
+    let r = e.post(Some(&w), "/admin/api/import", body.clone()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["gespeichert"], false);
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts")
@@ -2037,7 +2026,7 @@ async fn import_probelauf_speichert_nichts() {
     assert_eq!(n, 0);
     let mut b = body;
     b["ausfuehren"] = json!(true);
-    let r = e.post(Some(&w), "/verwaltung/api/import", b).await;
+    let r = e.post(Some(&w), "/admin/api/import", b).await;
     assert_eq!(r.json()["gespeichert"], true, "{}", r.body);
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts")
         .fetch_one(e.st.pool())
@@ -2049,11 +2038,7 @@ async fn import_probelauf_speichert_nichts() {
 #[tokio::test]
 async fn oberflaeche_unter_verwaltung() {
     let e = env().await;
-    for p in [
-        "/verwaltung",
-        "/verwaltung/empfaenger",
-        "/verwaltung/einrichten",
-    ] {
+    for p in ["/admin", "/admin/recipients", "/admin/setup"] {
         let r = e.get(None, p).await;
         assert_eq!(r.status, StatusCode::OK, "{p}");
         assert!(r.body.contains("<div id=\"app\">"), "{p}");
@@ -2065,11 +2050,11 @@ async fn oberflaeche_unter_verwaltung() {
         );
     }
     assert_eq!(
-        e.get(None, "/verwaltung/api/gibtsnicht").await.status,
+        e.get(None, "/admin/api/gibtsnicht").await.status,
         StatusCode::NOT_FOUND
     );
     // Darstellung vor dem ersten Zeichnen: eigenes Skript (keine eingebetteten Skripte erlaubt).
-    let t = e.get(None, "/verwaltung/thema.js").await;
+    let t = e.get(None, "/admin/theme.js").await;
     assert_eq!(t.status, StatusCode::OK);
     assert!(
         t.headers["content-type"]
@@ -2087,24 +2072,24 @@ impl Env {
     /// Anmeldung mit gültigem Passkey, aber verfälschter Signatur (zählt als Fehlversuch dieses Kontos).
     async fn falsch_anmelden(&self, g: &mut Geraet) -> Resp {
         let o = self
-            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .post(None, "/admin/api/passkey/options", json!({}))
             .await;
         assert_eq!(o.status, StatusCode::OK, "{}", o.body);
         let mut c = g.holen(&o.json());
         c["response"]["signature"] = json!("AAAA");
-        self.post(None, "/verwaltung/api/anmelden", json!({"credential": c}))
+        self.post(None, "/admin/api/sign-in", json!({"credential": c}))
             .await
     }
 
     /// Anmeldung von einem Gerät mit dieser Browser-Kennung; liefert die neue Sitzung.
     async fn anmelden_von(&self, g: &mut Geraet, user_agent: &str) -> Wer {
         let o = self
-            .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+            .post(None, "/admin/api/passkey/options", json!({}))
             .await;
         let c = g.holen(&o.json());
         let b = Request::builder()
             .method("POST")
-            .uri("/verwaltung/api/anmelden")
+            .uri("/admin/api/sign-in")
             .header("content-type", "application/json")
             .header("origin", PUBLIC)
             .header("user-agent", user_agent);
@@ -2121,16 +2106,12 @@ impl Env {
     /// Erneute Bestätigung mit dem Passkey.
     async fn bestaetigen(&self, w: &Wer, g: &mut Geraet) -> Resp {
         let o = self
-            .post(Some(w), "/verwaltung/api/bestaetigung/optionen", json!({}))
+            .post(Some(w), "/admin/api/confirmation/options", json!({}))
             .await;
         assert_eq!(o.status, StatusCode::OK, "{}", o.body);
         let c = g.holen(&o.json());
-        self.post(
-            Some(w),
-            "/verwaltung/api/bestaetigung",
-            json!({"credential": c}),
-        )
-        .await
+        self.post(Some(w), "/admin/api/confirmation", json!({"credential": c}))
+            .await
     }
 
     fn vor(&self, d: Duration) {
@@ -2155,20 +2136,18 @@ async fn fuenf_fehlversuche_sperren_die_adresse_mit_uhrzeit() {
     assert_eq!(r.json()["gesperrt_bis"], json!(ende));
     // Auch der richtige Passkey kommt nicht durch, schon die Optionen nennen die Sperre.
     e.vor(Duration::minutes(5));
-    let o = e
-        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
-        .await;
+    let o = e.post(None, "/admin/api/passkey/options", json!({})).await;
     assert_eq!(o.status, StatusCode::TOO_MANY_REQUESTS, "{}", o.body);
     assert_eq!(o.json()["gesperrt_bis"], json!(ende));
     let r = e
-        .post(None, "/verwaltung/api/anmelden", json!({"credential": {}}))
+        .post(None, "/admin/api/sign-in", json!({"credential": {}}))
         .await;
     assert_eq!(r.json()["gesperrt_bis"], json!(ende));
     // Der Weg per E-Mail bleibt offen.
     let r = e
         .post(
             None,
-            "/verwaltung/api/link-anfordern",
+            "/admin/api/request-link",
             json!({"email": "chef@example.test"}),
         )
         .await;
@@ -2187,7 +2166,7 @@ async fn anmelden_hoechstens_zehnmal_je_minute() {
         assert_eq!(e.anmelden(&mut g).await.status, StatusCode::OK);
     }
     let r = e
-        .post(None, "/verwaltung/api/anmelden", json!({"credential": {}}))
+        .post(None, "/admin/api/sign-in", json!({"credential": {}}))
         .await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
     e.vor(Duration::minutes(2));
@@ -2246,9 +2225,7 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     let mac = e.anmelden_von(&mut g, MAC).await;
     e.vor(Duration::minutes(1));
     let iphone = e.anmelden_von(&mut g, IPHONE).await;
-    let l = e
-        .get(Some(&iphone), "/verwaltung/api/konto/sitzungen")
-        .await;
+    let l = e.get(Some(&iphone), "/admin/api/account/sessions").await;
     assert_eq!(l.status, StatusCode::OK, "{}", l.body);
     let l = l.json();
     let l = l["sitzungen"].as_array().unwrap();
@@ -2265,7 +2242,7 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     let r = e
         .post(
             Some(&andere),
-            &format!("/verwaltung/api/konto/sitzungen/{mac_id}/abmelden"),
+            &format!("/admin/api/account/sessions/{mac_id}/sign-out"),
             json!({}),
         )
         .await;
@@ -2273,13 +2250,13 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     let r = e
         .post(
             Some(&iphone),
-            &format!("/verwaltung/api/konto/sitzungen/{mac_id}/abmelden"),
+            &format!("/admin/api/account/sessions/{mac_id}/sign-out"),
             json!({}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        e.get(Some(&mac), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&mac), "/admin/api/session").await.status,
         StatusCode::UNAUTHORIZED
     );
     // Überall außer hier.
@@ -2287,21 +2264,21 @@ async fn angemeldete_geraete_ansehen_und_abmelden() {
     let r = e
         .post(
             Some(&iphone),
-            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            "/admin/api/account/sessions/sign-out-others",
             json!({}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
-        e.get(Some(&mac), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&mac), "/admin/api/session").await.status,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        e.get(Some(&iphone), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&iphone), "/admin/api/session").await.status,
         StatusCode::OK
     );
     assert_eq!(
-        e.get(Some(&andere), "/verwaltung/api/sitzung").await.status,
+        e.get(Some(&andere), "/admin/api/session").await.status,
         StatusCode::OK
     );
 }
@@ -2321,34 +2298,35 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let gid = benutzer::roles(&e.st).await.unwrap()[0].id;
     let neue_gruppe = json!({"name": "Neu", "rechte": ["kontakte.lesen"]});
     // Frisch angemeldet zählt als bestätigt.
-    let r = e.get(Some(&w), "/verwaltung/api/bestaetigung").await;
+    let r = e.get(Some(&w), "/admin/api/confirmation").await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     e.vor(Duration::minutes(6));
     let sensibel: Vec<(&str, String)> = vec![
-        ("POST", "/verwaltung/api/benutzer".into()),
-        ("POST", format!("/verwaltung/api/benutzer/{chef}/link")),
-        ("POST", format!("/verwaltung/api/benutzer/{chef}/sperren")),
-        (
-            "POST",
-            format!("/verwaltung/api/benutzer/{chef}/entsperren"),
-        ),
-        ("POST", format!("/verwaltung/api/benutzer/{chef}/roles")),
-        ("POST", "/verwaltung/api/roles".into()),
-        ("POST", format!("/verwaltung/api/roles/{gid}/rights")),
-        ("POST", "/verwaltung/api/mailserver".into()),
-        ("POST", "/verwaltung/api/mailserver/1".into()),
-        ("POST", "/verwaltung/api/mailserver/1/loeschen".into()),
-        ("POST", "/verwaltung/api/mailserver/1/standard".into()),
-        ("POST", "/verwaltung/api/mailserver/assignment".into()),
-        ("POST", "/verwaltung/api/einstellungen".into()),
-        ("POST", "/verwaltung/api/installation".into()),
-        ("POST", "/verwaltung/api/mandanten".into()),
-        ("POST", "/verwaltung/api/mandanten/1".into()),
-        ("POST", "/verwaltung/api/konto/passkeys/optionen".into()),
-        ("POST", "/verwaltung/api/konto/passkeys".into()),
-        ("POST", "/verwaltung/api/konto/passkeys/1/entfernen".into()),
-        ("POST", "/verwaltung/api/konto/adresse".into()),
-        ("GET", "/verwaltung/api/empfaenger.csv".into()),
+        ("POST", "/admin/api/users".into()),
+        ("POST", format!("/admin/api/users/{chef}/link")),
+        ("POST", format!("/admin/api/users/{chef}/block")),
+        ("POST", format!("/admin/api/users/{chef}/unblock")),
+        ("POST", format!("/admin/api/users/{chef}/roles")),
+        ("POST", "/admin/api/roles".into()),
+        ("POST", format!("/admin/api/roles/{gid}/rights")),
+        ("POST", "/admin/api/mail-servers".into()),
+        ("POST", "/admin/api/mail-servers/1".into()),
+        ("POST", "/admin/api/mail-servers/1/delete".into()),
+        ("POST", "/admin/api/mail-servers/1/bounces".into()),
+        ("POST", "/admin/api/senders".into()),
+        ("POST", "/admin/api/senders/1".into()),
+        ("POST", "/admin/api/senders/1/delete".into()),
+        ("POST", "/admin/api/senders/1/default".into()),
+        ("POST", "/admin/api/senders/assignment".into()),
+        ("POST", "/admin/api/settings".into()),
+        ("POST", "/admin/api/installation".into()),
+        ("POST", "/admin/api/customers".into()),
+        ("POST", "/admin/api/customers/1".into()),
+        ("POST", "/admin/api/account/passkeys/options".into()),
+        ("POST", "/admin/api/account/passkeys".into()),
+        ("POST", "/admin/api/account/passkeys/1/remove".into()),
+        ("POST", "/admin/api/account/address".into()),
+        ("GET", "/admin/api/recipients.csv".into()),
     ];
     for (m, pfad) in &sensibel {
         let r = if *m == "GET" {
@@ -2379,7 +2357,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     assert_eq!(customers, ["Standard"], "no customer created or renamed");
     // Alles andere geht weiter.
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/uebersicht").await.status,
+        e.get(Some(&w), "/admin/api/overview").await.status,
         StatusCode::OK
     );
 
@@ -2398,14 +2376,14 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     // Eine Anmelde-Challenge zählt nicht als Bestätigung.
     let o = e
-        .post(None, "/verwaltung/api/passkey/optionen", json!({}))
+        .post(None, "/admin/api/passkey/options", json!({}))
         .await
         .json();
     let c = g.holen(&o);
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/bestaetigung",
+            "/admin/api/confirmation",
             json!({"credential": c}),
         )
         .await;
@@ -2414,22 +2392,18 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
     let r = e.bestaetigen(&w, &mut g).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let r = e
-        .post(Some(&w), "/verwaltung/api/roles", neue_gruppe.clone())
+        .post(Some(&w), "/admin/api/roles", neue_gruppe.clone())
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     // Gilt 5 Minuten, danach wieder fragen.
     e.vor(Duration::minutes(4));
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/empfaenger.csv")
-            .await
-            .status,
+        e.get(Some(&w), "/admin/api/recipients.csv").await.status,
         StatusCode::OK
     );
     e.vor(Duration::minutes(2));
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/empfaenger.csv")
-            .await
-            .status,
+        e.get(Some(&w), "/admin/api/recipients.csv").await.status,
         StatusCode::FORBIDDEN
     );
 }
@@ -2442,21 +2416,21 @@ async fn name_und_adresse_im_konto_aendern() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/konto/name",
+            "/admin/api/account/name",
             json!({"name": "  Anna Beispiel  "}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let s = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    let s = e.get(Some(&w), "/admin/api/session").await.json();
     assert_eq!(s["benutzer"]["name"], "Anna Beispiel");
     let r = e
-        .post(Some(&w), "/verwaltung/api/konto/name", json!({"name": " "}))
+        .post(Some(&w), "/admin/api/account/name", json!({"name": " "}))
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/konto/adresse",
+            "/admin/api/account/address",
             json!({"email": "kein-at"}),
         )
         .await;
@@ -2470,7 +2444,7 @@ async fn name_und_adresse_im_konto_aendern() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/konto/adresse",
+            "/admin/api/account/address",
             json!({"email": "anna@example.test"}),
         )
         .await;
@@ -2482,24 +2456,24 @@ async fn name_und_adresse_im_konto_aendern() {
         .expect("Mail");
     let token = m
         .body
-        .split("/verwaltung/adresse?token=")
+        .split("/admin/address?token=")
         .nth(1)
         .expect("Link")
         .split_whitespace()
         .next()
         .unwrap()
         .to_string();
-    let s = e.get(Some(&w), "/verwaltung/api/sitzung").await.json();
+    let s = e.get(Some(&w), "/admin/api/session").await.json();
     assert_eq!(s["benutzer"]["email"], "chef@example.test", "noch die alte");
 
     // Ansehen ändert nichts (Mail-Scanner öffnen Links).
     let r = e
-        .get(None, &format!("/verwaltung/api/adresse?token={token}"))
+        .get(None, &format!("/admin/api/address?token={token}"))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["email"], "anna@example.test");
     let r = e
-        .post(None, "/verwaltung/api/adresse", json!({"token": token}))
+        .post(None, "/admin/api/address", json!({"token": token}))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(
@@ -2519,7 +2493,7 @@ async fn name_und_adresse_im_konto_aendern() {
             .is_err()
     );
     let r = e
-        .post(None, "/verwaltung/api/adresse", json!({"token": token}))
+        .post(None, "/admin/api/address", json!({"token": token}))
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
 }
@@ -2535,7 +2509,7 @@ async fn einrichtungslink_nennt_absender_und_restzeit() {
         .unwrap();
     e.vor(Duration::minutes(2));
     let r = e
-        .get(None, &format!("/verwaltung/api/einrichten?token={token}"))
+        .get(None, &format!("/admin/api/setup?token={token}"))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["noch_minuten"], 58);
@@ -2583,7 +2557,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Sommerfest", "text": "Hallo zusammen", "html": BEISPIEL_HTML}),
         )
         .await
@@ -2595,11 +2569,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
 
     // Gespeicherter Stand: Vorschau = verschickte Mail (bis auf den Platzhalter-Link).
     let r = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende/vorschau",
-            json!({"id": id}),
-        )
+        .post(Some(&w), "/admin/api/campaigns/preview", json!({"id": id}))
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let v = r.json();
@@ -2651,7 +2621,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id, "betreff": "Neu", "text": "Neuer Text", "html": "<p>Neu im Entwurf</p>"}),
         )
         .await
@@ -2667,7 +2637,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"betreff": "Nur Text", "text": "Nur Text hier"}),
         )
         .await
@@ -2685,7 +2655,7 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id, "betreff": "Untergeschoben", "text": "X", "html": "<p>X</p>"}),
         )
         .await
@@ -2705,7 +2675,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
     let id = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "A", "text": "B", "html": "<p>Geheimer Entwurf</p>"}),
         )
         .await
@@ -2713,11 +2683,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
         .as_u64()
         .unwrap();
     let url = e
-        .post(
-            Some(&w),
-            "/verwaltung/api/versaende/vorschau",
-            json!({"id": id}),
-        )
+        .post(Some(&w), "/admin/api/campaigns/preview", json!({"id": id}))
         .await
         .json()["url"]
         .as_str()
@@ -2730,9 +2696,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(!r.body.contains("Geheimer Entwurf"));
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/vorschau/erfunden")
-            .await
-            .status,
+        e.get(Some(&w), "/admin/preview/erfunden").await.status,
         StatusCode::NOT_FOUND
     );
     // Ohne Recht „versand.lesen“ kein Link.
@@ -2740,7 +2704,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
     let r = e
         .post(
             Some(&ohne),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": id}),
         )
         .await;
@@ -2749,7 +2713,7 @@ async fn vorschau_braucht_sitzung_recht_und_gehoert_der_person() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende/vorschau",
+            "/admin/api/campaigns/preview",
             json!({"id": 999999}),
         )
         .await;
@@ -2768,7 +2732,7 @@ async fn vorschau_bleibt_bei_gleichem_inhalt_gleich_und_verdraengt_nur_eigene_al
             let r = e
                 .post(
                     Some(&sitzung),
-                    "/verwaltung/api/versaende/vorschau",
+                    "/admin/api/campaigns/preview",
                     json!({"betreff": "Sommerfest", "text": "Hallo", "html": html}),
                 )
                 .await;
@@ -2817,7 +2781,7 @@ async fn mail_blocks_render_like_the_mail() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/mail-blocks/render",
+            "/admin/api/mail-blocks/render",
             json!({"blocks": blocks}),
         )
         .await;
@@ -2839,7 +2803,7 @@ async fn mail_blocks_render_like_the_mail() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/mail-blocks/render",
+            "/admin/api/mail-blocks/render",
             json!({"blocks": [{"type": "divider"}, {"type": "button", "label": "x", "url": "javascript:alert(1)"}]}),
         )
         .await;
@@ -2861,7 +2825,7 @@ async fn mail_blocks_render_like_the_mail() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/mail-blocks/render",
+            "/admin/api/mail-blocks/render",
             json!({"blocks": [{"type": "video"}]}),
         )
         .await;
@@ -2895,7 +2859,7 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let body = json!({"email": "neu@example.test", "name": "Neu", "roles": ["Adresspflege"]});
-    let m = mail_frage(&e, &w, "/verwaltung/api/benutzer", body.clone()).await;
+    let m = mail_frage(&e, &w, "/admin/api/users", body.clone()).await;
     assert_eq!(m["an"], "neu@example.test");
     assert!(
         m["betreff"]
@@ -2914,7 +2878,7 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
     assert_eq!(m["gueltig"], "48 Stunden");
     assert_eq!(m["knopf"], "Einladen und E-Mail senden");
     // Nichts angelegt.
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     assert!(
         !l["benutzer"]
             .as_array()
@@ -2923,12 +2887,12 @@ async fn einladen_fragt_erst_zurueck_und_schickt_nach_ja_genau_eine_mail() {
             .any(|b| b["email"] == "neu@example.test"),
         "{l}"
     );
-    doppelt_senden(&e, &w, "/verwaltung/api/benutzer", body).await;
+    doppelt_senden(&e, &w, "/admin/api/users", body).await;
     let gesendet = e.sent().await;
     assert_eq!(gesendet.len(), 1, "{gesendet:?}");
     assert_eq!(gesendet[0].to, "neu@example.test");
-    assert!(gesendet[0].body.contains("/verwaltung/einrichten?token="));
-    let l = e.get(Some(&w), "/verwaltung/api/benutzer").await.json();
+    assert!(gesendet[0].body.contains("/admin/setup?token="));
+    let l = e.get(Some(&w), "/admin/api/users").await.json();
     let n = l["benutzer"]
         .as_array()
         .unwrap()
@@ -2946,9 +2910,7 @@ async fn einladen_zweiter_klick_nach_dem_ersten_ist_kein_fehler() {
     let (_, w) = e.verwalter().await;
     let body = json!({"email": "neu@example.test", "name": "Neu", "roles": ["Adresspflege"]});
     for _ in 0..2 {
-        let r = e
-            .post(Some(&w), "/verwaltung/api/benutzer", body.clone())
-            .await;
+        let r = e.post(Some(&w), "/admin/api/users", body.clone()).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     }
     assert_eq!(e.sent().await.len(), 1);
@@ -2969,7 +2931,7 @@ async fn link_schicken_fragt_erst_zurueck() {
     )
     .await
     .unwrap();
-    let uri = format!("/verwaltung/api/benutzer/{id}/link");
+    let uri = format!("/admin/api/users/{id}/link");
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "pflege@example.test");
     // Never set up: the invitation again, not a reset.
@@ -2991,7 +2953,7 @@ async fn anmelde_adresse_die_eigene_fragt_nicht_und_sagt_es_gleich() {
     let r = e
         .post_roh(
             Some(&w),
-            "/verwaltung/api/konto/adresse",
+            "/admin/api/account/address",
             json!({"email": "Chef@Example.test"}),
         )
         .await;
@@ -3005,7 +2967,7 @@ async fn anmelde_adresse_aendern_fragt_erst_zurueck() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let body = json!({"email": "anna@example.test"});
-    let m = mail_frage(&e, &w, "/verwaltung/api/konto/adresse", body.clone()).await;
+    let m = mail_frage(&e, &w, "/admin/api/account/address", body.clone()).await;
     assert_eq!(m["an"], "anna@example.test");
     assert!(
         m["betreff"]
@@ -3020,7 +2982,7 @@ async fn anmelde_adresse_aendern_fragt_erst_zurueck() {
         m["hinweis"].as_str().unwrap().contains("chef@example.test"),
         "{m}"
     );
-    doppelt_senden(&e, &w, "/verwaltung/api/konto/adresse", body).await;
+    doppelt_senden(&e, &w, "/admin/api/account/address", body).await;
     let gesendet = e.sent().await;
     assert_eq!(gesendet.len(), 1, "{gesendet:?}");
     assert_eq!(gesendet[0].to, "anna@example.test");
@@ -3031,7 +2993,7 @@ async fn empfaenger_hinzufuegen_fragt_erst_zurueck() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let body = json!({"email": "leser@example.test"});
-    let m = mail_frage(&e, &w, "/verwaltung/api/empfaenger", body.clone()).await;
+    let m = mail_frage(&e, &w, "/admin/api/recipients", body.clone()).await;
     assert_eq!(m["an"], "leser@example.test");
     assert_eq!(
         m["betreff"],
@@ -3041,7 +3003,7 @@ async fn empfaenger_hinzufuegen_fragt_erst_zurueck() {
         e.st.contact_by_email("leser@example.test").await.is_err(),
         "nichts angelegt"
     );
-    doppelt_senden(&e, &w, "/verwaltung/api/empfaenger", body).await;
+    doppelt_senden(&e, &w, "/admin/api/recipients", body).await;
     let gesendet = e.sent().await;
     assert_eq!(gesendet.len(), 1, "{gesendet:?}");
     assert_eq!(gesendet[0].to, "leser@example.test");
@@ -3052,7 +3014,7 @@ async fn empfaenger_adresse_aendern_fragt_erst_zurueck() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
     let id = e.kontakt("alt@example.test").await;
-    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let uri = format!("/admin/api/recipients/{id}/address");
     let body = json!({"email": "neu@example.test"});
     let m = mail_frage(&e, &w, &uri, body.clone()).await;
     assert_eq!(m["an"], "neu@example.test");
@@ -3077,7 +3039,7 @@ async fn empfaenger_adresse_ersetzen_zweiter_klick_nach_dem_ersten_ist_kein_fehl
     let (_, w) = e.verwalter().await;
     // Nie bestätigt: Die erste Anfrage ersetzt die Adresse sofort, die zweite findet sie schon vor.
     let id = e.kontakt("tipp@example.test").await;
-    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let uri = format!("/admin/api/recipients/{id}/address");
     let body = json!({"email": "richtig@example.test"});
     for _ in 0..2 {
         let r = e.post(Some(&w), &uri, body.clone()).await;
@@ -3093,13 +3055,13 @@ async fn test_mail_zum_newsletter_fragt_erst_zurueck() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "Neuigkeiten", "text": "Hallo"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let id = r.json()["id"].as_u64().unwrap();
-    let uri = format!("/verwaltung/api/versaende/{id}/test");
+    let uri = format!("/admin/api/campaigns/{id}/test");
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "chef@example.test");
     assert_eq!(m["betreff"], "[Test] Neuigkeiten");
@@ -3118,7 +3080,7 @@ async fn test_mail_des_mailservers_fragt_erst_zurueck() {
             .await
             .unwrap()
             .unwrap();
-    let uri = format!("/verwaltung/api/mailserver/{}/test", ms.id);
+    let uri = format!("/admin/api/mail-servers/{}/test", ms.id);
     let m = mail_frage(&e, &w, &uri, json!({})).await;
     assert_eq!(m["an"], "chef@example.test");
     assert!(
@@ -3153,7 +3115,7 @@ async fn angemeldet_mit_offenem_wechsel(e: &Env, w: &Wer, alt: &str, neu: &str) 
     let r = e
         .post(
             Some(w),
-            &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+            &format!("/admin/api/recipients/{id}/address"),
             json!({"email": neu}),
         )
         .await;
@@ -3167,7 +3129,7 @@ async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
     let (_, w) = e.verwalter().await;
     let id = angemeldet_mit_offenem_wechsel(&e, &w, "alt@example.test", "neu@example.test").await;
     let vorher = e.sent().await.len();
-    let uri = format!("/verwaltung/api/empfaenger/{id}/adresse");
+    let uri = format!("/admin/api/recipients/{id}/address");
     // Die bisherige Adresse noch einmal angeben = den offenen Wechsel verwerfen; ohne Header, ohne Frage.
     let r = e
         .post_roh(Some(&w), &uri, json!({"email": "alt@example.test"}))
@@ -3175,7 +3137,7 @@ async fn neue_adresse_verwerfen_geht_ohne_rueckfrage_und_ohne_mail() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["ergebnis"], "verworfen");
     let k = e
-        .get(Some(&w), &format!("/verwaltung/api/empfaenger/{id}"))
+        .get(Some(&w), &format!("/admin/api/recipients/{id}"))
         .await
         .json();
     assert_eq!(k["kontakt"]["neue_adresse"], Value::Null, "{k}");
@@ -3197,7 +3159,7 @@ async fn adresse_aendern_frage_nennt_den_wahren_fall() {
     let m = mail_frage(
         &e,
         &w,
-        &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+        &format!("/admin/api/recipients/{id}/address"),
         json!({"email": "richtig@example.test"}),
     )
     .await;
@@ -3222,7 +3184,7 @@ async fn adresse_aendern_frage_nennt_den_wahren_fall() {
     let m = mail_frage(
         &e,
         &w,
-        &format!("/verwaltung/api/empfaenger/{id}/adresse"),
+        &format!("/admin/api/recipients/{id}/address"),
         json!({"email": "neu@example.test"}),
     )
     .await;
@@ -3239,7 +3201,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     let m = mail_frage(
         &e,
         &w,
-        "/verwaltung/api/empfaenger",
+        "/admin/api/recipients",
         json!({"email": "neu@example.test"}),
     )
     .await;
@@ -3251,7 +3213,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     let m = mail_frage(
         &e,
         &w,
-        "/verwaltung/api/empfaenger",
+        "/admin/api/recipients",
         json!({"email": "offen@example.test"}),
     )
     .await;
@@ -3279,7 +3241,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     let r = e
         .post_roh(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "da@example.test"}),
         )
         .await;
@@ -3308,7 +3270,7 @@ async fn empfaenger_hinzufuegen_abgemeldet_nennt_die_abmeldung() {
     let m = mail_frage(
         &e,
         &w,
-        "/verwaltung/api/empfaenger",
+        "/admin/api/recipients",
         json!({"email": "weg@example.test"}),
     )
     .await;
@@ -3319,7 +3281,7 @@ async fn empfaenger_hinzufuegen_abgemeldet_nennt_die_abmeldung() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "weg@example.test"}),
         )
         .await;
@@ -3336,7 +3298,7 @@ async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
     let m = mail_frage(
         &e,
         &w,
-        "/verwaltung/api/empfaenger",
+        "/admin/api/recipients",
         json!({"email": "tot@example.test"}),
     )
     .await;
@@ -3361,7 +3323,7 @@ async fn empfaenger_hinzufuegen_in_der_sperrfrist_fragt_nicht_und_sagt_warum() {
     let r = e
         .post_roh(
             Some(&w),
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             json!({"email": "eben@example.test"}),
         )
         .await;
@@ -3374,7 +3336,7 @@ async fn empfaenger_hinzufuegen_in_der_sperrfrist_fragt_nicht_und_sagt_warum() {
     mail_frage(
         &e,
         &w,
-        "/verwaltung/api/empfaenger",
+        "/admin/api/recipients",
         json!({"email": "eben@example.test"}),
     )
     .await;
@@ -3400,15 +3362,13 @@ async fn einladen_ohne_mail_fragt_nicht_und_nennt_den_grund() {
         json!({"email": "pflege@example.test", "name": "Pflege", "roles": ["Adresspflege"]});
     // Gehört schon zu diesem Kunden: keine Rückfrage, die Meldung kommt sofort, keine Mail.
     let r = e
-        .post_roh(Some(&w), "/verwaltung/api/benutzer", einladung.clone())
+        .post_roh(Some(&w), "/admin/api/users", einladung.clone())
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(r.body.contains("schon einen Zugang"), "{}", r.body);
     // Gesperrt: ebenso.
     benutzer::sperren(&e.st, id, None, e.t()).await.unwrap();
-    let r = e
-        .post_roh(Some(&w), "/verwaltung/api/benutzer", einladung)
-        .await;
+    let r = e.post_roh(Some(&w), "/admin/api/users", einladung).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(e.sent().await.len(), vorher, "keine Mail");
 }
@@ -3423,7 +3383,7 @@ fn png_groesse(b: &[u8]) -> (u32, u32) {
     )
 }
 
-/// Das Newsletter-Icon (Karte 385C011C): Bilder und Manifest unter /verwaltung/icon/, mit Typ und Größe, die Browser
+/// Das Newsletter-Icon (Karte 385C011C): Bilder und Manifest unter /admin/icon/, mit Typ und Größe, die Browser
 /// erwarten. Nur für die Verwaltung und die Anmeldeseiten des Assistenten, nie für die Seiten der Kunden.
 #[tokio::test]
 async fn icon_dateien_mit_typ_und_groesse() {
@@ -3436,7 +3396,7 @@ async fn icon_dateien_mit_typ_und_groesse() {
         ("icon-512.png", "image/png", 512),
         ("icon-maskable-512.png", "image/png", 512),
     ] {
-        let r = e.get(None, &format!("/verwaltung/icon/{datei}")).await;
+        let r = e.get(None, &format!("/admin/icon/{datei}")).await;
         assert_eq!(r.status, StatusCode::OK, "{datei}");
         assert_eq!(r.headers["content-type"], typ, "{datei}");
         assert_eq!(png_groesse(&r.bytes), (kante, kante), "{datei}");
@@ -3449,7 +3409,7 @@ async fn icon_dateien_mit_typ_und_groesse() {
         );
     }
     // .ico mit 16 und 32 px (Bilder als PNG darin): Anzahl der Bilder steht im Kopf.
-    let ico = e.get(None, "/verwaltung/icon/favicon.ico").await;
+    let ico = e.get(None, "/admin/icon/favicon.ico").await;
     assert_eq!(ico.status, StatusCode::OK);
     assert!(
         ["image/x-icon", "image/vnd.microsoft.icon"]
@@ -3458,7 +3418,7 @@ async fn icon_dateien_mit_typ_und_groesse() {
     assert_eq!(&ico.bytes[..4], &[0, 0, 1, 0], "kein ICO-Kopf");
     assert_eq!(u16::from_le_bytes([ico.bytes[4], ico.bytes[5]]), 2);
     // Das Bild für die Seite (Anmeldeseite, Kopfzeile) ist ein Vektorbild.
-    let k = e.get(None, "/verwaltung/icon/kachel.svg").await;
+    let k = e.get(None, "/admin/icon/kachel.svg").await;
     assert_eq!(k.status, StatusCode::OK);
     assert_eq!(k.headers["content-type"], "image/svg+xml");
     assert!(k.body.contains("<svg"));
@@ -3468,7 +3428,7 @@ async fn icon_dateien_mit_typ_und_groesse() {
         "..%2Findex.html",
         "%2e%2e%2Fverwaltung.html",
     ] {
-        let r = e.get(None, &format!("/verwaltung/icon/{p}")).await;
+        let r = e.get(None, &format!("/admin/icon/{p}")).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{p}");
         assert!(!r.body.contains("<div id=\"app\">"), "{p}");
     }
@@ -3477,13 +3437,13 @@ async fn icon_dateien_mit_typ_und_groesse() {
 #[tokio::test]
 async fn manifest_nennt_alle_icons_und_sie_sind_erreichbar() {
     let e = env().await;
-    let r = e.get(None, "/verwaltung/icon/manifest.webmanifest").await;
+    let r = e.get(None, "/admin/icon/manifest.webmanifest").await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.headers["content-type"], "application/manifest+json");
     let m = r.json();
     assert_eq!(m["name"], "Newsletter-Verwaltung");
-    assert_eq!(m["start_url"], "/verwaltung/");
-    assert_eq!(m["scope"], "/verwaltung/");
+    assert_eq!(m["start_url"], "/admin/");
+    assert_eq!(m["scope"], "/admin/");
     let icons = m["icons"].as_array().unwrap();
     let such = |gr: &str, zweck: &str| {
         icons
@@ -3500,7 +3460,7 @@ async fn manifest_nennt_alle_icons_und_sie_sind_erreichbar() {
         let i = such(gr, zweck);
         assert_eq!(i["type"], "image/png");
         let src = i["src"].as_str().unwrap();
-        assert!(src.starts_with("/verwaltung/icon/"), "{src}");
+        assert!(src.starts_with("/admin/icon/"), "{src}");
         let d = e.get(None, src).await;
         assert_eq!(d.status, StatusCode::OK, "{src}");
         let kante: u32 = gr[..gr.find('x').unwrap()].parse().unwrap();
@@ -3511,20 +3471,20 @@ async fn manifest_nennt_alle_icons_und_sie_sind_erreichbar() {
 #[tokio::test]
 async fn verwaltung_verweist_auf_das_icon_die_kundenseiten_nicht() {
     let e = env().await;
-    let v = e.get(None, "/verwaltung").await;
+    let v = e.get(None, "/admin").await;
     assert_eq!(v.status, StatusCode::OK);
     // Vite schreibt leere Elemente mit „ />“.
     let seite = v.body.replace(" />", ">");
     for erwartet in [
-        r#"<link rel="icon" type="image/png" sizes="16x16" href="/verwaltung/icon/favicon-16.png">"#,
-        r#"<link rel="icon" type="image/png" sizes="32x32" href="/verwaltung/icon/favicon-32.png">"#,
-        r#"<link rel="apple-touch-icon" sizes="180x180" href="/verwaltung/icon/apple-touch-icon.png">"#,
-        r#"<link rel="manifest" href="/verwaltung/icon/manifest.webmanifest">"#,
+        r#"<link rel="icon" type="image/png" sizes="16x16" href="/admin/icon/favicon-16.png">"#,
+        r#"<link rel="icon" type="image/png" sizes="32x32" href="/admin/icon/favicon-32.png">"#,
+        r#"<link rel="apple-touch-icon" sizes="180x180" href="/admin/icon/apple-touch-icon.png">"#,
+        r#"<link rel="manifest" href="/admin/icon/manifest.webmanifest">"#,
     ] {
         assert!(seite.contains(erwartet), "fehlt: {erwartet}");
     }
     // Die Seiten für Leserinnen und Leser gehören dem Kunden (Karte 326E3BDA): kein Icon von uns.
-    for p in ["/anmelden", "/k/gibtsnicht/anmelden"] {
+    for p in ["/subscribe", "/c/gibtsnicht/subscribe"] {
         let r = e.get(None, p).await;
         assert!(!r.body.contains("rel=\"icon\""), "{p}");
         assert!(!r.body.contains("apple-touch-icon"), "{p}");
@@ -3565,8 +3525,8 @@ fn motiv_radius(png: &[u8]) -> f64 {
 #[tokio::test]
 async fn maskable_icon_liegt_in_der_sicherzone() {
     let e = env().await;
-    let normal = e.get(None, "/verwaltung/icon/icon-512.png").await;
-    let maskable = e.get(None, "/verwaltung/icon/icon-maskable-512.png").await;
+    let normal = e.get(None, "/admin/icon/icon-512.png").await;
+    let maskable = e.get(None, "/admin/icon/icon-maskable-512.png").await;
     assert_eq!(maskable.status, StatusCode::OK);
     assert_ne!(
         normal.bytes, maskable.bytes,
@@ -3596,7 +3556,7 @@ async fn abmelden_bei_ausgeschlossener_adresse_sagt_dauerhaft_ausgeschlossen() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger/{id}/abmelden"),
+            &format!("/admin/api/recipients/{id}/unsubscribe"),
             json!({}),
         )
         .await;
@@ -3628,12 +3588,14 @@ async fn unsubscribe_leaves_the_same_state_by_link_and_in_the_admin_ui() {
         .fetch_one(e.st.pool())
         .await
         .unwrap();
-    let r = e.post(None, "/api/abmelden", json!({"token": token})).await;
+    let r = e
+        .post(None, "/api/unsubscribe", json!({"token": token}))
+        .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/empfaenger/{by_admin}/abmelden"),
+            &format!("/admin/api/recipients/{by_admin}/unsubscribe"),
             json!({}),
         )
         .await;
@@ -3658,7 +3620,7 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             draft("https://example.test/a.jpg"),
         )
         .await;
@@ -3666,8 +3628,8 @@ async fn drafts_reject_images_that_mail_programs_do_not_show() {
     let id = r.json()["id"].as_u64().unwrap();
     for src in ["data:image/png;base64,AAAA", "http://example.test/a.jpg"] {
         for uri in [
-            "/verwaltung/api/versaende".to_string(),
-            format!("/verwaltung/api/versaende/{id}"),
+            "/admin/api/campaigns".to_string(),
+            format!("/admin/api/campaigns/{id}"),
         ] {
             let r = e.post(Some(&w), &uri, draft(src)).await;
             assert_eq!(
@@ -3699,14 +3661,14 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
     let r = e
         .post(
             Some(&w),
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             json!({"betreff": "JETZT TERMINE SICHERN!!!", "text": "Hallo",
                    "html": "<p><a href=\"https://shop.example.test/a\">www.example.test</a></p>"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let id = r.json()["id"].as_u64().unwrap();
-    let uri = format!("/verwaltung/api/versaende/{id}/spam-check");
+    let uri = format!("/admin/api/campaigns/{id}/spam-check");
     let r = e.get(Some(&w), &uri).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = r.json();
@@ -3721,7 +3683,7 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
     let r = e
         .post(
             Some(&w),
-            &format!("/verwaltung/api/versaende/{id}"),
+            &format!("/admin/api/campaigns/{id}"),
             json!({"betreff": "Sprechzeiten im Januar", "text": "Hallo"}),
         )
         .await;
@@ -3730,7 +3692,7 @@ async fn draft_spam_check_reports_hints_for_the_saved_draft() {
     assert_eq!(d["verdict"], "clean", "{d}");
     assert_eq!(d["label"], "Unauffällig");
     assert_eq!(
-        e.get(Some(&w), "/verwaltung/api/versaende/999999/spam-check")
+        e.get(Some(&w), "/admin/api/campaigns/999999/spam-check")
             .await
             .status,
         StatusCode::NOT_FOUND
@@ -3750,7 +3712,7 @@ impl Env {
         if let Some(token) = token {
             body["protection"] = json!(token);
         }
-        self.post_roh(None, "/api/anmelden", body).await
+        self.post_roh(None, "/api/subscribe", body).await
     }
 
     /// What the widget does in the browser: fetch the task, compute, hand in the result.
@@ -3782,16 +3744,137 @@ impl Env {
     }
 }
 
+/// Card 4E74AE45: whether the status line of the check shows ("Sicherheitsprüfung abgeschlossen.") is kept for the
+/// newsletter and per place it is embedded; the widget asks for it, so no embed code changes.
+#[tokio::test]
+async fn status_line_for_the_newsletter_and_per_embed() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let save = "/admin/api/signup-protection/status-line";
+    let tag = newsletter::tags::eingabe("Kurs").unwrap();
+    let tag = e.st.tag_anlegen(&tag, None).await.unwrap();
+    for name in ["Fußzeile", "Messe"] {
+        let way = newsletter::ways::WayInput {
+            name: name.into(),
+            tag_id: Some(tag),
+            ..Default::default()
+        };
+        e.st.way_create(&way).await.unwrap();
+    }
+    let footer = e.st.way_find("Fußzeile").await.unwrap();
+    let fair = e.st.way_find("Messe").await.unwrap();
+    // What the widget on a customer's website is told, from any origin and never from a cache.
+    let asked = async |public_id: &str| {
+        let r = e
+            .get(
+                None,
+                &format!("/protection/v1/status-line?form={public_id}"),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(r.headers["access-control-allow-origin"], "*");
+        assert_eq!(r.headers["cache-control"], "no-store");
+        r.json()["visible"].as_bool().unwrap()
+    };
+
+    // Hidden unless somebody says otherwise.
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["value"], "hidden", "{line}");
+    assert_eq!(
+        line["signup_page"],
+        json!({"value": "default", "effective": "hidden"})
+    );
+    assert_eq!(
+        line["forms"][0],
+        json!({"id": footer.id, "name": "Fußzeile", "value": "default", "effective": "hidden"})
+    );
+    assert!(!asked(&footer.public_id).await);
+    assert!(!asked("unknownunknownunknown0").await);
+
+    // For the whole newsletter; one form keeps its own value.
+    let r = e
+        .post(Some(&w), save, json!({"value": "visible"}))
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["value"], "visible");
+    assert!(asked(&footer.public_id).await && asked(&fair.public_id).await);
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": fair.id.to_string(), "value": "hidden"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    assert!(!asked(&fair.public_id).await);
+    // ... and the other way round, back to the newsletter's value with "default".
+    e.post(Some(&w), save, json!({"value": "hidden"}))
+        .await
+        .ok();
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "Fußzeile", "value": "visible"}),
+    )
+    .await
+    .ok();
+    assert!(asked(&footer.public_id).await);
+    let r = e
+        .post(
+            Some(&w),
+            save,
+            json!({"embed": "Fußzeile", "value": "default"}),
+        )
+        .await
+        .ok();
+    assert_eq!(r["status_line"]["forms"][0]["value"], "default");
+    assert!(!asked(&footer.public_id).await);
+
+    // The signup page is told with its own settings.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], false, "{page}");
+    e.post(
+        Some(&w),
+        save,
+        json!({"embed": "signup_page", "value": "visible"}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    assert_eq!(page["protection"]["status_line"], true, "{page}");
+    // Saving the switches of the protection leaves the status line as it is.
+    e.post(Some(&w), path, json!({"enabled": false})).await.ok();
+    let line = e.get(Some(&w), path).await.json()["status_line"].clone();
+    assert_eq!(line["signup_page"]["value"], "visible", "{line}");
+
+    for wrong in [
+        json!({"value": "sometimes"}),
+        json!({"value": "default"}),
+        json!({"embed": "Gibt es nicht", "value": "visible"}),
+    ] {
+        let r = e.post(Some(&w), save, wrong).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+}
+
 #[tokio::test]
 async fn signup_protection_per_way_with_statistics() {
     let e = env().await;
     let (_, w) = e.verwalter().await;
-    let path = "/verwaltung/api/signup-protection";
+    let path = "/admin/api/signup-protection";
 
     // off: readers see no change
     let off = e.get(Some(&w), path).await.json();
     assert_eq!(off["enabled"], false, "{off}");
-    let page = e.get(None, "/api/einstellungen").await.json();
+    let page = e.get(None, "/api/settings").await.json();
     assert!(page.get("protection").is_none(), "{page}");
     assert_eq!(
         e.signup("eins@example.test", None).await.status,
@@ -3804,7 +3887,7 @@ async fn signup_protection_per_way_with_statistics() {
         .post(Some(&w), path, set(true, true, false, json!([])))
         .await;
     assert_eq!(on.status, StatusCode::OK, "{}", on.body);
-    let page = e.get(None, "/api/einstellungen").await.json();
+    let page = e.get(None, "/api/settings").await.json();
     let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
     assert_eq!(page["protection"]["script"], "/protection/api.js");
     let refused = e.signup("zwei@example.test", None).await;
@@ -3861,7 +3944,7 @@ async fn signup_protection_per_way_with_statistics() {
         )
         .await;
     assert_eq!(way_off.status, StatusCode::OK, "{}", way_off.body);
-    let page = e.get(None, "/api/einstellungen").await.json();
+    let page = e.get(None, "/api/settings").await.json();
     assert!(page.get("protection").is_none(), "{page}");
     assert_eq!(
         e.signup("fuenf@example.test", None).await.status,
@@ -4031,11 +4114,11 @@ async fn overview_series_counts_hand_checked_values() {
     let _ = g;
 
     // The last point of the subscriber line is the "Angemeldet" number of the overview.
-    let overview = e.get(Some(&w), "/verwaltung/api/uebersicht").await.json();
+    let overview = e.get(Some(&w), "/admin/api/overview").await.json();
     assert_eq!(overview["angemeldet"], 3);
 
     let r = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=30d")
+        .get(Some(&w), "/admin/api/overview/series?range=30d")
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let s = r.json();
@@ -4073,7 +4156,7 @@ async fn overview_series_counts_hand_checked_values() {
     );
 
     let s = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=12m")
+        .get(Some(&w), "/admin/api/overview/series?range=12m")
         .await
         .json();
     assert_eq!(s["unit"], "month");
@@ -4105,7 +4188,7 @@ async fn overview_series_counts_hand_checked_values() {
 
     // "all" starts with the first month that has data, no invented zeros before it.
     let s = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=all")
+        .get(Some(&w), "/admin/api/overview/series?range=all")
         .await
         .json();
     let subscribers = series_values(&s, "subscribers", "value");
@@ -4113,14 +4196,9 @@ async fn overview_series_counts_hand_checked_values() {
     assert_eq!(subscribers[0], ("2025-11".into(), 1));
     assert_eq!(subscribers[13], ("2026-12".into(), 3));
 
-    let bad = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=7d")
-        .await;
+    let bad = e.get(Some(&w), "/admin/api/overview/series?range=7d").await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{}", bad.body);
-    let default = e
-        .get(Some(&w), "/verwaltung/api/overview/series")
-        .await
-        .json();
+    let default = e.get(Some(&w), "/admin/api/overview/series").await.json();
     assert_eq!(default["range"], "30d");
 }
 
@@ -4132,7 +4210,7 @@ async fn overview_series_without_data_and_with_few_data() {
         let s = e
             .get(
                 Some(&w),
-                &format!("/verwaltung/api/overview/series?range={range}"),
+                &format!("/admin/api/overview/series?range={range}"),
             )
             .await
             .json();
@@ -4150,7 +4228,7 @@ async fn overview_series_without_data_and_with_few_data() {
     )
     .await;
     let s = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=12m")
+        .get(Some(&w), "/admin/api/overview/series?range=12m")
         .await
         .json();
     let months: Vec<_> = series_values(&s, "subscribers", "value")
@@ -4159,7 +4237,7 @@ async fn overview_series_without_data_and_with_few_data() {
         .collect();
     assert_eq!(months, vec!["2026-11", "2026-12"]);
     let s = e
-        .get(Some(&w), "/verwaltung/api/overview/series?range=30d")
+        .get(Some(&w), "/admin/api/overview/series?range=30d")
         .await
         .json();
     let days = series_values(&s, "subscribers", "value");
@@ -4187,7 +4265,7 @@ async fn overview_series_sends_need_the_send_right() {
     .await;
     series_send(&e, "Dezember", "2026-12-01 08:00:00", &[(a, "sent")]).await;
     let s = e
-        .get(Some(&readers), "/verwaltung/api/overview/series?range=12m")
+        .get(Some(&readers), "/admin/api/overview/series?range=12m")
         .await
         .json();
     assert!(s["sends"].is_null(), "{s}");
@@ -4196,19 +4274,19 @@ async fn overview_series_sends_need_the_send_right() {
         1
     );
     let s = e
-        .get(Some(&senders), "/verwaltung/api/overview/series?range=12m")
+        .get(Some(&senders), "/admin/api/overview/series?range=12m")
         .await
         .json();
     assert_eq!(s["sends"].as_array().unwrap().len(), 1, "{s}");
     let (_, nobody) = e.mit_rechten("Niemand", &["versand.lesen"]).await;
     assert_eq!(
-        e.get(Some(&nobody), "/verwaltung/api/overview/series")
+        e.get(Some(&nobody), "/admin/api/overview/series")
             .await
             .status,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        e.get(None, "/verwaltung/api/overview/series").await.status,
+        e.get(None, "/admin/api/overview/series").await.status,
         StatusCode::UNAUTHORIZED
     );
 }
@@ -4218,11 +4296,43 @@ async fn overview_series_sends_need_the_send_right() {
 #[tokio::test]
 async fn administration_shows_images_of_a_pasted_mail() {
     let e = env().await;
-    let r = e.get(None, "/verwaltung/drafts/1").await;
+    let r = e.get(None, "/admin/drafts/1").await;
     let csp = r.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("img-src 'self' data: https:;"), "{csp}");
     assert_eq!(
         csp.replace("img-src 'self' data: https:;", "img-src 'self' data:;"),
         newsletter::web::CSP,
     );
+}
+
+/// The send report names the recipient behind an undeliverable address only to someone who may open that page.
+#[tokio::test]
+async fn report_links_failed_address_only_with_recipient_right() {
+    let e = env().await;
+    let (_, admin) = e.verwalter().await;
+    let id = e.kontakt("gone@example.test").await;
+    let campaign =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(campaign)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(campaign)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let uri = format!("/admin/api/campaigns/{campaign}");
+    let failed = e.get(Some(&admin), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert_eq!(failed["recipient_id"], id);
+    let (_, reader) = e.mit_rechten("Reader", &["versand.lesen"]).await;
+    let failed = e.get(Some(&reader), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert!(failed.get("recipient_id").is_none(), "{failed}");
 }

@@ -206,11 +206,15 @@ const TESTHAKEN: (&str, &[&str]) = (
     &[
         "NEWSLETTER_SEND_MAX_ATTEMPTS",
         "NEWSLETTER_SEND_POLL_MS",
+        "NEWSLETTER_BOUNCE_POLL_MS",
         "NEWSLETTER_TURNSTILE_VERIFY_URL",
         "NEWSLETTER_MAILSERVER_INTERN",
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
+        "NEWSLETTER_EXIT_WITH_PARENT",
     ],
 );
 const BAUWERT: (&str, &[&str]) = (
@@ -382,8 +386,8 @@ fn readme_nennt_keine_unbekannte_einstellung() {
         &namen(&lies("README.md"), PRAEFIXE),
         &bekannt,
         &[(
-            "read by update.sh only, not needed before the first start",
-            &["NEWSLETTER_RELEASE_CHANNEL"],
+            "read by the update and backup scripts only, not needed before the first start",
+            &["NEWSLETTER_RELEASE_CHANNEL", "NEWSLETTER_BACKUP_KEEP"],
         )],
     );
 }
@@ -427,6 +431,9 @@ fn stacks_haben_interne_stellschrauben_fest() {
         "NEWSLETTER_LINK_CHECK_LOCAL",
         "NEWSLETTER_DNS_SERVER",
         "NEWSLETTER_SMTP_TEST_ROOT",
+        "NEWSLETTER_CLAUDE_API_URL",
+        "NEWSLETTER_CLAUDE_TIMEOUT_MS",
+        "NEWSLETTER_EXIT_WITH_PARENT",
         "NEWSLETTER_IMAGE",
     ];
     for datei in swarm_dateien().into_iter().chain([COMPOSE.to_string()]) {

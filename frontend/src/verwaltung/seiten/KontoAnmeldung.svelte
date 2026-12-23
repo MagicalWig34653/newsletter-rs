@@ -47,7 +47,7 @@
 
   async function laden() {
     ladeFehler = null;
-    const r = await anfrage<Anmeldestand>('GET', 'konto/anmeldung');
+    const r = await anfrage<Anmeldestand>('GET', 'account/sign-in');
     if (r.status === 200) stand = r.daten;
     else ladeFehler = r.fehler;
   }
@@ -68,7 +68,7 @@
   async function passwortSpeichern(e: SubmitEvent) {
     e.preventDefault();
     passwortFehler = null;
-    const r = await aendern('konto/passwort', { passwort });
+    const r = await aendern('account/password', { passwort });
     if (!r) return;
     if (r.status !== 200) {
       passwortFehler = r.fehler;
@@ -81,7 +81,7 @@
   }
 
   async function passwortEntfernen() {
-    const r = await aendern('konto/passwort/entfernen');
+    const r = await aendern('account/password/remove');
     passwortWeg = false;
     if (!r) return;
     passwortMeldung = r.status === 200 ? { art: 'ok', text: 'Passwort entfernt. Sie melden sich mit Passkey an.' } : { art: 'fehler', text: r.fehler ?? '' };
@@ -91,7 +91,7 @@
 
   async function beginnen() {
     stufeMeldung = null;
-    const r = await aendern('konto/zweistufig/beginnen');
+    const r = await aendern('account/two-factor/begin');
     if (!r) return;
     if (r.status === 200) {
       einrichten = r.daten as { geheimnis: string; uri: string; qr: string };
@@ -104,7 +104,7 @@
   async function aktivieren(e: SubmitEvent) {
     e.preventDefault();
     codeFehler = null;
-    const r = await aendern('konto/zweistufig/aktivieren', { code: code.trim() });
+    const r = await aendern('account/two-factor/activate', { code: code.trim() });
     if (!r) return;
     if (r.status === 200) {
       codes = r.daten.codes as string[];
@@ -119,7 +119,7 @@
   }
 
   async function ausschalten() {
-    const r = await aendern('konto/zweistufig/aus');
+    const r = await aendern('account/two-factor/disable');
     ausFrage = false;
     if (!r) return;
     stufeMeldung = r.status === 200 ? { art: 'ok', text: 'Die zweite Stufe ist ausgeschaltet.' } : { art: 'fehler', text: r.fehler ?? '' };
@@ -127,7 +127,7 @@
   }
 
   async function geraetEntfernen(id: number) {
-    const r = await aendern(`konto/geraete/${id}/entfernen`);
+    const r = await aendern(`account/devices/${id}/remove`);
     if (!r) return;
     geraeteMeldung =
       r.status === 200
@@ -164,6 +164,8 @@
   {/if}
 </section>
 
+<!-- After a load error the password card above says so and retries; these two would stay empty. -->
+{#if !ladeFehler}
 <section class="rounded-xl border p-5" aria-labelledby="zweistufig">
   <h2 id="zweistufig" class="text-base">Zweite Stufe (freiwillig)</h2>
   {#if stufeMeldung}<div class="mb-3"><Meldung art={stufeMeldung.art}>{stufeMeldung.text}</Meldung></div>{/if}
@@ -179,7 +181,7 @@
       </p>
       <Button variant="outline" disabled={laeuft} onclick={beginnen}>Zweite Stufe einschalten</Button>
     {/if}
-  {:else if !ladeFehler}
+  {:else}
     <Laden zeilen={2} />
   {/if}
 </section>
@@ -208,10 +210,11 @@
         {/each}
       </ul>
     {/if}
-  {:else if !ladeFehler}
+  {:else}
     <Laden zeilen={2} />
   {/if}
 </section>
+{/if}
 
 <Dialog.Root bind:open={passwortOffen}>
   <Dialog.Content class="sm:max-w-md">

@@ -485,6 +485,12 @@ pub fn retry_delay(attempt: u32) -> Duration {
     }
 }
 
+/// How long the sends of a mail server rest after it stopped answering. Longer than [`wartepause`]: every new try
+/// costs one recipient and holds the send loop for the whole send timeout.
+pub fn silent_server_pause() -> Duration {
+    Duration::minutes(15)
+}
+
 /// Abstand, in dem ein wartender Versand (gesperrtes Ziel, fehlendes Passwort) es erneut versucht. Das Warten
 /// verbraucht keine Versuche und endet nie von selbst im Fehler.
 pub fn wartepause() -> Duration {
@@ -516,6 +522,7 @@ pub struct Settings {
 /// Endgültig fehlgeschlagene Sendung.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FailedDelivery {
+    pub contact_id: u64,
     pub email: String,
     pub error: String,
 }
@@ -1192,8 +1199,9 @@ impl Store {
         let liste = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         // nl-frei: Die IDs kommen aus `list_campaigns` und liegen damit schon im Umfang der Person
         let rows: Vec<(u64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT campaign_id, status, COUNT(*) FROM deliveries WHERE campaign_id IN ({liste}) \
-             GROUP BY campaign_id, status"
+            "SELECT campaign_id, {state} AS state, COUNT(*) FROM deliveries d WHERE campaign_id IN ({liste}) \
+             GROUP BY campaign_id, state",
+            state = DELIVERY_STATE
         )))
         .fetch_all(self.pool())
         .await?;
@@ -1319,7 +1327,8 @@ impl Store {
         let c = self.campaign(id).await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT status, COUNT(*) FROM deliveries WHERE campaign_id = ? GROUP BY status",
+            "SELECT IF(bounced_at IS NULL, status, 'failed') AS state, COUNT(*) FROM deliveries \
+             WHERE campaign_id = ? GROUP BY state",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1339,9 +1348,10 @@ impl Store {
             }
         }
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let failed: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-             WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
+        let failed: Vec<(u64, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail) \
+             FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) ORDER BY d.id",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1392,7 +1402,8 @@ impl Store {
         r.sent_before_change = before as u64;
         r.failed = failed
             .into_iter()
-            .map(|(email, error)| FailedDelivery {
+            .map(|(contact_id, email, error)| FailedDelivery {
+                contact_id,
                 email,
                 error: error.unwrap_or_default(),
             })
@@ -1598,9 +1609,13 @@ async fn freeze_server(
             String,
             String,
             String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
         ),
     >(
-        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to \
+        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to, dkim_mode, \
+         dkim_selector, dkim_private_key \
          FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
          ORDER BY id <=> ? DESC LIMIT 1",
     )
@@ -1609,7 +1624,20 @@ async fn freeze_server(
     .bind(c.mailserver_id)
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to)) = row
+    let Some((
+        id,
+        label,
+        host,
+        port,
+        tls,
+        username,
+        sender_name,
+        sender_address,
+        reply_to,
+        m,
+        s,
+        k,
+    )) = row
     else {
         return Ok(());
     };
@@ -1621,6 +1649,11 @@ async fn freeze_server(
         sender_name,
         sender_address,
         reply_to,
+        signature: Some(crate::mailserver::FrozenSignature {
+            own: m.as_deref() == Some("own"),
+            selector: s.unwrap_or_default(),
+            encrypted_key: k.unwrap_or_default(),
+        }),
     })
     .unwrap_or_default();
     // nl-frei: same send, checked by the caller (`versand_gate`, `versand_pruefen`)
@@ -1964,6 +1997,9 @@ pub fn is_server_outage(reason: &str) -> bool {
     reason.starts_with("Der Mailserver für den Versand")
 }
 
+/// The state of a delivery `d` as people see it: a bounced one did not arrive.
+pub const DELIVERY_STATE: &str = "IF(d.bounced_at IS NULL, d.status, 'failed')";
+
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
 /// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
 pub fn grund_einfach(roh: &str) -> &'static str {
@@ -2042,9 +2078,9 @@ const GRUND_ANBIETER_FEHLT: &str = "Die Adresse gibt es nicht (unbekannter Maila
 
 /// Was die Kundin mit Adressen tun kann, die es so nicht gibt. Gleicher Wortlaut in der Rückmeldungs-Mail
 /// und in der Antwort von `bericht` an den Assistenten.
-pub const HINWEIS_ADRESSEN: &str = "Was tun? Adressen lassen sich hier nicht von Hand eintragen oder ändern. \
-Leser kommen über die Anmeldung auf der Website dazu: Wer den Newsletter mit einer anderen Adresse bekommen \
-möchte, meldet sich dort damit an.";
+pub const HINWEIS_ADRESSEN: &str = "Was tun? Wenn Sie die richtige Adresse kennen, tragen Sie sie in der \
+Verwaltung unter „Empfänger“ mit „Empfänger hinzufügen“ ein. Die Person bekommt dann eine Mail zum Bestätigen. \
+Oder sie meldet sich selbst neu an, über die Anmeldung auf der Website.";
 
 /// Der Hinweis zu Adressen, wenn mindestens eine Adresse falsch, veraltet oder unbekannt ist; bei vollem
 /// Postfach, Ablehnung, Unterbrechung oder Systemfehlern passt er nicht.
@@ -2063,7 +2099,20 @@ pub fn hinweis_adressen(failed: &[FailedDelivery]) -> Option<&'static str> {
 }
 
 /// Rückmeldung nach dem Versand: Zahlen und nicht erreichbare Adressen mit Grund.
-pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> crate::mailer::Mail {
+pub fn report_mail(
+    sender_name: &str,
+    accent: &str,
+    public_url: &str,
+    to: &str,
+    c: &Campaign,
+    r: &Report,
+) -> crate::mailer::Mail {
+    let link = format!(
+        "{}/admin/campaigns/{}?newsletter={}",
+        public_url.trim_end_matches('/'),
+        c.id,
+        c.mandant_id
+    );
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
          Gesendet: {} von {}\n\
@@ -2081,6 +2130,7 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
     if let Some(h) = hinweis_adressen(&r.failed) {
         body.push_str(&format!("\n{h}\n"));
     }
+    body.push_str(&format!("\nBericht ansehen:\n{link}\n"));
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
     ));
@@ -2089,7 +2139,22 @@ pub fn report_mail(sender_name: &str, to: &str, c: &Campaign, r: &Report) -> cra
         subject: format!("Versand abgeschlossen: {}", c.subject),
         body,
         headers: vec![],
-        html: None,
+        html: Some(crate::admin_mail::report(
+            sender_name,
+            accent,
+            &crate::admin_mail::Report {
+                subject: &c.subject,
+                sent: format!("{} von {}", r.sent, r.total),
+                skipped: r.skipped,
+                failed: r
+                    .failed
+                    .iter()
+                    .map(|f| (f.email.as_str(), grund_einfach(&f.error)))
+                    .collect(),
+                hint: hinweis_adressen(&r.failed),
+                link: &link,
+            },
+        )),
         inline: vec![],
     }
 }
@@ -2119,6 +2184,10 @@ pub async fn run_once(
         .execute(&mut *lock)
         .await?;
     res
+}
+
+fn tracking_id() -> String {
+    crate::hilfe::hex(&rand::random::<[u8; 16]>())
 }
 
 async fn pass(
@@ -2326,9 +2395,11 @@ async fn pass(
         // Vor dem SMTP-Aufruf sperren und festschreiben: kein Neustart sendet diese Sendung erneut.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         sqlx::query(
-            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1 WHERE id = ?",
+            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1, \
+             tracking_id = COALESCE(tracking_id, ?) WHERE id = ?",
         )
         .bind(millis(now))
+        .bind(tracking_id())
         .bind(did)
         .execute(&mut *tx)
         .await?;
@@ -2346,9 +2417,14 @@ async fn pass(
                 .bind(cid)
                 .fetch_one(pool)
                 .await?;
-        if let Some(config) =
+        if let Some(mut config) =
             frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
         {
+            if config.signature.is_none() {
+                config.signature = store
+                    .signature_of_address(&config.sender_address, ms_id)
+                    .await?;
+            }
             config.apply(&mut chosen);
         }
         let ms = &newsletter.absender(&chosen);
@@ -2362,6 +2438,14 @@ async fn pass(
             &basis,
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
+        // The mark under which a later bounce is matched to this delivery.
+        // nl-frei: Systemlauf: the send worker reads the mark of the delivery it has just claimed.
+        let mark: String = sqlx::query_scalar("SELECT tracking_id FROM deliveries WHERE id = ?")
+            .bind(did)
+            .fetch_one(pool)
+            .await?;
+        mail.headers
+            .push((crate::bounces::MARK_HEADER.to_string(), mark));
         mail.inline = match inline.get(&(cid, changed_at)) {
             Some(i) => i.clone(),
             None => {
@@ -2421,6 +2505,29 @@ async fn pass(
                 .bind(bis)
                 .bind(grund)
             }
+            Err(SendError::NoAnswer(e)) => {
+                tracing::warn!("mail server {ms_id} gave no answer for contact {kid}");
+                // Everything else for this server waits, so that it neither burns one recipient after the other
+                // nor holds up the sends over other servers.
+                let until = millis(now + silent_server_pause());
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
+                     SET d.next_attempt_at = ?, d.last_error = ? WHERE d.status = 'pending' \
+                     AND d.next_attempt_at < ? AND COALESCE(c.mailserver_id, {standard}) = ?"
+                )))
+                .bind(until)
+                .bind(format!("{WARTET_VORSATZ}Der Mailserver antwortet nicht."))
+                .bind(until)
+                .bind(ms_id)
+                .execute(pool)
+                .await?;
+                // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
+                sqlx::query(
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                )
+                .bind(short(&e))
+            }
             Err(e) => {
                 tracing::warn!("Versand an Kontakt {kid} endgültig fehlgeschlagen: {e}");
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
@@ -2472,10 +2579,11 @@ async fn pass(
             .get(&mandant)
             .map_or_else(Vec::new, |k| k.rueckmeldung());
         for to in &an {
-            if let Err(e) = mailer
-                .send(&ms, report_mail(&ms.absender_name, to, &c, &bericht))
-                .await
-            {
+            let accent = kunden
+                .get(&mandant)
+                .map_or(crate::mandanten::STANDARD_FARBE, |k| k.farbe());
+            let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
+            if let Err(e) = mailer.send(&ms, mail).await {
                 tracing::warn!("Rückmeldung zu Newsletter {cid} an {to}: {e}");
             }
         }

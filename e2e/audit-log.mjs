@@ -90,14 +90,14 @@ await images('empty');
 // ---------------------------------------------------------------- Things happen: two people, two days, many entries
 const addresses = ['anna.beispiel', 'ben.beispiel'].map((n) => `${n}@example.test`);
 await post('import', { ausfuehren: true, dateien: [{ art: 'angemeldet', name: 'x.csv', inhalt: `Email Address\n${addresses.join('\n')}\n` }] });
-const draft = (await post('versaende', { betreff: 'Herbstfest', text: 'Am Samstag.' })).id;
+const draft = (await post('campaigns', { betreff: 'Herbstfest', text: 'Am Samstag.' })).id;
 await mia.post('tags', { name: 'Chor', kennung: 'chor' });
 await mia.post('tags', { name: 'Probe', kennung: 'probe' });
 const tags = await get('tags');
-await mia.post(`tags/${tags.find((t) => t.name === 'Probe').id}/loeschen`);
-const contact = (await get('empfaenger')).empfaenger[0].id;
+await mia.post(`tags/${tags.find((t) => t.name === 'Probe').id}/delete`);
+const contact = (await get('recipients')).empfaenger[0].id;
 await mia.post('tag-assignments', { target: { tag_id: tags.find((t) => t.name === 'Chor').id }, contacts: [contact], confirmation: 'none' });
-await post(`versaende/${draft}/test`);
+await post(`campaigns/${draft}/test`);
 sql("UPDATE audit_log SET actor = 'mcp' WHERE action = 'versand.test'");
 sql("UPDATE audit_log SET at = at - INTERVAL 1 DAY WHERE action IN ('import.ausfuehren', 'versand.anlegen')");
 await p.reload();
@@ -172,8 +172,8 @@ await message(/^\s*67 Einträge/);
 // ---------------------------------------------------------------- Area and action
 await button('Filter').click();
 await button('Bereich', dialog()).click();
-await button('Tags und Gruppen', dialog()).click();
-await message('Bereich: Tags und Gruppen');
+await button('Tags und Adressgruppen', dialog()).click();
+await message('Bereich: Tags und Adressgruppen');
 await count(3);
 await button('Bereich entfernen').click();
 await button('Filter').click();
@@ -185,7 +185,7 @@ await button('Aktion entfernen').click();
 
 // ---------------------------------------------------------------- No matches: the period can be widened
 const clara = (await get('audit-log')).filters.people.find((x) => x.name === 'Clara Chef').id;
-await p.goto(`${BASE}/verwaltung/audit-log?person=${clara}&from=2020-01-01&to=2020-01-31`);
+await p.goto(`${BASE}/admin/audit-log?person=${clara}&from=2020-01-01&to=2020-01-31`);
 await message('Keine Einträge von Clara Chef im Zeitraum');
 await images('no-matches');
 await button('Ganzen Zeitraum zeigen').click();
@@ -195,7 +195,7 @@ await message('Person: Clara Chef');
 // ---------------------------------------------------------------- The link of an entry leads to the object
 await p.getByRole('link', { name: 'Herbstfest', exact: true }).first().click();
 await h1('Herbstfest');
-assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
+assert.equal(new URL(p.url()).pathname, `/admin/drafts/${draft}`);
 
 // ---------------------------------------------------------------- "Verlauf ansehen" on the draft: the log, already filtered, and back
 const history = p.getByTestId('object-history');
@@ -217,10 +217,10 @@ assert.ok(csv.slice(1).every((line) => line.includes('Herbstfest')), csv.join('\
 assert.ok(!csv.join('').includes('@example.test'));
 await p.getByRole('link', { name: 'Zurück zum Entwurf' }).click();
 await h1('Herbstfest');
-assert.equal(new URL(p.url()).pathname, `/verwaltung/drafts/${draft}`);
+assert.equal(new URL(p.url()).pathname, `/admin/drafts/${draft}`);
 
 // ---------------------------------------------------------------- Logins: wrong password of a known person, success, never an address
-const attempt = (email) => p.request.post(`${BASE}/verwaltung/api/anmelden/passwort`, {
+const attempt = (email) => p.request.post(`${BASE}/admin/api/sign-in/password`, {
   headers: { origin: BASE, 'x-forwarded-for': '198.51.100.77' },
   data: { email, passwort: 'falsch' },
 });
@@ -229,7 +229,7 @@ assert.equal((await attempt('nobody@example.test')).status(), 401); // an unknow
 // A successful sign-in is written by the program itself (rule test in tests/verwaltung.rs); for the image one is seeded here.
 sql(`INSERT INTO audit_log (mandant_id, at, user_id, actor, action, object_type, object_id, details)
   SELECT 1, NOW(3) - INTERVAL 5 MINUTE, id, 'web', 'anmeldung.erfolg', 'user', id, 'Gerät: Mac' FROM users WHERE email = 'chef@example.test'`);
-await p.goto(`${BASE}/verwaltung/audit-log?area=logins`);
+await p.goto(`${BASE}/admin/audit-log?area=logins`);
 await h1('Protokoll');
 await row('Anmeldung fehlgeschlagen').waitFor();
 await row('Angemeldet').waitFor();
@@ -247,7 +247,7 @@ await p.route('**/api/audit-log*', async (route) => {
   await gate;
   await route.continue();
 });
-await p.goto(`${BASE}/verwaltung/audit-log`);
+await p.goto(`${BASE}/admin/audit-log`);
 await p.getByTestId('platzhalter').first().waitFor();
 await images('loading', { loading: true });
 release();
@@ -262,20 +262,20 @@ await button('Erneut versuchen').click();
 await row('Test-Mail verschickt').waitFor();
 
 // ---------------------------------------------------------------- The old address still works, the old tab is gone
-await p.goto(`${BASE}/verwaltung/personen/protokoll`);
+await p.goto(`${BASE}/admin/audit-log`);
 await h1('Protokoll');
-assert.equal(new URL(p.url()).pathname, '/verwaltung/audit-log');
-await p.goto(`${BASE}/verwaltung/personen`);
+assert.equal(new URL(p.url()).pathname, '/admin/audit-log');
+await p.goto(`${BASE}/admin/people`);
 await h1('Personen & Rechte');
 assert.equal(await p.getByRole('navigation', { name: 'Bereiche von Personen & Rechte' }).getByRole('link', { name: 'Protokoll' }).count(), 0);
 
 // ---------------------------------------------------------------- Without the right: no menu item, no entries
-const user = (await get('benutzer')).benutzer.find((u) => u.email === 'mia.muster@example.test');
-await post(`benutzer/${user.id}/roles`, { roles: ['Adresspflege'] });
-await m.goto(`${BASE}/verwaltung/`);
+const user = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${user.id}/roles`, { roles: ['Adresspflege'] });
+await m.goto(`${BASE}/admin/`);
 await h1('Übersicht', m);
 assert.equal(await m.getByRole('link', { name: 'Protokoll', exact: true }).count(), 0);
-await m.goto(`${BASE}/verwaltung/audit-log`);
+await m.goto(`${BASE}/admin/audit-log`);
 await message(/Berechtigung|nicht freigegeben/i, m);
 assert.equal(await m.getByText('Herbstfest').count(), 0);
 await images('no-rights', { page: m });

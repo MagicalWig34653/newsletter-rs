@@ -30,7 +30,7 @@
   async function load() {
     failed = null;
     list = null;
-    const r = await anfrage<{ versions: Version[] }>('GET', `versaende/${draft}/versions`);
+    const r = await anfrage<{ versions: Version[] }>('GET', `campaigns/${draft}/versions`);
     if (r.status === 200)
       list = r.daten.versions.map((v) => ({ id: v.id, subject: v.subject, excerpt: v.excerpt, when: `${v.edited_at ? zeit(v.edited_at) : 'ohne Zeitangabe'}${v.edited_by ? ` · ${v.edited_by}` : ''}` }));
     else failed = r.fehler ?? 'Die früheren Fassungen lassen sich gerade nicht laden.';
@@ -40,13 +40,13 @@
   });
 
   async function content(version: number): Promise<VersionContent | string> {
-    const r = await anfrage<VersionContent>('GET', `versaende/${draft}/versions/${version}`);
+    const r = await anfrage<VersionContent>('GET', `campaigns/${draft}/versions/${version}`);
     return r.status === 200 ? r.daten : (r.fehler ?? 'Die Fassung lässt sich gerade nicht laden.');
   }
 
   async function restore(version: number): Promise<string | null> {
     if (!(await before())) return 'Ihre letzte Änderung ist noch nicht gespeichert. Bitte kurz warten und erneut versuchen.';
-    const r = await anfrage('POST', `versaende/${draft}/versions/restore`, { version });
+    const r = await anfrage('POST', `campaigns/${draft}/versions/restore`, { version });
     if (r.status !== 200) return r.fehler ?? 'Die Fassung ließ sich nicht wiederherstellen.';
     await onrestored();
     return null;
@@ -65,7 +65,7 @@
   {content}
   {current}
   {frame}
-  intro="Der Entwurf speichert sich selbst. Mit „Speichern“ (⌘S oder Strg+S) halten Sie den jetzigen Stand als Fassung fest, auch wenn er schon gespeichert ist. Sonst entsteht höchstens alle zwei Minuten eine Fassung und immer, bevor jemand anderes ändert. Es bleiben die letzten 30."
+  intro="Der Entwurf speichert sich selbst. Mit „Fassung festhalten“ (⌘S oder Strg+S) halten Sie den jetzigen Stand fest. Sonst entsteht höchstens alle zwei Minuten eine Fassung und immer, bevor jemand anderes ändert. Es bleiben die letzten 30."
   empty="Noch keine frühere Fassung. Sobald der Entwurf geändert und gespeichert ist, steht der Stand davor hier."
   canRestore={editable}
   restoreNote="Der jetzige Stand bleibt als frühere Fassung erhalten."

@@ -47,13 +47,16 @@ impl Server {
     pub(super) async fn newsletter_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
         self.only_superadmin(user).await?;
         let name = text(a, "name")?;
-        let id = mandanten::anlegen(&self.store, name, user, chrono::Utc::now())
-            .await
-            .map_err(message)?;
+        let address = a.get("address").and_then(Value::as_str);
+        let id =
+            mandanten::anlegen_with_address(&self.store, name, address, user, chrono::Utc::now())
+                .await
+                .map_err(|(_, e)| message(e))?;
         newsletter::abgleichen(&self.store).await.map_err(message)?;
+        let url = self.signup_url(id).await?;
         Ok((
             format!(
-                "Newsletter „{}“ angelegt. Als Nächstes: Mailserver und Personen.",
+                "Newsletter „{}“ angelegt, Anmeldeseite: {url}. Als Nächstes: Mailserver und Personen.",
                 name.trim()
             ),
             json!({"changed": true, "id": id}),
@@ -238,6 +241,37 @@ impl Server {
         ))
     }
 
+    async fn signup_url(&self, id: u64) -> Result<String, String> {
+        let m = self.store.fuer(id).kunde().await.map_err(message)?;
+        Ok(m.signup_url(&self.settings.public_url))
+    }
+
+    /// Changes the address of the signup page; the ones before stay valid.
+    pub(super) async fn newsletter_address_set(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        self.only_superadmin(user).await?;
+        let address = text(a, "address")?;
+        let customer = self.newsletter_named(text(a, "newsletter")?).await?;
+        mandanten::update(
+            &self.store,
+            customer.id,
+            &customer.name,
+            Some(address),
+            "mcp",
+            user,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|(_, e)| message(e))?;
+        let url = self.signup_url(customer.id).await?;
+        Ok((
+            format!(
+                "Anmeldeseite von „{}“: {url}. Links in bereits verschickten Mails gelten weiter.",
+                customer.name
+            ),
+            json!({"changed": true, "url": url}),
+        ))
+    }
+
     pub(super) async fn newsletter_settings(&self) -> Ergebnis {
         let k = self.store.kunde().await.map_err(message)?;
         let texts = k.texte();
@@ -249,6 +283,8 @@ impl Server {
             "accent_color": k.farbe(),
             "heading": texts.heading,
             "intro": texts.intro,
+            "consent_text": newsletter::consent_sentence(&crate::web::sender_name(&self.store, k.id).await),
+            "consent_version": newsletter::einwilligung_version(&self.store).await.map_err(message)?,
             "button": texts.button,
             "topic": texts.topic,
             "privacy_url": k.datenschutz_url,
@@ -587,9 +623,19 @@ pub(super) fn tools() -> Vec<Value> {
                 "newsletter": newsletter, "name": string("Neuer Name")
             }, "required": ["newsletter", "name"]},
             "annotations": writes(false)}),
+        json!({"name": "newsletter_address_set", "title": "Adresse der Anmeldeseite ändern",
+            "description": "Ändert den Kurznamen in der Adresse der Anmeldeseite (…/c/<kurzname>/subscribe). Frühere \
+                            Adressen und Links in verschickten Mails bleiben gültig. Eine eigene Domain richtet man in \
+                            der Verwaltung unter Einstellungen ein. Nur für Personen, die alle Newsletter verwalten.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": newsletter,
+                "address": string("Neuer Kurzname: kleine Buchstaben, Ziffern und Bindestriche, höchstens 40 Zeichen")
+            }, "required": ["newsletter", "address"]},
+            "annotations": writes(false)}),
         json!({"name": "newsletter_create", "title": "Newsletter anlegen",
             "description": "Nur für Personen, die alle Newsletter verwalten.",
-            "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters")}, "required": ["name"]},
+            "inputSchema": {"type": "object", "properties": {"name": string("Name des Newsletters"),
+                "address": string("Kurzname in der Adresse der Anmeldeseite; ohne Angabe aus dem Namen")}, "required": ["name"]},
             "annotations": writes(false)}),
         json!({"name": "newsletter_archive", "title": "Newsletter stilllegen",
             "description": "Keine Anmeldungen und Versände mehr, umkehrbar; alle Daten bleiben. Erst nach dem Ja der \
@@ -626,7 +672,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "newsletter": newsletter,
                 "accent_color": string("Farbe, z. B. #0054a3"),
                 "heading": string("Überschrift der Anmeldeseite"),
-                "intro": string("Einleitung der Anmeldeseite"),
+                "intro": string("Einleitung der Anmeldeseite, bis 1000 Zeichen, Absätze mit Zeilenumbruch"),
                 "button": string("Beschriftung des Knopfs"),
                 "topic": string("Thema, das in der Bestätigungs-Mail genannt wird"),
                 "privacy_url": string("Link zur Datenschutzerklärung"),

@@ -1,10 +1,11 @@
-//! Verwalter-Oberfläche: JSON-API unter `/verwaltung/api/…` und Auslieferung der Oberfläche
+//! Verwalter-Oberfläche: JSON-API unter `/admin/api/…` und Auslieferung der Oberfläche
 //! (`verwaltung.html`). Jede Route prüft genau ein Recht (siehe `docs/konzept/verwaltung.md`).
 //!
 //! Anmeldung über Cookie-Sitzung (`benutzer::sitzung`). Ändernde Anfragen müssen JSON sein, vom eigenen
 //! Ursprung kommen und das CSRF-Token der Sitzung im Kopf `X-CSRF-Token` tragen.
 
 use crate::benutzer::{self, Sitzung};
+use crate::german_time::german_time;
 use crate::mailfrage::MailFrage;
 use crate::mailserver::MANDANT;
 use crate::mandanten;
@@ -35,442 +36,404 @@ const SEITE: u32 = 50;
 
 pub(crate) fn routes() -> Router<Arc<App>> {
     Router::new()
-        .route("/verwaltung", get(spa))
-        .route("/verwaltung/", get(spa))
-        .route("/verwaltung/thema.js", get(thema_js))
-        .route("/verwaltung/icon/{datei}", get(icon_datei))
-        .route("/verwaltung/{*rest}", get(spa))
-        .route("/verwaltung/api/sitzung", get(sitzung))
-        .route("/verwaltung/api/passkey/optionen", post(passkey_optionen))
-        .route("/verwaltung/api/anmelden", post(anmelden))
+        .route("/admin", get(spa))
+        .route("/admin/", get(spa))
+        .route("/admin/theme.js", get(thema_js))
+        .route("/admin/icon/{datei}", get(icon_datei))
+        .route("/admin/{*rest}", get(spa))
+        .route("/admin/api/session", get(sitzung))
+        .route("/admin/api/passkey/options", post(passkey_optionen))
+        .route("/admin/api/sign-in", post(anmelden))
         .route(
-            "/verwaltung/api/anmelden/passwort",
+            "/admin/api/sign-in/password",
             post(zugang::anmelden_passwort),
         )
-        .route("/verwaltung/api/anmelden/code", post(zugang::anmelden_code))
+        .route("/admin/api/sign-in/code", post(zugang::anmelden_code))
         .route(
-            "/verwaltung/api/passwort-vorschlag",
+            "/admin/api/password-suggestion",
             get(zugang::passwort_vorschlag),
         )
         .route(
-            "/verwaltung/api/einrichten/passwort",
+            "/admin/api/setup/password",
             post(zugang::einrichten_passwort),
         )
+        .route("/admin/api/account/sign-in", get(zugang::konto_anmeldung))
+        .route("/admin/api/account/password", post(zugang::konto_passwort))
         .route(
-            "/verwaltung/api/konto/anmeldung",
-            get(zugang::konto_anmeldung),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort",
-            post(zugang::konto_passwort),
-        )
-        .route(
-            "/verwaltung/api/konto/passwort/entfernen",
+            "/admin/api/account/password/remove",
             post(zugang::konto_passwort_entfernen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/beginnen",
+            "/admin/api/account/two-factor/begin",
             post(zugang::zweistufig_beginnen),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aktivieren",
+            "/admin/api/account/two-factor/activate",
             post(zugang::zweistufig_aktivieren),
         )
         .route(
-            "/verwaltung/api/konto/zweistufig/aus",
+            "/admin/api/account/two-factor/disable",
             post(zugang::zweistufig_aus),
         )
         .route(
-            "/verwaltung/api/konto/geraete/{id}/entfernen",
+            "/admin/api/account/devices/{id}/remove",
             post(zugang::geraet_entfernen),
         )
-        .route("/verwaltung/api/abmelden", post(abmelden))
-        .route("/verwaltung/api/link-anfordern", post(link_anfordern))
+        .route("/admin/api/sign-out", post(abmelden))
+        .route("/admin/api/request-link", post(link_anfordern))
+        .route("/admin/api/setup", get(einrichten_pruefen).post(einrichten))
+        .route("/admin/api/setup/options", post(einrichten_optionen))
         .route(
-            "/verwaltung/api/einrichten",
-            get(einrichten_pruefen).post(einrichten),
-        )
-        .route(
-            "/verwaltung/api/einrichten/optionen",
-            post(einrichten_optionen),
-        )
-        .route(
-            "/verwaltung/api/konto/passkeys",
+            "/admin/api/account/passkeys",
             get(konto_passkeys).post(konto_passkey_anlegen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/optionen",
+            "/admin/api/account/passkeys/options",
             post(konto_passkey_optionen),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/name",
+            "/admin/api/account/passkeys/{id}/name",
             post(konto_passkey_name),
         )
         .route(
-            "/verwaltung/api/konto/passkeys/{id}/entfernen",
+            "/admin/api/account/passkeys/{id}/remove",
             post(konto_passkey_entfernen),
         )
-        .route("/verwaltung/api/konto/sitzungen", get(konto_sitzungen))
+        .route("/admin/api/account/sessions", get(konto_sitzungen))
         .route(
-            "/verwaltung/api/konto/sitzungen/andere-abmelden",
+            "/admin/api/account/sessions/sign-out-others",
             post(konto_andere_abmelden),
         )
         .route(
-            "/verwaltung/api/konto/sitzungen/{id}/abmelden",
+            "/admin/api/account/sessions/{id}/sign-out",
             post(konto_sitzung_abmelden),
         )
-        .route("/verwaltung/api/konto/name", post(konto_name))
-        .route("/verwaltung/api/konto/adresse", post(konto_adresse))
+        .route("/admin/api/account/name", post(konto_name))
+        .route("/admin/api/account/address", post(konto_adresse))
         .route(
-            "/verwaltung/api/adresse",
+            "/admin/api/address",
             get(adresse_pruefen).post(adresse_bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung",
+            "/admin/api/confirmation",
             get(bestaetigung_stand).post(bestaetigen),
         )
         .route(
-            "/verwaltung/api/bestaetigung/optionen",
+            "/admin/api/confirmation/options",
             post(bestaetigung_optionen),
         )
-        .route("/verwaltung/api/uebersicht", get(uebersicht))
-        .route("/verwaltung/api/overview/series", get(overview_series))
+        .route("/admin/api/overview", get(uebersicht))
+        .route("/admin/api/overview/series", get(overview_series))
         .route(
-            "/verwaltung/api/empfaenger",
+            "/admin/api/recipients",
             get(empfaenger_liste).post(empfaenger_anlegen),
         )
-        .route("/verwaltung/api/empfaenger.csv", get(empfaenger_csv))
-        .route("/verwaltung/api/tags", get(tags::liste).post(tags::anlegen))
-        .route("/verwaltung/api/tags/{id}", post(tags::aendern))
-        .route("/verwaltung/api/tags/{id}/loeschen", post(tags::loeschen))
-        .route("/verwaltung/api/empfaenger/{id}/tags", post(tags::setzen))
-        .route("/verwaltung/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/recipients.csv", get(empfaenger_csv))
+        .route("/admin/api/tags", get(tags::liste).post(tags::anlegen))
+        .route("/admin/api/tags/{id}", post(tags::aendern))
+        .route("/admin/api/tags/{id}/delete", post(tags::loeschen))
+        .route("/admin/api/recipients/{id}/tags", post(tags::setzen))
+        .route("/admin/api/tag-assignments", post(assignments::assign))
+        .route("/admin/api/resubscribe", post(assignments::resubscribe))
         .route(
-            "/verwaltung/api/resubscribe",
-            post(assignments::resubscribe),
-        )
-        .route(
-            "/verwaltung/api/resubscribe/preview",
+            "/admin/api/resubscribe/preview",
             post(assignments::resubscribe_preview),
         )
         .route(
-            "/verwaltung/api/tag-assignments/preview",
+            "/admin/api/tag-assignments/preview",
             post(assignments::preview),
         )
         .route(
-            "/verwaltung/api/tag-assignments/targets",
+            "/admin/api/tag-assignments/targets",
             get(assignments::targets),
         )
         .route(
-            "/verwaltung/api/tag-assignments/failed",
+            "/admin/api/tag-assignments/failed",
             get(assignments::failed),
         )
+        .route("/admin/api/tag-assignments/retry", post(assignments::retry))
         .route(
-            "/verwaltung/api/tag-assignments/retry",
-            post(assignments::retry),
-        )
-        .route(
-            "/verwaltung/api/contact-groups",
+            "/admin/api/contact-groups",
             get(contact_groups::list).post(contact_groups::create),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}",
+            "/admin/api/contact-groups/{id}",
             post(contact_groups::rename),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/delete",
+            "/admin/api/contact-groups/{id}/delete",
             post(contact_groups::delete),
         )
         .route(
-            "/verwaltung/api/contact-groups/{id}/members",
+            "/admin/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
-        .route("/verwaltung/api/signup-mails", get(signup_mails::list))
+        .route("/admin/api/signup-mails", get(signup_mails::list))
         .route(
-            "/verwaltung/api/signup-mails/{key}",
+            "/admin/api/signup-mails/{key}",
             get(signup_mails::read).post(signup_mails::save),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/preview",
+            "/admin/api/signup-mails/{key}/preview",
             post(signup_mails::preview),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/test",
+            "/admin/api/signup-mails/{key}/test",
             post(signup_mails::test),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/publish",
+            "/admin/api/signup-mails/{key}/publish",
             post(signup_mails::publish),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/reset",
+            "/admin/api/signup-mails/{key}/reset",
             post(signup_mails::reset),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/restore",
+            "/admin/api/signup-mails/{key}/restore",
             post(signup_mails::restore),
         )
         .route(
-            "/verwaltung/api/signup-mails/{key}/enabled",
+            "/admin/api/signup-mails/{key}/enabled",
             post(signup_mails::enabled),
         )
-        .route("/verwaltung/api/ways", get(ways::list).post(ways::create))
-        .route("/verwaltung/api/ways/{id}", post(ways::update))
-        .route("/verwaltung/api/ways/{id}/delete", post(ways::delete))
-        .route("/verwaltung/api/ways/{id}/test", post(ways::test))
-        .route("/verwaltung/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/ways", get(ways::list).post(ways::create))
+        .route("/admin/api/ways/{id}", post(ways::update))
+        .route("/admin/api/ways/{id}/delete", post(ways::delete))
+        .route("/admin/api/ways/{id}/test", post(ways::test))
+        .route("/admin/api/ways/{id}/publish", post(ways::publish))
+        .route("/admin/api/contacts/delete", post(contact_delete::delete))
+        .route("/admin/api/recipients/{id}", get(empfaenger_einzeln))
         .route(
-            "/verwaltung/api/contacts/delete",
-            post(contact_delete::delete),
-        )
-        .route("/verwaltung/api/empfaenger/{id}", get(empfaenger_einzeln))
-        .route(
-            "/verwaltung/api/empfaenger/{id}/abmelden",
+            "/admin/api/recipients/{id}/unsubscribe",
             post(empfaenger_abmelden),
         )
         .route(
-            "/verwaltung/api/empfaenger/{id}/adresse",
+            "/admin/api/recipients/{id}/address",
             post(empfaenger_adresse),
         )
-        .route("/verwaltung/api/empfaenger/{id}/note", post(recipient_note))
+        .route("/admin/api/recipients/{id}/note", post(recipient_note))
         .route(
-            "/verwaltung/api/versaende",
+            "/admin/api/campaigns",
             get(versand_liste).post(versand_anlegen),
         )
         .route(
-            "/verwaltung/api/versaende/{id}",
+            "/admin/api/campaigns/{id}",
             get(versand_einzeln).post(versand_aendern),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions",
+            "/admin/api/campaigns/{id}/versions",
             get(draft_versions_list),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions/{version}",
+            "/admin/api/campaigns/{id}/versions/{version}",
             get(draft_version_read),
         )
         .route(
-            "/verwaltung/api/versaende/{id}/versions/restore",
+            "/admin/api/campaigns/{id}/versions/restore",
             post(draft_version_restore),
         )
-        .route("/verwaltung/api/versaende/vorschau", post(versand_vorschau))
+        .route("/admin/api/campaigns/preview", post(versand_vorschau))
+        .route("/admin/api/mail-blocks/render", post(mail_editor::render))
+        .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
+        .route("/admin/api/ai-assist/status", get(ai_assist::status))
+        .route("/admin/api/ai-assist", post(ai_assist::suggest))
         .route(
-            "/verwaltung/api/mail-blocks/render",
-            post(mail_editor::render),
-        )
-        .route(
-            "/verwaltung/api/mail-blocks/convert",
-            post(mail_editor::convert),
-        )
-        .route(
-            "/verwaltung/api/templates",
+            "/admin/api/templates",
             get(templates::list).post(templates::save),
         )
-        .route("/verwaltung/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}", post(templates::rename))
+        .route("/admin/api/templates/{id}/delete", post(templates::delete))
         .route(
-            "/verwaltung/api/templates/{id}/delete",
-            post(templates::delete),
-        )
-        .route(
-            "/verwaltung/api/templates/{id}/draft",
+            "/admin/api/templates/{id}/draft",
             post(templates::create_draft),
         )
+        .route("/admin/api/templates/{id}/preview", get(templates::preview))
+        .route("/admin/api/drafts/delete", post(drafts_delete))
+        .route("/admin/api/campaigns/tags", get(campaign_tags))
+        .route("/admin/preview/{token}", get(vorschau_seite))
+        .route("/admin/api/campaigns/text-edit", post(text_edit::open))
         .route(
-            "/verwaltung/api/templates/{id}/preview",
-            get(templates::preview),
-        )
-        .route("/verwaltung/api/drafts/delete", post(drafts_delete))
-        .route("/verwaltung/api/versaende/tags", get(campaign_tags))
-        .route("/verwaltung/vorschau/{token}", get(vorschau_seite))
-        .route("/verwaltung/api/versaende/text-edit", post(text_edit::open))
-        .route(
-            "/verwaltung/api/versaende/text-edit/apply",
+            "/admin/api/campaigns/text-edit/apply",
             post(text_edit::apply),
         )
-        .route("/verwaltung/text-edit/{token}", get(text_edit::page))
+        .route("/admin/text-edit/{token}", get(text_edit::page))
+        .route("/admin/page-preview/{token}", get(page_preview_document))
+        .route("/admin/api/campaigns/{id}/test", post(versand_test))
+        .route("/admin/api/campaigns/{id}/copy", post(campaign_copy))
         .route(
-            "/verwaltung/page-preview/{token}",
-            get(page_preview_document),
-        )
-        .route("/verwaltung/api/versaende/{id}/test", post(versand_test))
-        .route("/verwaltung/api/versaende/{id}/copy", post(campaign_copy))
-        .route(
-            "/verwaltung/api/versaende/{id}/spam-check",
+            "/admin/api/campaigns/{id}/spam-check",
             get(campaign_spam_check),
         )
+        .route("/admin/api/campaigns/{id}/release", post(versand_freigeben))
+        .route("/admin/api/campaigns/{id}/pause", post(versand_anhalten))
+        .route("/admin/api/campaigns/{id}/resume", post(versand_fortsetzen))
         .route(
-            "/verwaltung/api/versaende/{id}/freigeben",
-            post(versand_freigeben),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/anhalten",
-            post(versand_anhalten),
-        )
-        .route(
-            "/verwaltung/api/versaende/{id}/fortsetzen",
-            post(versand_fortsetzen),
-        )
-        .route(
-            "/verwaltung/api/import",
+            "/admin/api/import",
             post(import_lauf).layer(DefaultBodyLimit::max(MAX_IMPORT)),
         )
         .route(
-            "/verwaltung/api/benutzer",
+            "/admin/api/users",
             get(benutzer_liste).post(benutzer_anlegen),
         )
-        .route("/verwaltung/api/benutzer/{id}/link", post(benutzer_link))
-        .route("/verwaltung/api/people/{id}/setup-link", post(setup_link))
-        .route("/verwaltung/api/benutzer/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/link", post(benutzer_link))
+        .route("/admin/api/people/{id}/setup-link", post(setup_link))
+        .route("/admin/api/users/{id}/remove", post(remove_person))
+        .route("/admin/api/users/{id}/block", post(benutzer_sperren))
+        .route("/admin/api/users/{id}/unblock", post(benutzer_entsperren))
+        .route("/admin/api/users/{id}/roles", post(set_user_roles))
+        .route("/admin/api/audit-log", get(audit_log))
+        .route("/admin/api/audit-log/export", get(audit_log_export))
+        .route("/admin/api/audit-log/last", get(audit_log_last))
+        .route("/admin/api/people/{id}", get(people::person))
         .route(
-            "/verwaltung/api/benutzer/{id}/sperren",
-            post(benutzer_sperren),
-        )
-        .route(
-            "/verwaltung/api/benutzer/{id}/entsperren",
-            post(benutzer_entsperren),
-        )
-        .route("/verwaltung/api/benutzer/{id}/roles", post(set_user_roles))
-        .route("/verwaltung/api/audit-log", get(audit_log))
-        .route("/verwaltung/api/audit-log/export", get(audit_log_export))
-        .route("/verwaltung/api/audit-log/last", get(audit_log_last))
-        .route("/verwaltung/api/people/{id}", get(people::person))
-        .route(
-            "/verwaltung/api/people/{id}/customers",
+            "/admin/api/people/{id}/customers",
             post(people::person_change),
         )
-        .route("/verwaltung/api/people/{id}/name", post(people::name))
-        .route("/verwaltung/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/name", post(people::name))
+        .route("/admin/api/people/{id}/email", post(people::email))
+        .route("/admin/api/people/{id}/sign-out", post(people::sign_out))
         .route(
-            "/verwaltung/api/people/{id}/sign-out",
-            post(people::sign_out),
-        )
-        .route(
-            "/verwaltung/api/people/{id}/manages-all",
+            "/admin/api/people/{id}/manages-all",
             post(people::manages_all),
         )
-        .route("/verwaltung/api/assign/targets", get(assign::targets))
-        .route("/verwaltung/api/assign/preview", post(assign::preview))
-        .route("/verwaltung/api/assign", post(assign::apply))
-        .route("/verwaltung/api/roles", get(role_list).post(role_create))
-        .route("/verwaltung/api/roles/{id}", post(role_edit))
-        .route("/verwaltung/api/roles/{id}/rights", post(role_rights))
-        .route("/verwaltung/api/roles/{id}/delete", post(role_delete))
+        .route("/admin/api/assign/targets", get(assign::targets))
+        .route("/admin/api/assign/preview", post(assign::preview))
+        .route("/admin/api/assign", post(assign::apply))
+        .route("/admin/api/roles", get(role_list).post(role_create))
+        .route("/admin/api/roles/{id}", post(role_edit))
+        .route("/admin/api/roles/{id}/rights", post(role_rights))
+        .route("/admin/api/roles/{id}/delete", post(role_delete))
+        .route("/admin/api/newsletter/{id}/slug", post(newsletter_kennung))
         .route(
-            "/verwaltung/api/newsletter/{id}/kennung",
-            post(newsletter_kennung),
-        )
-        .route(
-            "/verwaltung/api/einstellungen",
+            "/admin/api/settings",
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
-            "/verwaltung/api/signup-protection",
+            "/admin/api/signup-protection",
             get(signup_protection).post(signup_protection_save),
         )
         .route(
-            "/verwaltung/api/ways/{id}/link-address",
+            "/admin/api/signup-protection/status-line",
+            post(status_line_save),
+        )
+        .route(
+            "/admin/api/ways/{id}/link-address",
             english(post(link_address::save_form)),
         )
         .route(
-            "/verwaltung/api/website-files",
+            "/admin/api/website-files",
             english(get(link_address::website_files)),
         )
         .route(
-            "/verwaltung/api/link-address",
+            "/admin/api/link-address",
             english(get(link_address::read).post(link_address::save)),
         )
         .route(
-            "/verwaltung/api/link-address/remove",
+            "/admin/api/link-address/remove",
             english(post(link_address::remove)),
         )
         .route(
-            "/verwaltung/api/link-address/key",
+            "/admin/api/link-address/key",
             english(post(link_address::new_key)),
         )
         .route(
-            "/verwaltung/api/mandanten",
+            "/admin/api/customers",
             get(mandanten_liste).post(mandant_anlegen),
         )
-        .route("/verwaltung/api/mandanten/{id}", post(mandant_umbenennen))
+        .route("/admin/api/customers/{id}", post(mandant_umbenennen))
         .route(
-            "/verwaltung/api/mandanten/{id}/group",
+            "/admin/api/customers/{id}/group",
             post(newsletter_group_assign),
         )
         .route(
-            "/verwaltung/api/newsletter-groups",
+            "/admin/api/newsletter-groups",
             get(newsletter_groups_list).post(newsletter_group_create),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}",
+            "/admin/api/newsletter-groups/{id}",
             post(newsletter_group_rename),
         )
         .route(
-            "/verwaltung/api/newsletter-groups/{id}/delete",
+            "/admin/api/newsletter-groups/{id}/delete",
             post(newsletter_group_delete),
         )
         .route(
-            "/verwaltung/api/customers/{id}/archive",
+            "/admin/api/customers/{id}/archive",
             english(post(customers::archive)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/restore",
+            "/admin/api/customers/{id}/restore",
             english(post(customers::restore)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/deletion",
+            "/admin/api/customers/{id}/deletion",
             english(get(customers::deletion)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/delete",
+            "/admin/api/customers/{id}/delete",
             english(post(customers::delete)),
         )
         .route(
-            "/verwaltung/api/customers/{id}/consent-proofs.csv",
+            "/admin/api/customers/{id}/consent-proofs.csv",
             get(customers::consent_proofs),
         )
         .route(
-            "/verwaltung/api/installation",
+            "/admin/api/installation",
             get(installation_lesen).post(installation_speichern),
         )
         .route(
-            "/verwaltung/api/mailserver",
+            "/admin/api/mail-servers",
             get(mailserver_liste).post(mailserver_anlegen),
         )
-        .route("/verwaltung/api/mailserver/{id}", post(mailserver_aendern))
+        .route("/admin/api/mail-servers/{id}", post(mailserver_aendern))
         .route(
-            "/verwaltung/api/mailserver/{id}/loeschen",
+            "/admin/api/mail-servers/{id}/delete",
             post(mailserver_loeschen),
         )
         .route(
-            "/verwaltung/api/mailserver/{id}/standard",
-            post(mailserver_zum_standard),
-        )
-        .route(
-            "/verwaltung/api/mailserver/{id}/check",
+            "/admin/api/mail-servers/{id}/check",
             post(mail_server_check),
         )
+        .route("/admin/api/mail-servers/{id}/test", post(mailserver_test))
         .route(
-            "/verwaltung/api/mailserver/{id}/test",
-            post(mailserver_test),
+            "/admin/api/mail-servers/{id}/bounces",
+            post(mail_server_bounces),
         )
         .route(
-            "/verwaltung/api/mailserver/assignment",
-            post(mail_server_assignment),
+            "/admin/api/senders",
+            get(senders::list).post(senders::create),
+        )
+        .route("/admin/api/senders/assignment", post(senders::assign))
+        .route(
+            "/admin/api/senders/{id}",
+            get(senders::detail).post(senders::update),
+        )
+        .route("/admin/api/senders/{id}/delete", post(senders::delete))
+        .route(
+            "/admin/api/senders/{id}/default",
+            post(senders::make_default),
+        )
+        .route("/admin/api/senders/{id}/check", post(senders::check))
+        .route("/admin/api/senders/{id}/test", post(senders::test))
+        .route(
+            "/admin/api/senders/{id}/signature",
+            post(senders::signature),
         )
         .route(
-            "/verwaltung/api/media",
+            "/admin/api/media",
             get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}", get(media::detail))
-        .route("/verwaltung/api/media/{id}/alt-text", post(media::describe))
+        .route("/admin/api/media/{id}", get(media::detail))
+        .route("/admin/api/media/{id}/alt-text", post(media::describe))
         .route(
-            "/verwaltung/api/media/{id}/replace",
+            "/admin/api/media/{id}/replace",
             post(media::replace).layer(DefaultBodyLimit::max(media::MAX_BODY)),
         )
-        .route("/verwaltung/api/media/{id}/restore", post(media::restore))
-        .route("/verwaltung/api/media/{id}/delete", post(media::delete))
+        .route("/admin/api/media/{id}/restore", post(media::restore))
+        .route("/admin/api/media/{id}/delete", post(media::delete))
 }
 
 /// Setzt die Darstellung (System, Hell, Dunkel) vor dem ersten Zeichnen, damit nichts aufblitzt.
@@ -519,7 +482,7 @@ fn admin_csp() -> String {
 }
 
 async fn spa(uri: Uri) -> Response {
-    if uri.path().starts_with("/verwaltung/api/") {
+    if uri.path().starts_with("/admin/api/") {
         return api(StatusCode::NOT_FOUND, json!({"fehler": "nicht gefunden"}));
     }
     match Assets::get("verwaltung.html") {
@@ -570,7 +533,28 @@ fn cookie(a: &App, name: &str, wert: &str, pfad: &str, alter: i64) -> Option<Hea
 
 /// Setzt das Cookie der Sitzung; mit leerem Token und `alter` 0 löscht es.
 fn sitzungs_cookie(a: &App, token: &str, alter: i64) -> Option<HeaderValue> {
-    cookie(a, COOKIE, token, "/verwaltung", alter)
+    cookie(a, COOKIE, token, "/admin", alter)
+}
+
+/// A session cookie set before the paths became English is bound to `/verwaltung`: a live session gets it again for
+/// `/admin`, and the old one is removed.
+pub(crate) async fn move_former_cookie(a: &App, h: &HeaderMap) -> Vec<HeaderValue> {
+    let token = cookie_token(h);
+    if token.is_empty() {
+        return Vec::new();
+    }
+    let live = matches!(
+        benutzer::sitzung(&a.o.store, &token, (a.o.clock)()).await,
+        Ok(Some(_))
+    );
+    let max_age = benutzer::sitzung_hoechstens().num_seconds();
+    [
+        live.then(|| sitzungs_cookie(a, &token, max_age)).flatten(),
+        cookie(a, COOKIE, "", "/verwaltung", 0),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Routes of the addresses in mails answer with `error`/`field`, also for refusals of the session checks.
@@ -732,6 +716,7 @@ macro_rules! koerper {
     };
 }
 
+mod ai_assist;
 mod assign;
 mod assignments;
 mod contact_delete;
@@ -741,6 +726,7 @@ mod link_address;
 mod mail_editor;
 mod media;
 mod people;
+mod senders;
 mod signup_mails;
 mod tags;
 mod templates;
@@ -854,9 +840,7 @@ impl Anmeldefehler {
             Self::Abgelehnt => (StatusCode::UNAUTHORIZED, falsch),
             Self::Gesperrt { bis, .. } => {
                 // Auf die volle Minute aufgerundet: Zur genannten Uhrzeit geht es wirklich wieder.
-                let bis = (bis + chrono::Duration::seconds(59))
-                    .with_timezone(&chrono_tz::Europe::Berlin)
-                    .format("%H:%M");
+                let bis = german_time(bis + chrono::Duration::seconds(59)).format("%H:%M");
                 return Ok((
                     StatusCode::TOO_MANY_REQUESTS,
                     format!("Zu viele Versuche. Die Anmeldung ist bis {bis} Uhr gesperrt."),
@@ -1185,7 +1169,13 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
     }
 }
 
-pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> crate::mailer::Mail {
+pub(crate) fn link_mail(
+    sender: &str,
+    accent: &str,
+    to: &str,
+    link: &str,
+    art: LinkArt,
+) -> crate::mailer::Mail {
     let betreff = link_betreff(sender, art);
     let (einleitung, dauer) = match art {
         LinkArt::Einladung => (
@@ -1205,17 +1195,25 @@ pub(crate) fn link_mail(sender: &str, to: &str, link: &str, art: LinkArt) -> cra
             "60 Minuten",
         ),
     };
+    let ignore = match art {
+        LinkArt::Einladung => crate::admin_mail::INVITATION_UNEXPECTED,
+        _ => {
+            "Wenn Sie nichts angefordert haben, können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, \
+              wie sie ist."
+        }
+    };
     crate::mailer::Mail {
         to: to.to_string(),
         subject: betreff,
         body: format!(
             "Guten Tag,\n\n{einleitung}\n{link}\n\n\
-             Der Link ist {dauer} gültig und nur einmal verwendbar. Wenn Sie nichts angefordert haben, \
-             können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, wie sie ist.\n\n\
+             Der Link ist {dauer} gültig und nur einmal verwendbar. {ignore}\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
         headers: vec![],
-        html: None,
+        // Only the invitation is designed so far; the others follow once the draft is approved.
+        html: matches!(art, LinkArt::Einladung)
+            .then(|| crate::admin_mail::invitation(sender, accent, link, dauer)),
         inline: vec![],
     }
 }
@@ -1273,6 +1271,7 @@ async fn link_anfordern(
             if let Some(ms) = konto_mailserver(&a, u.id).await {
                 let mail = link_mail(
                     &ms.absender_name,
+                    crate::mandanten::STANDARD_FARBE,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
@@ -1766,7 +1765,7 @@ async fn bestaetigen(
 /// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
 // nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Umfang::kontakte`
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
-     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
+     AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
      AND d2.status IN ('sent', 'failed')))";
 
@@ -1987,11 +1986,11 @@ async fn uebersicht_daten(
     if server.is_empty() {
         warnungen.push(json!({"art": "mailserver", "text": versand::KEIN_MAILSERVER}));
     } else if default_mail_server.is_none() {
-        warnungen.push(json!({"art": "mailserver", "text": "Noch kein Standard-Mailserver gewählt. Bitte unter „Mailserver“ einen auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
+        warnungen.push(json!({"art": "mailserver", "text": "Noch kein Absender gewählt. Bitte unter „Absender“ einen anlegen oder auswählen; bis dahin gehen keine Bestätigungs-Mails hinaus."}));
     }
     for m in &server {
         if m.absender_mit_adresse() && m.used_here {
-            warnungen.push(json!({"art": "absendername", "text": format!("Beim Mailserver „{}“ enthält der Absendername eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Mailserver“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.bezeichnung)}));
+            warnungen.push(json!({"art": "absendername", "text": format!("Beim Absender „{}“ enthält der Name eine E-Mail-Adresse oder die Zeichen < >. In Postfächern wirkt das wie eine Fälschung. Bitte unter „Absender“ nur den Namen eintragen, zum Beispiel „Praxis Muster“.", m.absender_adresse)}));
         }
         let c = zaehler.get(&m.id).copied().unwrap_or_default();
         let lim = m.grenzen;
@@ -2372,7 +2371,8 @@ async fn empfaenger_daten(
         verlauf.push((at, json!({"art": "abmeldung", "text": "Abgemeldet"})));
     }
     let sendungen = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT d.status, d.sent_at, d.next_attempt_at, d.last_error, c.subject, c.id FROM deliveries d \
+        "SELECT IF(d.bounced_at IS NULL, d.status, 'failed'), d.sent_at, d.next_attempt_at, \
+         IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail), c.subject, c.id FROM deliveries d \
          JOIN campaigns c ON c.id = d.campaign_id WHERE d.contact_id = ? AND {} ORDER BY d.id",
         umfang.versaende("c")
     )))
@@ -2540,13 +2540,6 @@ async fn empfaenger_anlegen(
     };
     let now = (a.o.clock)();
     // Nie direkt aktiv (Entscheidung 9): normaler Ablauf mit Bestätigungs-Mail, Herkunft „mitarbeiter“.
-    let input = crate::store::SignupInput {
-        email: email.clone(),
-        source: "mitarbeiter".into(),
-        consent_version: newsletter.einwilligung(),
-        ip: client_ip(&h, peer, &a.o.installation.proxys()),
-        now,
-    };
     let ms = newsletter.absender(&standard_ms!(a, s.mandant));
     let st = a.o.store.fuer(s.mandant);
     let may_lift = s.zugriff.umfang(contact_delete::RIGHT).enthaelt(ziel);
@@ -2560,56 +2553,15 @@ async fn empfaenger_anlegen(
     };
     // Keine Mail, also keine Rückfrage: schon bestätigt (`signup` ändert nichts) oder die letzte Bestätigungs-Mail
     // ist noch keine 15 Minuten her bzw. die Tageshöchstzahl erreicht (`signup` schickt dann nichts).
-    let vorhanden = match st.contact_by_email(&email).await {
-        // Bei mehreren Newslettern zählt, wie es um diesen steht.
-        Ok(c) if newsletter.liste().is_some() => match st.abo_status(c.id, ziel).await {
-            Ok(status) => Some((c.id, status.unwrap_or(c.status))),
-            Err(e) => return store_fehler("Empfänger lesen", e),
-        },
-        Ok(c) => Some((c.id, c.status)),
-        Err(StoreError::NotFound) => None,
+    let (status, no_mail) = match st.plan_add_recipient(&newsletter, &email, now).await {
+        // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
+        Ok(crate::abos::AddPlan::Elsewhere) => {
+            return ok(json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}));
+        }
+        Ok(crate::abos::AddPlan::Proceed { status, no_mail }) => (status, no_mail),
         Err(e) => return store_fehler("Empfänger lesen", e),
     };
-    // Eine Person, die es nur bei einem anderen Newsletter gibt, bleibt unberührt; die Antwort nennt keine ID.
-    let mehrere = match st.pool().acquire().await {
-        Ok(mut c) => crate::newsletter::hat_mehrere(&mut c, s.mandant).await,
-        Err(e) => Err(e),
-    };
-    let mehrere = match mehrere {
-        Ok(m) => m,
-        Err(e) => return failure("Newsletter lesen", e),
-    };
-    if let Some((id, _)) = vorhanden.as_ref().filter(|_| mehrere) {
-        let filter = crate::rechte::Umfang::Auswahl([ziel].into()).kontakte("c");
-        // nl-frei: das ist der Filter selbst (`Umfang::kontakte`)
-        let q = format!("SELECT COUNT(*) FROM contacts c WHERE c.id = ? AND {filter}");
-        match sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(q))
-            .bind(id)
-            .fetch_one(st.pool())
-            .await
-        {
-            Ok(0) => {
-                return ok(
-                    json!({"id": null, "bestaetigung_gesendet": false, "grund": "vorhanden"}),
-                );
-            }
-            Ok(_) => {}
-            Err(e) => return failure("Empfänger lesen", e),
-        }
-    }
-    let neu = vorhanden.is_none();
-    let mut grund = None;
-    if let Some((id, status)) = &vorhanden {
-        if status == crate::store::STATUS_SUBSCRIBED {
-            grund = Some("angemeldet");
-        } else {
-            match st.bestaetigung_gesperrt(*id, ziel, now).await {
-                Ok(true) => grund = Some("sperrfrist"),
-                Ok(false) => {}
-                Err(e) => return failure("Empfänger lesen", e),
-            }
-        }
-    }
+    let new = status.is_none();
     let betreff = crate::signup_mails::newsletter_confirm(
         &st,
         &kunde,
@@ -2620,7 +2572,7 @@ async fn empfaenger_anlegen(
     )
     .await
     .subject;
-    let klick = if grund.is_some() {
+    let klick = if no_mail.is_some() {
         None
     } else {
         Some(mail_frage!(
@@ -2633,9 +2585,7 @@ async fn empfaenger_anlegen(
                 &ms,
                 betreff.clone(),
                 &email,
-                &BestFall::Anmeldung {
-                    vorhanden: vorhanden.map(|v| v.1)
-                }
+                &BestFall::Anmeldung { vorhanden: status }
             )
         ))
     };
@@ -2646,22 +2596,27 @@ async fn empfaenger_anlegen(
     {
         return store_fehler("Sperre aufheben", e);
     }
-    let (stored, mut tokens) = match st
-        .signup_abos(&input, &[(ziel, input.consent_version.clone())], false)
+    let added = match st
+        .add_recipient(
+            &newsletter,
+            &email,
+            client_ip(&h, peer, &a.o.installation.proxys()),
+            new,
+            now,
+        )
         .await
     {
-        Ok(t) => t,
+        Ok(added) => added,
         Err(e) => return failure("Empfänger anlegen", e),
     };
-    let token = tokens.pop();
-    let gesendet = token.is_some();
-    if let Some((_, tok)) = token {
+    let gesendet = added.token.is_some();
+    if let Some(tok) = added.token {
         let mail = crate::signup_mails::newsletter_confirm(
             &st,
             &kunde,
             &newsletter,
             &ms.absender_name,
-            &stored,
+            &added.email,
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         )
         .await;
@@ -2670,45 +2625,24 @@ async fn empfaenger_anlegen(
         }
         a.outbox.send("Bestätigungs-Mail", ms, mail);
     }
-    let id = match st.contact_by_email(&email).await {
-        Ok(c) => c.id,
-        Err(e) => return store_fehler("Empfänger lesen", e),
-    };
-    // Eine neue Person bekommt ihr Abo im gewählten Newsletter (bei nur einem Newsletter hat `signup` es schon).
-    if neu {
-        let angelegt = async {
-            let mut c = st.pool().acquire().await?;
-            crate::newsletter::abo_anlegen(&mut c, id, ziel).await
-        }
-        .await;
-        if let Err(e) = angelegt {
-            return failure("Abo anlegen", e);
-        }
-    }
-    let entry = crate::entries::Entry {
-        way: crate::entries::EntryWay::Staff,
-        label: "",
-        form_id: None,
-        tag_name: None,
-        email: &email,
-        at: now,
-    };
-    st.record_entry(&entry).await;
-    let no_mail = match grund {
+    let detail = match no_mail {
         _ if gesendet => "",
-        Some("angemeldet") => {
-            "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
-        }
-        Some("sperrfrist") => {
-            "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
-             15 Minuten, je Adresse höchstens 5 in 24 Stunden"
-        }
-        _ => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+        Some(reason) => reason.log_detail(),
+        None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
     };
-    log(&a, &s, "kontakt.anlegen", ("contact", Some(id)), no_mail).await;
-    ok(
-        json!({"id": id, "bestaetigung_gesendet": gesendet, "grund": if gesendet { None } else { grund }}),
+    log(
+        &a,
+        &s,
+        "kontakt.anlegen",
+        ("contact", Some(added.id)),
+        detail,
     )
+    .await;
+    ok(json!({
+        "id": added.id,
+        "bestaetigung_gesendet": gesendet,
+        "grund": if gesendet { None } else { no_mail.map(crate::abos::NoMail::code) },
+    }))
 }
 
 /// Der Fall hinter der Bestätigungs-Mail an einen Empfänger; er bestimmt den Hinweistext der Rückfrage.
@@ -3212,10 +3146,26 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         }
         _ => label.map_or(Value::Null, |name| json!({"id": null, "bezeichnung": name})),
     };
+    // Only someone who may open a recipient's page gets the id that links to it.
+    let openable = if s.zugriff.hat("kontakte.lesen") {
+        let scope = s.zugriff.umfang("kontakte.lesen");
+        match crate::rechte::failed_recipients_in_scope(st, id, &scope).await {
+            Ok(ids) => ids,
+            Err(e) => return store_fehler("Read report recipients", e),
+        }
+    } else {
+        Default::default()
+    };
     let fehl: Vec<Value> = bericht
         .failed
         .iter()
-        .map(|f| json!({"email": f.email, "grund": versand::grund_einfach(&f.error)}))
+        .map(|f| {
+            let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
+            if openable.contains(&f.contact_id) {
+                row["recipient_id"] = json!(f.contact_id);
+            }
+            row
+        })
         .collect();
     ok(json!({
         "versand": v,
@@ -3476,7 +3426,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Ok(t) => t,
                 Err(e) => return failure("Vorschau speichern", e),
             };
-            Some(format!("/verwaltung/vorschau/{token}"))
+            Some(format!("/admin/preview/{token}"))
         }
         None => None,
     };
@@ -4108,7 +4058,8 @@ async fn versand_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respon
                 k.fertig();
             }
             log(&a, &s, "versand.test", ("campaign", Some(id)), "").await;
-            ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger}))
+            let warning = st.campaign_sender_warning(id).await.ok().flatten();
+            ok(json!({"an": an, "empfaenger_bei_freigabe": empfaenger, "sender_warning": warning}))
         }
         Err(t) if t == StoreError::NotFound.to_string() => {
             fehler(StatusCode::NOT_FOUND, "Nicht gefunden.")
@@ -4137,10 +4088,8 @@ async fn versand_freigeben(
     if let Err(r) = tag_draft_gate(&a.o.store.fuer(s.mandant), &s, id, "versand.freigeben").await {
         return r;
     }
-    match a
-        .o
-        .store
-        .fuer(s.mandant)
+    let st = a.o.store.fuer(s.mandant);
+    match st
         .approve_tested_campaign(id, b.code.trim(), (a.o.clock)())
         .await
     {
@@ -4153,7 +4102,8 @@ async fn versand_freigeben(
                 &format!("{n} Sendungen"),
             )
             .await;
-            ok(json!({"sendungen": n}))
+            let warning = st.campaign_sender_warning(id).await.ok().flatten();
+            ok(json!({"sendungen": n, "sender_warning": warning}))
         }
         Err(e) => store_fehler("Freigeben", e),
     }
@@ -4498,7 +4448,8 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let mail = match token {
                 Some(t) => {
                     let link = links::einrichten_link(&a.o.public_url, &t);
-                    link_mail(&ms.absender_name, &to, &link, LinkArt::Einladung)
+                    let accent = accent_of(&st).await;
+                    link_mail(&ms.absender_name, &accent, &to, &link, LinkArt::Einladung)
                 }
                 // Das Konto gibt es schon: kein neuer Link, nur der Hinweis auf den weiteren Zugang.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
@@ -4510,6 +4461,14 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             ok(json!({"id": id, "vorhanden": vorhanden, "mail_sent": mail_sent}))
         }
         Err(e) => store_fehler("Benutzer anlegen", e),
+    }
+}
+
+/// Accent colour of the customer for mails to people with access.
+pub(crate) async fn accent_of(st: &crate::store::Store) -> String {
+    match st.kunde().await {
+        Ok(c) => c.farbe().to_string(),
+        Err(_) => crate::mandanten::STANDARD_FARBE.to_string(),
     }
 }
 
@@ -4532,7 +4491,7 @@ pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::ma
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Newsletter:\n{public_url}/verwaltung\n\n\
+             und wählen oben den Newsletter:\n{public_url}/admin\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),
@@ -4611,7 +4570,8 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::einrichten_link(&a.o.public_url, &token);
-            let mail = link_mail(&ms.absender_name, &u.email, &link, kind);
+            let accent = accent_of(&st).await;
+            let mail = link_mail(&ms.absender_name, &accent, &u.email, &link, kind);
             // A click that could not send stays repeatable.
             if !send_now(&a, "Einrichtungslink", &ms, mail).await {
                 return fehler(
@@ -4794,9 +4754,7 @@ async fn audit_log_export(
     };
     let mut out = String::from("Zeit;Wer;Bereich;Was;Objekt;Einzelheiten\n");
     for e in &entries {
-        let at =
-            e.at.with_timezone(&chrono_tz::Europe::Berlin)
-                .format("%Y-%m-%d %H:%M");
+        let at = german_time(e.at).format("%Y-%m-%d %H:%M");
         let object = match &e.object {
             None => String::new(),
             Some(o) if o.deleted => format!("{} (gelöscht)", e.object_kind),
@@ -5032,6 +4990,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
         "einwilligung_version": einwilligung,
+        "consent_text": crate::newsletter::consent_sentence(&a.absender_name(k.id).await),
         "texte": {
             "ueberschrift": texte.heading,
             "einleitung": texte.intro,
@@ -5042,7 +5001,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
         "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
             "name": k.name,
-            "anmeldeseite": format!("{}/anmelden", k.basis(&o.public_url)),
+            "anmeldeseite": k.signup_url(&o.public_url),
             "signup_page": k.signup_page,
             "akzentfarbe": farbe,
             "datenschutz_url": k.datenschutz_url,
@@ -5154,6 +5113,26 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
     }
 }
 
+async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("kunde.verwalten"));
+    let b: crate::status_line::Change = koerper!(body);
+    let st = a.o.store.fuer(s.mandant);
+    let now = (a.o.clock)();
+    match crate::status_line::save(&st, &b, (Some(s.benutzer.id), "web"), now).await {
+        Ok(()) => {}
+        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+            return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
+        }
+        Err(crate::signup_guard::SaveError::Store(e)) => {
+            return store_fehler("Statuszeile speichern", e);
+        }
+    }
+    match crate::status_line::overview(&st).await {
+        Ok(v) => ok(json!({"status_line": v})),
+        Err(e) => store_fehler("Anmeldeschutz lesen", e),
+    }
+}
+
 // ---------------------------------------------------------------- Kunden (nur Superadmin)
 
 /// Sitzung eines Superadmins oder `403`.
@@ -5201,14 +5180,22 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 Ok(g) => g,
                 Err(e) => return failure("read newsletter groups", e),
             };
-            ok(json!({"mandanten": l.iter().map(|m| json!({
+            let former = match mandanten::former_addresses(&a.o.store).await {
+                Ok(f) => f,
+                Err(e) => return failure("read former addresses", e),
+            };
+            ok(
+                json!({"system_url": a.o.public_url, "mandanten": l.iter().map(|m| json!({
                 "id": m.id, "name": m.name, "kennung": m.kennung,
                 "first": m.id == crate::mailserver::MANDANT,
                 "archived_at": m.archived_at.map(|t| t.and_utc()), "archived_by": m.archived_by,
-                "anmeldeseite": format!("{}/anmelden", m.basis(&a.o.public_url)),
+                "anmeldeseite": m.signup_url(&a.o.public_url),
+                "former_addresses": former.get(&m.id).cloned().unwrap_or_default(),
+                "link_mode": m.link_mode,
                 "signup_page": m.signup_page,
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
-            })).collect::<Vec<_>>()}))
+            })).collect::<Vec<_>>()}),
+            )
         }
         Err(e) => failure("read newsletters", e),
     }
@@ -5314,16 +5301,42 @@ async fn newsletter_group_assign(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct NameAndAddress {
+    #[serde(default)]
+    name: String,
+    address: Option<String>,
+}
+
+/// A refusal names the input it belongs to, so the dialog can show it there.
+fn input_error(what: &str, (field, e): mandanten::InputError) -> Response {
+    match e {
+        StoreError::State(text) => api(
+            StatusCode::CONFLICT,
+            json!({"fehler": text, "text": text, "field": field}),
+        ),
+        e => store_fehler(what, e),
+    }
+}
+
 async fn mandant_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let s = match superadmin(&a, &h, true).await {
         Ok(s) => s,
         Err(r) => return r,
     };
     bestaetigt!(a, s, "Sie legen einen Newsletter an.");
-    let b: NurName = koerper!(body);
-    match mandanten::anlegen(&a.o.store, &b.name, Some(s.benutzer.id), (a.o.clock)()).await {
+    let b: NameAndAddress = koerper!(body);
+    let created = mandanten::anlegen_with_address(
+        &a.o.store,
+        &b.name,
+        b.address.as_deref(),
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await;
+    match created {
         Ok(id) => ok(json!({"id": id})),
-        Err(e) => store_fehler("create newsletter", e),
+        Err(e) => input_error("create newsletter", e),
     }
 }
 
@@ -5344,12 +5357,29 @@ async fn mandant_umbenennen(
         }
         Err(e) => return failure("read access", e),
     }
-    bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
-    let b: NurName = koerper!(body);
-    let now = (a.o.clock)();
-    match mandanten::umbenennen(&a.o.store, id, &b.name, "web", Some(s.benutzer.id), now).await {
+    let b: NameAndAddress = koerper!(body);
+    // The address is changed by who creates newsletters; the name also by who may rename this one.
+    if b.address.is_some() && !s.benutzer.superadmin {
+        return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
+    }
+    if b.address.is_some() {
+        bestaetigt!(a, s, "Sie ändern die Adresse der Anmeldeseite.");
+    } else {
+        bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
+    }
+    let saved = mandanten::update(
+        &a.o.store,
+        id,
+        &b.name,
+        b.address.as_deref(),
+        "web",
+        Some(s.benutzer.id),
+        (a.o.clock)(),
+    )
+    .await;
+    match saved {
         Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => store_fehler("rename newsletter", e),
+        Err(e) => input_error("change newsletter", e),
     }
 }
 
@@ -5365,11 +5395,20 @@ fn installation_antwort(a: &App) -> Value {
     })
 }
 
+async fn installation_antwort_voll(a: &App) -> Response {
+    let mut v = installation_antwort(a);
+    match crate::ai_assist::settings_json(&a.o.store).await {
+        Ok(c) => v["claude"] = c,
+        Err(e) => return failure("read Claude settings", e),
+    }
+    ok(v)
+}
+
 async fn installation_lesen(State(a): St, h: HeaderMap) -> Response {
     if let Err(r) = superadmin(&a, &h, false).await {
         return r;
     }
-    ok(installation_antwort(&a))
+    installation_antwort_voll(&a).await
 }
 
 async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Response {
@@ -5380,7 +5419,24 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
     // Security relevant: public access, fetching foreign addresses, trusting forwarded headers.
     bestaetigt!(a, s, "Sie ändern Einstellungen der ganzen Installation.");
     let change: crate::installation::Aenderung = koerper!(body);
+    let claude: crate::ai_assist::SettingsChange = koerper!(body);
     let now = (a.o.clock)();
+    // Check the Claude settings first so that a bad value changes nothing at all.
+    if !claude.is_empty()
+        && let Err(e) = crate::ai_assist::save_settings(
+            &a.o.store,
+            &a.o.schluessel,
+            &claude,
+            Some(s.benutzer.id),
+            now,
+        )
+        .await
+    {
+        return fehler(StatusCode::BAD_REQUEST, &e);
+    }
+    if change.is_empty() {
+        return installation_antwort_voll(&a).await;
+    }
     match a
         .o
         .installation
@@ -5398,7 +5454,7 @@ async fn installation_speichern(State(a): St, h: HeaderMap, body: Bytes) -> Resp
             if let Err(e) = a.o.store.wartende_aller_wecken(now).await {
                 tracing::warn!("Wartende Versände wecken: {e}");
             }
-            ok(installation_antwort(&a))
+            installation_antwort_voll(&a).await
         }
         Err(e) => fehler(StatusCode::BAD_REQUEST, &e),
     }
@@ -5416,28 +5472,6 @@ pub fn herkunft_text(source: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{csv_feld, herkunft_text};
-
-    #[test]
-    fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {
-        assert_eq!(csv_feld("a\r=1+1"), "\"a\r=1+1\"");
-        assert_eq!(csv_feld("=1+1"), "'=1+1");
-        assert_eq!(csv_feld("a;b"), "\"a;b\"");
-    }
-
-    #[test]
-    fn herkunft_als_klartext() {
-        assert_eq!(herkunft_text("website"), "Anmeldeseite");
-        assert_eq!(herkunft_text("mitarbeiter"), "Von Mitarbeitern eingetragen");
-        assert_eq!(herkunft_text(crate::import::SOURCE), "Import aus Mailchimp");
-        assert_eq!(herkunft_text(""), "unbekannt");
-        // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
-        assert_eq!(herkunft_text("flyer"), "flyer");
-    }
-}
-
 // ---------------------------------------------------------------- Mailserver
 
 async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
@@ -5446,18 +5480,24 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
     let operator = s.benutzer.superadmin;
     let read = async {
         let mut list = Vec::new();
+        let senders = st.senders().await?;
         for m in st.mailserver_liste(s.mandant).await? {
             let n = st.mailserver_in_benutzung(&m).await?;
             let mut v = m.json(&a.o.schluessel, n, operator);
+            v["senders"] = json!(
+                senders
+                    .iter()
+                    .filter(|x| x.mail_server_id == m.id)
+                    .map(|x| format!("{} <{}>", x.name, x.address))
+                    .collect::<Vec<_>>()
+            );
             if operator {
                 v["assigned_to"] = json!(st.assigned_to(m.id).await?);
+                v["bounces"] = json!(crate::bounces::settings(&a.o.store, m.id).await?);
             }
             list.push(v);
         }
-        let assignment = st.assignment(s.mandant).await?;
-        Ok::<_, StoreError>(
-            json!({"mailserver": list, "assignment": assignment, "operator": operator}),
-        )
+        Ok::<_, StoreError>(json!({"mailserver": list, "operator": operator}))
     };
     match read.await {
         Ok(v) => ok(v),
@@ -5575,86 +5615,40 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
     }
 }
 
-async fn mailserver_zum_standard(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
-    let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    if let Some(r) = operator_only(&s) {
-        return r;
-    }
-    bestaetigt!(a, s, "Sie wechseln den Standard-Mailserver.");
-    match a.o.store.mailserver_zum_standard(id).await {
-        Ok(m) => {
-            log(
-                &a,
-                &s,
-                "mailserver.standard",
-                ("mailserver", Some(id)),
-                &m.bezeichnung,
-            )
-            .await;
-            ok(json!({"ergebnis": "standard"}))
-        }
-        Err(e) => store_fehler("Standard-Mailserver festlegen", e),
-    }
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct AssignmentInput {
-    /// `None` = follow the default of all.
-    mailserver: Option<u64>,
-}
-
-/// The server the chosen newsletter (today: customer) sends over.
-async fn mail_server_assignment(State(a): St, h: HeaderMap, body: Bytes) -> Response {
-    let s = tor!(a, h, true, Some("mailserver.verwalten"));
-    bestaetigt!(a, s, "Sie wählen den Mailserver für diesen Newsletter.");
-    let b: AssignmentInput = koerper!(body);
-    match a.o.store.assign_mail_server(s.mandant, b.mailserver).await {
-        Ok(m) => {
-            log(
-                &a,
-                &s,
-                "mailserver.assign",
-                ("mailserver", b.mailserver),
-                m.as_ref().map_or("", |m| m.bezeichnung.as_str()),
-            )
-            .await;
-            ok(json!({"ergebnis": "gespeichert"}))
-        }
-        Err(e) => store_fehler("Mailserver zuweisen", e),
-    }
-}
-
-/// Test-Mail über genau diesen Mailserver, immer an die angemeldete Person.
-#[derive(Default, Deserialize)]
-struct CheckInput {
-    #[serde(default)]
-    dkim_selector: String,
-}
-
-/// Connection and DNS check of one server; nothing is sent. Same access as the test mail.
-async fn mail_server_check(
+/// The mailbox bounces are read from (card A4F0A6C5); stored only after a login that worked.
+async fn mail_server_bounces(
     State(a): St,
     h: HeaderMap,
     Path(id): Path<u64>,
     body: Bytes,
 ) -> Response {
     let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
+    bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
+    let input: crate::bounces::Input = koerper!(body);
+    match crate::bounces::save(&a.o.store, &a.o.installation, &a.o.schluessel, id, &input).await {
+        Ok(()) => {
+            log(&a, &s, "mailserver.bounces", ("mailserver", Some(id)), "").await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => store_fehler("Save bounce mailbox", e),
+    }
+}
+
+/// Connection check of one server; nothing is sent. Same access as the test mail.
+async fn mail_server_check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
     let m = match a.o.store.fuer(s.mandant).mailserver(id).await {
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
-    };
-    let b: CheckInput = koerper!(body);
-    let selector = match crate::mail_check::selector(&b.dkim_selector) {
-        Ok(s) => s,
-        Err(e) => return fehler(StatusCode::UNPROCESSABLE_ENTITY, e),
     };
     let report = crate::mail_check::check(
         &m,
         &a.o.schluessel,
         &a.o.installation,
         s.benutzer.superadmin,
-        selector.as_deref(),
     )
     .await;
     log(&a, &s, "mailserver.check", ("mailserver", Some(id)), "").await;
@@ -5667,6 +5661,12 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Ok(m) => m,
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
+    if m.absender_adresse.is_empty() {
+        return fehler(
+            StatusCode::CONFLICT,
+            &crate::mailserver::no_sender(&m.bezeichnung),
+        );
+    }
     let an = s.benutzer.email.clone();
     let klick = mail_frage!(
         a,
@@ -5716,5 +5716,27 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
                 json!({"fehler": crate::mailserver::fehler_einfach(&e.to_string())}),
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{csv_feld, herkunft_text};
+
+    #[test]
+    fn csv_feld_quotiert_wagenruecklauf_und_schuetzt_formeln() {
+        assert_eq!(csv_feld("a\r=1+1"), "\"a\r=1+1\"");
+        assert_eq!(csv_feld("=1+1"), "'=1+1");
+        assert_eq!(csv_feld("a;b"), "\"a;b\"");
+    }
+
+    #[test]
+    fn herkunft_als_klartext() {
+        assert_eq!(herkunft_text("website"), "Anmeldeseite");
+        assert_eq!(herkunft_text("mitarbeiter"), "Von Mitarbeitern eingetragen");
+        assert_eq!(herkunft_text(crate::import::SOURCE), "Import aus Mailchimp");
+        assert_eq!(herkunft_text(""), "unbekannt");
+        // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
+        assert_eq!(herkunft_text("flyer"), "flyer");
     }
 }
