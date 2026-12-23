@@ -3612,4 +3612,5 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   den Stand. **Grund:** Passwörter werden nie über den Assistenten eingegeben.
 - **Offen:** POP3 als Rückfall, die Probe-Rückläufer und die Zahl „nicht zuordenbar“ aus `zustellung.md` sind nicht
   gebaut. Beim Weg „Schlüssel vom Mail-Anbieter“ bleibt die Rückadresse die Absenderadresse.
-
+- **Grenze:** Lehnt der Postausgang das Konto als Umschlag-Absender ab (etwa ein Rückläufer-Postfach, das nicht zum
+  SMTP-Benutzer gehört), zeigt das die Test-Mail; dann das Postfach des SMTP-Benutzers eintragen.
