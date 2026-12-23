@@ -260,7 +260,7 @@ fn check_contact(a: &mut Angaben) -> Result<(), String> {
 const MAX_ADRESSE: usize = 500;
 
 /// Nur ganze Web-Adressen: was hier steht, wird öffentlich verlinkt (kein `javascript:`, kein relativer Pfad).
-fn webadresse(s: &str) -> bool {
+pub(crate) fn webadresse(s: &str) -> bool {
     let klein = s.to_ascii_lowercase();
     (klein.starts_with("https://") || klein.starts_with("http://"))
         && s.chars().count() <= MAX_ADRESSE

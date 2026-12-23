@@ -18,6 +18,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - „Neuer Entwurf“ steht jetzt oben auf der Übersicht. Zwei Diagramme zeigen Empfänger sowie An- und Abmeldungen; die
   Versände vergleichen Sie über „Versände vergleichen“ beim letzten Versand. Läuft gerade ein Versand, steht er oben.
 
+## [0.27.0] – 2026-12-23
+
+### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
+- **Wichtig: Den Code einmal neu einsetzen.** Schon eingebaute Formulare bleiben, wie sie sind, bis Sie unter
+  „Formulare“ den Code neu kopieren und auf Ihrer Website ersetzen.
+- Unter der Einwilligung steht jetzt ein Link „Datenschutzerklärung“. Jedes Formular kann eine eigene Adresse haben
+  (ganze Adresse mit `https://` oder ein Anker auf derselben Seite wie `#datenschutz`); ohne eigene gilt die aus den
+  Einstellungen. Ist nirgends eine eingetragen, hat der Code keinen Link; Verwaltung und Assistent weisen darauf hin.
+- Bei Fehlern steht genau eine deutsche Meldung unter dem Knopf, nicht mehr zusätzlich eine Sprechblase des Browsers.
+  Das gilt auch für die eigene Anmelde- und Abmeldeseite.
+- Lädt die Sicherheitsprüfung nicht, steht statt „Einen Moment …“ eine verständliche Meldung da.
+- **Vor dem Update wissen:** Neue Spalte in der Datenbank (Migration 0081).
+
 ### Verbindungstest ohne Absender
 - „Verbindung testen“ an einem Mailserver, den noch kein Absender nutzt, meldet keine abgelehnte Absenderadresse mehr:
   Die Verbindung gilt als in Ordnung, der letzte Schritt verweist auf „Absender“ (Oberfläche und Assistent).

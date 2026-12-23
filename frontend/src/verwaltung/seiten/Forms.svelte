@@ -25,6 +25,8 @@
     website_url: string | null;
     system_url: string;
     website_key: boolean;
+    /** The newsletter's privacy address: applies to every form without its own. */
+    privacy_url: string | null;
   };
   type Step = 'create' | 'edit' | 'delete' | 'code' | 'test' | 'publish';
   type Way = {
@@ -46,6 +48,10 @@
     link_host: string | null;
     /** Own page on the website (SDK) for the confirmation link; null: see link_host. */
     link_page: string | null;
+    /** The form's own privacy address (https or #anchor); null: the newsletter's. */
+    privacy_url: string | null;
+    /** Where the privacy link of the embed code leads; null: the code has none. */
+    privacy_link: string | null;
   };
   type Tag = { id: number; name: string };
 
@@ -102,6 +108,7 @@
   let addressMode = $state<AddressMode>('default');
   let linkHost = $state('');
   let linkPage = $state('');
+  let privacyUrl = $state('');
   let fieldErrors = $state<Record<string, string>>({});
   let dialogError = $state('');
   let busy = $state(false);
@@ -122,6 +129,7 @@
     addressMode = modeOf(way);
     linkHost = way?.link_host ?? '';
     linkPage = way?.link_page ?? '';
+    privacyUrl = way?.privacy_url ?? '';
     fieldErrors = {};
     dialogError = '';
     copied = false;
@@ -172,6 +180,8 @@
     else if (operation === 'test' && updated?.status === 'test') show(updated, 'test');
     else {
       open = false;
+      // The embed code on the website is a copy: a new privacy address shows there only once the code is set again.
+      if (operation === 'edit' && updated && updated.privacy_link !== current?.privacy_link) notice = `„${updated.name}“ gespeichert. Setzen Sie den Code neu auf Ihrer Website ein, damit dort der neue Datenschutz-Link steht.`;
       if (updated?.status === 'published' && (operation === 'test' || operation === 'publish')) notice = `„${updated.name}“ ist für alle frei.`;
     }
   }
@@ -200,6 +210,7 @@
       name: name.trim(), tag_id: tagId || null, integration, confirmation_mail: confirmationMail,
       turnstile: configureTurnstile && turnstile, turnstile_site_key: siteKey.trim() || null,
       turnstile_secret_key: configureTurnstile ? secretKey.trim() || null : null,
+      privacy_url: privacyUrl.trim(),
       ...(step === 'create' ? { publish: publishNow } : {}),
     };
     const withAddress = canSetAddress && confirmationMail;
@@ -297,7 +308,7 @@
             </div>
             <span class="mt-1 block text-sm text-muted-foreground">
               {integrationLabel(way.integration)} · {#if way.tag_id}Setzt den Tag <a class="underline underline-offset-2" href={href(`/recipients?tag=${way.tag_id}`)}>„{way.tag_name}“</a>{:else}Meldet zum Newsletter an, ohne Tag{/if}
-              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}
+              · {way.confirmation_mail ? 'mit Bestätigungs-Mail' : 'ohne Bestätigungs-Mail'}{way.turnstile ? ' · mit Sicherheitsprüfung' : ''}{way.link_page ? ` · Bestätigung: Über Ihre Website (SDK), ${bare(way.link_page)}` : way.link_host ? ` · Bestätigung: Eigene Domain (DNS), ${way.link_host}` : ''}{way.privacy_link ? '' : ' · ohne Datenschutz-Link'}
             </span>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
@@ -325,6 +336,9 @@
         <Dialog.Title>Code für „{selected.name}“</Dialog.Title>
         <Dialog.Description>{selected.install_instructions}</Dialog.Description>
       </Dialog.Header>
+      {#if !selected.privacy_link}
+        <Alert art="warnung">Dieser Code hat keinen Datenschutz-Link. Tragen Sie beim Formular (Bearbeiten) oder in den Einstellungen eine Datenschutz-Adresse ein und setzen Sie den Code danach neu ein.</Alert>
+      {/if}
       <div class="grid gap-2">
         <Button class="justify-self-start" variant="outline" onclick={copy}>{copied ? 'Kopiert' : 'Code kopieren'}</Button>
         <Textarea id="form-code" class="h-52 font-mono text-xs [field-sizing:fixed]" readonly value={selected.snippet} aria-label="Code für die Website" />
@@ -428,6 +442,9 @@
             <option value={0}>Kein Tag – nur zum Newsletter anmelden</option>
             {#each tags as tag (tag.id)}<option value={tag.id}>{tag.name}</option>{/each}
           </select>
+        </Field>
+        <Field id="form-privacy" label="Datenschutz-Adresse" hint={`Freiwillig. ${customerAddress?.privacy_url ? 'Leer gilt die Adresse aus den Einstellungen.' : 'Ohne Adresse hier oder in den Einstellungen hat der Code keinen Datenschutz-Link.'} Steht die Datenschutzerklärung auf derselben Seite, tragen Sie hier z. B. #datenschutz ein.`} error={fieldErrors.privacy_url}>
+          <Input id="form-privacy" class="h-10" inputmode="url" maxlength={500} autocomplete="off" spellcheck={false} placeholder={customerAddress?.privacy_url ?? 'https://www.ihre-praxis.de/datenschutz'} bind:value={privacyUrl} aria-invalid={fieldErrors.privacy_url ? 'true' : undefined} aria-describedby={fieldErrors.privacy_url ? 'form-privacy-hinweis form-privacy-fehler' : 'form-privacy-hinweis'} />
         </Field>
         <MailSwitch
           id="form-mail"
