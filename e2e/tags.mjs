@@ -605,6 +605,7 @@ await editor.getByRole('alert').filter({ hasText: /fehlt die Adresse Ihrer Websi
 await p.keyboard.press('Escape');
 await editor.waitFor({ state: 'hidden' });
 await p.goto(`${BASE}/admin/bot-protection`);
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
 await p.getByLabel('Adressen Ihrer Website').fill('127.0.0.1');
 await p.getByRole('button', { name: 'Speichern' }).click();
 await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
