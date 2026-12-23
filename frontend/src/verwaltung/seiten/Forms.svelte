@@ -132,6 +132,11 @@
     { value: 'turnstile', label: 'Cloudflare Turnstile', hint: !confirmationMail && integration === 'domain' ? 'Nicht möglich bei HTML-Code ohne Bestätigungs-Mail.' : 'Cloudflare prüft, ob ein Mensch ausfüllt. Site Key und Secret Key nötig.', off: !confirmationMail && integration === 'domain' },
   ] satisfies { value: Protection; label: string; hint: string; off: boolean }[]);
 
+  // A choice that is not possible (any more) never stays selected.
+  $effect(() => {
+    if (choices.find((choice) => choice.value === protection)?.off) protection = 'torwache';
+  });
+
   function show(way: Way | null, next: Step) {
     selected = way;
     step = next;
