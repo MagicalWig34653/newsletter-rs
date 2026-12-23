@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Menü in Gruppen
+- Die Einträge stehen jetzt unter „Adressen“ (Empfänger, Tags, Formulare, Import), „E-Mails“ (Entwürfe, Versände,
+  Vorlagen, Medien, Mails an Leser) und „Verwaltung“; „Übersicht“ steht allein oben. Einige Einträge haben dadurch einen
+  neuen Platz. Wer in einer Gruppe nichts sehen darf, sieht auch deren Überschrift nicht.
+
 ### Versandbericht: von der Adresse direkt zum Empfänger
 - Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
   wie bisher als Text.
