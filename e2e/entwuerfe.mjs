@@ -69,6 +69,8 @@ async function geraet(p) {
 const p = await neueSeite();
 await geraet(p);
 await p.goto(VERWALTER_LINK);
+// Lab glass look: the sign-in pages of the administration use its orange, not the accent colour of the readers' pages.
+assert.equal(await stil(p.getByRole('button', { name: 'Passkey einrichten' }), 'backgroundColor'), 'rgb(244, 130, 47)', 'main button of the sign-in pages');
 await p.getByRole('button', { name: 'Passkey einrichten' }).click();
 await p.getByRole('heading', { name: 'Passkey eingerichtet' }).click();
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
@@ -234,6 +236,8 @@ await p.setViewportSize(HANDY);
 // Auch bei „Neuer Entwurf“ auf dem Handy.
 await nav(p, 'Entwürfe');
 await h1(p, 'Entwürfe');
+// Drafts are letters that have not been posted yet: envelopes with an empty window for the stamp.
+await p.locator('main li.list-row').first().getByTestId('envelope').waitFor();
 await p.getByRole('link', { name: 'Neuer Entwurf' }).first().click();
 await h1(p, 'Neuer Entwurf');
 await art('Vorschau').click();
@@ -356,16 +360,18 @@ const zeile = p.getByRole('link', { name: new RegExp(betreff) });
 await zeile.waitFor();
 const zeilenText = await zeile.innerText();
 assert.match(zeilenText, /1 Empfänger/, zeilenText);
+// A sent newsletter is a letter: the envelope shows the subject in its window.
+assert.equal((await zeile.getByTestId('envelope').getByText(betreff, { exact: true }).count()), 1, 'subject in the envelope window');
 assert.match(zeilenText, /zugestellt/, zeilenText);
 assert.doesNotMatch(zeilenText, /gescheitert|offen/, zeilenText);
 assert.equal(await p.getByRole('link', { name: `Zweiter Entwurf ${tag}` }).count(), 0, 'Entwurf steht unter Versände');
 assert.equal(await p.getByRole('link', { name: 'Neuer Entwurf' }).count(), 0, 'Knopf „Neuer Entwurf“ steht unter Versände');
-// Am Handy steht der Zustand rechts neben dem Betreff.
+// On the phone the state stands under the envelope, inside the same card.
 await p.setViewportSize(HANDY);
 {
-  const b = await zeile.getByText(betreff, { exact: true }).boundingBox();
+  const b = await zeile.getByTestId('envelope').boundingBox();
   const z = await zeile.getByTestId('zustand').boundingBox();
-  assert.ok(z.x >= b.x + b.width - 1 && z.y < b.y + b.height && z.y + z.height > b.y, `Zustand nicht neben dem Betreff: ${JSON.stringify({ b, z })}`);
+  assert.ok(z.y >= b.y + b.height && z.x >= b.x - 1 && z.x + z.width <= b.x + b.width + 1, `state not under the envelope: ${JSON.stringify({ b, z })}`);
 }
 await p.setViewportSize(RECHNER);
 // Die Übersicht verweist auf den neuen Pfad, nicht auf den alten.
@@ -375,6 +381,8 @@ await nav(p, 'Versände');
 await zeile.click();
 await p.waitForURL(new RegExp(`/admin/campaigns/${entwurfNr}$`));
 await p.getByRole('heading', { name: 'Fortschritt' }).waitFor();
+// The figure that matters in a report is orange.
+assert.equal(await stil(p.getByTestId('delivered-figure'), 'color'), 'rgb(217, 95, 10)', 'delivered figure');
 
 // Alte Links: /versaende/<id> geht für den freigegebenen Versand zum Bericht, /versaende zur Liste.
 await p.goto(`${BASE}/admin/campaigns/${entwurfNr}`);
