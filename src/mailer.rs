@@ -38,14 +38,18 @@ pub enum SendError {
     /// wartet dann ohne Obergrenze und ohne einen Versuch zu verbrauchen. Der Text nennt nur Grund und Weg; was daraus
     /// folgt (Versand wartet, Test-Mail erneut senden), sagt der Aufrufer.
     Wartet(String),
+    /// The server stopped answering: whether it took the mail is unknown, so it is not sent again, and nothing
+    /// else should be handed to this server for a while.
+    NoAnswer(String),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Temporary(e) | SendError::Permanent(e) | SendError::Wartet(e) => {
-                f.write_str(e)
-            }
+            SendError::Temporary(e)
+            | SendError::Permanent(e)
+            | SendError::Wartet(e)
+            | SendError::NoAnswer(e) => f.write_str(e),
         }
     }
 }
@@ -315,6 +319,10 @@ type Verbindung = (
     lettre::AsyncSmtpTransport<lettre::Tokio1Executor>,
 );
 
+/// How long handing over one mail may take in all. `lettre`'s own timeout only bounds the connection setup, not the
+/// waiting for answers.
+const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Versand über die Mailserver aus der Datenbank. TLS je Mailserver: STARTTLS als Pflicht, implizites TLS oder
 /// ausdrücklich Klartext; Anmeldung, wenn ein Benutzer gesetzt ist. Vor jedem Versand wird das Ziel einmal aufgelöst
 /// und geprüft (interne Ziele nur nach Freigabe des Betreibers); die Verbindung geht an genau diese Adresse, das
@@ -324,6 +332,7 @@ pub struct SmtpMailer {
     schluessel: Schluessel,
     installation: std::sync::Arc<crate::installation::Installation>,
     aufloeser: Option<Aufloeser>,
+    send_timeout: std::time::Duration,
     cache: std::sync::Mutex<std::collections::HashMap<u64, Verbindung>>,
 }
 
@@ -336,6 +345,7 @@ impl SmtpMailer {
             schluessel,
             installation,
             aufloeser: None,
+            send_timeout: SEND_TIMEOUT,
             cache: Default::default(),
         }
     }
@@ -344,6 +354,13 @@ impl SmtpMailer {
     #[cfg(any(test, feature = "testhilfen"))]
     pub fn mit_aufloeser(mut self, a: Aufloeser) -> Self {
         self.aufloeser = Some(a);
+        self
+    }
+
+    /// Only for tests: how long one mail may take, instead of [`SEND_TIMEOUT`].
+    #[cfg(any(test, feature = "testhilfen"))]
+    pub fn with_send_timeout(mut self, limit: std::time::Duration) -> Self {
+        self.send_timeout = limit;
         self
     }
 
@@ -441,7 +458,24 @@ impl Mailer for SmtpMailer {
         let transport = self
             .transport(ms, ip)
             .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
-        transport.send(msg).await.map(|_| ()).map_err(|e| {
+        let Ok(answer) = tokio::time::timeout(self.send_timeout, transport.send(msg)).await else {
+            self.cache.lock().expect("Cache").remove(&ms.id);
+            return Err(SendError::NoAnswer(
+                "SMTP: Versand unterbrochen, keine Antwort vom Mailserver; Zustellung unklar, nicht erneut \
+                 gesendet"
+                    .into(),
+            ));
+        };
+        answer.map(|_| ()).map_err(|e| {
+            // A refused login says nothing about the recipient: the send waits for the password.
+            let code = e.status().map(|c| c.to_string());
+            if matches!(code.as_deref(), Some("530" | "534" | "535" | "538")) {
+                return SendError::Wartet(format!(
+                    "Der Mailserver „{}“ hat die Anmeldung abgelehnt. Bitte unter „Mailserver“ Benutzername und \
+                     Passwort prüfen.",
+                    ms.bezeichnung
+                ));
+            }
             // 5xx und unverständliche Antworten: endgültig (ob die Mail raus ist, ist unklar, nicht wiederholen);
             // 4xx, Verbindungs- und sonstige Fehler: vorübergehend.
             if e.is_permanent() || e.is_response() {

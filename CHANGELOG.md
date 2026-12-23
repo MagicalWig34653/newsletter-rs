@@ -5,6 +5,20 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Entwurf: Spam-Einschätzung ganz zu sehen
+- Die Spam-Einschätzung steht in der Spalte „Versand“ jetzt ganz oben, ihre Warnungen sind auch am Laptop ohne Scrollen
+  zu lesen. Geht die Spalte weiter unten weiter, steht dort „Mehr darunter“; ein Klick blättert hin.
+
+### Adresse der Anmeldeseite ändern
+- **Kurzname selbst festlegen.** Auf der Seite „Newsletter“ heißt „Umbenennen“ für Personen, die alles verwalten dürfen,
+  jetzt „Bearbeiten“: Name und Kurzname in der Adresse (`/c/<kurzname>/subscribe`), auch beim Anlegen. Im Assistenten
+  `newsletter_address_set`.
+- **Frühere Adressen gelten weiter**, auch in verschickten Mails und für die Ein-Klick-Abmeldung. Kein anderer Newsletter
+  kann sie bekommen.
+- **Behoben:** Bei Anbindung über die eigene Website zeigte „Anmeldeseite“ auf eine Seite, die es dort nicht gibt.
+- **Rückweg:** Eine ältere Version kennt frühere Kurznamen nicht; wurde ein Kurzname geändert, gehen Links mit dem alten
+  nach einem Rückweg ins Leere.
+
 ### Versandbericht: von der Adresse direkt zum Empfänger
 - Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
   wie bisher als Text.
@@ -60,6 +74,31 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
   Am Programm im Betrieb ändert sich nichts.
 
+## [0.26.3] – 2026-12-23
+
+### Behoben
+- **Assistent, Absender ändern:** Wer nur den Namen änderte, verlor die eigene Unterschrift samt Schlüssel und die
+  Antwort-Adresse. Jetzt bleibt alles, was nicht genannt wird. War das schon passiert: den Absender öffnen, wieder
+  „Newslettersystem signiert selbst“ wählen und den neuen DNS-Eintrag beim Domain-Anbieter eintragen.
+- **Freigegebene Versände** gehen mit der Unterschrift ihres Absenders raus, auch wenn danach der Absender gewechselt
+  oder auf einen anderen Mailserver gezogen wird.
+- **Neuer Standard-Absender:** Entwürfe, die ihm folgen, brauchen eine neue Test-Mail.
+- **Mailserver antwortet nicht:** Der Versand bleibt nicht mehr stehen. Nach zwei Minuten ohne Antwort gilt die eine
+  Mail als „unklar“ (nicht noch einmal geschickt), die übrigen über diesen Mailserver warten 15 Minuten; andere
+  Mailserver senden weiter.
+- **Falsches Passwort beim Mailserver:** Der Versand wartet, statt alle Empfänger als gescheitert zu führen. Nach dem
+  Eintragen des richtigen Passworts läuft er weiter.
+- **Assistent, genannter Newsletter:** Gibt es ihn für die Person nicht, wird abgelehnt. Vorher wurde still im einzigen
+  erlaubten Newsletter gelöscht oder geändert.
+- **Wechsel des Verschlüsselungsschlüssels** erfasst jetzt auch die Schlüssel der Absender und den Claude-Schlüssel.
+  War er schon gewechselt: Claude-Schlüssel neu eintragen und bei Absendern mit eigener Unterschrift den Absender
+  einmal auf „Mail-Anbieter“ und zurück stellen (neuer DNS-Eintrag).
+- **Formular mit Tag ohne Bestätigungs-Mail:** Abgemeldete und noch nicht Bestätigte bekommen jetzt die
+  Bestätigungs-Mail, statt nur „Danke“ zu lesen.
+
+### Vor dem Update wissen
+- Keine neue Migration, die Datenbank wird nicht umgestellt.
+
 ## [0.26.2] – 2026-12-23
 
 ### Aufräumen alter `.env`-Zeilen: Texte
@@ -95,8 +134,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Auf dem Tablet stehen unter „Formulare“ die Knöpfe unter dem Text, „Tags“ zeigt Karten statt Tabelle.
 - Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
   leeren Kästen stehen.
-- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste
-  werden auf dem Handy ganz gezeigt, das Protokoll zeigt keine Kürzel wie „S(“ mehr.
+- Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste und auf den Vorlagen
+  werden auf dem Handy ganz gezeigt (Vorlagen auch am Tablet und Rechner), das Protokoll zeigt keine Kürzel wie „S(“ mehr.
 
 ### Gestaltete Verwaltungsmails (Anfang)
 - **Einladung und Versandbericht** kommen als gestaltete Mail mit Knopf, zusätzlich wie bisher als Text. Der Bericht

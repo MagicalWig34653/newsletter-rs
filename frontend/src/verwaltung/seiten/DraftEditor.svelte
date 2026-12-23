@@ -18,6 +18,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
+  import MoreBelow from '../MoreBelow.svelte';
   import SaveTemplate from '../SaveTemplate.svelte';
   import SpamCheck from '../SpamCheck.svelte';
   import Vorschau from '../Vorschau.svelte';
@@ -28,6 +29,7 @@
   import type { Block } from '../mail-editor/blocks';
 
   let { id, resume = false }: { id: string; resume?: boolean } = $props();
+  let settings = $state<HTMLElement>();
   const neu = $derived(id === 'new');
   $effect(() => {
     if (neu) app.detail = 'Neuer Entwurf';
@@ -464,7 +466,7 @@
     {/if}
     {#if message && (neu || !editable)}<div class="mb-3"><Meldung art={message.art}>{message.text}</Meldung></div>{/if}
 
-    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_17rem]' : ''}">
+    <div class="draft-grid page-scroll page-columns page-wide grid content-start gap-4 xl:items-start {editable ? 'xl:grid-cols-[minmax(0,1fr)_19rem]' : ''}">
       <!-- "Text ändern" for pasted HTML; the mail editor brings its own for a mail from blocks. -->
       {#snippet textEdit(width: 'phone' | 'desktop')}
         <TextEdit {html} {text} {width} onchange={(h, t) => ((html = h), (text = t))} />
@@ -487,7 +489,7 @@
       {/if}
       {#if editable}
         <section class="draft-send order-1 flex min-w-0 flex-col rounded-xl border xl:order-3" aria-labelledby="send-title">
-          <div class="draft-send-settings flex flex-col gap-4 p-4">
+          <div class="draft-send-settings flex flex-col gap-4 p-4" bind:this={settings}>
             <h2 id="send-title" class="m-0 text-base">Versand</h2>
             {#if !neu}
               <button type="button" class="flex cursor-pointer items-center justify-between gap-2 border-0 bg-transparent p-0 text-left text-sm underline underline-offset-4 xl:hidden" aria-expanded={detailsOpen} onclick={() => (detailsOpen = !detailsOpen)}>
@@ -495,6 +497,15 @@
               </button>
             {/if}
             <div class="flex flex-col gap-3 {neu || detailsOpen ? '' : 'max-xl:hidden'}">
+              {#if d}
+                <!-- First in the column: it is what a person looks at before the release, so it must not sit below the
+                     edge of the window (card 6EB41730). A new stored state is assessed anew. -->
+                <div class="draft-spam">
+                  {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
+                    <SpamCheck {id} {unsaved} />
+                  {/key}
+                </div>
+              {/if}
               <DraftRecipients bind:picked {choices} {mayChoose} failed={tagsFailed} retry={loadTags} saved={savedTags} savedSentence={savedLabel} savedCount={d ? (resume ? d.bericht.pending : d.empfaenger_bei_freigabe) : null} savedExcluded={d && !resume ? d.excluded : []} beforeList={() => autosave.flush()} changed={audienceChanged} editable={!resume} isNew={neu} draftId={neu ? null : id} {busy} />
               {#if d && !resume}
                 {#if d.versand.mailserver}
@@ -504,18 +515,11 @@
                   <Meldung art="warnung">Es ist noch kein Mailserver eingerichtet. Ohne ihn geht keine Test-Mail hinaus.</Meldung>
                 {/if}
               {/if}
-              {#if d}
-                <!-- A new stored state is assessed anew. -->
-                <div class="draft-spam">
-                  {#key JSON.stringify([d.versand.betreff, d.versand.text, d.versand.html, d.versand.mailserver?.absender_adresse])}
-                    <SpamCheck {id} {unsaved} />
-                  {/key}
-                </div>
-              {/if}
             </div>
             {#if wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
             {#if neu}<p class="m-0 text-sm text-muted-foreground">Test-Mail und Freigabe kommen, sobald der Entwurf angelegt ist.</p>{/if}
           </div>
+          <MoreBelow target={settings} />
           {#if d}
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>

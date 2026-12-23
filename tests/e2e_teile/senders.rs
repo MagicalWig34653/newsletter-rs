@@ -4,7 +4,7 @@
 use super::*;
 
 #[path = "../gemeinsam/dkim_check.rs"]
-mod dkim_check;
+pub(super) mod dkim_check;
 
 #[path = "../fake_net/mod.rs"]
 #[allow(dead_code)]

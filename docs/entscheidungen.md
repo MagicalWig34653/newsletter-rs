@@ -3544,3 +3544,48 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Entscheidung:** Die E2E-Tests starten das Programm ausschließlich über `program_command()`; ein Test prüft das.
   Wer selbst einen Testlauf abbricht, räumt danach sofort auf (`testdb::sweep_dead_runs`). **Grund:** Ein zweiter
   Startweg ohne Elternprozess ließ nach `kill -9` einen Server zurück, und der Abbruchtest selbst einen Rest.
+
+## 2026-12-22 – Adresse der Anmeldeseite änderbar, frühere gelten weiter (Karte 088F4FEA)
+
+- **Angenommen:** `docs/konzept/address-and-paths.md` (Branch `brain/address-concept-088f4fea`), laut Auftrag am 20.12. von
+  Lino angenommen, gebaut nach den Empfehlungen: erster Newsletter ohne Zusatz, frühere Adressen für immer, ein Fenster
+  „Bearbeiten“ (Variante A). Ersetzt „wartet auf Lino“ (19.12.) und „Der Pfad ist fest“ (21.12., Karte AB3A585F).
+  Die eigene Domain je Newsletter (9BE7E000) war schon gebaut und bleibt, wie sie ist.
+- **Entscheidung:** Ändern dürfen nur Personen, die alle Newsletter verwalten (wie im Konzept); wer nur
+  `newsletter.bearbeiten` hat, benennt weiter nur um. **Grund:** Die Adresse ist über alle Newsletter eindeutig.
+- **Entscheidung:** Der Assistent heißt `newsletter_address_set` (Konzept: `customer_slug_set`). **Grund:** „Kunden gibt es
+  nicht mehr“ (22.12.).
+- **Entscheidung:** Die Tabelle `former_customer_slugs` enthält nur frühere Kurznamen; der gültige steht weiter am
+  Newsletter. Beim Löschen wandern sie nach `deleted_customers` und bleiben gesperrt.
+- **Entscheidung:** Ein Update statt zwei. **Grund:** Die englischen Pfade (E6D09A52) sind schon in main; nach einem
+  Rückweg fehlen nur Links mit einem inzwischen geänderten Kurznamen (steht im CHANGELOG).
+- **Offen (23.12., Abnahme B2):** Das Konzept sah zwei Updates vor (Frage 5). Ob das eine reicht, ist als Rückfrage
+  gemeldet; bis zur Antwort gilt ein Update. **Grund:** Bei zwei müsste ein Release ohne die Änderungsfunktion vorangehen.
+
+
+## 2026-12-23 – Entwurf: Spam-Einschätzung steht in „Versand“ oben (Karte 6EB41730)
+
+- **Entscheidung:** In der Spalte „Versand“ steht die Spam-Einschätzung als Erstes, darunter Empfänger, Absender und
+  Textfassung. Test-Mail, Code und Freigabe bleiben unten fest. Geht die Spalte unter ihrem Rand weiter, steht in
+  einer eigenen Zeile darunter „Mehr darunter“ (verdeckt nichts, ein Klick blättert weiter).
+- **Grund:** Bei 1280×800 bleiben über dem Freigabe-Block rund 300 px. Unter Empfängern und Absender war die
+  Einschätzung mitten im Satz abgeschnitten. Die Zahl der Empfänger steht zusätzlich im Freigabe-Knopf, sie geht beim
+  Umstellen also nicht aus dem Blick. Ersetzt die Reihenfolge aus dem Eintrag zur Entwurfsansicht (Karte 75584588).
+- **Breite:** Die Spalte ist 19 rem breit (vorher 17), der Erklärtext der Warnungen klein (`text-xs`), damit zwei
+  Warnungen bei 1280×800 ganz passen. Auf 19 rem verliert der Editor 32 px.
+
+## 2026-12-23 – v0.26.3: die schweren Funde aus der Fehlersuche (Karte 37740B08)
+
+- **Entscheidung:** v0.26.3 entsteht wie v0.26.1 auf `release/0.26.3` ab `v0.26.2` und enthält nur diese acht
+  Behebungen, ohne Migration. **Grund:** Auftrag; `main` hat Neues samt Migrationen.
+- **Entscheidung:** Die Freigabe friert neben Absender auch die Unterschrift ein (`approved_config.signature`, der
+  Schlüssel verschlüsselt wie in `senders`; der Schlüsselwechsel erfasst ihn). Früher freigegebene Versände suchen sie
+  über die Absenderadresse. **Grund:** „Freigegebene Versände behalten Absender und Server“; spätere Änderungen am
+  Absender dürfen weder fremd noch gar nicht unterschreiben. Keine Migration, eine ältere Version ignoriert das Feld.
+- **Entscheidung:** Eine Mail darf 120 s dauern. Antwortet der Mailserver nicht, ist die Zustellung „unklar“ (nicht
+  wiederholen), alles Übrige über diesen Server ruht 15 Minuten. **Grund:** Jeder neue Versuch kostet einen Empfänger
+  und hält die Versandschleife für die ganze Frist auf.
+- **Entscheidung:** Abgelehnte Anmeldung (530, 534, 535, 538) ist „wartet“, wie ein fehlendes Passwort.
+- **Offen:** Ein beim Anhalten auf einen anderen Server umgezogener Absender: „Fortsetzen“ friert weiter den ersten
+  Absender des alten Servers ein (Absenderadresse kann wechseln, Unterschrift passt dazu). Nicht Teil der acht Funde.
+

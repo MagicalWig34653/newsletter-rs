@@ -6,7 +6,7 @@ import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { mailJa, postfach } from '../scripts/browser-hilfen.mjs';
+import { mailJa, postfach, useWideFont } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', DRAFT_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -91,6 +91,19 @@ async function startsOnScreen(target, name) {
   const box = await target.boundingBox();
   assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width + 1 && box.y + Math.min(box.height, 200) <= size.height + 1,
     `${name} does not start on screen at ${size.width}×${size.height}: ${JSON.stringify(box)}`);
+}
+
+/** Readable as a whole without scrolling: no edge is cut off by a scrolling column or covered by the release block. */
+async function wholly(target, name) {
+  await target.waitFor();
+  const cut = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const points = [[r.x + 2, r.y + 2], [r.right - 2, r.y + 2], [r.x + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]];
+    const hidden = points.filter(([x, y]) => !el.contains(document.elementFromPoint(x, y)));
+    const column = el.closest('.draft-send-settings')?.getBoundingClientRect();
+    return hidden.length ? { box: [r.y, r.bottom], column: column && [column.y, column.bottom] } : null;
+  });
+  assert.equal(cut, null, `${name} is cut off at ${JSON.stringify(p.viewportSize())}: ${JSON.stringify(cut)}`);
 }
 
 async function uncovered(target, name) {
@@ -193,6 +206,50 @@ for (const size of DESKTOP) {
   assert.ok(height <= size.height, `draft page needs scrolling (${height})`);
 }
 await image('entwurf');
+
+// ---------------------------------------------------------------- Spam assessment: two warnings readable as a whole (card 6EB41730)
+{
+  await p.setViewportSize(DESKTOP[1]);
+  const before = { subject: await subject.inputValue(), body: await body.inputValue() };
+  await subject.fill('Unsere Sprechzeiten zwischen den Jahren!!');
+  await body.fill('Guten Tag,\n\nalle Zeiten stehen unter https://bit.ly/sprechzeiten\n\nIhr Praxisteam');
+  await saved();
+  // As somebody sees it who opens the draft to check it (writing the text version had scrolled the column down).
+  await p.reload();
+  await saved();
+  const check = p.getByTestId('spam-check');
+  const warnings = check.getByRole('listitem');
+  await warnings.nth(1).waitFor();
+  assert.equal(await warnings.count(), 2);
+  const readable = async () => {
+    for (const [target, name] of [[check.getByRole('heading', { name: 'Spam-Einschätzung' }), 'heading'], [warnings.nth(0), 'first warning'], [warnings.nth(1), 'second warning']])
+      await wholly(target, name);
+  };
+  await readable();
+  await image('entwurf-spam-zwei-warnungen', { phone: false });
+  await image('entwurf-spam-zwei-warnungen', { details: true });
+  // The column goes on below (recipients, sender, text version): it says so, and one click takes the person there.
+  const more = send.getByRole('button', { name: 'Mehr darunter' });
+  await onScreen(more, 'note that the column goes on below');
+  const column = send.locator('.draft-send-settings');
+  await more.click();
+  await p.waitForFunction((el) => el.scrollTop > 0, await column.elementHandle());
+  await column.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await more.waitFor({ state: 'hidden' });
+  await column.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await p.waitForFunction((el) => el.scrollTop === 0, await column.elementHandle());
+  // The wider font of Linux (CI) must not push a warning out of sight.
+  // There a second warning may reach below the edge, but then the column says so (card: whole or "more below").
+  await useWideFont(p);
+  await wholly(check.getByRole('heading', { name: 'Spam-Einschätzung' }), 'heading');
+  await wholly(warnings.nth(0), 'first warning');
+  if (!(await more.isVisible())) await wholly(warnings.nth(1), 'second warning');
+  await p.reload();
+  await saved();
+  await subject.fill(before.subject);
+  await body.fill(before.body);
+  await saved();
+}
 
 // ---------------------------------------------------------------- "Versand": who is left out and why, the list, the way back
 const reasonList = send.getByRole('list', { name: 'Nicht dabei' });

@@ -150,6 +150,7 @@ fn current_args(tool: &str, args: &Value) -> Value {
     match tool {
         "person_newsletters"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "person_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -234,6 +235,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "person_create"
         | "assign_to_newsletter"
         | "newsletter_rename"
+        | "newsletter_address_set"
         | "newsletter_create"
         | "newsletter_archive"
         | "newsletter_restore"
@@ -717,6 +719,7 @@ impl Server {
             "person_create" => return self.person_create(args, user).await,
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
+            "newsletter_address_set" => return self.newsletter_address_set(args, user).await,
             "newsletter_create" => return self.newsletter_create(args, user).await,
             "newsletter_archive" => return self.newsletter_archive(args, user).await,
             "newsletter_restore" => return self.newsletter_restore(args, user).await,
@@ -756,22 +759,42 @@ impl Server {
         }
         let customer = named.as_deref();
         let (s, z) = self.fuer_kunden(user, name, customer).await?;
-        // `newsletter` that only named the whole newsletter is not a list inside it.
-        if customer.is_some() && args["newsletter"].is_string() {
+        // A named newsletter must be the one the tool now works for, or a list inside it. It is never silently
+        // replaced by the only newsletter the person may work on.
+        let wanted = match &args["newsletter"] {
+            Value::Null => None,
+            Value::String(t) if t.trim().is_empty() => None,
+            v => Some(v.clone()),
+        };
+        if let Some(wanted) = wanted {
+            let id = wanted.as_u64();
+            let text = wanted.as_str().map(|t| t.trim().to_lowercase());
+            let is = |name: &str, key: Option<&str>| {
+                text.as_deref().is_some_and(|t| {
+                    t == name.to_lowercase() || key.is_some_and(|k| t == k.to_lowercase())
+                })
+            };
             let lists = s
                 .store
                 .newsletter_liste()
                 .await
                 .map_err(|e| e.to_string())?;
-            let wanted = args["newsletter"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase();
             if !lists
                 .iter()
-                .any(|l| l.name.to_lowercase() == wanted || l.kennung.to_lowercase() == wanted)
+                .any(|l| id == Some(l.id) || is(&l.name, Some(&l.kennung)))
             {
+                // The whole newsletter named: the tool itself must not take it for a list.
+                let allowed = self.erlaubte(user, name).await?;
+                if !allowed
+                    .iter()
+                    .any(|m| m.id == s.store.mandant() && is(&m.name, m.kennung.as_deref()))
+                {
+                    let names: Vec<&str> = allowed.iter().map(|m| m.name.as_str()).collect();
+                    return Err(format!(
+                        "Diesen Newsletter gibt es für dich nicht. Zur Wahl: {}.",
+                        names.join(", ")
+                    ));
+                }
                 args.as_object_mut().map(|o| o.remove("newsletter"));
             }
         }

@@ -2083,6 +2083,7 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
     ("sender_delete", "assistent.versenden", None),
     // Only who manages all customers; checked by the superadmin gate.
     ("newsletter_rename", "assistent.versenden", None),
+    ("newsletter_address_set", "assistent.versenden", None),
     ("newsletter_groups", "assistent.lesen", None),
     ("newsletter_group_save", "assistent.versenden", None),
     ("newsletter_group_assign", "assistent.versenden", None),

@@ -838,6 +838,19 @@ pub struct SendConfig {
     pub sender_name: String,
     pub sender_address: String,
     pub reply_to: String,
+    /// How that sender signed when the send was approved; absent in sends approved before 0.26.3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<FrozenSignature>,
+}
+
+/// The signature way kept with an approved send, so that later changes of senders cannot mix it up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FrozenSignature {
+    /// Whether the program signs with the sender's own key.
+    pub own: bool,
+    pub selector: String,
+    /// Encrypted like in `senders`; the key rotation re-encrypts it.
+    pub encrypted_key: String,
 }
 
 impl SendConfig {
@@ -850,6 +863,7 @@ impl SendConfig {
             sender_name: m.absender_name.clone(),
             sender_address: m.absender_adresse.clone(),
             reply_to: m.antwort_an.clone(),
+            signature: None,
         }
     }
 
@@ -863,6 +877,13 @@ impl SendConfig {
         m.absender_name.clone_from(&self.sender_name);
         m.absender_adresse.clone_from(&self.sender_address);
         m.antwort_an.clone_from(&self.reply_to);
+        if let Some(s) = &self.signature {
+            m.dkim = s.own.then(|| crate::senders::Signing {
+                selector: s.selector.clone(),
+                domain: crate::senders::domain_of(&self.sender_address),
+                encrypted_key: s.encrypted_key.clone(),
+            });
+        }
     }
 }
 
@@ -1016,6 +1037,7 @@ pub fn fehler_einfach(roh: &str) -> String {
          (üblich: STARTTLS mit Port 587 oder TLS mit Port 465)."
             .into()
     } else if hat(&[
+        "keine antwort",
         "connection",
         "network",
         "timed out",

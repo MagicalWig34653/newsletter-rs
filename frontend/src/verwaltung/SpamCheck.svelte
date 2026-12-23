@@ -46,13 +46,13 @@
     {#if report.hints.length}
       <ul class="m-0 flex list-none flex-col divide-y border-y p-0">
         {#each report.hints as hint (hint.title)}
-          <li class="flex gap-2.5 py-2.5 text-sm">
+          <li class="flex gap-2.5 py-2 text-sm">
             {#if hint.level === 'review'}<CircleX size={16} class="mt-0.5 shrink-0 text-destructive" aria-hidden="true" />
             {:else}<CircleAlert size={16} class="mt-0.5 shrink-0 text-warn" aria-hidden="true" />{/if}
             <div class="min-w-0 [overflow-wrap:anywhere]">
               <!-- The icon's colour is not the only sign of a serious hint. -->
               <p class="m-0 font-medium">{#if hint.level === 'review'}<span class="sr-only">Bitte ansehen: </span>{/if}{hint.title}</p>
-              <p class="m-0 text-muted-foreground">{hint.detail}</p>
+              <p class="m-0 text-xs text-muted-foreground">{hint.detail}</p>
             </div>
           </li>
         {/each}
