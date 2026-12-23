@@ -4894,7 +4894,11 @@ async fn embed_code_links_the_privacy_page_under_the_consent() {
     let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
     assert_eq!(forms.len(), 4);
     for way in &forms {
-        assert_eq!(privacy_markup(way["snippet"].as_str().unwrap()), None, "{way}");
+        assert_eq!(
+            privacy_markup(way["snippet"].as_str().unwrap()),
+            None,
+            "{way}"
+        );
         assert_eq!(way["privacy_link"], Value::Null, "{way}");
     }
     assert!(text.contains("ohne Datenschutz-Link"), "{text}");
@@ -4912,10 +4916,19 @@ async fn embed_code_links_the_privacy_page_under_the_consent() {
             assert_eq!(privacy_markup(code), Some(newsletter_link), "{way}");
             let consent = code.split_once("<label class=\"nl-consent\">").unwrap().1;
             let (label, after) = consent.split_once("</label>").unwrap();
-            assert!(after.trim_start().starts_with("<div class=\"nl-privacy\">"), "{code}");
+            assert!(
+                after.trim_start().starts_with("<div class=\"nl-privacy\">"),
+                "{code}"
+            );
             // The script sends the label's text: nothing of the link is in it.
-            assert!(!label.contains("<a ") && !label.contains("Datenschutz"), "{label}");
-            assert_eq!(way["privacy_link"], "https://www.example.test/privacy?a=1&b=2");
+            assert!(
+                !label.contains("<a ") && !label.contains("Datenschutz"),
+                "{label}"
+            );
+            assert_eq!(
+                way["privacy_link"],
+                "https://www.example.test/privacy?a=1&b=2"
+            );
         }
     };
     let (forms, text) = forms_in_ui_and_mcp(&e, &w).await;
@@ -4942,13 +4955,16 @@ async fn embed_code_links_the_privacy_page_under_the_consent() {
 async fn a_form_has_its_own_privacy_address() {
     let e = env().await;
     let w = e.verwalter().await;
-    sqlx::query("UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy' WHERE id = 1")
-        .execute(e.st.pool())
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE mandanten SET datenschutz_url = 'https://www.example.test/privacy' WHERE id = 1",
+    )
+    .execute(e.st.pool())
+    .await
+    .unwrap();
     let newsletter_link = "<div class=\"nl-privacy\"><a href=\"https://www.example.test/privacy\" target=\"_blank\" \
                            rel=\"noopener\">Datenschutzerklärung</a></div>";
-    let anchor = "<div class=\"nl-privacy\"><a href=\"#datenschutz_text\">Datenschutzerklärung</a></div>";
+    let anchor =
+        "<div class=\"nl-privacy\"><a href=\"#datenschutz_text\">Datenschutzerklärung</a></div>";
 
     for integration in ["domain", "php"] {
         let (id, _) = new_way(
@@ -4963,14 +4979,25 @@ async fn a_form_has_its_own_privacy_address() {
         };
         let saved = way(&e, &w).await;
         assert_eq!(saved["privacy_url"], "#datenschutz_text");
-        assert_eq!(privacy_markup(saved["snippet"].as_str().unwrap()), Some(anchor));
+        assert_eq!(
+            privacy_markup(saved["snippet"].as_str().unwrap()),
+            Some(anchor)
+        );
 
         // Saving without the field keeps it, in the UI's request as in MCP.
-        e.post(Some(&w), &format!("/admin/api/ways/{id}"), json!({"name": integration}))
-            .await
-            .ok();
+        e.post(
+            Some(&w),
+            &format!("/admin/api/ways/{id}"),
+            json!({"name": integration}),
+        )
+        .await
+        .ok();
         let (err, _, text) = e
-            .mcp(Some(w.id), "optin_way_save", json!({"way": integration, "name": integration}))
+            .mcp(
+                Some(w.id),
+                "optin_way_save",
+                json!({"way": integration, "name": integration}),
+            )
             .await;
         assert!(!err, "{text}");
         assert_eq!(way(&e, &w).await["privacy_url"], "#datenschutz_text");
@@ -4986,7 +5013,9 @@ async fn a_form_has_its_own_privacy_address() {
         assert!(!err, "{text}");
         assert_eq!(
             privacy_markup(d["snippet"].as_str().unwrap()),
-            Some("<div class=\"nl-privacy\"><a href=\"https://shop.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>")
+            Some(
+                "<div class=\"nl-privacy\"><a href=\"https://shop.example.test/datenschutz\" target=\"_blank\" rel=\"noopener\">Datenschutzerklärung</a></div>"
+            )
         );
 
         // Invalid values are refused by both, and nothing changes.
@@ -5010,7 +5039,12 @@ async fn a_form_has_its_own_privacy_address() {
                     json!({"name": integration, "privacy_url": bad}),
                 )
                 .await;
-            assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {}", r.body);
+            assert_eq!(
+                r.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{bad}: {}",
+                r.body
+            );
             assert_eq!(r.json()["field"], "privacy_url", "{bad}");
             let (err, _, text) = e
                 .mcp(
@@ -5019,9 +5053,15 @@ async fn a_form_has_its_own_privacy_address() {
                     json!({"way": integration, "name": integration, "privacy_url": bad}),
                 )
                 .await;
-            assert!(err && text.contains("https://") && text.contains('#'), "{bad}: {text}");
+            assert!(
+                err && text.contains("https://") && text.contains('#'),
+                "{bad}: {text}"
+            );
         }
-        assert_eq!(way(&e, &w).await["privacy_url"], "https://shop.example.test/datenschutz");
+        assert_eq!(
+            way(&e, &w).await["privacy_url"],
+            "https://shop.example.test/datenschutz"
+        );
 
         // Empty: the newsletter's address again.
         e.post(
@@ -5033,7 +5073,10 @@ async fn a_form_has_its_own_privacy_address() {
         .ok();
         let empty = way(&e, &w).await;
         assert_eq!(empty["privacy_url"], Value::Null);
-        assert_eq!(privacy_markup(empty["snippet"].as_str().unwrap()), Some(newsletter_link));
+        assert_eq!(
+            privacy_markup(empty["snippet"].as_str().unwrap()),
+            Some(newsletter_link)
+        );
     }
 
     // The forms page shows the newsletter's address as the placeholder, also before there is a form.
