@@ -375,6 +375,42 @@ if (!LAYOUT_REPORT_ONLY) {
   check(await page.getByText('Noch keine Empfänger.').count() === 1, 'no empty state for a newsletter without recipients');
   await page.unroute('**/admin/api/recipients?**');
 
+  // Every page on phone and tablet: each button, field and tab is at least 44 px, and no label spills over its button.
+  await post('templates', { campaign: draft, name: 'Monatsbrief' });
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 120 } });
+  const medium = await post('media', { filename: 'praxis.png', data: picture.toString('base64'), alt_text: 'Empfang der Beispielpraxis' });
+  // The key of a reader mail carries the newsletter, so the list names it.
+  await open('reader-mails');
+  const readerMail = (await page.locator('main a[href*="reader-mails/"]').first().getAttribute('href')).split('/admin/')[1];
+  const pages = [...ROUTES.map(([, path]) => path), 'templates', `media/${medium.id}`, 'reader-mails', readerMail];
+  for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+    await page.setViewportSize(size);
+    for (const path of pages) {
+      await open(path);
+      check(await page.getByText('gibt es nicht').count() === 0, `${path}: the page was not found`);
+      const bad = await page.evaluate(() => {
+        const list = [];
+        for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {
+          if (e.closest('.draft-view, .mail-editor') /* the editor is reworked in its own cards */ || e.matches('[role="switch"], [role="checkbox"], .underline, [type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="hidden"]')) continue;
+          const box = e.getBoundingClientRect();
+          if (!box.width || !box.height || getComputedStyle(e).visibility === 'hidden') continue;
+          const name = (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.tagName).trim().slice(0, 40);
+          if (box.height < 43.5 || box.width < 43.5) list.push(`„${name}“ is ${Math.round(box.width)} × ${Math.round(box.height)}`);
+          if (e.matches('button, a') && e.scrollWidth > e.clientWidth + 1) list.push(`„${name}“ spills over its button`);
+        }
+        return [...new Set(list)];
+      });
+      for (const b of bad.slice(0, 4)) check(false, `${path} at ${size.width}: ${b}`);
+    }
+  }
+  // Tablet: the row buttons of forms and tags leave the name its room.
+  await open('forms');
+  check(await page.locator('.list-row > div:first-child').first().evaluate((e) => e.clientWidth) >= 300, 'forms on the tablet: name and description are squeezed');
+  await open('tags');
+  const assign = page.getByRole('button', { name: /einem anderen Newsletter zuweisen/ }).filter({ visible: true }).first();
+  check(await height(assign) <= 50, 'tags on the tablet: the assign button wraps over several lines');
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await page.route('**/admin/api/**', (route) => /\/api\/session$/.test(route.request().url()) ? route.continue() : route.fulfill({ status: 500, body: '' }));
   await open('account');
   check(await page.getByText('Das konnte nicht geladen werden.').count() > 0, 'a load error does not say that loading failed');

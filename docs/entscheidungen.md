@@ -3447,6 +3447,19 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
+## 2026-12-23 – Empfänger hinzufügen und Adresse ändern im Assistenten (Karte C3108FCC)
+
+- **Entscheidung:** Zwei Werkzeuge `contact_add` und `contact_change_address` mit dem Chat-Recht und demselben Recht wie
+  in der Verwaltung (`kontakte.anlegen` bzw. `kontakte.aendern`). Die Schritte hinter „Empfänger hinzufügen“ liegen in
+  `abos.rs` (`plan_add_recipient`, `add_recipient`) und werden von beiden benutzt; „Adresse ändern“ nutzt wie bisher
+  `adresse_aendern`. **Grund:** Karte; keine zweite Fassung der Regeln.
+- **Entscheidung:** Immer mit Bestätigungs-Mail, ohne Rückfrage-Code; „nur auf ausdrücklichen Wunsch“ steht in der
+  Anleitung und den Werkzeugbeschreibungen. **Grund:** Wie `contact_resubscribe`; vor dem Klick ist niemand angemeldet.
+- **Entscheidung:** Gesperrte (gelöschte) Adressen nur mit `unblock` und dem Recht zum Löschen. **Grund:** dieselbe
+  Regel wie in der Verwaltung.
+- **Offen:** „Adresse ändern“ hat weder in der Verwaltung noch hier eine Grenze je Empfänger (Hinzufügen: 15 Minuten,
+  5 in 24 Stunden); jeder Aufruf schickt eine Mail.
+
 ## 2026-12-23 – Anzahl der Sicherungen nicht in `.env.example` (Karte CEA6587A)
 
 - **Entscheidung:** `NEWSLETTER_BACKUP_KEEP` steht nicht in der Vorlage. Voreinstellung 14 in `scripts/backup-db.sh`,
