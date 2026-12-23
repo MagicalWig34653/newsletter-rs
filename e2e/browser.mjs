@@ -365,9 +365,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await p.goto(`${BASE}/subscribe`);
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#error').filter({ hasText: 'Bitte geben Sie eine gültige E-Mail-Adresse ein' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte prüfen Sie Ihre E-Mail-Adresse.' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   console.log('ok Fehlermeldung bei ungültiger Adresse');
 }
@@ -409,9 +408,8 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await h1(p).filter({ hasText: 'Dieser Link ist nicht mehr gültig' }).waitFor();
   await p.getByText('dann schicken wir Ihnen einen neuen Abmelde-Link').waitFor();
   await p.fill('#email', 'keine-adresse');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
-  await p.locator('#error').filter({ hasText: 'name@example.org' }).waitFor();
+  await p.locator('#error').filter({ hasText: 'Bitte prüfen Sie Ihre E-Mail-Adresse.' }).waitFor();
   assert.equal(await p.getAttribute('#email', 'aria-invalid'), 'true');
   await p.fill('#email', email);
   await p.click('button[type=submit]');
@@ -486,7 +484,6 @@ async function anmeldenUndBestaetigen(p, email, t = STANDARD) {
   await h1(p).filter({ hasText: 'Neues aus dem Verein' }).waitFor();
   await p.fill('#email', 'keine-adresse');
   await p.click('#einwilligung');
-  await p.$eval('form', (f) => (f.noValidate = true));
   await p.click('button[type=submit]');
   await p.locator('#error p').waitFor();
   await ungetrennt(p, 'Fehlermeldung');
