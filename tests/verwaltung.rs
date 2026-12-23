@@ -4302,3 +4302,35 @@ async fn administration_shows_images_of_a_pasted_mail() {
         newsletter::web::CSP,
     );
 }
+
+/// The send report names the recipient behind an undeliverable address only to someone who may open that page.
+#[tokio::test]
+async fn report_links_failed_address_only_with_recipient_right() {
+    let e = env().await;
+    let (_, admin) = e.verwalter().await;
+    let id = e.kontakt("gone@example.test").await;
+    let campaign =
+        e.st.create_campaign("Betreff", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at) VALUES (?, ?, 'failed', ?)")
+        .bind(campaign)
+        .bind(id)
+        .bind(e.t().naive_utc())
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(campaign)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let uri = format!("/admin/api/campaigns/{campaign}");
+    let failed = e.get(Some(&admin), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert_eq!(failed["recipient_id"], id);
+    let (_, reader) = e.mit_rechten("Reader", &["versand.lesen"]).await;
+    let failed = e.get(Some(&reader), &uri).await.json()["bericht"]["failed"][0].clone();
+    assert_eq!(failed["email"], "gone@example.test");
+    assert!(failed.get("recipient_id").is_none(), "{failed}");
+}
