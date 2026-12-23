@@ -455,6 +455,7 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    ("POST", "/admin/api/mail-servers/{id}/bounces"),
     // Senders and their keys belong to the installation as well (card CE415332).
     ("POST", "/admin/api/senders"),
     ("POST", "/admin/api/senders/{id}"),
@@ -690,7 +691,6 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/mail-servers", 0, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/check", ms2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/mail-servers/{id}/test", ms2, "mailserver.verwalten", leer.clone(), OK),
-        ("POST", "/admin/api/mail-servers/{id}/bounces", ms2, "mailserver.verwalten", json!({"host": ""}), OK),
         ("GET", "/admin/api/senders", 0, "mailserver.verwalten", leer.clone(), OK),
         ("GET", "/admin/api/senders/{id}", sender2, "mailserver.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/senders/{id}/check", sender2, "mailserver.verwalten", leer.clone(), OK),
@@ -2312,6 +2312,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
+        ("POST", "/admin/api/mail-servers/1/bounces".into()),
         ("POST", "/admin/api/senders".into()),
         ("POST", "/admin/api/senders/1".into()),
         ("POST", "/admin/api/senders/1/delete".into()),
