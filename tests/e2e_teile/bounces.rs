@@ -279,6 +279,13 @@ async fn bn_bounce_from_the_mailbox_shows_in_the_report_and_only_reads() {
     assert_eq!(s, 200, "{list}");
     assert!(list.to_string().contains(&reader), "{list}");
 
+    // The assistant sees the state of the mailbox; it is set up in the administration only.
+    let (failed, text, _) = t.app.mcp(&[]).werkzeug("mail_servers", json!({}));
+    assert!(
+        !failed && text.contains("Rückläufer werden abgeholt"),
+        "{text}"
+    );
+
     let commands = t.imap.lock().unwrap().commands.clone();
     assert!(
         commands.iter().any(|c| c.starts_with("EXAMINE")),
