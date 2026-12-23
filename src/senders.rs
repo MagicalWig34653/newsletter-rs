@@ -681,6 +681,30 @@ impl Store {
         Ok(n as u64)
     }
 
+    /// The signature of the sender with this address, preferably on this mail server: for sends approved before
+    /// the signature was kept with them.
+    pub(crate) async fn signature_of_address(
+        &self,
+        address: &str,
+        mail_server: u64,
+    ) -> Result<Option<crate::mailserver::FrozenSignature>, StoreError> {
+        let row: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT dkim_mode, dkim_selector, dkim_private_key FROM senders WHERE address = ? \
+             ORDER BY mail_server_id = ? DESC, id LIMIT 1",
+        )
+        .bind(address)
+        .bind(mail_server)
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(
+            row.map(|(mode, selector, key)| crate::mailserver::FrozenSignature {
+                own: mode == "own",
+                selector: selector.unwrap_or_default(),
+                encrypted_key: key.unwrap_or_default(),
+            }),
+        )
+    }
+
     /// Creates a sender; the first one, or one created with `standard`, is the default of all. With
     /// [`DkimMode::Own`] a key is made and stored encrypted.
     pub async fn sender_create(

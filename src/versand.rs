@@ -1600,9 +1600,13 @@ async fn freeze_server(
             String,
             String,
             String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
         ),
     >(
-        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to \
+        "SELECT id, label, host, port, tls, username, sender_name, sender_address, reply_to, dkim_mode, \
+         dkim_selector, dkim_private_key \
          FROM customer_mailservers WHERE customer_id = ? AND (id = ? OR is_default) \
          ORDER BY id <=> ? DESC LIMIT 1",
     )
@@ -1611,7 +1615,20 @@ async fn freeze_server(
     .bind(c.mailserver_id)
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((id, label, host, port, tls, username, sender_name, sender_address, reply_to)) = row
+    let Some((
+        id,
+        label,
+        host,
+        port,
+        tls,
+        username,
+        sender_name,
+        sender_address,
+        reply_to,
+        m,
+        s,
+        k,
+    )) = row
     else {
         return Ok(());
     };
@@ -1623,6 +1640,11 @@ async fn freeze_server(
         sender_name,
         sender_address,
         reply_to,
+        signature: Some(crate::mailserver::FrozenSignature {
+            own: m.as_deref() == Some("own"),
+            selector: s.unwrap_or_default(),
+            encrypted_key: k.unwrap_or_default(),
+        }),
     })
     .unwrap_or_default();
     // nl-frei: same send, checked by the caller (`versand_gate`, `versand_pruefen`)
@@ -2377,9 +2399,14 @@ async fn pass(
                 .bind(cid)
                 .fetch_one(pool)
                 .await?;
-        if let Some(config) =
+        if let Some(mut config) =
             frozen.and_then(|t| serde_json::from_str::<crate::mailserver::SendConfig>(&t).ok())
         {
+            if config.signature.is_none() {
+                config.signature = store
+                    .signature_of_address(&config.sender_address, ms_id)
+                    .await?;
+            }
             config.apply(&mut chosen);
         }
         let ms = &newsletter.absender(&chosen);
