@@ -4,7 +4,8 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, href, zahl } from '../api.svelte';
+  import { anfrage, href, zahl, zeit } from '../api.svelte';
+  import BounceMailbox, { type Bounces } from '../BounceMailbox.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import ObjectHistory from '../ObjectHistory.svelte';
@@ -42,6 +43,8 @@
     assigned_to?: string[];
     /** The senders going out over it („Name <Adresse>“). */
     senders: string[];
+    /** Operator only: where returned mail is collected from. */
+    bounces?: Bounces | null;
   };
 
   type Formular = {
@@ -70,6 +73,7 @@
   let laeuft = $state(false);
   let testLaeuft = $state<number | null>(null);
   let checking = $state<Mailserver | null>(null);
+  let collecting = $state<Mailserver | null>(null);
 
   let offen = $state(false);
   let bearbeitet = $state<Mailserver | null>(null);
@@ -286,6 +290,13 @@
             <dt class="text-muted-foreground">Höchstens</dt><dd class="m-0">{grenze(m.pro_minute)} pro Minute, {grenze(m.pro_stunde)} pro Stunde, {grenze(m.pro_tag)} pro Tag</dd>
             {#if operator}
               <dt class="text-muted-foreground">Genutzt von</dt><dd class="m-0 min-w-0 break-words">{m.assigned_to?.length ? `Newsletter ${newsletterNames(m.assigned_to)}` : 'noch keinem Newsletter'}</dd>
+              <dt class="text-muted-foreground">Rückläufer</dt>
+              <dd class="m-0 min-w-0 break-words">
+                {#if !m.bounces}Werden nicht abgeholt
+                {:else if m.bounces.error}<span class="text-warn">Abholen gestört: {m.bounces.error}</span>
+                {:else}Aus {m.bounces.username}{m.bounces.checked_at ? `, zuletzt ${zeit(m.bounces.checked_at)}` : ', noch nicht abgeholt'}{/if}
+                <button type="button" class="ml-1 cursor-pointer text-brand underline underline-offset-2" onclick={() => (collecting = m)} aria-label="Rückläufer abholen {m.bounces ? 'ändern' : 'einrichten'} ({m.bezeichnung})">{m.bounces ? 'Ändern' : 'Einrichten'}</button>
+              </dd>
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
@@ -315,6 +326,8 @@
 </div>
 
 <MailServerCheck bind:server={checking} />
+
+<BounceMailbox bind:server={collecting} saved={async (id, text) => { await laden(); meldung = { art: 'ok', bei: id, text }; }} />
 
 <Dialog.Root bind:open={offen}>
   <Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-lg">

@@ -198,6 +198,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("mailserver.check", Area::MailServers, "Verbindung geprüft"),
     (
+        "mailserver.bounces",
+        Area::MailServers,
+        "Abholen der Rückläufer geändert",
+    ),
+    (
         "mailserver.test",
         Area::MailServers,
         "Test-Mail über den Mailserver",

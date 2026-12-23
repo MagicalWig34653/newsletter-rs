@@ -175,6 +175,12 @@ Im Assistenten: `mail_servers`, `mail_server_check`, `mail_server_test`, `mail_s
 `senders`, `sender_dns`, `sender_test`, `sender_signature_check`, `sender_assign`, `sender_save`, `sender_default`, `sender_delete` (Passwörter nur in der
 Verwaltung). Konzept: [docs/konzept/senders.md](docs/konzept/senders.md).
 
+**Rückläufer.** Unter „Mailserver“ → „Rückläufer“ → „Einrichten“ steht das Postfach (IMAP), in dem
+Unzustellbar-Meldungen ankommen. Es wird alle 5 Minuten gelesen, ohne etwas zu löschen oder als gelesen zu markieren;
+erkannte Meldungen stehen im Bericht des Versands unter „Nicht zustellbar“. POP3 wird nicht unterstützt. Bei einer
+Absenderadresse auf fremder Domain landen die Meldungen erst dann in diesem Postfach, wenn der DKIM-Schlüssel des
+Programms bei der Domain steht (`docs/konzept/send-as-domain.md`).
+
 ## Leser-IP hinter Proxys
 
 Drosselung und Einwilligungsnachweis brauchen die IP-Adresse des Lesers. Steht das Programm hinter eigenen

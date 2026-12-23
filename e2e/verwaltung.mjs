@@ -1634,7 +1634,8 @@ if (ZIELE_GESPERRT) {
   const n = await karten.count();
   assert.ok(n >= 2, `Karten: ${n}`);
   for (let i = 0; i < n; i++) {
-    const kn = await karten.nth(i).getByRole('button').all();
+    // The action row only: the link-like button of the row „Rückläufer“ stands in the list above.
+    const kn = await karten.nth(i).locator('button:not(dl button)').all();
     const ys = (await Promise.all(kn.map((b) => b.boundingBox()))).map((b) => Math.round(b.y));
     assert.ok(kn.length >= 3 && Math.max(...ys) - Math.min(...ys) <= 2, `Knöpfe der Karte ${i} nicht in einer Zeile: ${ys}`);
   }

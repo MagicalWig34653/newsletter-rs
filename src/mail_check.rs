@@ -1050,8 +1050,16 @@ impl Domain {
             out.push_str(&format!(
                 "- {}: {}{}. {}",
                 r.title,
-                word(r.status),
-                if r.optional { " (freiwillig)" } else { "" },
+                if r.optional && r.status == Status::Skipped {
+                    "nicht nötig"
+                } else {
+                    word(r.status)
+                },
+                if r.optional && r.status != Status::Skipped {
+                    " (freiwillig)"
+                } else {
+                    ""
+                },
                 r.message
             ));
             for f in &r.found {

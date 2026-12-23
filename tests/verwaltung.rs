@@ -455,6 +455,7 @@ const SUPERADMIN: &[(&str, &str)] = &[
     ("POST", "/admin/api/mail-servers"),
     ("POST", "/admin/api/mail-servers/{id}"),
     ("POST", "/admin/api/mail-servers/{id}/delete"),
+    ("POST", "/admin/api/mail-servers/{id}/bounces"),
     // Senders and their keys belong to the installation as well (card CE415332).
     ("POST", "/admin/api/senders"),
     ("POST", "/admin/api/senders/{id}"),
@@ -2311,6 +2312,7 @@ async fn sensible_aenderungen_verlangen_erneute_bestaetigung() {
         ("POST", "/admin/api/mail-servers".into()),
         ("POST", "/admin/api/mail-servers/1".into()),
         ("POST", "/admin/api/mail-servers/1/delete".into()),
+        ("POST", "/admin/api/mail-servers/1/bounces".into()),
         ("POST", "/admin/api/senders".into()),
         ("POST", "/admin/api/senders/1".into()),
         ("POST", "/admin/api/senders/1/delete".into()),

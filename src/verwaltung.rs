@@ -397,6 +397,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/admin/api/mail-servers/{id}/test", post(mailserver_test))
         .route(
+            "/admin/api/mail-servers/{id}/bounces",
+            post(mail_server_bounces),
+        )
+        .route(
             "/admin/api/senders",
             get(senders::list).post(senders::create),
         )
@@ -1761,7 +1765,7 @@ async fn bestaetigen(
 /// neuen Adresse) zählen nicht: Das Postfach ist seither nachgewiesen.
 // nl-frei: Zustand der Person selbst (Adresse unzustellbar); die Abfragen damit filtern mit `Umfang::kontakte`
 const UNZUSTELLBAR: &str = "c.status = 'subscribed' AND EXISTS (SELECT 1 FROM deliveries d WHERE d.contact_id = c.id \
-     AND d.status = 'failed' AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
+     AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) AND d.next_attempt_at >= COALESCE(c.confirmed_at, d.next_attempt_at) \
      AND NOT EXISTS (SELECT 1 FROM email_changes e WHERE e.contact_id = c.id AND e.at > d.next_attempt_at) AND d.id = (SELECT MAX(d2.id) FROM deliveries d2 WHERE d2.contact_id = c.id \
      AND d2.status IN ('sent', 'failed')))";
 
@@ -2367,7 +2371,8 @@ async fn empfaenger_daten(
         verlauf.push((at, json!({"art": "abmeldung", "text": "Abgemeldet"})));
     }
     let sendungen = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT d.status, d.sent_at, d.next_attempt_at, d.last_error, c.subject, c.id FROM deliveries d \
+        "SELECT IF(d.bounced_at IS NULL, d.status, 'failed'), d.sent_at, d.next_attempt_at, \
+         IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail), c.subject, c.id FROM deliveries d \
          JOIN campaigns c ON c.id = d.campaign_id WHERE d.contact_id = ? AND {} ORDER BY d.id",
         umfang.versaende("c")
     )))
@@ -5488,6 +5493,7 @@ async fn mailserver_liste(State(a): St, h: HeaderMap) -> Response {
             );
             if operator {
                 v["assigned_to"] = json!(st.assigned_to(m.id).await?);
+                v["bounces"] = json!(crate::bounces::settings(&a.o.store, m.id).await?);
             }
             list.push(v);
         }
@@ -5606,6 +5612,28 @@ async fn mailserver_loeschen(State(a): St, h: HeaderMap, Path(id): Path<u64>) ->
             ok(json!({"ergebnis": "geloescht"}))
         }
         Err(e) => store_fehler("Mailserver löschen", e),
+    }
+}
+
+/// The mailbox bounces are read from (card A4F0A6C5); stored only after a login that worked.
+async fn mail_server_bounces(
+    State(a): St,
+    h: HeaderMap,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some("mailserver.verwalten"));
+    if let Some(r) = operator_only(&s) {
+        return r;
+    }
+    bestaetigt!(a, s, "Sie ändern die Zugangsdaten eines Mailservers.");
+    let input: crate::bounces::Input = koerper!(body);
+    match crate::bounces::save(&a.o.store, &a.o.installation, &a.o.schluessel, id, &input).await {
+        Ok(()) => {
+            log(&a, &s, "mailserver.bounces", ("mailserver", Some(id)), "").await;
+            ok(json!({"ergebnis": "gespeichert"}))
+        }
+        Err(e) => store_fehler("Save bounce mailbox", e),
     }
 }
 

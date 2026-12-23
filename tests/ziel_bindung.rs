@@ -67,6 +67,7 @@ async fn smtp_attrappe() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 fn mailserver(host: &str, port: u16) -> Mailserver {
     Mailserver {
+        bounce_username: None,
         id: 1,
         mandant_id: 1,
         bezeichnung: "Prüfung".into(),

@@ -8,7 +8,7 @@ pub(super) mod dkim_check;
 
 #[path = "../fake_net/mod.rs"]
 #[allow(dead_code)]
-mod fake_net;
+pub(super) mod fake_net;
 
 /// Creates a sender on the Mailpit server over the administration and lets this newsletter send as it.
 async fn sender_on_mailpit(

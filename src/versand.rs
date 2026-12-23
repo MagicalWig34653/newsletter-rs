@@ -1199,8 +1199,9 @@ impl Store {
         let liste = ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
         // nl-frei: Die IDs kommen aus `list_campaigns` und liegen damit schon im Umfang der Person
         let rows: Vec<(u64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT campaign_id, status, COUNT(*) FROM deliveries WHERE campaign_id IN ({liste}) \
-             GROUP BY campaign_id, status"
+            "SELECT campaign_id, {state} AS state, COUNT(*) FROM deliveries d WHERE campaign_id IN ({liste}) \
+             GROUP BY campaign_id, state",
+            state = DELIVERY_STATE
         )))
         .fetch_all(self.pool())
         .await?;
@@ -1326,7 +1327,8 @@ impl Store {
         let c = self.campaign(id).await?;
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let rows: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT status, COUNT(*) FROM deliveries WHERE campaign_id = ? GROUP BY status",
+            "SELECT IF(bounced_at IS NULL, status, 'failed') AS state, COUNT(*) FROM deliveries \
+             WHERE campaign_id = ? GROUP BY state",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1347,8 +1349,9 @@ impl Store {
         }
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
         let failed: Vec<(u64, String, Option<String>)> = sqlx::query_as(
-            "SELECT c.id, c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
-             WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
+            "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail) \
+             FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) ORDER BY d.id",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -1994,6 +1997,9 @@ pub fn is_server_outage(reason: &str) -> bool {
     reason.starts_with("Der Mailserver für den Versand")
 }
 
+/// The state of a delivery `d` as people see it: a bounced one did not arrive.
+pub const DELIVERY_STATE: &str = "IF(d.bounced_at IS NULL, d.status, 'failed')";
+
 /// Übersetzt den gespeicherten Fehler einer Sendung (oft der rohe, englische Text des
 /// Mailservers) in einen kurzen Grund in einfacher Sprache, ohne Servercodes.
 pub fn grund_einfach(roh: &str) -> &'static str {
@@ -2178,6 +2184,10 @@ pub async fn run_once(
         .execute(&mut *lock)
         .await?;
     res
+}
+
+fn tracking_id() -> String {
+    crate::hilfe::hex(&rand::random::<[u8; 16]>())
 }
 
 async fn pass(
@@ -2385,9 +2395,11 @@ async fn pass(
         // Vor dem SMTP-Aufruf sperren und festschreiben: kein Neustart sendet diese Sendung erneut.
         // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
         sqlx::query(
-            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1 WHERE id = ?",
+            "UPDATE deliveries SET status = 'sending', locked_at = ?, attempts = attempts + 1, \
+             tracking_id = COALESCE(tracking_id, ?) WHERE id = ?",
         )
         .bind(millis(now))
+        .bind(tracking_id())
         .bind(did)
         .execute(&mut *tx)
         .await?;
@@ -2426,6 +2438,14 @@ async fn pass(
             &basis,
             &kunde.map(crate::mailer::Legal::of).unwrap_or_default(),
         );
+        // The mark under which a later bounce is matched to this delivery.
+        // nl-frei: Systemlauf: the send worker reads the mark of the delivery it has just claimed.
+        let mark: String = sqlx::query_scalar("SELECT tracking_id FROM deliveries WHERE id = ?")
+            .bind(did)
+            .fetch_one(pool)
+            .await?;
+        mail.headers
+            .push((crate::bounces::MARK_HEADER.to_string(), mark));
         mail.inline = match inline.get(&(cid, changed_at)) {
             Some(i) => i.clone(),
             None => {
