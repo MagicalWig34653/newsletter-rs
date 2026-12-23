@@ -455,7 +455,8 @@ await p.setViewportSize(DESKTOP);
     if (m.page > 0) findings.push(`${width} px: the page is ${m.page} px too wide`);
     if (m.outside.length) findings.push(`${width} px: outside of the card: ${m.outside.join(' | ')}`);
     if (m.offset > 1) findings.push(`${width} px: the two links are ${m.offset} px apart in height`);
-    if (m.figureRows !== 1) findings.push(`${width} px: the three figures stand in ${m.figureRows} rows`);
+    // At 320 px a wide substitute font may move the third figure as a whole into a second row; nothing may leave the card.
+    if (width >= 360 && m.figureRows !== 1) findings.push(`${width} px: the three figures stand in ${m.figureRows} rows`);
     if (m.brokenFigures.length) findings.push(`${width} px: broken figures: ${m.brokenFigures.join(' | ')}`);
     // The finger still finds a target of 44 px, although the line of text is lower.
     const target = await compare.evaluate((e) => {
