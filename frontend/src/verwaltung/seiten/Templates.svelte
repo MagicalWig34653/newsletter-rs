@@ -92,8 +92,8 @@
           <li class="list-row flex min-w-0 flex-col gap-3 rounded-xl border p-4" data-testid="template-card">
             <TemplateThumb id={t.id} name={t.name} />
             <div class="min-w-0">
-              <h2 class="m-0 text-base wrap-break-word sm:truncate">{t.name}</h2>
-              {#if t.subject}<p class="m-0 text-sm wrap-break-word text-muted-foreground sm:truncate">Betreff: {t.subject}</p>{/if}
+              <h2 class="m-0 text-base wrap-break-word">{t.name}</h2>
+              {#if t.subject}<p class="m-0 text-sm wrap-break-word text-muted-foreground">Betreff: {t.subject}</p>{/if}
               <p class="m-0 text-xs text-muted-foreground">{t.newsletter ? `${t.newsletter} · ` : ''}Geändert {datum(t.updated)}</p>
             </div>
             {#if t.editable && app.darf('versand.bearbeiten')}
