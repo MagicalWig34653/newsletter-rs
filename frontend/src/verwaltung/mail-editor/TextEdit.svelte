@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { getContext, onMount, tick, untrack } from 'svelte';
   import { Undo2 } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -7,6 +7,8 @@
   import Laden from '../Laden.svelte';
   import Meldung from '../Meldung.svelte';
   import type { Block } from './blocks';
+  import { markPlaceholders } from './mail-part';
+  import type { ReportTyped } from './typed';
 
   // "Text ändern": type right in the mail, for any HTML (also pasted from another program). The server marks the
   // texts and links of the mail (`campaigns/text-edit`) and serves it into a frame of the same origin without
@@ -17,12 +19,14 @@
   //
   // A mail from blocks sends `blocks` instead: the server writes what was typed into the block it stands in, so
   // bold, italics, links and lists stay, and the editor builds HTML and text from the blocks as always.
+  // What is typed but not stored yet is reported to the mail editor, so nothing claims to be saved meanwhile.
   let {
     html = '',
     blocks = null,
     text,
     syncText = true,
     width = 'desktop',
+    marks = [],
     onchange = () => {},
     onblocks = () => {},
   }: {
@@ -32,6 +36,8 @@
     /** False while the text version is built from the blocks anyway. */
     syncText?: boolean;
     width?: 'phone' | 'desktop';
+    /** Placeholders the mail shows by name, as in "Gestalten". */
+    marks?: { code: string; label: string }[];
     onchange?: (html: string, text: string) => void;
     onblocks?: (blocks: Block[], text: string) => void;
   } = $props();
@@ -62,27 +68,24 @@
     // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
     const box = frame.parentElement;
     if (box) box.style.minHeight = `${box.offsetHeight}px`;
-    // A pasted mail with fixed columns is wider than a phone: show it whole, scaled down, not cut off on the right.
-    // The computer width stays as it is and scrolls sideways.
-    if (width === 'phone' && box) {
-      const room = Math.min(375, box.clientWidth - 16);
+    if (box) {
+      const room = Math.min(width === 'phone' ? 375 : 640, box.clientWidth - 16);
       frame.style.zoom = '';
       frame.style.width = `${room}px`;
+      frame.style.maxWidth = 'none';
       const need = root.scrollWidth;
+      // A pasted mail with fixed columns can be wider than that. On a phone it shows whole, scaled down; the computer
+      // width scrolls sideways.
       if (need > room) {
-        frame.style.width = `${need}px`;
-        frame.style.zoom = `${room / need}`;
+        frame.style.width = `${width === 'phone' ? need : Math.min(need, 640)}px`;
+        if (width === 'phone') frame.style.zoom = `${room / need}`;
       }
-      frame.style.maxWidth = 'none';
-    } else {
-      frame.style.zoom = '';
-      frame.style.width = '640px';
-      frame.style.maxWidth = 'none';
     }
     frame.style.height = '0';
     frameHeight = Math.max(320, root.scrollHeight);
     frame.style.height = `${frameHeight}px`;
     if (box) box.style.minHeight = '';
+    placePanel();
   }
   // A narrower frame (phone width, a smaller window) wraps the mail onto more lines.
   $effect(() => {
@@ -94,7 +97,8 @@
   let linkPicked = $state<number | null>(null);
   let textUnchanged = $state<number[]>([]);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let waiting = false;
+  let waiting = $state(false);
+  let sending = $state(0);
   function later() {
     clearTimeout(timer);
     waiting = true;
@@ -108,6 +112,8 @@
     const mine = ++round;
     failure = null;
     linkPicked = null;
+    linkError = null;
+    applyFailed = null;
     base = blocks ? { blocks: $state.snapshot(blocks) as Block[] } : { html };
     const r = await anfrage<Opened>('POST', 'campaigns/text-edit', base);
     if (mine !== round) return;
@@ -132,6 +138,19 @@
   // Typed within the last half second and already switching away: it still goes into the mail.
   onMount(() => () => {
     if (waiting) void apply();
+    report?.(null);
+  });
+
+  const report = getContext<ReportTyped | undefined>('mail-typed');
+  /** Sends what is waiting; false when something typed could not be stored. */
+  async function flush() {
+    if (waiting) void apply();
+    await queue;
+    return !applyFailed && !linkError;
+  }
+  $effect(() => {
+    const state = applyFailed || linkError ? 'failed' : waiting || sending ? 'typing' : null;
+    untrack(() => report?.(state && { state, flush }));
   });
 
   // Reads the typed texts from the frame; numbers follow the marks of the server.
@@ -139,9 +158,21 @@
     if (!doc) return;
     for (const el of doc.querySelectorAll<HTMLElement>('[data-edit-text]')) {
       const i = Number(el.dataset.editText);
-      if (i < texts.length) texts[i] = el.textContent ?? '';
+      if (i < texts.length) texts[i] = raw(el);
     }
   }
+
+  // A named placeholder stands for its code again.
+  function raw(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+    const el = node as HTMLElement;
+    return el.dataset?.code ?? Array.from(node.childNodes, raw).join('');
+  }
+  function put(el: HTMLElement, value: string) {
+    el.textContent = value;
+    markPlaceholders(el, marks);
+  }
+  const named = (s: string) => marks.reduce((out, m) => out.replaceAll(m.code, m.label), s);
 
   function changed() {
     read();
@@ -161,7 +192,8 @@
   function apply() {
     clearTimeout(timer);
     waiting = false;
-    queue = queue.then(send);
+    sending++;
+    queue = queue.then(send).finally(() => sending--);
     return queue;
   }
 
@@ -207,13 +239,15 @@
       '[data-edit-text]{cursor:text;border-radius:2px}' +
       '[data-edit-text]:hover{outline:1px dashed #64748b;outline-offset:2px}' +
       '[data-edit-text]:focus{outline:2px solid #2563eb;outline-offset:2px}' +
-      'a[data-edit-link]{cursor:pointer}';
+      'a[data-edit-link]{cursor:pointer}' +
+      '.placeholder-mark{display:inline-block;border-radius:4px;background:#dbeafe;color:#1e40af;padding:0 .35em;font-size:.9em;line-height:1.5}';
     doc.head?.append(style) ?? doc.documentElement.append(style);
     // Typing again after reopening keeps what was typed before.
     for (const el of doc.querySelectorAll<HTMLElement>('[data-edit-text]')) {
       const i = Number(el.dataset.editText);
       if (texts[i] !== undefined && el.textContent !== texts[i]) el.textContent = texts[i];
     }
+    markPlaceholders(doc.body, marks);
     doc.addEventListener('input', () => {
       blocked = null;
       changed();
@@ -243,16 +277,51 @@
     doc.addEventListener('drop', (e) => plain(e, e.dataTransfer));
     doc.addEventListener('click', (e) => {
       const a = (e.target as Element | null)?.closest?.('a[data-edit-link]') as HTMLElement | null;
-      if (!a) return;
+      if (!a) return closeLink();
       e.preventDefault();
-      linkPicked = Number(a.dataset.editLink);
+      void openLink(Number(a.dataset.editLink));
     });
   }
+
+  // The link's address opens right below the link, on top of the mail: nothing moves, so the second click of a double
+  // click still hits the word under the mouse.
+  let wrap = $state<HTMLElement | null>(null);
+  let panel = $state<HTMLElement | null>(null);
+  let panelTop = $state(0);
+  let reveal: ReturnType<typeof setTimeout> | undefined;
+  function placePanel() {
+    if (linkPicked === null || !doc || !frame || !wrap) return;
+    const a = doc.querySelector(`a[data-edit-link="${linkPicked}"]`);
+    if (!a) return;
+    const zoom = Number(frame.style.zoom) || 1;
+    panelTop = frame.getBoundingClientRect().top - wrap.getBoundingClientRect().top + a.getBoundingClientRect().bottom * zoom + 10;
+  }
+  async function openLink(i: number) {
+    if (linkPicked !== i) closeLink();
+    linkPicked = i;
+    placePanel();
+    await tick();
+    // Only after a double click is over does the page scroll the field into view.
+    clearTimeout(reveal);
+    reveal = setTimeout(() => panel?.scrollIntoView({ block: 'nearest' }), 600);
+  }
+  function closeLink() {
+    clearTimeout(reveal);
+    // A refused address stays said after its field is gone.
+    if (linkError) {
+      applyFailed = linkError;
+      refused = true;
+      linkError = null;
+    }
+    linkPicked = null;
+  }
+  /** An address the program fills in itself (the confirmation or unsubscribe link). */
+  const filledIn = (i: number) => marks.find((m) => m.code === opened?.links[i])?.label;
 
   function revertText(i: number) {
     texts[i] = opened!.texts[i];
     const el = doc?.querySelector<HTMLElement>(`[data-edit-text="${i}"]`);
-    if (el) el.textContent = texts[i];
+    if (el) put(el, texts[i]);
     void apply();
   }
 
@@ -264,7 +333,8 @@
 
   const short = (s: string) => {
     const t = s.replace(/\s+/g, ' ').trim();
-    return t.length > 60 ? `${t.slice(0, 57)} …` : t || '(leer)';
+    const shown = named(t);
+    return shown.length > 60 ? `${shown.slice(0, 57)} …` : shown || '(leer)';
   };
   const linkText = (i: number) =>
     short(doc?.querySelector(`a[data-edit-link="${i}"]`)?.textContent ?? '') || `Link ${i + 1}`;
@@ -304,59 +374,67 @@
   {:else if !opened}
     <Laden form="vorschau" text="Mail wird geöffnet …" />
   {:else}
-    {#if applyFailed}
-      <Meldung>
-        {applyFailed} Ihre Änderung steht weiter in der Mail und ist noch nicht gespeichert.
-        {#if refused}
-          Bis die Stelle anders lautet oder unten zurückgenommen ist, wird hier nichts gespeichert.
-        {:else}
-          <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void apply()}>Erneut versuchen</button>
-        {/if}
-      </Meldung>
-    {/if}
-    {#if linkPicked !== null}
-      <div class="flex flex-col gap-1.5 rounded-lg border p-3">
-        <label for="text-edit-link" class="text-sm font-medium">Link-Adresse von „{linkText(linkPicked)}“</label>
-        <div class="flex flex-wrap gap-2">
-          <Input
-            id="text-edit-link"
-            type="url"
-            inputmode="url"
-            class="min-w-0 flex-1 basis-64"
-            value={links[linkPicked]}
-            oninput={(e) => {
-              links[linkPicked!] = e.currentTarget.value;
-              later();
-            }}
-            aria-invalid={linkError ? 'true' : undefined}
-            aria-describedby={linkError ? 'text-edit-link-error' : undefined}
-          />
-          <button type="button" class={tab} onclick={() => (linkPicked = null)}>Fertig</button>
-        </div>
-        {#if linkError}<p id="text-edit-link-error" class="m-0 text-sm text-destructive" role="alert">{linkError}</p>{/if}
+    <div class="relative" bind:this={wrap}>
+      <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
+        <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
+        <iframe
+          bind:this={frame}
+          title="Mail zum Ändern"
+          src={opened.url}
+          sandbox="allow-same-origin"
+          referrerpolicy="no-referrer"
+          onload={loaded}
+          class="mx-auto block border-0 bg-white"
+          style:height="{frameHeight}px"
+          style:width={width === 'phone' ? '375px' : '640px'}
+          style:max-width="100%"
+        ></iframe>
       </div>
-    {/if}
-    <div class="overflow-x-auto rounded-lg border bg-muted/40 p-2">
-      <!-- Same origin so the page can read the typing; still no scripts (no allow-scripts, and the server's policy). -->
-      <iframe
-        bind:this={frame}
-        title="Mail zum Ändern"
-        src={opened.url}
-        sandbox="allow-same-origin"
-        referrerpolicy="no-referrer"
-        onload={loaded}
-        class="mx-auto block border-0 bg-white"
-        style:height="{frameHeight}px"
-        style:width={width === 'phone' ? '375px' : '640px'}
-        style:max-width={width === 'phone' ? '100%' : 'none'}
-      ></iframe>
+      {#if linkPicked !== null}
+        <div bind:this={panel} class="absolute inset-x-2 z-20 flex scroll-mb-24 flex-col gap-1.5 rounded-lg border bg-background p-3 shadow-lg" style:top="{panelTop}px">
+          {#if filledIn(linkPicked)}
+            <p class="m-0 text-sm">Die Adresse von „{linkText(linkPicked)}“ setzt das Programm beim Versand ein: {filledIn(linkPicked)}.</p>
+            <div><button type="button" class={tab} onclick={closeLink}>Fertig</button></div>
+          {:else}
+            <label for="text-edit-link" class="text-sm font-medium">Link-Adresse von „{linkText(linkPicked)}“</label>
+            <div class="flex flex-wrap gap-2">
+              <Input
+                id="text-edit-link"
+                type="url"
+                inputmode="url"
+                class="min-w-0 flex-1 basis-64"
+                value={links[linkPicked]}
+                oninput={(e) => {
+                  links[linkPicked!] = e.currentTarget.value;
+                  later();
+                }}
+                aria-invalid={linkError ? 'true' : undefined}
+                aria-describedby={linkError ? 'text-edit-link-error' : undefined}
+              />
+              <button type="button" class={tab} onclick={closeLink}>Fertig</button>
+            </div>
+            {#if linkError}<p id="text-edit-link-error" class="m-0 text-sm text-destructive" role="alert">{linkError}</p>{/if}
+          {/if}
+        </div>
+      {/if}
     </div>
-    <!-- Below the mail and stuck to the bottom of the window: in view wherever one types, also far down a long mail. -->
-    <p
-      class="sticky bottom-[calc(var(--bottom-space,0px)+0.75rem)] z-10 m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}"
-      role="status"
-      data-testid="text-edit-blocked"
-    >{blocked ?? ''}</p>
+    <!-- Below the mail and stuck to the bottom of the window (above the save bar of a phone): in view wherever one types,
+         also far down a long mail, and the mail never moves under the mouse. -->
+    <div class="sticky bottom-3 z-10 flex flex-col gap-2 max-sm:bottom-20">
+      {#if applyFailed}
+        <div class="rounded-lg bg-background shadow-md">
+          <Meldung>
+            {applyFailed} Ihre Änderung steht weiter in der Mail und ist noch nicht gespeichert.
+            {#if refused}
+              Bis die Stelle anders lautet oder unten zurückgenommen ist, wird hier nichts gespeichert.
+            {:else}
+              <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-4" onclick={() => void apply()}>Erneut versuchen</button>
+            {/if}
+          </Meldung>
+        </div>
+      {/if}
+      <p class="m-0 text-sm {blocked ? 'rounded-lg border bg-background px-3 py-2 shadow-md' : ''}" role="status" data-testid="text-edit-blocked">{blocked ?? ''}</p>
+    </div>
 
     {#if summary}
       <div class="flex flex-col gap-2" data-testid="text-edit-changes">

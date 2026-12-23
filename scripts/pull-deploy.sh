@@ -301,4 +301,13 @@ if [ -f "$ROOT/.env" ] && needs_shrink; then
   fi
 fi
 
+# A plain "git pull" (never needed) fetches what is checked out. On a release state that is its own tag: the release
+# commit lies beside the branch, so pulling the branch there would report diverged branches.
+release="$(keep_tag)"
+if [ -n "$release" ] && [ -z "$(repo symbolic-ref -q HEAD || true)" ]; then
+  repo config --replace-all remote.origin.fetch "+refs/tags/$release:refs/tags/$release"
+else
+  repo config --replace-all remote.origin.fetch "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+fi
+
 [ "$REPORT" = 0 ] || [ "$(repo rev-parse HEAD)" = "$OLD" ] || exit 10

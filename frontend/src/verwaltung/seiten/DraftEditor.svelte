@@ -48,6 +48,8 @@
   // Blocks of the mail builder; null for pasted HTML or text only. The server builds HTML and text from them.
   let blocks = $state<Block[] | null>(null);
   let blocksIncomplete = $state(false);
+  // Typed under „Text ändern“ and not in the mail yet: counts as not stored for test mail, release and leaving.
+  let unstored = $state<'typing' | 'failed' | null>(null);
   let textManual = $state(false);
   let versionsOpen = $state(false);
   let picked = $state<Picked>(noTags());
@@ -103,8 +105,8 @@
     // The state of the save is not a reason to run again: only a change of the content is.
     if (automatic && d) untrack(() => autosave.changed());
   });
-  const unsaved = $derived(resume ? dirty() : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict');
-  const pending = $derived(dirty() || autosave.state !== 'saved');
+  const unsaved = $derived(unstored === 'failed' || (resume ? dirty() : autosave.state === 'failed' || autosave.state === 'invalid' || autosave.state === 'conflict'));
+  const pending = $derived(!!unstored || dirty() || autosave.state !== 'saved');
   const tested = $derived(!!d?.versand.getestet && !pending);
   // A change after a test mail voids it: the bar goes back to "Test-Mail", and the person is told why.
   let wasTested = false;
@@ -343,10 +345,10 @@
     const clock = setInterval(() => (now = Date.now()), 30000);
     // Closing or reloading the tab with something unsaved asks first.
     const beforeUnload = (e: BeforeUnloadEvent) => {
-      if (editable && (neu ? dirty() : d && pending)) e.preventDefault();
+      if (editable && (neu ? dirty() || !!unstored : d && pending)) e.preventDefault();
     };
     window.addEventListener('beforeunload', beforeUnload);
-    leave.ask = () => !(editable && (neu ? dirty() : unsaved)) || confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
+    leave.ask = () => !(editable && (neu ? dirty() || !!unstored : unsaved)) || confirm(neu ? 'Der neue Entwurf ist noch nicht angelegt, die Eingaben gehen verloren. Trotzdem verlassen?' : 'Die letzte Änderung ist noch nicht gespeichert. Trotzdem verlassen?');
     return () => {
       // Leaving within the pause after typing still saves.
       if (automatic && d && autosave.state === 'pending') void autosave.flush();
@@ -471,7 +473,7 @@
       {#if editable}
         <!-- Focus coming back from a dialog may scroll the column sideways by a few pixels; it never should. -->
         <div class="draft-edit order-2 flex min-w-0 flex-col gap-3 xl:order-1" onscroll={(e) => { if (e.currentTarget.scrollLeft) e.currentTarget.scrollLeft = 0; }}>
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:incomplete={blocksIncomplete} bind:unstored {preview} save={editorSave} onhistory={neu ? undefined : () => (versionsOpen = true)} textEdit={!blocks && html.trim() ? textEdit : undefined} htmlError={feldFehler.html ?? null} footerNote={allIds(picked).length ? 'Der Link zum Austragen kommt beim Versand automatisch dazu.' : 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.'} emptyNote={!blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
           {#if feldFehler.blocks}<Meldung>{feldFehler.blocks}</Meldung>{/if}
           <!-- Below 1280 px „Versand“ stands above the mail: the text version follows the mail there, so the modes stay on the first screen. -->
           {#if !wide.current}<TextVersion bind:text bind:textManual auto={!!blocks} behind={blocksIncomplete} error={feldFehler.text ?? null} />{/if}
@@ -514,7 +516,7 @@
             {#if resume && !d.bericht.release_pending && !dirty()}
               <p class="draft-release m-0 border-t p-4 text-sm text-muted-foreground">Noch nichts geändert. Ohne Änderung läuft der Versand auf seiner Seite mit „Fortsetzen“ weiter.</p>
             {:else}
-              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
+              <DraftRelease {resume} {tested} voided={voidedByChange && !resume} blocked={unsaved || !!unstored} refusedText={unstored === 'failed'} {busy} {message} {senderWarning} {after} label={releaseLabel} {nobody} bind:code ontest={test} onrelease={release} />
             {/if}
           {/if}
         </section>
