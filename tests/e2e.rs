@@ -42,6 +42,8 @@ mod draft_editor;
 mod editability;
 #[path = "e2e_teile/former_paths.rs"]
 mod former_paths;
+#[path = "e2e_teile/german_time.rs"]
+mod german_time;
 #[path = "e2e_teile/import_limits.rs"]
 mod import_limits;
 #[path = "e2e_teile/mail_blocks.rs"]
@@ -7326,7 +7328,28 @@ async fn overview_series_match_http_and_mcp() {
         assert_eq!(code, 200, "{http}");
         let (error, message, data) = mcp.werkzeug("overview", json!({"range": range}));
         assert!(!error, "{message}");
-        assert_eq!(data["series"], http, "{range}");
+        // Same numbers; the moment of a send goes to the assistant in German time.
+        let mut series = data["series"].clone();
+        for (send, stored) in series["sends"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(http["sends"].as_array().unwrap())
+        {
+            let german = send["approved_at"].as_str().unwrap();
+            let at = chrono::DateTime::parse_from_rfc3339(german).unwrap();
+            assert_eq!(
+                Some(at.naive_utc()),
+                stored["approved_at"].as_str().unwrap().parse().ok(),
+                "{range}"
+            );
+            assert!(
+                german.ends_with("+01:00") || german.ends_with("+02:00"),
+                "{german}"
+            );
+            send["approved_at"] = stored["approved_at"].clone();
+        }
+        assert_eq!(series, http, "{range}");
         assert_eq!(data["counts"]["subscribed"], overview["angemeldet"]);
         assert_eq!(data["counts"]["unsubscribed"], overview["abgemeldet"]);
         assert_eq!(data["counts"]["pending"], overview["unbestaetigt"]);

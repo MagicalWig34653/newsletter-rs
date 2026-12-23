@@ -3440,8 +3440,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   **Grund:** An sieben Stellen stand die Umrechnung einzeln, zwei hatten sie vergessen.
 - **Verwaltung:** zeigt Zeiten immer in deutscher Zeit, auch wenn der Rechner auf eine andere Zone steht.
   **Grund:** Verwaltung und Assistent nennen für dasselbe Ereignis dieselbe Uhrzeit.
-- **Fassungen beim Assistenten:** Auch die Datenfelder (`edited_at`) tragen die deutsche Zeit mit Abstand zu UTC
-  (`…+01:00`). **Grund:** Der Assistent liest oft die Daten statt des Textes.
+- **Antworten an den Assistenten:** Alle Zeitfelder der Daten tragen die deutsche Zeit mit Abstand zu UTC
+  (`…+01:00`), umgestellt an einer Stelle (`german_stamps` in `src/mcp.rs`). **Grund:** Der Assistent liest oft die
+  Daten statt des Textes. Schreibweise im Text wie in der Verwaltung: „16.01.2026, 00:30 Uhr“.
+- **Einzelne Versände** in der Übersicht stehen unter dem deutschen Tag; nur die Summen je Tag bleiben UTC.
 - **Bleibt UTC:** CSV-Exporte (Spalten sagen „(UTC)“ bzw. sind Datenaustausch) und die Tage der Übersichts-Diagramme.
 - Schon protokollierte Einträge „abgemeldet seit …“ werden nicht nachträglich geändert.
 
