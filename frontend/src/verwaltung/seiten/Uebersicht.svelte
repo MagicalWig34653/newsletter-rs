@@ -181,7 +181,7 @@
         {@render noticeIcon(Send)}<span class="min-w-0">{list[0].text}</span>
         {#if app.darf('versand.lesen')}<a class="quiet-link ml-auto shrink-0" href={href(`/campaigns/${list[0].versand}`)}>Ansehen</a>{/if}
       {:else}
-        {@render noticeIcon(TriangleAlert)}<span class="min-w-0 truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">: {list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
+        {@render noticeIcon(TriangleAlert)}<span class="min-w-0 sm:truncate"><span class="font-semibold">{list.length} {list.length === 1 ? 'Hinweis' : 'Hinweise'}</span>{#if !warningsOpen}<span class="hidden sm:inline">: </span><span class="line-clamp-1 text-sm text-muted-foreground sm:inline sm:text-[length:inherit] sm:text-inherit">{list.map((w) => warningLabel(w)).join(' · ')}</span>{/if}</span>
         <button type="button" class="quiet-link ml-auto shrink-0" aria-expanded={warningsOpen} onclick={() => (warningsOpen = !warningsOpen)}>{warningsOpen ? 'Schließen' : 'Ansehen'}</button>
       {/if}
     </div>
@@ -229,11 +229,11 @@
     {/if}
   </div>
 
-  <section class="{card} {sendCard} mt-4 flex flex-col justify-center px-5 py-[18px] sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
+  <section class="{card} {sendCard} mt-4 flex flex-col justify-center px-5 py-[18px] max-[359px]:px-4 sm:py-3.5" aria-labelledby="last-send-title" data-testid="last-send">
     {#if d.letzter_versand}
       {@const l = d.letzter_versand}
       {@const total = l.gesendet + l.offen + l.fehlgeschlagen}
-      <div class="grid items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]">
+      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)] xl:grid-cols-[190px_minmax(0,1fr)_auto]">
         <Envelope subject={loadingCharts ? '' : l.betreff} {sender} stamp={l.id} />
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand · <span class="laden-wert">{l.zustand}</span></h2>
@@ -243,20 +243,21 @@
             <p class="m-0 mt-1 text-sm text-muted-foreground"><span class="font-bold text-key-small">{zahl(l.gesendet + l.fehlgeschlagen)}</span> von {zahl(total)} verschickt<span class="progress mt-1" style:--share="{((l.gesendet + l.fehlgeschlagen) / total) * 100}%"></span></p>
           {/if}
           {#if app.darf('versand.lesen')}
-            <p class="m-0 mt-1 flex flex-wrap gap-x-5 gap-y-1">
+            <p class="m-0 mt-1 flex flex-wrap gap-x-5 gap-y-1 pointer-coarse:gap-y-6">
               <a class="laden-wert quiet-link" href={href(`/campaigns/${l.id}`)}>Bericht ansehen</a>
               <button type="button" class="laden-wert quiet-link" aria-haspopup="dialog" data-testid="chart-open-sends" onclick={() => charts?.show('sends')}>Versände vergleichen</button>
             </p>
           {/if}
         </div>
-        <dl class="m-0 flex justify-between gap-x-[26px] gap-y-2 sm:col-span-2 xl:col-span-1">
+        <!-- Side by side down to 320 px; a wider font wraps a figure as a whole, never inside the number. -->
+        <dl class="m-0 flex flex-wrap justify-between gap-x-2 gap-y-2 whitespace-nowrap sm:gap-x-[26px] sm:col-span-2 xl:col-span-1">
           <div><dt class="text-sm text-muted-foreground">Zugestellt</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{zahl(l.gesendet)}</span></dd></div>
           <div><dt class="text-sm text-muted-foreground">Zustellquote</dt><dd class="figure m-0 text-[26px] text-key"><span class="laden-wert">{prozent(l.zustellquote)}</span></dd></div>
           <div><dt class="text-sm text-muted-foreground">Abmeldequote</dt><dd class="figure m-0 text-[26px]"><span class="laden-wert">{prozent(l.abmeldequote)}</span></dd></div>
         </dl>
       </div>
     {:else}
-      <div class="grid items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)]">
+      <div class="grid grid-cols-[minmax(0,1fr)] items-center gap-x-[22px] gap-y-4 sm:grid-cols-[190px_minmax(0,1fr)]">
         <Envelope {sender} />
         <div class="min-w-0">
           <h2 id="last-send-title" class="m-0 font-sans text-[15px] leading-[1.45] font-normal text-muted-foreground">Letzter Versand</h2>

@@ -135,6 +135,7 @@
     text-decoration: underline;
     text-decoration-color: var(--field-line);
     text-underline-offset: 4px;
+    padding-block: 1px;
   }
   .quiet-link:hover {
     text-decoration-color: currentColor;
@@ -243,6 +244,12 @@
   bottom: 12px;
   left: 12px;
   border-radius: 20px;
+}
+/* More entries below: a soft edge at the end of the menu. The first layer moves with the entries and covers it at the end. */
+.app-sidebar nav {
+  background:
+    linear-gradient(transparent, var(--bar) 60%) bottom / 100% 44px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--ink) 16%, transparent)) bottom / 100% 14px no-repeat scroll;
 }
 [data-slot='dialog-content'] {
   background: var(--paper);
@@ -792,15 +799,15 @@ html:has(.mail-editor:not(.editor-fullscreen)) {
    replace the automatic minimum and cut off the label; icon buttons get their width from the Button component. The draft editor and the side menu
    are reworked in their own cards and stay as they are. */
 @media (pointer: coarse) {
-  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .underline), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
+  :where(.app-main, .app-topbar) :where(button:not([role='switch'], [role='checkbox'], .underline, .quiet-link), a[data-slot='button'], select, input:not([type='checkbox'], [type='radio'], [type='color']), [role='tab']):not(:where(.draft-view *)) {
     min-height: 2.75rem;
   }
   /* Text links written as buttons keep their line height (the warning line must not grow while loading); only the
      touch area is larger. */
-  .app-main button.underline {
+  .app-main :is(button.underline, .quiet-link) {
     position: relative;
   }
-  .app-main button.underline::after {
+  .app-main :is(button.underline, .quiet-link)::after {
     content: '';
     position: absolute;
     inset: -0.75rem -0.5rem;

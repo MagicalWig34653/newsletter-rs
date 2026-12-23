@@ -3466,7 +3466,7 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   das Icon bleibt in Browser-Reiter, Startbildschirm und Anmeldung.
 - **Was der Vorlage fehlt, sitzt ruhig:** Newsletter wechseln im Kopf der Seitenleiste (der Name ist die Auswahl),
   Einklappen und Abmelden als graue Symbole neben „Darstellung“ und dem eigenen Namen.
-- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; „Letzte Versände“ öffnet sich über
+- **Übersicht, ändert „drei Diagramme“ vom 21.12.:** Zwei Diagramme wie in der Vorlage; die Großansicht der Versände öffnet sich über
   „Versände vergleichen“ in der Karte „Letzter Versand“. Abmeldungen stehen unter der Nulllinie (gleicher Maßstab) statt
   schraffiert auf den Anmeldungen, so bleiben sie auch ohne Farbsehen unterscheidbar. Der Satz „Die Achse beginnt nicht bei
   0“ steht in der Großansicht. „Noch offen“ nimmt den Platz der Zeile „Keine Hinweise“ ein.

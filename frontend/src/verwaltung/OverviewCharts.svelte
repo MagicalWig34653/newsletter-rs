@@ -48,7 +48,7 @@
   const titles: Record<Which, string> = {
     subscribers: 'Angemeldete Empfänger',
     changes: 'Anmeldungen und Abmeldungen',
-    sends: 'Letzte Versände',
+    sends: 'Versände vergleichen',
   };
   const rangeShort: Record<Range, string> = { '30d': 'in 30 Tagen', '12m': 'in 12 Monaten', all: 'seit dem Start' };
   const ranges: [Range, string][] = [['30d', '30 Tage'], ['12m', '12 Monate'], ['all', 'Alles']];
