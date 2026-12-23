@@ -3602,3 +3602,10 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   selbst um. **Grund:** wie überall in der Verwaltung (Karte 299AC13E).
 - **Entscheidung:** Ändern und Abbrechen nur vor der Wunschzeit; danach gibt es wie bisher „Anhalten“. Text oder
   Empfänger ändern geht nur über Abbrechen. **Grund:** Es geht nie ein ungeprüfter Stand raus.
+
+## 2026-12-23 – Entwurf: Hinweis auf die Spam-Einschätzung weiter oben (Karte 6EB41730, Abnahme)
+
+- **Entscheidung:** Ist die Einschätzung in „Versand“ nach oben hinausgeschoben (nach dem Schreiben der Textfassung),
+  steht über der Spalte eine eigene Zeile „Spam-Einschätzung oben: <Ergebnis>“; ein Klick blättert hin. Die Spalte
+  springt nicht von selbst, weil das beim Tippen das Textfeld wegschieben würde.
+- **Grund:** Sonst ließ sich freigeben, ohne die Einschätzung zur neuen Fassung im Blick gehabt zu haben.
