@@ -60,11 +60,13 @@ await p.goto(`${BASE}/admin/newsletter`);
 await button('Neuer Newsletter').click();
 await dialog().getByLabel('Name', { exact: true }).fill('Beispielverein Süd');
 assert.equal(await address().inputValue(), 'beispielverein-sued');
+await shows('Vorschlag für die Anmeldeseite');
 await images('new', 'Der Kurzname wird aus dem Namen vorgeschlagen, darunter die ganze Adresse.');
 await address().fill('verein-sued');
 await shows(`${BASE}/c/verein-sued/subscribe`);
 await button('Anlegen', dialog()).click();
 await shows('Beispielverein Süd ist angelegt');
+await shows(`Anmeldeseite: ${BASE}/c/verein-sued/subscribe`);
 await p.getByRole('link', { name: `${BASE}/c/verein-sued/subscribe` }).waitFor();
 
 // ---------------------------------------------------------------- The first newsletter has no addition
@@ -89,6 +91,7 @@ await post('customers', { name: 'Zweite Praxis' });
 await address().fill('zweite-praxis');
 await save();
 await shows('Diese Adresse ist schon vergeben.');
+assert.equal(await p.getByText('Die bisherige Adresse führt weiter hierher.').count(), 0, 'no promise next to an error');
 await images('taken', 'Die Adresse eines anderen Newsletters wird abgelehnt.');
 
 // ---------------------------------------------------------------- Changed, and the former one stays
@@ -96,10 +99,11 @@ await address().fill('verein-am-weiher');
 await shows('Die bisherige Adresse führt weiter hierher.');
 await images('change', 'Vor dem Speichern: neue Adresse und der Satz, dass die alte weiter gilt.');
 await save();
-await shows('Gespeichert. Die Anmeldeseite von Beispielverein Süd hat jetzt die Adresse …/c/verein-am-weiher/subscribe.');
+await shows(`Gespeichert. Die Anmeldeseite von Beispielverein Süd hat jetzt die Adresse ${BASE}/c/verein-am-weiher/subscribe.`);
 await images('saved', 'Die Meldung oben und die Zeile in der Liste nennen dieselbe neue Adresse.');
 await open('Beispielverein Süd');
-await shows('…/c/verein-sued/subscribe');
+await dialog().getByText(`${BASE}/c/verein-sued/subscribe`).waitFor();
+await dialog().getByText('wechseln Sie zuerst zu „Beispielverein Süd“').waitFor();
 await images('former', 'Die früheren Adressen stehen zum Nachlesen da.');
 await button('Abbrechen', dialog()).click();
 const reader = await ctx.newPage();

@@ -115,7 +115,7 @@
     await Promise.all([laden(), sitzungLaden()]);
     const saved = (newsletters ?? []).find((k) => k.id === (before?.id ?? r.daten.id));
     if (!before) {
-      meldung = `${neu} ist angelegt und versendet mit dem Standard-Absender. Einen anderen wählen Sie unter „Absender“.`;
+      meldung = `${neu} ist angelegt und versendet mit dem Standard-Absender. Einen anderen wählen Sie unter „Absender“.${saved ? ` Anmeldeseite: ${saved.anmeldeseite}` : ''}`;
     } else if (saved && saved.kennung !== before.kennung) {
       meldung = changedText(saved);
     } else {
@@ -124,7 +124,7 @@
   }
 
   function changedText(k: Entry) {
-    const system = `…/c/${k.kennung}/subscribe`;
+    const system = k.kennung ? pageUrl(k.kennung) : k.anmeldeseite;
     if (k.link_mode === 'subdomain')
       return `Gespeichert. Die Anmeldeseite von ${k.name} bleibt ${k.anmeldeseite}. Auf dem Newsletter-System gilt jetzt ${system}; die bisherige Adresse führt weiter dorthin.`;
     const website = k.link_mode === 'website' ? ' Links in E-Mails führen weiter auf die Website.' : '';
@@ -331,7 +331,7 @@
       <Dialog.Header>
         <Dialog.Title>{current ? (admin ? 'Newsletter bearbeiten' : 'Newsletter umbenennen') : 'Neuer Newsletter'}</Dialog.Title>
         <Dialog.Description>
-          {admin ? 'Name und Adresse der Anmeldeseite.' : 'Die Adresse der Anmeldeseite bleibt gleich.'}
+          {!admin ? 'Die Adresse der Anmeldeseite bleibt gleich.' : hasAddress ? 'Name des Newsletters und Adresse seiner Anmeldeseite.' : 'Name des Newsletters.'}
         </Dialog.Description>
       </Dialog.Header>
       <Feld id="newsletter-name" titel="Name" fehler={namenFehler}>
@@ -357,7 +357,7 @@
         </Feld>
         {#if validAddress && !addressError}
           <div class="grid gap-1 rounded-lg bg-muted p-3 text-sm">
-            <strong>So lautet die Anmeldeseite</strong>
+            <strong>{current || addressTouched ? 'So lautet die Anmeldeseite' : 'Vorschlag für die Anmeldeseite'}</strong>
             {#if current?.link_mode === 'subdomain'}
               <span class="break-all">{current.anmeldeseite}</span>
               <span class="text-muted-foreground">Dieser Newsletter hat eine eigene Domain, der Kurzname steht dort nicht drin. Er wirkt nur auf der Adresse des Newsletter-Systems:</span>
@@ -370,17 +370,21 @@
             {/if}
           </div>
         {/if}
-        {#if changesAddress}
+        {#if changesAddress && validAddress && !addressError}
           <p class="m-0 text-sm">Die bisherige Adresse führt weiter hierher. Links in verschickten E-Mails gelten weiter.</p>
-        {:else if current?.former_addresses.length}
+        {:else if !changesAddress && current?.former_addresses.length}
           <div class="grid gap-1 text-sm text-muted-foreground">
             <strong>Frühere Adressen, führen weiter hierher</strong>
-            {#each current.former_addresses as former (former)}<span class="break-all">…/c/{former}/subscribe</span>{/each}
+            {#each current.former_addresses as former (former)}<span class="break-all">{pageUrl(former)}</span>{/each}
           </div>
         {/if}
         {#if current && current.link_mode !== 'subdomain'}
           <p class="m-0 text-sm text-muted-foreground">
-            Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+            {#if current.id === app.sitzung?.mandant.id}
+              Eine eigene Domain wie news.ihre-praxis.de richten Sie in den Einstellungen unter „Adresse in E-Mails“ ein.
+            {:else}
+              Für eine eigene Domain wie news.ihre-praxis.de wechseln Sie zuerst zu „{current.name}“ und öffnen dann in den Einstellungen „Adresse in E-Mails“.
+            {/if}
           </p>
         {/if}
       {:else if admin && current}
