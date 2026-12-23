@@ -11,7 +11,7 @@
   <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="now" bind:group={value.when} />{nowLabel}</label>
   <label class="flex min-h-6 items-center gap-2 text-sm"><input type="radio" value="later" bind:group={value.when} />Am … um … Uhr</label>
   {#if value.when === 'later'}
-    <div class="grid grid-cols-[3fr_2fr] gap-2">
+    <div class="grid grid-cols-[6fr_5fr] gap-2">
       <Input type="date" aria-label="Tag" bind:value={value.day} />
       <Input type="time" aria-label="Uhrzeit" bind:value={value.time} />
     </div>

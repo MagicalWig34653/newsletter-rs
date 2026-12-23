@@ -18,7 +18,8 @@ const SUBJECT = 'Öffnungszeiten zwischen den Jahren';
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
-const browser = await chromium.launch();
+// The native date and time fields follow the browser's own language, not the context locale.
+const browser = await chromium.launch({ args: ['--lang=de-DE'], env: { ...process.env, LANG: 'de_DE.UTF-8', LANGUAGE: 'de' } });
 mailJa(browser);
 const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', viewport: DESKTOP });
 const p = await context.newPage();
@@ -141,6 +142,9 @@ await image('zu-spaet', 'Wer zu spät ändert, erfährt, was noch geht.', { devi
 await p.getByText('fertig').first().waitFor({ timeout: 60_000 });
 assert.equal(await received(), READERS.length, 'every reader got exactly one mail');
 assert.ok(Date.now() >= due.getTime(), 'finished before the time');
+// A fresh page: without the message from the late attempt above.
+await p.reload();
+await p.getByText('fertig').first().waitFor();
 await image('verschickt', `Von selbst verschickt um ${dueTime} Uhr, ohne weiteren Klick.`);
 
 assert.deepEqual(errors, []);
