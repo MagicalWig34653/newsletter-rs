@@ -8,6 +8,7 @@ use newsletter::proxy::TrustedProxies;
 use newsletter::schluessel::{Schluessel, test_schluessel};
 use newsletter::senders::{DkimMode, Input};
 use newsletter::store::{Store, testdb};
+use newsletter::tags::{Entry, Vormerkung};
 use newsletter::versand::Settings;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
@@ -578,5 +579,77 @@ async fn key_rotation_covers_sender_keys_the_ai_key_and_approved_sends() {
     assert!(
         new.entschluesseln(&approved).is_ok(),
         "key of the approved send"
+    );
+}
+
+/// A tag form without its own confirmation mail must still ask whoever left, or never confirmed, by mail: they
+/// only come back through the newsletter confirmation.
+#[tokio::test]
+async fn a_tag_form_without_mail_asks_whoever_left_or_never_confirmed() {
+    let st = testdb::fresh().await;
+    sqlx::query("INSERT INTO tags (mandant_id, kennung, name) VALUES (1, 'kurs', 'Kurs')")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let mut tag = st.tag_finden("kurs").await.unwrap();
+    tag.confirmation_mail = false;
+    for (email, status) in [
+        ("left@example.test", "unsubscribed"),
+        ("open@example.test", "pending"),
+        ("noted-then-left@example.test", "ohne"),
+        ("new@example.test", ""),
+    ] {
+        if !status.is_empty() {
+            contact(&st, email).await;
+            sqlx::query("UPDATE contacts SET status = ? WHERE email = ?")
+                .bind(status)
+                .bind(email)
+                .execute(st.pool())
+                .await
+                .unwrap();
+        }
+    }
+    let entry = |email: &str| Vormerkung {
+        email: email.into(),
+        version: "v1".into(),
+        text: None,
+        quelle: "formular".into(),
+        ip: "198.51.100.7".into(),
+        now: t0(),
+    };
+    // Noted by a form like this before, then gone: the old proof must not stand in for the mail.
+    st.public_entry(&tag, &entry("noted-then-left@example.test"))
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE contacts SET status = 'unsubscribed' WHERE email = 'noted-then-left@example.test'",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+
+    for email in [
+        "left@example.test",
+        "open@example.test",
+        "noted-then-left@example.test",
+    ] {
+        let outcome = st.public_entry(&tag, &entry(email)).await.unwrap();
+        assert!(
+            matches!(outcome, Entry::Newsletter),
+            "{email}: no confirmation mail"
+        );
+    }
+    // A new address is still signed up at once, without a mail.
+    let outcome = st
+        .public_entry(&tag, &entry("new@example.test"))
+        .await
+        .unwrap();
+    assert!(matches!(outcome, Entry::Nothing), "new address");
+    assert_eq!(
+        st.contact_by_email("new@example.test")
+            .await
+            .unwrap()
+            .status,
+        "subscribed"
     );
 }
