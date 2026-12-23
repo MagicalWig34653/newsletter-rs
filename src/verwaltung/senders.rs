@@ -239,9 +239,9 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Ok(m) => crate::senders::outgoing(m, &sender),
         Err(e) => return store_fehler("Mailserver lesen", e),
     };
-    let an = s.benutzer.email.clone();
-    let mail = crate::senders::probe_mail(&sender, &an);
-    let klick = mail_frage!(
+    let recipient = s.benutzer.email.clone();
+    let mail = crate::senders::probe_mail(&sender, &recipient);
+    let click = mail_frage!(
         a,
         s,
         h,
@@ -250,7 +250,7 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         MailFrage {
             was: "Test-Mail",
             inhalt: "Eine Probe, ob die Unterschrift dieses Absenders gültig ankommt. Sie geht nur an Sie.".into(),
-            an: an.clone(),
+            an: recipient.clone(),
             betreff: mail.subject.clone(),
             absender: MailFrage::absender_von(&server),
             gueltig: None,
@@ -263,9 +263,9 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     }
     match a.o.mailer.send(&server, mail).await {
         Ok(()) => {
-            klick.fertig();
+            click.fertig();
             log(&a, &s, "sender.test", ("sender", Some(id)), "").await;
-            ok(json!({"ergebnis": "verschickt", "an": an}))
+            ok(json!({"result": "sent", "to": recipient}))
         }
         Err(e) => {
             tracing::warn!("Test mail of sender {id}: {e}");

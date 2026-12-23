@@ -16,7 +16,7 @@
   {#if state === 'unsubscribed'}<span>abgemeldet</span>{/if}
   {#if entfernen}
     <!-- Größere Trefffläche als das Zeichen, ohne die Marke höher zu machen. -->
-    <button type="button" class="-my-2 -mr-2.5 inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground disabled:opacity-50 md:size-8" aria-label={`Tag „${name}“ entfernen`} disabled={gesperrt} onclick={entfernen}>
+    <button type="button" class="-my-2 -mr-2.5 inline-flex size-10 shrink-0 pointer-coarse:w-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-foreground disabled:opacity-50 md:size-8" aria-label={`Tag „${name}“ entfernen`} disabled={gesperrt} onclick={entfernen}>
       <X size={14} aria-hidden="true" />
     </button>
   {/if}

@@ -516,6 +516,7 @@ pub struct Settings {
 /// Endgültig fehlgeschlagene Sendung.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FailedDelivery {
+    pub contact_id: u64,
     pub email: String,
     pub error: String,
 }
@@ -1339,8 +1340,8 @@ impl Store {
             }
         }
         // nl-frei: Versand-Ebene: der Aufrufer hat den Versand gegen den Umfang geprüft (`versand_gate`, `versand_pruefen`)
-        let failed: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+        let failed: Vec<(u64, String, Option<String>)> = sqlx::query_as(
+            "SELECT c.id, c.email, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
              WHERE d.campaign_id = ? AND d.status = 'failed' ORDER BY d.id",
         )
         .bind(id)
@@ -1392,7 +1393,8 @@ impl Store {
         r.sent_before_change = before as u64;
         r.failed = failed
             .into_iter()
-            .map(|(email, error)| FailedDelivery {
+            .map(|(contact_id, email, error)| FailedDelivery {
+                contact_id,
                 email,
                 error: error.unwrap_or_default(),
             })

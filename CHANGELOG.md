@@ -5,6 +5,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Versandbericht: von der Adresse direkt zum Empfänger
+- Unter „Nicht zustellbar“ führt jede Adresse auf die Seite dieses Empfängers. Wer keine Empfänger sehen darf, sieht sie
+  wie bisher als Text.
+
+### Der Assistent trägt Adressen ein und ändert sie
+- **„Trag bitte … ein“ und „… hat eine neue Adresse“** gehen jetzt im Chat (`contact_add`, `contact_change_address`),
+  mit denselben Rechten wie in der Verwaltung und immer mit Bestätigungs-Mail.
+
 ### Prüfen, ob die eigene Unterschrift ankommt
 - **Test-Mail und Probe unter „Absender“:** Bei Absendern, für die das Newslettersystem selbst unterschreibt, schickt die
   Seite eine Test-Mail an Sie. Geben Sie die angekommene Mail („Original anzeigen“) zurück, und Sie sehen in einfachen
@@ -52,6 +60,14 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Testläufe lassen keine Test-Datenbanken, Testserver und Arbeitsordner mehr zurück, auch nicht nach einem Abbruch.
   Am Programm im Betrieb ändert sich nichts.
 
+## [0.26.2] – 2026-12-23
+
+### Aufräumen alter `.env`-Zeilen: Texte
+- Die Prüfansicht sagt je Zeile richtig, ob sie auskommentiert oder gelöscht wird.
+- Wo kein Ausrollen nötig ist (alte Zeilen, Release-Kanal), verlangt das Menü keines mehr.
+- Nach dem Beenden des Menüs stehen keine `unbound variable`-Meldungen mehr im Terminal.
+- Die Frage in `update.sh` nennt vorher, dass Zeilen mit Passwörtern oder Schlüsseln gelöscht werden.
+
 ## [0.26.1] – 2026-12-23
 
 ### Neu
@@ -65,14 +81,18 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   sobald eine Zeile im Mailtext eingerückt war (gestaltete Mails, Bilder in der Mail).
 - **Eigener DKIM-Schlüssel:** Wurde ein Absender geändert (Name, Adresse oder Antwortadresse), gingen seine Mails
   danach ohne Unterschrift raus, obwohl die DNS-Prüfung grün blieb. Das Update repariert betroffene Absender selbst;
-  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas, geht jetzt keine Mail mehr unbemerkt ohne sie raus,
-  sondern sie wartet und die Verwaltung sagt, was zu tun ist.
+  am DNS ist nichts zu ändern. Fehlt einer Unterschrift etwas,
+  geht keine Mail mehr ohne sie raus: Newsletter warten, und die Test-Mail nennt den Grund. Mails, die direkt auf eine
+  Anmeldung im öffentlichen Formular folgen (zum Beispiel die Bestätigungs-Mail), werden dann nicht verschickt und auch
+  nicht nachgeholt; das steht nur im Protokoll des Servers. Nach der Reparatur muss sich die Person erneut anmelden.
 - **`git pull` im Release-Stand** brach mit „divergent branches“ ab. Er bleibt unnötig.
 
 ## [0.26.0] – 2026-12-22
 
 ### Bedienbarkeit (HIG-Prüfung)
-- Auf Handy und Tablet sind Knöpfe, Felder und Reiter mindestens 44 Pixel hoch (Editor und Seitenmenü ausgenommen).
+- Auf Handy und Tablet sind Knöpfe, Felder und Reiter auf den Seiten mindestens 44 Pixel hoch (Editor, Seitenmenü und
+  Dialoge ausgenommen).
+- Auf dem Tablet stehen unter „Formulare“ die Knöpfe unter dem Text, „Tags“ zeigt Karten statt Tabelle.
 - Scheitert das Laden, steht das jetzt da („Das konnte nicht geladen werden.“); unter „Mein Konto“ bleiben dann keine
   leeren Kästen stehen.
 - Ohne Empfänger steht „Noch keine Empfänger.“; lange Adressen brechen vor dem @ um, Betreffs in der Entwurfsliste

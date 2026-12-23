@@ -125,7 +125,7 @@
         <ol class="m-0 grid list-decimal gap-3 pl-5 text-sm">
           <li>
             Die Dateien herunterladen, entpacken und auf Ihre Website laden: die Datei newsletter.php und den Ordner newsletter-sdk (PHP-Bibliothek des Newsletter-Systems), beide in denselben Ordner.
-            <span class="mt-2 flex"><a class="inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={href('/api/website-files')} download="newsletter-website.zip"><Download size={16} aria-hidden="true" />Dateien herunterladen (ZIP)</a></span>
+            <span class="mt-2 flex"><a class="inline-flex min-h-9 items-center pointer-coarse:min-h-11 gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={href('/api/website-files')} download="newsletter-website.zip"><Download size={16} aria-hidden="true" />Dateien herunterladen (ZIP)</a></span>
           </li>
           <li>
             Die Schlüsseldatei außerhalb des Web-Ordners ablegen und ihren Pfad in newsletter.php eintragen.

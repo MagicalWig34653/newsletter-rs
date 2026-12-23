@@ -238,6 +238,7 @@ pruefe "Menü: Wert gesetzt und gespeichert" wert_ist "$E" NEWSLETTER_SWARM_PORT
 pruefe "Menü: Übersicht zeigt die Änderung" bash -c 'grep -q "NEWSLETTER_SWARM_PORT=38107" "$1"/textbox.* 2>/dev/null || grep -q "NEWSLETTER_SWARM_PORT=38107" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
 pruefe "Menü: keine Werte der entfernten Übernahme" \
   nicht grep -q 'NEWSLETTER_SIGNUP\|Übernahme vom alten Stand' "$STUB_LOG.wt"
+pruefe "Menü: ein Wert, der ein Ausrollen braucht, sagt das weiterhin" enthaelt "$STUB_LOG.wt" "wirksam nach Anwenden (update.sh --redeploy)"
 pruefe "Menü: nichts ausgerollt" nicht grep -q 'update.sh\|stack deploy' "$STUB_LOG"
 
 echo "== Entfernte Übernahmevariablen (Karte 6126F783): nicht mehr angeboten, alte Zeilen lassen sich entfernen"
@@ -1562,7 +1563,7 @@ st --env "$E" --cleanup > "$WORK/clean.out" 2>&1; rc=$?
 pruefe "--cleanup without old lines: exit 0, says so" bash -c '[ "$1" = 0 ] && grep -q "Keine alten Zeilen" "$2"' _ "$rc" "$WORK/clean.out"
 
 # Menu: change the channel and save with old lines present, then clean up with the menu entry.
-with_old; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
+with_old; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt" "$STUB_DIR"/textbox.*
 printf '%s\n' '0|Abbild und Stack' '0|NEWSLETTER_RELEASE_CHANNEL' '0|stable' '1|' '0|Speichern' '0|' '0|' '0|' \
   '0|Alte Zeilen aufräumen' '0|' '0|' '0|' '1|' > "$STUB_DIR/wt.skript"
 SETTINGS_ROWS=40 SETTINGS_COLS=120 st --env "$E" > "$WORK/old-menu.out" 2>&1 </dev/null
@@ -1570,6 +1571,12 @@ pruefe "menu: channel saved with old lines present" wert_ist "$E" NEWSLETTER_REL
 pruefe "menu: offers „Alte Zeilen aufräumen“" enthaelt "$STUB_LOG.wt" "[Alte Zeilen aufräumen]"
 pruefe "menu: cleanup commented the lines out" bash -c 'grep -q "^# SMTP_HOST=" "$1" && ! grep -q "^SMTP_HOST=" "$1" && ! grep -q streng-geheim "$1"' _ "$E"
 pruefe "menu: passwords never shown" bash -c '! grep -q streng-geheim "$1" "$2"/textbox.*' _ "$STUB_LOG.wt" "$STUB_DIR"
+pruefe "menu: no shell errors on the terminal" nicht grep -q 'unbound variable' "$WORK/old-menu.out"
+pruefe "menu: review says what happens to each old line" bash -c 'cat "$1"/textbox.* > "$1/tl"; grep -q "^  SMTP_HOST: smtp.example.test  ->  Zeile wird auskommentiert$" "$1/tl" && grep -q "^  SMTP_PASS: \*\*\*  ->  Zeile wird gelöscht$" "$1/tl" && ! grep -q "(Default: ," "$1/tl"' _ "$STUB_DIR"
+pruefe "menu: channel and cleanup ask for no roll-out" bash -c '! grep -q "Wirksam erst nach dem Ausrollen" "$1"/tl && ! grep -q "alten Werten\|wirksam nach Anwenden" "$2"' _ "$STUB_DIR" "$STUB_LOG.wt"
+pruefe "  channel: says update.sh reads it next time" enthaelt "$STUB_LOG.wt" "Kein Ausrollen nötig: update.sh liest die Werte beim nächsten Aufruf."
+pruefe "  cleanup: says the lines had no effect" enthaelt "$STUB_LOG.wt" "Kein Ausrollen nötig: Die alten Zeilen wirkten schon nicht mehr."
+rm -f "$STUB_DIR"/textbox.* "$STUB_DIR/tl"
 pruefe "menu: entry gone once nothing is left" bash -c '! tail -n 1 "$1" | grep -q "Alte Zeilen"' _ "$STUB_LOG.wt"
 with_old; cp "$E" "$WORK/old.before"; rm -f "$STUB_DIR/wt.n" "$STUB_LOG.wt"
 printf '%s\n' '0|Alte Zeilen aufräumen' '0|' '1|' '1|' > "$STUB_DIR/wt.skript"
@@ -1585,6 +1592,7 @@ old_update() { # ANSWERS...: run update.sh with a dialog, already on the target 
 ou_env() { cp "$E" "$OU/.env"; printf 'NEWSLETTER_IMAGE_TAG=sha-bbbbbbb\n' >> "$OU/.env"; }
 with_old; ou_env; old_update '1|'; rc=$?
 pruefe "update.sh with old lines: offers the cleanup" bash -c '[ "$1" = 0 ] && grep -q "Alte Zeilen" "$2"' _ "$rc" "$STUB_LOG.wt"
+pruefe "  the question says that password lines are deleted" enthaelt "$STUB_LOG.wt" "Passwörtern oder Schlüsseln werden gelöscht"
 pruefe "  declined: lines stay" grep -q '^SMTP_HOST=' "$OU/.env"
 old_update '1|'
 pruefe "  not offered a second time" nicht grep -q 'Alte Zeilen' "$STUB_LOG.wt"
