@@ -1661,8 +1661,8 @@ pub struct PageInput<'a> {
     pub customer: &'a Mandant,
     pub newsletter: Option<&'a Newsletter>,
     pub sender: &'a str,
-    /// Address of the customer's pages (`Mandant::basis`), for the link back to the signup page.
-    pub base: &'a str,
+    /// The newsletter's signup page (`Mandant::signup_url`), for the link back to it.
+    pub signup_url: &'a str,
 }
 
 /// A confirmation page as readers get it now: the newsletter's own published version, otherwise the default.
@@ -1702,7 +1702,7 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
         customer: p.sender.into(),
         newsletter: n.map(newsletter_name).unwrap_or_default(),
         topic: topic.clone(),
-        signup_link: format!("{}/subscribe", p.base.trim_end_matches('/')),
+        signup_link: p.signup_url.to_string(),
         ..Values::default()
     };
     render_page(
