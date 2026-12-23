@@ -146,6 +146,7 @@ const ROUTES = [
   ['log', 'audit-log'],
   ['person', `people/person/${person}`],
   ['mail-servers', 'mail-servers'],
+  ['bot-protection', 'bot-protection'],
   ['newsletters', 'newsletter'],
   ['server', 'server'],
   ['settings', 'settings'],
