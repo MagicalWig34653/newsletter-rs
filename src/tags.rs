@@ -368,7 +368,18 @@ impl Store {
         .bind(tag.bestaetigungsmail)
         .fetch_one(self.pool())
         .await?;
-        if proven > 0 {
+        // Whoever left the newsletter or never confirmed comes back only through its confirmation mail; neither an
+        // earlier proof nor a form without mail stands in for it.
+        // nl-frei: Öffentlicher Weg: an entry of the person, not a view of the administration
+        let returning: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND email_norm = ? \
+             AND status IN ('unsubscribed', 'pending')",
+        )
+        .bind(self.mandant())
+        .bind(&key)
+        .fetch_one(self.pool())
+        .await?;
+        if proven > 0 && returning == 0 {
             return Ok(false);
         }
         // Whoever left this tag only returns through the newsletter confirmation, never by a form alone.
@@ -380,7 +391,7 @@ impl Store {
         .bind(&key)
         .fetch_one(self.pool())
         .await?;
-        if withdrawn == 0 && !tag.bestaetigungsmail {
+        if withdrawn == 0 && !tag.bestaetigungsmail && returning == 0 {
             self.vormerken_sofort(tag, v).await?;
             return Ok(false);
         }
