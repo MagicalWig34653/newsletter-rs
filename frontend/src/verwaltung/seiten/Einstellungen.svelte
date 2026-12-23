@@ -172,7 +172,7 @@
 {/snippet}
 
 <!-- Der Text hängt nicht von den geladenen Daten ab: Sonst würde er nach dem Laden länger und der Inhalt spränge nach unten. -->
-<Kopf titel="Einstellungen" text="Anmeldeseite, Versand und Schutz vor automatischen Anmeldungen. Zugangsdaten erscheinen hier nie." />
+<Kopf titel="Einstellungen" text="Anmeldeseite und Versand. Zugangsdaten erscheinen hier nie." />
 
 <div class="mb-4">
   <Meldung art="info">
@@ -236,7 +236,7 @@
             <Meldung art="warnung">
               Ohne Bestätigungs-Mail braucht die Anmeldeseite eine bestandene Sicherheitsprüfung.
               Schalten Sie diese für jede verwendete Adresse unter
-              <a class="underline underline-offset-2" href="#schutz">Schutz vor automatischen Anmeldungen</a>
+              <a class="underline underline-offset-2" href={href('/bot-protection')}>Schutz vor Bots</a> (Reiter „Formulare und Seiten“)
               ein. Bis dahin werden dort Anmeldungen abgewiesen.
             </Meldung>
           {/if}

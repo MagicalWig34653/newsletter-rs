@@ -523,11 +523,11 @@ assert.equal((await refused).status(), 503);
 await h1(unprotected, 'Das hat leider nicht geklappt');
 await unprotected.close();
 
-const protection = p.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
-await protection.getByRole('switch', { name: 'Schutz einschalten' }).click();
-await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).click();
-await protection.getByRole('button', { name: 'Schutz speichern' }).click();
-await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
+await nav(p, 'Schutz vor Bots');
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
+await p.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
 const gast = await neueSeite();
 await gast.goto(`${BASE}/subscribe`);
 const direkt = `tags-direkt-${lauf}@example.test`;
