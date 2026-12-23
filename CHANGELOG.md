@@ -5,6 +5,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+## [0.27.0] – 2026-12-23
+
 ### Formular-Code: Datenschutz-Link und Fehlermeldungen an einer Stelle
 - **Wichtig: Den Code einmal neu einsetzen.** Schon eingebaute Formulare bleiben, wie sie sind, bis Sie unter
   „Formulare“ den Code neu kopieren und auf Ihrer Website ersetzen.
