@@ -168,7 +168,7 @@
 {/if}
 <Kopf title="Protokoll" description="Wer wann was getan hat, bei diesem Newsletter. Ohne Adressen von Empfängern.">
   {#snippet actions()}
-    <a class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
+    <a class="inline-flex min-h-10 items-center pointer-coarse:min-h-11 gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-accent" href={csvLink} download="protokoll.csv"><Download size={16} aria-hidden="true" />Als Tabelle herunterladen</a>
   {/snippet}
 </Kopf>
 
@@ -262,7 +262,7 @@
                   <time class="block text-xs tabular-nums text-muted-foreground sm:hidden" datetime={e.at}>{uhrzeit(new Date(e.at))} Uhr</time>
                 </p>
                 <button
-                  class="grid size-9 shrink-0 place-items-center rounded-md hover:bg-accent"
+                  class="grid size-9 shrink-0 pointer-coarse:w-11 place-items-center rounded-md hover:bg-accent"
                   aria-expanded={opened === e.id}
                   aria-label={`Einzelheiten: ${e.text}, ${uhrzeit(new Date(e.at))} Uhr`}
                   onclick={() => (opened = opened === e.id ? null : e.id)}
