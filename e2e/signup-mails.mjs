@@ -120,6 +120,8 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
           n.textContent = n.textContent.replace(/https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test');
+          // The link preview names the host alone.
+          if (n.textContent === 'localhost') n.textContent = 'newsletter.example.test';
         }
       }).catch(() => {});
       const open = await dialog(p).isVisible();
