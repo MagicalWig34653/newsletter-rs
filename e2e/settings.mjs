@@ -35,11 +35,13 @@ const category = (name) => categories().getByRole('link', { name: new RegExp(`^$
 const unsaved = () => p.getByText('Ungespeicherte Änderungen');
 const saved = () => p.getByText('Gespeichert.', { exact: true });
 
-/** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways. */
-async function images(name, check, page = p) {
+/** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways and that what the
+    caption speaks of (`shows`) is on the screen at every width. */
+async function images(name, check, page = p, shows = null) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(400);
+    if (shows) assert.ok(await shows.isVisible(), `${name} on ${device}: the picture does not show what its caption says`);
     for (const wide of [false, true]) {
       if (wide && device === 'phone') continue;
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -83,13 +85,14 @@ await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
-await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.');
+await category('Branding').click();
+await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.', p, p.locator('#branding'));
 await category('Versand').click();
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
 assert.equal(await p.getByLabel('Akzentfarbe').count(), 0, 'branding fields shown under sending');
 assert.equal(new URL(p.url()).pathname, '/admin/settings/sending');
-await images('sending', 'Links die Kategorie „Versand“, rechts nur ihre Einstellungen.');
+await images('sending', 'Die Kategorie „Versand“ zeigt nur ihre eigenen Einstellungen.');
 
 // Old anchors open the category that now holds the setting.
 for (const [anchor, path] of [['logo', 'branding'], ['contact', 'contact'], ['aendern', 'signup'], ['adressen', 'sending'], ['link-address', 'signup']]) {
@@ -104,10 +107,13 @@ await search.fill('impressum');
 await p.getByRole('link', { name: /Link zum Impressum/ }).click();
 await p.waitForURL('**/admin/settings/contact*');
 await p.getByLabel('Link zum Impressum').waitFor();
+await p.goto(`${BASE}/admin/settings`);
 await search.fill('gibtesnicht');
 await p.getByText('Keine Einstellung gefunden.').waitFor();
-await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.');
+await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.', p, p.getByText('Keine Einstellung gefunden.'));
 await search.fill('');
+await category('Kontakt und Rechtliches').click();
+await p.getByLabel('Link zum Impressum').waitFor();
 
 // ---------------------------------------------------------------- Save per category, unsaved changes are named
 await p.getByLabel('Name oder Einrichtung', { exact: true }).fill('Beispielpraxis am Markt');
@@ -149,6 +155,14 @@ async function until(what, check) {
   }
   assert.fail(what);
 }
+// A wide logo is recognised in the choice only when it shows in full, not cut to the tile.
+await group('Logo (hell)').getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+const thumbnail = picker().getByRole('button', { name: /logo-hell/ }).locator('img');
+await until('the wide logo is not loaded', async () => (await thumbnail.evaluate((i) => i.naturalWidth)) > 0);
+assert.equal(await thumbnail.evaluate((i) => getComputedStyle(i).objectFit), 'contain', 'a wide logo is cut off in the image choice');
+await images('pick-logo', 'Beide Logos sind in der Bildauswahl ganz zu sehen.');
+await p.keyboard.press('Escape');
+await picker().waitFor({ state: 'detached' });
 await choose('Logo (hell)', 'logo-hell');
 // The keyboard alone does the same: open with Enter, close with Escape.
 await group('Logo für dunklen Hintergrund').getByRole('button', { name: 'Bild wählen' }).focus();

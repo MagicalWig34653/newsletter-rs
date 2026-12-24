@@ -17,9 +17,11 @@
   --on: #46585d;
   --danger: #ad0f3f;
   --unconfirmed: #e0b400;
-  /* The main button and its label. */
-  --action: #f4822f;
-  --action-ink: #241003;
+  /* The main button and its label. The defaults stay readable where an own colour has taken their place. */
+  --action-default: #f4822f;
+  --action-default-ink: #241003;
+  --action: var(--action-default);
+  --action-ink: var(--action-default-ink);
   /* Icon of the current area; key figure; its small print. */
   --area: #a03f00;
   --key: #d95f0a;
@@ -49,7 +51,7 @@
   --wash: #ffffff10;
   --on: #8fa3a8;
   --danger: #ff93ab;
-  --action: #ff9a4f;
+  --action-default: #ff9a4f;
   --area: #ffb07a;
   --key: #ff9a4f;
   --key-small: #ff9a4f;

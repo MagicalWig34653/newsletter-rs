@@ -19,12 +19,19 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Haben Sie unter „Aussehen der Verwaltung“ eine eigene Farbe oder ein eigenes Logo gewählt, gelten sie weiter. Die
   Akzentfarbe eines Newsletters färbt die Seiten und Mails seiner Leser, nicht die Verwaltung.
 - Leere Kästchen zum Ankreuzen sind deutlicher umrandet, gesperrte Auswahlknöpfe schrumpfen nicht mehr auf einen Punkt.
+- Am Handy und am Tablet beginnt „Neuer Entwurf“ mit dem Schreiben; die Empfänger öffnen Sie über „Empfänger wählen“.
+
+### Behoben
+- Auf der Übersicht steht ein geplanter Versand als „Nächster Versand“. „Letzter Versand“ nennt, was wirklich
+  hinausgegangen ist oder gerade hinausgeht.
+- Im Protokoll steht bei einem vorhandenen Bild sein Dateiname statt „Bild (gelöscht)“.
+- Die Vorschau unter „Aussehen der Verwaltung“ zeigt die Anmeldung so, wie sie aussieht.
 
 ### Die Nummer 1.0.0
-- Das Newslettersystem zählt ab jetzt ab 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
+- Mit diesem Release trägt das Newslettersystem die Nummer 1.0.0. Formulare, Links, Mails und Einstellungen laufen nach dem Update
   unverändert weiter; `newsletter --version` und die Statusabfrage nennen die neue Nummer.
 
-## [0.29.0] – noch nicht veröffentlicht
+## [0.29.0] – 2026-12-24
 
 ### Hinweis-Kasten und Meldungen der Anmeldeseite
 - Der „Hinweis-Kasten“ ist auf den Seiten für Leser jetzt ein Kasten mit farbigem Rand, wie im Editor.
@@ -52,6 +59,7 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
 - Bilder werden direkt am Feld gewählt oder hochgeladen, auch das Symbol; es wird mit „Speichern“ übernommen.
   Entfernen und Zurücksetzen fragen vorher nach, und vor dem Neuladen wird an Ungespeichertes erinnert.
+- In der Bildauswahl („Bild wählen“) sind auch breite Bilder wie Logos ganz zu sehen statt abgeschnitten.
 - Bestehende Einstellungen bleiben beim Update, wie sie sind.
 
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten

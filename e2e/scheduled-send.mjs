@@ -109,8 +109,10 @@ await p.goto(`${BASE}/admin/campaigns`);
 await p.getByTestId('zustand').filter({ hasText: /^geplant für / }).waitFor();
 await image('liste', 'Liste „Versände“: Marke „geplant für …“.');
 await p.goto(`${BASE}/admin/`);
-await p.getByText(/geplant für /).first().waitFor();
-await image('uebersicht', 'Übersicht: „Letzter Versand“ nennt die geplante Zeit.', { target: () => p.getByText(/geplant für /).first() });
+const nextSend = p.getByTestId('next-send').filter({ hasText: /Nächster Versand: geplant für / });
+await nextSend.waitFor();
+assert.equal(await p.locator('#last-send-title').filter({ hasText: 'geplant' }).count(), 0, 'a planned send is called the last one');
+await image('uebersicht', 'Übersicht: Der geplante Versand steht als „Nächster Versand“.', { target: () => nextSend });
 await p.goto(`${BASE}/admin/campaigns/${id}`);
 
 await planned.getByRole('button', { name: 'Zeit ändern' }).click();

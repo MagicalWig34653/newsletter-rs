@@ -82,7 +82,8 @@
   const FIELDS = ['Name', 'Logo', 'Symbol', 'Farbe'];
   const error = (field: string) => (message?.art === 'fehler' && message.text.startsWith(field) ? message.text : null);
   const atField = $derived(message?.art === 'fehler' && FIELDS.some((f) => error(f)));
-  const shown = $derived(/^#[0-9a-f]{6}$/i.test(color) ? color : '#0054a3');
+  /** The own colour, once it is complete; without one the orange of the program applies. */
+  const own = $derived(/^#[0-9a-f]{6}$/i.test(color) ? color : null);
 
   /** What is shown for an image: the chosen file, else the stored one; null without one. */
   function picture(kind: Kind): string | null {
@@ -128,10 +129,10 @@
           {#if error(kind === 'logo' ? 'Logo' : 'Symbol')}<p class="m-0 text-sm text-destructive" role="alert">{error(kind === 'logo' ? 'Logo' : 'Symbol')}</p>{/if}
         </div>
       {/each}
-      <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: die bisherige Farbe." fehler={error('Farbe')}>
+      <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
         <div class="flex items-center gap-2">
-          <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={shown} oninput={(e) => (color = e.currentTarget.value)} />
-          <Input id="admin-color" autocomplete="off" placeholder="#0054a3" bind:value={color} />
+          <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={own ?? '#f4822f'} oninput={(e) => (color = e.currentTarget.value)} />
+          <Input id="admin-color" autocomplete="off" placeholder="#f4822f" bind:value={color} />
         </div>
       </Feld>
     </fieldset>
@@ -147,13 +148,13 @@
   <section class="grid content-start gap-3 rounded-xl border p-5" aria-label="Vorschau Anmeldung der Verwaltung">
     <h3 class="m-0 text-sm font-semibold">Vorschau Anmeldung der Verwaltung</h3>
     <!-- The look of the sign-in page; a picture, nothing in it can be pressed. -->
-    <div class="grid justify-items-stretch gap-3 rounded-lg border bg-white p-5 text-sm text-neutral-900">
-      <span class="flex min-w-0 items-center gap-2"><img class="max-h-10 max-w-40 rounded" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
-      <span class="text-lg font-semibold">Willkommen zurück.</span>
-      <span class="rounded-md border border-neutral-300 px-3 py-2 text-neutral-500">E-Mail-Adresse</span>
-      <span class="rounded-md border border-neutral-300 px-3 py-2 text-neutral-500">Passwort</span>
-      <span class="rounded-md px-4 py-2 text-center font-semibold text-white" data-testid="login-preview-button" style:background-color={readable(shown).color}>Anmelden</span>
-      <span class="rounded-md border border-neutral-300 px-4 py-2 text-center font-medium">Mit Passkey anmelden</span>
+    <div class="grid justify-items-stretch gap-3 rounded-xl border bg-background p-5 text-sm text-foreground" data-testid="login-preview">
+      <span class="flex min-w-0 items-center gap-2"><img class="max-h-10 max-w-40 rounded-md" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
+      <span class="font-heading text-2xl font-bold">Willkommen zurück.</span>
+      <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">E-Mail-Adresse</span>
+      <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">Passwort</span>
+      <span class="rounded-full bg-(--action-default) px-4 py-2.5 text-center font-semibold text-(--action-default-ink)" data-testid="login-preview-button" style:background-color={own ? readable(own).color : null} style:color={own ? '#ffffff' : null}>Anmelden</span>
+      <span class="rounded-full border px-4 py-2.5 text-center font-semibold">Mit Passkey anmelden</span>
     </div>
   </section>
 </div>

@@ -216,7 +216,7 @@
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" href={href(`/senders/${s.id}`)} aria-label="DNS-Einträge von {s.domain} ({s.name})">DNS-Einträge</Button>
+            <Button variant="outline" size="sm" href={href(`/senders/${s.id}`)} aria-label="DNS-Einträge von {s.domain} ({s.name})">DNS-Einträge</Button>
             {#if operator}
               <Button variant="outline" size="sm" onclick={() => edit(s)} aria-label="{s.name} bearbeiten">Bearbeiten</Button>
               {#if !s.standard}<Button variant="outline" size="sm" disabled={busy} onclick={() => makeDefault(s)} aria-label="{s.name} zum Standard machen">Zum Standard machen</Button>{/if}

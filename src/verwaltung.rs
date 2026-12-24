@@ -1998,15 +1998,38 @@ async fn uebersicht_daten(
     let counts = overview::counts(st, umfang).await?;
     let (unzustellbar, n) = (counts.undeliverable, counts);
     let mut warnungen: Vec<Value> = vec![];
+    // A send that is only planned has not happened: it is not the last one, the card names it apart.
+    let now = millis((a.o.clock)());
     let letzter: Option<LetzterVersand> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT k.id, k.subject, k.status, k.approved_at, k.finished_at, k.scheduled_at FROM campaigns k \
-         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL AND {} \
+         WHERE k.mandant_id = ? AND k.approved_at IS NOT NULL \
+         AND NOT (k.status = 'approved' AND k.scheduled_at IS NOT NULL AND k.scheduled_at > ?) AND {} \
          ORDER BY k.approved_at DESC, k.id DESC LIMIT 1",
         umfang.versaende("k")
     )))
     .bind(st.mandant())
+    .bind(now)
     .fetch_optional(st.pool())
     .await?;
+    let planned_next: Option<(u64, String, NaiveDateTime)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT k.id, k.subject, k.scheduled_at FROM campaigns k \
+         WHERE k.mandant_id = ? AND k.status = 'approved' AND k.scheduled_at > ? AND {} \
+         ORDER BY k.scheduled_at, k.id LIMIT 1",
+            umfang.versaende("k")
+        )))
+        .bind(st.mandant())
+        .bind(now)
+        .fetch_optional(st.pool())
+        .await?;
+    let next_send = planned_next.map(|(id, betreff, scheduled_at)| {
+        let planned = versand::Campaign {
+            status: "approved".into(),
+            scheduled_at: Some(scheduled_at),
+            ..Default::default()
+        };
+        json!({"id": id, "betreff": betreff, "zustand": planned.state_phrase((a.o.clock)())})
+    });
     // Die leere Startseite bietet den ersten Entwurf nur an, solange es keinen gibt.
     let hat_entwurf: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT 1 FROM campaigns k WHERE k.mandant_id = ? AND k.status = 'draft' AND {})",
@@ -2152,6 +2175,7 @@ async fn uebersicht_daten(
         "bereinigt": n.cleaned,
         "unzustellbar": unzustellbar,
         "letzter_versand": letzter,
+        "next_send": next_send,
         "hat_entwurf": hat_entwurf,
         "heute_gesendet": heute,
         "warnungen": warnungen,

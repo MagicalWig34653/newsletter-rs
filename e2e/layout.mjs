@@ -3,13 +3,13 @@
 // account) are not overview pages: their heights are printed, not checked. Started by scripts/e2e.sh (own instance;
 // sets BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK). With LAYOUT_IMAGES=<dir> it also writes one image per page, size
 // and colour scheme (only what fits on the screen). LAYOUT_REPORT_ONLY=1 measures and takes images without failing.
-// With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop and phone,
-// light and dark (plus tablet, 820 px), and stops there.
+// With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop, tablet and
+// phone, light and dark, with dialogs, tabs, the empty and the loading lists, and stops there.
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { foto, mailJa, passkeyEinrichten, postfach, setScreenshotColorScheme, verwaltungsApi, link, useWideFont, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, LAYOUT_IMAGES: IMAGES, LAYOUT_REPORT_ONLY, RELEASE_IMAGES } = process.env;
@@ -28,98 +28,48 @@ const p = await ctx.newPage();
 p.on('console', (m) => m.type() === 'error' && !/status of (4\d\d|500)|Blocked script execution/.test(m.text()) && errors.push(m.text()));
 p.on('pageerror', (e) => errors.push(String(e)));
 
-
-// ---------------------------------------------------------------- Release pictures: states and measured HIG checks
-const DEVICES = {
-  laptop: { viewport: SIZES[0] },
-  tablet: { viewport: { width: 820, height: 1180 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
-};
-const findings = {};
-/** Text under 11 px, contrast under 4.5 (large 3), targets under 44 px on touch (28 px with a pointer), unnamed controls. */
-const measure = (page, touch) => page.evaluate((touch) => {
-  const g = document.createElement('canvas'); g.width = g.height = 1;
-  const c = g.getContext('2d', { willReadFrequently: true });
-  const rgba = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
-  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
-  const background = (el) => {
-    const layers = [];
-    for (let e = el; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] > 0) layers.push(b); if (b[3] === 1) break; }
-    return layers.reverse().reduce((u, t) => over(t, u), rgba(getComputedStyle(document.body).backgroundColor)[3] ? rgba(getComputedStyle(document.body).backgroundColor) : [255, 255, 255, 1]);
-  };
-  const lum = (x) => x.slice(0, 3).map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const shown = (e) => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && !e.closest('[inert],[aria-hidden="true"],.sr-only'); };
-  const say = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''} "${(e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 50)}"`;
-  const out = [];
-  for (const e of document.querySelectorAll('body *')) {
-    if (e.closest('svg') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !shown(e)) continue;
-    const st = getComputedStyle(e); const size = parseFloat(st.fontSize);
-    if (size < 11) out.push(`font ${size}px: ${say(e)}`);
-    if (e.closest(':disabled,[aria-disabled="true"],option')) continue;
-    const bg = background(e); const ratio = ((a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05))(lum(over(rgba(st.color), bg)), lum(bg));
-    const large = size >= 24 || (size >= 19 && +st.fontWeight >= 700);
-    if (ratio < (large ? 3 : 4.5)) out.push(`contrast ${ratio.toFixed(2)}: ${say(e)}`);
-  }
-  const min = touch ? 44 : 20;
-  for (const e of document.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=switch]')) {
-    if (!shown(e)) continue;
-    let r = (e.closest('label') ?? e).getBoundingClientRect();
-    const inline = e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.parentElement.textContent.trim() !== e.textContent.trim();
-    if (!inline && (r.height < min - 0.5 || r.width < min - 0.5)) out.push(`target ${Math.round(r.width)}x${Math.round(r.height)}: ${say(e)}`);
-    const name = e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.textContent.trim() || e.labels?.length || e.title || e.value && e.type === 'submit';
-    if (!name) out.push(`unnamed: ${say(e)} ${e.outerHTML.slice(0, 80)}`);
-  }
-  return out;
-}, touch);
-const still = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {}).then(() => page.waitForTimeout(700));
-/** One picture per colour scheme; the light and the dark view are measured too. */
-async function record(page, device, name, modes = ['light', 'dark']) {
-  const phone = device !== 'laptop';
-  for (const mode of modes) {
-    // The assistant sign-in is rendered by the server: it follows the media query alone and never gets the class.
-    if (page.url().includes('/oauth/')) await page.emulateMedia({ colorScheme: mode });
-    else await setScreenshotColorScheme(page, mode);
-    // Phone and tablet pictures show the whole page, the laptop one what the screen shows.
-    await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: phone, handy: phone });
-    if (phone) await page.setViewportSize(DEVICES[device].viewport);
-    findings[`${name}-${device}-${mode}`] = await measure(page, phone);
-  }
-  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  if (wide > 0) findings[`${name}-${device}-${modes[0]}`].push(`too wide: ${wide}px`);
-  writeFileSync(`${RELEASE_IMAGES}/findings.json`, JSON.stringify(findings, null, 1));
-}
-const LISTS = [['overview', ''], ['recipients', 'recipients'], ['tags', 'tags'], ['forms', 'forms'], ['drafts', 'drafts'], ['campaigns', 'campaigns'], ['templates', 'templates'], ['media', 'media'], ['reader-mails', 'reader-mails'], ['senders', 'senders'], ['people', 'people'], ['groups', 'people/roles'], ['log', 'audit-log'], ['mail-servers', 'mail-servers'], ['bot-protection', 'bot-protection'], ['newsletters', 'newsletter'], ['server', 'server'], ['settings', 'settings'], ['account', 'account'], ['import', 'import'], ['draft-new', 'drafts/new']];
-
-if (RELEASE_IMAGES) {
-  mkdirSync(RELEASE_IMAGES, { recursive: true });
-  for (const [device, options] of Object.entries(DEVICES)) {
-    const context = await browser.newContext({ locale: 'de-DE', ...options });
-    const page = await context.newPage();
-    await page.goto(ADMIN_LINK);
-    await still(page);
-    await record(page, device, 'setup');
-    await context.close();
-  }
-}
-
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const { post, get } = await verwaltungsApi(ctx, BASE);
 
-// Empty states: the fresh installation, before there is any data.
+// Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
+const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+const settle = async (page = p) => {
+  await page.locator('main h1').first().waitFor();
+  await quiet(page);
+  // Every placeholder is gone (the preview keeps its own until the mail has arrived) and nothing is still flying in.
+  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
+    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+};
+
+const DEVICES = {
+  laptop: { viewport: SIZES[0] },
+  tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+};
+// Release pictures of every list with nothing entered yet, and while its data never arrives.
 if (RELEASE_IMAGES) {
-  const login = await ctx.storageState();
+  mkdirSync(RELEASE_IMAGES, { recursive: true });
+  const storageState = await ctx.storageState();
+  const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
   for (const [device, options] of Object.entries(DEVICES)) {
-    const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
-    const page = await context.newPage();
-    for (const [name, path] of LISTS) {
-      await page.goto(`${BASE}/admin/${path}`);
-      await page.locator('h1').first().waitFor();
-      await still(page);
-      await record(page, device, `empty-${name}`);
+    for (const state of ['empty', 'loading']) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      if (state === 'loading') await page.route(/\/admin\/api\/(?!session)/, () => {});
+      for (const path of lists) {
+        await page.goto(`${BASE}/admin/${path}`);
+        if (state === 'empty') await settle(page);
+        else await page.waitForTimeout(1200);
+        for (const mode of ['light', 'dark']) {
+          await setScreenshotColorScheme(page, mode);
+          await foto(page, `${RELEASE_IMAGES}/${state}-${path || 'overview'}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+        }
+      }
+      await context.close();
     }
-    await context.close();
   }
 }
 
@@ -247,16 +197,6 @@ const ROUTES = [
   ['account', 'account'],
 ];
 
-// Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
-const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
-const settle = async (page = p) => {
-  await page.locator('main h1').first().waitFor();
-  await quiet(page);
-  // Every placeholder is gone (the preview keeps its own until the mail has arrived) and nothing is still flying in.
-  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
-    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
-};
-
 // ---------------------------------------------------------------- Every page, for the release pictures
 if (RELEASE_IMAGES) {
   mkdirSync(RELEASE_IMAGES, { recursive: true });
@@ -307,59 +247,90 @@ if (RELEASE_IMAGES) {
     ['settings-admin', 'settings/admin-appearance'],
   ];
   const login = await ctx.storageState();
-  await post('installation', { mcp_http: true });
-  const clientResponse = await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Assistent', redirect_uris: ['http://127.0.0.1:8765/callback'] } });
-  assert.ok(clientResponse.ok(), `register: ${clientResponse.status()}`);
-  const { client_id } = await clientResponse.json();
-  const authorize = `/oauth/authorize?response_type=code&client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent('http://127.0.0.1:8765/callback')}&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=x&resource=${encodeURIComponent(`${BASE}/mcp`)}`;
   for (const [device, options] of Object.entries(DEVICES)) {
-    const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState: login });
-    const page = await context.newPage();
-    page.on('pageerror', (e) => errors.push(String(e)));
-    for (const [name, path] of pages) {
-      await page.goto(`${BASE}/admin/${path}`);
-      await settle(page);
-      assert.notEqual(await page.locator('h1').first().innerText(), 'Seite nicht gefunden', `wrong address: ${path}`);
-      assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
-      await record(page, device, name);
-    }
-    // Menu of phone and tablet.
-    if (device !== 'laptop') {
-      await page.goto(`${BASE}/admin/`);
-      await settle(page);
-      await page.getByRole('button', { name: 'Navigation öffnen' }).click();
-      await page.waitForTimeout(600);
-      for (const mode of ['light', 'dark']) {
-        await setScreenshotColorScheme(page, mode);
-        await foto(page, `${RELEASE_IMAGES}/menu-${device}-${mode}.png`, { handy: true });
-        findings[`menu-${device}-${mode}`] = await measure(page, true);
-      }
-    }
-    // Loading and failure: every page once with an answer that never comes, once with a server error.
-    for (const [state, handler] of [['loading', () => {}], ['failed', (route) => route.fulfill({ status: 500, body: 'x' })]]) {
-      for (const [name, path] of pages) {
-        await page.unrouteAll({ behavior: 'ignoreErrors' });
-        await page.route((url) => url.pathname.startsWith('/admin/api/') && !url.pathname.endsWith('/session'), handler);
+    for (const [signedIn, list] of [[true, pages], [false, [['sign-in', '']]]]) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      for (const [name, path] of list) {
         await page.goto(`${BASE}/admin/${path}`);
-        await page.waitForTimeout(state === 'loading' ? 700 : 900);
-        await record(page, device, `${state}-${name}`);
+        await (signedIn ? settle(page) : page.locator('h1').first().waitFor().then(() => quiet(page)));
+        assert.notEqual(await page.locator('h1').first().innerText(), 'Seite nicht gefunden', `wrong address: ${path}`);
+        assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
+        for (const mode of ['light', 'dark']) {
+          await setScreenshotColorScheme(page, mode);
+          // Phone and tablet pictures show the whole page, the laptop one what the screen shows.
+          await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: device !== 'laptop', handy: device === 'phone' });
+          if (device !== 'laptop') await page.setViewportSize(options.viewport);
+        }
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (wide > 0) console.log(`  TOO WIDE ${name} ${device}: ${wide} px`);
       }
+      await context.close();
     }
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await page.goto(`${BASE}${authorize}`);
-    await still(page);
-    await record(page, device, 'assistant-connect');
-    await context.close();
-    const anonymous = await browser.newContext({ locale: 'de-DE', ...options });
-    const out = await anonymous.newPage();
-    await out.goto(`${BASE}/admin/`);
-    await out.locator('h1').first().waitFor();
-    await still(out);
-    await record(out, device, 'sign-in');
-    await out.goto(`${BASE}${authorize}`);
-    await still(out);
-    await record(out, device, 'assistant-sign-in');
-    await anonymous.close();
+  }
+  // Dialogs, tabs and the pages before sign-in: states that have no address of their own.
+  await post('users', { name: 'Ada Muster', email: 'ada.muster@example.test', roles: ['Theke'] });
+  const invite = link(await mail('ada.muster@example.test', 'Ihr Zugang'), '/setup');
+  const registered = await (await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Beispiel-Assistent', redirect_uris: ['https://assistent.example.test/zurueck'] } })).json();
+  const connect = `${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: registered.client_id, redirect_uri: 'https://assistent.example.test/zurueck', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', resource: `${BASE}/mcp`, state: 'bilder' })}`;
+  const open = (path) => async (page) => {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+  };
+  const dialog = (path, button) => async (page) => {
+    await open(path)(page);
+    await page.getByRole('button', button).first().click();
+    await page.getByRole('dialog').waitFor();
+    await quiet(page);
+  };
+  const atHeading = (url, then) => async (page) => {
+    await page.goto(url);
+    await page.locator('h1').first().waitFor();
+    await then?.(page);
+    await quiet(page);
+  };
+  const STATES = [
+    [true, 'forms-new', dialog('forms', { name: 'Neues Formular' })],
+    [true, 'forms-edit', dialog('forms', { name: /bearbeiten$/ })],
+    [true, 'forms-code', dialog('forms', { name: /^Einbau und Test für/ })],
+    [true, 'sender-new', dialog('senders', { name: 'Absender anlegen' })],
+    [true, 'sender-edit', dialog('senders', { name: /bearbeiten$/ })],
+    [true, 'mail-server-new', dialog('mail-servers', { name: 'Mailserver anlegen' })],
+    [true, 'mail-server-edit', dialog('mail-servers', { name: /bearbeiten$/ })],
+    [true, 'person-new', dialog('people', { name: 'Person anlegen' })],
+    ...['forms', 'sensitivity', 'addresses'].map((tab) => [true, `bot-protection-${tab}`, async (page) => {
+      await open('bot-protection')(page);
+      await page.locator(`#bot-tab-${tab}`).click();
+      await settle(page);
+    }]),
+    [true, 'compare-sends', async (page) => {
+      await open('')(page);
+      await page.getByTestId('chart-open-sends').click();
+      await page.getByRole('dialog').waitFor();
+      await quiet(page);
+    }],
+    [false, 'forgot-password', atHeading(`${BASE}/admin`, (page) => page.getByRole('button', { name: /Link per E-Mail anfordern/ }).click())],
+    [false, 'setup', atHeading(invite, (page) => page.getByRole('heading', { name: /Willkommen/ }).waitFor())],
+    [false, 'setup-password', atHeading(invite, (page) => page.getByRole('button', { name: /^Passwort/ }).click())],
+    [false, 'connect-assistant', atHeading(connect)],
+  ];
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const [signedIn, name, reach] of STATES) {
+      // A dialog scrolls inside itself, so the phone window is tall enough to show it whole.
+      const viewport = device === 'phone' ? { width: 390, height: 1300 } : options.viewport;
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, viewport, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await reach(page);
+      for (const mode of ['light', 'dark']) {
+        // The assistant sign-in is rendered by the server and has no theme class to wait for.
+        if (name === 'connect-assistant') await page.emulateMedia({ colorScheme: mode });
+        else await setScreenshotColorScheme(page, mode);
+        await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      }
+      await context.close();
+    }
   }
   assert.deepEqual(errors, []);
   await browser.close();
@@ -402,7 +373,7 @@ if (!LAYOUT_REPORT_ONLY) assert.deepEqual(tooTall, [], 'pages that need scrollin
   await out.locator('h1').first().waitFor();
   for (const size of [SIZES[1], { width: 390, height: 844 }]) {
     await out.setViewportSize(size);
-    assert.deepEqual((await measure(out, false)).filter((f) => f.startsWith('font ')), [], `small text on the sign-in page at ${size.width}px`);
+    assert.deepEqual(await out.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11).map((e) => e.textContent.trim())), [], `small text on the sign-in page at ${size.width}px`);
   }
   await anonymous.close();
 }
@@ -801,6 +772,91 @@ if (!LAYOUT_REPORT_ONLY) {
     assert.ok(await links.first().isVisible(), `${bar} hidden at ${size.width}`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sideways scrolling at ${size.width}`);
   }
+}
+
+// ---------------------------------------------------------------- One main button, writing first, true preview (card 43D0909A)
+{
+  const ORANGE = 'rgb(244, 130, 47)';
+  const background = (locator) => locator.evaluate((e) => getComputedStyle(e).backgroundColor);
+  await p.setViewportSize(SIZES[0]);
+  await setScreenshotColorScheme(p, 'light');
+  // Orange marks the one main action of a view, never an action that repeats per row or card.
+  const crowded = [];
+  for (const path of ['', 'recipients', 'tags', 'forms', 'drafts', 'drafts/new', `drafts/${draft}`, 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'people/roles', 'newsletter', 'bot-protection']) {
+    await p.goto(`${BASE}/admin/${path}`);
+    await settle();
+    const labels = await p.locator('main [data-slot="button"]').evaluateAll((all, orange) => all.filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).backgroundColor === orange).map((e) => e.textContent.trim()), ORANGE);
+    if (labels.length > 1) crowded.push(`${path || 'overview'}: ${labels.join(' | ')}`);
+  }
+  assert.deepEqual(crowded, [], 'pages with several main buttons');
+
+  // The picture of the sign-in page shows the page as it is now: orange without an own colour, light and dark.
+  await p.goto(`${BASE}/admin/settings/admin-appearance`);
+  await settle();
+  const picture = p.getByRole('region', { name: 'Vorschau Anmeldung der Verwaltung' });
+  const button = picture.getByTestId('login-preview-button');
+  assert.equal(await background(button), ORANGE, 'preview button without an own colour');
+  const paper = await background(picture.getByTestId('login-preview'));
+  await setScreenshotColorScheme(p, 'dark');
+  assert.notEqual(await background(picture.getByTestId('login-preview')), paper, 'the preview does not follow the dark view');
+  await setScreenshotColorScheme(p, 'light');
+  await p.locator('#admin-color').fill('#0054a3');
+  assert.equal(await background(button), 'rgb(0, 84, 163)', 'preview button with an own colour');
+  await p.locator('#admin-color').fill('');
+
+  // On the phone a new draft starts with writing; the recipients are one tap away.
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(`${BASE}/admin/drafts/new`);
+  await settle();
+  const canvas = p.getByTestId('mail-canvas');
+  await canvas.waitFor();
+  const top = (await canvas.boundingBox()).y;
+  assert.ok(top < 600, `the mail of a new draft starts at ${Math.round(top)} px on the phone`);
+  const choose = p.getByRole('button', { name: 'Empfänger wählen' });
+  assert.equal(await choose.getAttribute('aria-expanded'), 'false');
+  await choose.click();
+  await p.getByRole('checkbox', { name: /Sommerfest/ }).first().waitFor();
+
+  // Dark view (HIG H14): the two ways to start a mail keep an edge on the white mail, the chosen period stands out.
+  {
+    // Contrast of two stacks of colours, each painted over one another.
+    const contrast = (locator, below, above) => locator.evaluate((e, [below, above]) => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const value = (name) => name === 'edge' ? getComputedStyle(e).borderTopColor : name === 'fill' ? getComputedStyle(e).backgroundColor
+        : name.startsWith('--') ? getComputedStyle(e).getPropertyValue(name) : name;
+      const [one, two] = [below, above].map((colors) => {
+        for (const color of colors) { canvas.fillStyle = value(color); canvas.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }).sort((a, b) => b - a);
+      return (one + 0.05) / (two + 0.05);
+    }, [below, above]);
+    await p.setViewportSize(SIZES[0]);
+    await setScreenshotColorScheme(p, 'dark');
+    await p.goto(`${BASE}/admin/drafts/new`);
+    await settle();
+    for (const name of ['Überschrift und Text', 'HTML einfügen']) {
+      const edge = await contrast(p.getByRole('button', { name }), ['#ffffff'], ['#ffffff', 'edge']);
+      assert.ok(edge >= 1.15, `dark: „${name}“ on the empty mail has no visible edge (${edge.toFixed(2)}:1)`);
+    }
+    await p.goto(`${BASE}/admin/`);
+    await settle();
+    const chosen = await contrast(p.getByRole('button', { name: '30 Tage', exact: true }), ['--desk', '--wash'], ['--desk', '--wash', 'fill']);
+    assert.ok(chosen >= 3, `dark: the chosen period stands out by ${chosen.toFixed(2)}:1 only`);
+    await setScreenshotColorScheme(p, 'light');
+    await p.setViewportSize({ width: 390, height: 844 });
+  }
+
+  // No text below 11 px on the sign-in page, the first page a person sees on the phone (HIG H16).
+  const guest = await browser.newContext({ locale: 'de-DE', viewport: { width: 390, height: 844 } });
+  const signIn = await guest.newPage();
+  await signIn.goto(`${BASE}/admin`);
+  await signIn.locator('h1').first().waitFor();
+  const tiny = await signIn.evaluate(() => [...document.querySelectorAll('body *')]
+    .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getBoundingClientRect().width > 1 && parseFloat(getComputedStyle(e).fontSize) < 11)
+    .map((e) => `${getComputedStyle(e).fontSize} ${e.textContent.trim()}`));
+  assert.deepEqual(tiny, [], 'text below 11 px on the sign-in page');
+  await guest.close();
 }
 
 assert.deepEqual(errors, [], 'console errors');

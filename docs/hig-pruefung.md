@@ -70,8 +70,8 @@ Inhalt auf allen drei Größen, hell und dunkel, voll und mit Ladefehler; Vorlag
 
 Zweite Session, nicht die bauende. Stand: 1.0.0-Zweig; lokale Testdaten (`example.test`, Mailpit) in der CI.
 Je Seite Handy (390 × 844), Tablet (820 × 1180) und Rechner (1440 × 900), hell und dunkel, voll; dazu leer (vor den
-Testdaten), ladend und Ladefehler. Die Bilder erzeugt `RELEASE_IMAGES=<Ordner>` mit `e2e/layout.mjs`; sie misst zugleich
-Schrift unter 11 px, Kontrast, Zielgrößen und unbenannte Elemente. Dateiname: `<seite>-<gerät>-<hell|dunkel>.png`.
+Testdaten), ladend und Ladefehler. Die Prüfbilder entstanden in einmaligen CI-Läufen, die zugleich Schrift unter 11 px,
+Kontrast, Zielgrößen und unbenannte Elemente maßen; die Release-Bilder erzeugt `make release-images`.
 Nicht geprüft: Zustand „ohne Recht“, Dialoge, Leserseiten, echte Geräte.
 
 ### Seiten
