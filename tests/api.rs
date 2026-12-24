@@ -309,7 +309,7 @@ async fn einstellungen_und_farben() {
             "akzentfarbe": "#0054a3",
             "signup": {
                 "title": "Newsletter",
-                "above": "<p class=\"page-text\">Möchten Sie Neuigkeiten von uns per <span class=\"nowrap\">E-Mail</span> erhalten? Dann tragen Sie sich hier ein.</p>\n",
+                "above": "<p class=\"page-text\">Möchten Sie Neuigkeiten von uns per <span class=\"page-nobreak\">E-Mail</span> erhalten? Dann tragen Sie sich hier ein.</p>\n",
                 "below": "",
                 "email_label": "Ihre E-Mail-Adresse",
                 "email_placeholder": "",
