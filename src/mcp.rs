@@ -1586,6 +1586,12 @@ impl Server {
                 crate::versand::grund_einfach(&f.error)
             ));
         }
+        if r.failed_deleted > 0 {
+            t.push_str(&format!(
+                "\n{}",
+                crate::versand::deleted_note(r.failed_deleted, r.failed.len())
+            ));
+        }
         // Was die Person mit Adressen tun kann: derselbe Hinweis wie in der Rückmeldungs-Mail.
         if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
             t.push_str(&format!("\n{h}"));
@@ -1820,7 +1826,7 @@ fn zahlen(r: &versand::Report) -> String {
         r.total,
         r.pending,
         r.skipped,
-        r.failed.len()
+        r.failed_count()
     )
 }
 

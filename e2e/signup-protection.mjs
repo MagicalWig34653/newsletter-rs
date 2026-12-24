@@ -56,9 +56,41 @@ const recordMessages = (page) => page.addInitScript(() => {
   }).observe(document.body, { subtree: true, childList: true, characterData: true }));
 });
 
+/** What a person checks on each picture (images that need more context pass their own caption). */
+const CAPTIONS = Object.fromEntries(Object.entries({
+  'overview-off': 'Noch kein Schutz eingerichtet. Hier prüfen: Anmeldeseite „ohne Schutz“, ungenutzte Eingänge „nicht genutzt“, „Schutz einrichten“ führt weiter.',
+  'website-missing': 'Gespeichert ohne Adresse der Website. Hier prüfen: Die Meldung steht direkt unter „Adressen Ihrer Website“.',
+  'forms-and-pages': 'Noch keine Formulare. Hier prüfen: Die Seite sagt das und verlinkt zu den Formularen.',
+  'form-choice': 'Neues Formular. Hier prüfen: Genau ein Schutz ist wählbar, die Torwache ist vorausgewählt.',
+  'form-choice-turnstile': 'Neues Formular mit Turnstile. Hier prüfen: Erst jetzt erscheinen die Felder für die beiden Schlüssel.',
+  'form-without-mail': 'Formular ohne Bestätigungs-Mail. Hier prüfen: „Kein Bot-Schutz“ ist gesperrt und begründet.',
+  'embed-empty': 'Formular auf der Website. Hier prüfen: Von der Sicherheitsprüfung ist nichts zu sehen.',
+  'embed-error': 'Formular auf der Website, Senden gescheitert. Hier prüfen: Eine Meldung in Alltagssprache unter dem Knopf.',
+  'embed-success': 'Formular auf der Website, eingetragen. Hier prüfen: Der Dank steht unter dem Knopf.',
+  'signup-page-solved': 'Anmeldeseite, Prüfung erledigt. Hier prüfen: Die Prüfung braucht keinen Handgriff und zeigt nichts an.',
+  'signup-page-error': 'Anmeldeseite ohne Häkchen abgeschickt. Hier prüfen: Die Meldung steht unter dem Knopf.',
+  'signup-page-success': 'Anmeldeseite, abgeschickt. Hier prüfen: Die Seite bittet, ins Postfach zu schauen.',
+  'signup-page-check-retry': 'Anmeldeseite, Prüfung gestört. Hier prüfen: Die Meldung sagt, was man tun kann.',
+  'signup-page-check-unavailable': 'Anmeldeseite, Prüfung dauerhaft gestört. Hier prüfen: Die Meldung nennt einen anderen Weg.',
+  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang Schutz, angenommen und abgewiesen, dazu der Grund.',
+  'sensitivity-error': 'Schutz vor Bots, Empfindlichkeit. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld, um das es geht.',
+  sensitivity: 'Empfindlichkeit gespeichert. Hier prüfen: Je Eingang eine Stufe, eigene Werte mit Erklärung.',
+  'addresses-error': 'Schutz vor Bots, IP-Adressen. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld „Gesperrte Adressen“.',
+  addresses: 'IP-Adressen gespeichert. Hier prüfen: Eigene Listen links oder oben, öffentliche Listen mit Schalter.',
+  'addresses-list-failed': 'Die Liste „Tor-Netzwerk“ ist nicht erreichbar. Hier prüfen: Unter dem Schalter steht, dass sie noch nicht wirkt.',
+  'status-line': 'Statuszeile. Hier prüfen: Je Stelle wählbar, und es steht dabei, dass die Wahl sofort gilt.',
+  'statistics-way-off': 'Anmeldeseite ohne Schutz. Hier prüfen: Der Eingang sagt „ohne Schutz“ und zählt trotzdem weiter.',
+  'overview-unprotected': 'Ein Formular ohne Schutz. Hier prüfen: Es steht als eigener Eingang „ohne Schutz“ da.',
+  'forms-list': 'Zwei Formulare. Hier prüfen: Je Formular steht sein Schutz mit „Ändern“ dabei.',
+  loading: 'Seite lädt. Hier prüfen: Platzhalter statt leerer Seite.',
+  'load-error': 'Laden gescheitert. Hier prüfen: Meldung mit „Erneut versuchen“.',
+  'read-only': 'Ohne Änderungsrecht. Hier prüfen: Alle Felder und Auswahlen sind ausgegraut, es gibt kein „Speichern“.',
+}));
+
 /** The current state in four versions, `at` scrolled into view; nothing may scroll sideways.
  *  The public signup page follows the media query directly, only the admin area switches a class. */
-async function images(page, name, at, publicPage = false, { caption, prepare } = {}) {
+async function images(page, name, at, publicPage = false, { caption = CAPTIONS[name], prepare } = {}) {
+  assert.ok(caption, `${name}: every picture says what to check`);
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
@@ -92,7 +124,7 @@ const tab = (name) => admin.getByRole('tab', { name });
 const entry = (way) => admin.getByTestId(`protection-way-${way}`);
 const save = () => admin.getByRole('button', { name: 'Speichern' }).click();
 const saved = () => admin.getByText('Gespeichert. Gilt ab sofort').waitFor();
-await entry('system').getByText('aus', { exact: true }).waitFor();
+await entry('system').getByText('ohne Schutz', { exact: true }).waitFor();
 await images(admin, 'overview-off', null);
 // The tabs follow the tab pattern: arrow keys move between them, the panel is named by the open one.
 await tab('Überblick').focus();
@@ -452,7 +484,17 @@ await tab('IP-Adressen').click();
 assert.equal(await admin.getByLabel('Gesperrte Adressen').inputValue(), '203.0.113.0/24');
 assert.equal(await admin.getByLabel('Ausnahmen').inputValue(), '198.51.100.0/24');
 assert.equal(await tor.getAttribute('aria-checked'), 'true');
-// No download from the real sources in a test: switch it off again right away.
+// The source of this list cannot be reached (scripts/e2e.sh): the page says so instead of "loading" for ever.
+const failed = admin.getByText('Die Liste ließ sich nicht laden');
+for (let tries = 0; tries < 30 && !(await failed.count()); tries++) {
+  await admin.waitForTimeout(1000);
+  await admin.reload();
+  await tab('IP-Adressen').click();
+  await tor.waitFor();
+}
+await failed.waitFor({ timeout: 1000 });
+assert.equal(await admin.getByText('wird gerade geladen').count(), 0);
+await images(admin, 'addresses-list-failed', null);
 await tor.click();
 await save();
 await saved();
@@ -489,7 +531,7 @@ assert.equal(await reader.getByTestId('schutz').count(), 0, 'no task on a way th
 await reader.click('button[type=submit]');
 await reader.getByRole('heading', { level: 1, name: 'Bitte prüfen Sie Ihr Postfach' }).waitFor();
 await admin.goto(`${BASE}/admin/bot-protection`);
-await entry('system').getByText('aus', { exact: true }).waitFor();
+await entry('system').getByText('ohne Schutz', { exact: true }).waitFor();
 assert.match(await entry('system').innerText(), /2\s*angenommen\s*·\s*1\s*abgewiesen/);
 await images(admin, 'statistics-way-off', null);
 
@@ -505,7 +547,7 @@ const action = openCode.match(/https?:\/\/[^"' ]+\/api\/ways\/[A-Za-z0-9_-]+/)[0
 const entered = await admin.request.post(action, { data: { email: 'offen@example.test', consent: true }, headers: { Origin: 'https://www.example.test' } });
 assert.ok(entered.ok(), await entered.text());
 await admin.goto(`${BASE}/admin/bot-protection`);
-await entry('unprotected').getByText('nichts geprüft').waitFor();
+await entry('unprotected').getByText('ohne Schutz', { exact: true }).waitFor();
 assert.match(await entry('unprotected').innerText(), /1\s*angenommen\s*·\s*0\s*abgewiesen/);
 await images(admin, 'overview-unprotected', null);
 await entry('unprotected').getByRole('button', { name: 'Formulare ansehen' }).click();

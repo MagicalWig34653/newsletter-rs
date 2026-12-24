@@ -200,7 +200,9 @@
           Newsletter
           <select
             class="feld-auswahl min-h-10 w-full rounded-md border bg-background px-2 pr-8 text-sm font-normal text-foreground"
-            onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
+            onchange={(e) => {
+              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+            }}
           >
             {#each ohneGruppe as m (m.id)}
               <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>

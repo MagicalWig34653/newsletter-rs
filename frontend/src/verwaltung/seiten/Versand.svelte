@@ -16,7 +16,7 @@
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; failed_deleted: number; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean };
   type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
 
   let d = $state<Daten | null>(null);
@@ -82,7 +82,7 @@
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
-  const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.skipped) / d.bericht.total : 0);
+  const fortschritt = $derived(d && d.bericht.total > 0 ? (d.bericht.sent + d.bericht.failed.length + d.bericht.failed_deleted + d.bericht.skipped) / d.bericht.total : 0);
 </script>
 
 {#snippet back()}
@@ -157,11 +157,11 @@
           <div><dt class="text-xs text-muted-foreground">Zugestellt</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.sent)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Offen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.pending)}</dd></div>
           <div><dt class="text-xs text-muted-foreground">Übersprungen</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.skipped)}</dd></div>
-          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.failed.length)}</dd></div>
+          <div><dt class="text-xs text-muted-foreground">Gescheitert</dt><dd class="m-0 text-xl font-semibold">{zahl(b.bericht.failed.length + b.bericht.failed_deleted)}</dd></div>
         </dl>
       </section>
       {/if}
-      {#if b.bericht.failed.length}
+      {#if b.bericht.failed.length || b.bericht.failed_deleted}
         <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
           <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
           {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
@@ -178,6 +178,9 @@
               </li>
             {/each}
           </ul>
+          {#if b.bericht.failed_deleted}
+            <p class="m-0 pt-2 text-sm text-muted-foreground">{b.bericht.failed_deleted === 1 ? `Eine ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adresse wurde inzwischen gelöscht.` : `${zahl(b.bericht.failed_deleted)} ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adressen wurden inzwischen gelöscht.`}</p>
+          {/if}
         </section>
       {/if}
     {/snippet}
