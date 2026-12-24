@@ -135,4 +135,7 @@
 {/if}
 
 <!-- Saves at once, on its own (card F687B460). -->
-<div class="mt-4"><SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} saved={reload} /></div>
+<div class="mt-4">
+  <!-- Without an own image the symbol carries the accent color: fetch the preview again when that changes. -->
+  {#key d.kunde.akzentfarbe}<SymbolCard value={String(d.eigene?.symbol_media_id ?? '')} choices={d.logo_choices ?? []} editable={!!d.eigene} prefix={d.symbol_prefix} saved={reload} />{/key}
+</div>
