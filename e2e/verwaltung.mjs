@@ -280,10 +280,10 @@ assert.equal(await p.getByText('Ein guter Eindruck.').count() + (await p.getByTe
 await p.getByText('Adressen bleiben auf diesem Server.').waitFor();
 await p.getByText('Geschützter Zugang').waitFor();
 await iconPruefen(p, '.marke img');
-// Die Seiten für Leserinnen und Leser gehören dem Kunden: kein Icon von uns, auch kein Manifest.
+// Reader pages belong to the newsletter: their own symbol, never the one of the administration.
 {
-  const leser = await (await fetch(`${BASE}/subscribe`)).text();
-  assert.ok(!/rel="(icon|apple-touch-icon|manifest)"/.test(leser), 'Leserseite mit Newsletter-Icon');
+  const reader = await (await fetch(`${BASE}/subscribe`)).text();
+  assert.ok(reader.includes('rel="icon" href="/favicon.ico"') && !reader.includes('/admin/icon'), 'reader page without its own symbol');
 }
 const vorher = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });

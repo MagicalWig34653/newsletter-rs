@@ -16,6 +16,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ohne eigenen Absendernamen steht kein „Newsletter von Newsletter“ und keine doppelte Überschrift mehr da.
 - Bilder aus „Medien“ werden jetzt auch auf den Leserseiten angezeigt.
 
+### Eigenes Symbol je Newsletter auf den Seiten für Leser
+- **Einstellungen → „Symbol“**: Bild hochladen oder aus den Medien wählen; es erscheint im Browser-Tab und auf dem
+  Home-Bildschirm, auf jeder eigenen Domain auch unter `/favicon.ico`. Auch der Assistent kann es setzen
+  (`symbol_media_id`).
+- Ohne eigenes Bild steht dort der Anfangsbuchstabe des Absendernamens auf der Akzentfarbe, nie das Zeichen der
+  Verwaltung.
+
 ### Vorschau beim Teilen von Links
 - Unter „Einstellungen“ lassen sich Titel, Beschreibung und Bild festlegen, die Messenger und soziale Netze zeigen, wenn
   jemand die Anmeldeseite verschickt, mit Vorschau. Auch über den Assistenten.
