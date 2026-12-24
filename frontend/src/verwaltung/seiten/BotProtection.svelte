@@ -271,14 +271,14 @@
 
 <div class="mb-5 flex flex-wrap gap-1 border-b" role="tablist" aria-label="Bereiche">
   {#each TABS as [key, label] (key)}
-    <button type="button" role="tab" id="bot-tab-{key}" aria-controls="bot-panel" aria-selected={tab === key} tabindex={tab === key ? 0 : -1} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => open(key)} onkeydown={arrows}>{label}</button>
+    <button type="button" role="tab" id="bot-tab-{key}" aria-controls="bot-panel" aria-selected={tab === key} tabindex={tab === key ? 0 : -1} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm active:opacity-60 {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => open(key)} onkeydown={arrows}>{label}</button>
   {/each}
 </div>
 
 <div id="bot-panel" role="tabpanel" aria-labelledby="bot-tab-{tab}">
 
 {#if failed}
-  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="underline" onclick={load}>Erneut versuchen</button></Alert>
+  <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="inline-flex min-h-11 cursor-pointer items-center underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
 {:else if !d}
   <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
     <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
@@ -296,7 +296,7 @@
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
             <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{stateText(w)}</span>
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
-            {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
+            {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4 active:opacity-60" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
           </li>
         {/each}
       </ul>
@@ -321,6 +321,7 @@
               <span><strong class="text-2xl">{count(shown.passed)}</strong> <span class="swatch passed-bg" aria-hidden="true"></span> angenommen</span>
               <span><strong class="text-2xl">{count(shown.rejected)}</strong> <span class="swatch rejected-bg" aria-hidden="true"></span> abgewiesen</span>
             </p>
+            <p class="m-0 text-xs text-muted-foreground">Höchster Tag: {count(peak)}</p>
             <svg viewBox="0 0 300 100" class="block h-40 w-full" preserveAspectRatio="none" role="img" aria-label="Verlauf der letzten 30 Tage, Zahlen in der Tabelle darunter">
               {#each shown.days as day, i (day.day)}
                 {@const hp = (day.passed / peak) * 96}
@@ -331,7 +332,7 @@
             </svg>
             <div class="flex justify-between text-xs text-muted-foreground" aria-hidden="true"><span>{dayLabel(shown.days[0].day)}</span><span>heute</span></div>
             <details class="text-xs">
-              <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
+              <summary class="cursor-pointer py-3 text-muted-foreground active:opacity-60">Zahlen je Tag</summary>
               <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-2 [&_th]:pr-2 [&_td:last-child]:pr-0 [&_th:last-child]:pr-0">
                 <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th><th scope="col">häufigster Grund</th></tr></thead>
                 <tbody>
@@ -372,7 +373,7 @@
                 </div>
                 <div class="flex items-center gap-3">
                   <span class="rounded-full border px-2.5 py-0.5 text-xs {form.bot_protection === 'none' ? 'text-muted-foreground' : 'font-medium'}">{CHOICE[form.bot_protection]}</span>
-                  {#if hasPermission('newsletter.verwalten')}<a class="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`${href('/forms')}?protection=${form.id}`} aria-label="Schutz von „{form.name}“ ändern">Ändern</a>{/if}
+                  {#if hasPermission('newsletter.verwalten')}<a class="inline-flex min-h-11 items-center text-sm underline underline-offset-4 active:opacity-60" href={`${href('/forms')}?protection=${form.id}`} aria-label="Schutz von „{form.name}“ ändern">Ändern</a>{/if}
                 </div>
               </li>
             {:else}
