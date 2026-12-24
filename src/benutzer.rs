@@ -728,19 +728,10 @@ pub(crate) async fn role_ids(
     Ok(ids)
 }
 
-/// The image from before the newsletters were separated creates people without any membership (after a rollback);
-/// they belong to the first newsletter (as in migration 0020). Runs at every `migrate`. Such a row is recognised by
-/// `placed = 0`, the column's default: everybody created by this version, or seen with access before, has 1 and is
-/// never added anywhere, also after losing the last access.
-pub async fn mitgliedschaften_nachziehen(st: &Store) -> Result<(), StoreError> {
-    sqlx::query(
-        "INSERT IGNORE INTO mandant_mitglieder (mandant_id, user_id) \
-         SELECT (SELECT MIN(id) FROM mandanten), u.id FROM users u WHERE u.placed = 0 \
-           AND NOT EXISTS (SELECT 1 FROM mandant_mitglieder k WHERE k.user_id = u.id) \
-           AND NOT EXISTS (SELECT 1 FROM access_grants g WHERE g.user_id = u.id)",
-    )
-    .execute(st.pool())
-    .await?;
+/// Marks everybody as placed. Runs at every `migrate`. Nobody is ever added to a newsletter here: a person without
+/// a membership was removed. The mark is for a way back to 0.29.0, whose start adds unmarked people without access
+/// to the first newsletter.
+pub async fn mark_placed(st: &Store) -> Result<(), StoreError> {
     sqlx::query("UPDATE users SET placed = 1 WHERE placed = 0")
         .execute(st.pool())
         .await?;
