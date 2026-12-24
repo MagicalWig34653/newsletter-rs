@@ -9,7 +9,7 @@
 
 use crate::abos::Newsletter;
 use crate::hilfe::html_escape;
-use crate::mail_blocks::{Block, FONT, INK};
+use crate::mail_blocks::{Block, INK};
 use crate::mailer::Mail;
 use crate::mandanten::{Contact, Mandant};
 use crate::store::{Store, StoreError, confirm_ttl};
@@ -635,6 +635,8 @@ pub struct Logo {
     pub data: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    /// Shown instead where the reader's program is dark.
+    pub dark: Option<Box<Logo>>,
 }
 
 /// The logo as the reader pages show it: same size rules, loaded from its public path.
@@ -644,6 +646,9 @@ pub struct PageLogo {
     pub alt: String,
     pub width: u32,
     pub height: u32,
+    /// Path of the logo for dark backgrounds, shown in the same box.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_src: Option<String>,
 }
 
 /// Room for the logo; wide ones are limited by the width, tall ones by the height.
@@ -760,6 +765,8 @@ pub struct Footer {
     pub privacy: Option<String>,
     pub contact: Contact,
     pub logo: Option<Logo>,
+    /// Font choice of the newsletter.
+    pub font: Option<String>,
     pub headers: Vec<(String, String)>,
 }
 
@@ -771,6 +778,7 @@ impl Footer {
             imprint: legal.imprint,
             privacy: legal.privacy,
             contact: customer.contact(),
+            font: customer.font.clone(),
             ..Footer::default()
         }
     }
@@ -837,9 +845,10 @@ impl Footer {
         format!(
             "<style>@media (prefers-color-scheme: dark){{.nl-own-footer{{background:#1d242b!important;\
              color:#b6bec8!important}}}}</style><div class=\"nl-own-footer\" style=\"max-width:600px;margin:0 auto;\
-             padding:24px 32px;background:#ffffff;color:#5f6670;font-family:{FONT};font-size:13px;line-height:1.6\">\
+             padding:24px 32px;background:#ffffff;color:#5f6670;font-family:{font};font-size:13px;line-height:1.6\">\
              {}</div>",
-            self.html_lines()
+            self.html_lines(),
+            font = crate::theme::mail_font(self.font.as_deref()),
         )
     }
 }
@@ -899,9 +908,10 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
 }
 
 /// The blocks of a system mail; every button is followed by its address for programs that show no button.
-fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
+fn system_body(blocks: &[Block], v: &Values, accent: &str, font: Option<&str>) -> String {
     use crate::mail_blocks::render_part;
-    let ctx = crate::mail_blocks::Context::new(accent);
+    let mut ctx = crate::mail_blocks::Context::new(accent);
+    ctx.font = font.map(String::from);
     let button = |b: &Block, url: &str| {
         let url = if url.starts_with("{{") {
             url.to_string()
@@ -940,18 +950,32 @@ fn system_body(blocks: &[Block], v: &Values, accent: &str) -> String {
 /// 24 px). One font family, no rule lines.
 pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String {
     let dark = crate::theme::palette(accent).dark;
-    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+    let img = |l: &Logo, class: &str, style: &str| {
         format!(
-            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">\
-             <img class=\"nl-logo\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
-             style=\"display:block;width:{w}px;height:{h}px;border:0\"></td></tr>",
+            "<img class=\"{class}\" src=\"cid:media-{}@newsletter\" alt=\"{}\" width=\"{w}\" height=\"{h}\" \
+             style=\"{style};width:{w}px;height:{h}px;border:0\">",
             l.token,
             html_escape(&l.alt),
-            left = l.width / 2,
             w = l.width,
             h = l.height,
         )
+    };
+    let logo = footer.logo.as_ref().map_or(String::new(), |l| {
+        // With a logo of its own for dark, a mail program that knows dark mode swaps the two; others keep the first.
+        let images = match &l.dark {
+            Some(d) => format!(
+                "{}{}",
+                img(l, "nl-logo-light", "display:block"),
+                img(d, "nl-logo-dark", "display:none;mso-hide:all")
+            ),
+            None => img(l, "nl-logo", "display:block"),
+        };
+        format!(
+            "<tr><td style=\"padding:0 0 0 {left}px;font-size:0;line-height:0\">{images}</td></tr>",
+            left = l.width / 2,
+        )
     });
+    let font = crate::theme::mail_font(footer.font.as_deref());
     format!(
         "<!DOCTYPE html>\n<html lang=\"de\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -962,16 +986,16 @@ pub(crate) fn system_frame(body: &str, footer: &Footer, accent: &str) -> String 
          .nl-small{{color:#b6bec8!important}}.nl-text a{{color:{link}!important}}\
          .nl-text .nl-small a,.nl-footer a{{color:inherit!important}}\
          .nl-text td[bgcolor]{{background:{link}!important}}.nl-text td[bgcolor] a{{color:{on}!important}}\
-         .nl-logo{{background:#ffffff}}}}\
+         .nl-logo{{background:#ffffff}}.nl-logo-light{{display:none!important}}.nl-logo-dark{{display:block!important}}}}\
          @media (max-width:480px){{.nl-text,.nl-footer{{padding-left:24px!important;padding-right:24px!important}}}}</style>\n</head>\n\
          <body class=\"nl-page\" style=\"margin:0;padding:0;background:#f4f4f5\">\n\
          <table class=\"nl-page\" role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table class=\"nl-card\" role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">{logo}\
-         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{FONT};font-size:16px;line-height:1.6;\
+         <tr><td class=\"nl-text\" style=\"padding:32px 48px 8px;font-family:{font};font-size:16px;line-height:1.6;\
          color:{INK};text-align:left\">\n{body}</td></tr>\
-         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{FONT};font-size:13px;\
+         <tr><td class=\"nl-small nl-footer\" style=\"padding:8px 48px 20px;font-family:{font};font-size:13px;\
          line-height:1.6;color:#5f6670;text-align:left\">{foot}</td></tr></table>\n\
          </td></tr></table>\n</body>\n</html>\n",
         link = dark[0],
@@ -989,12 +1013,23 @@ pub fn render(t: &Template, v: &Values, footer: &Footer, accent: &str, to: &str)
     let mut inline = vec![];
     let html = match (&t.blocks, &t.html) {
         (Some(blocks), _) => {
-            let body = fill(&system_body(blocks, &v, accent), &v, true);
-            inline.extend(footer.logo.iter().map(|l| crate::mailer::InlineImage {
-                cid: format!("media-{}@newsletter", l.token),
-                mime: l.mime.clone(),
-                data: l.data.clone(),
-            }));
+            let body = fill(
+                &system_body(blocks, &v, accent, footer.font.as_deref()),
+                &v,
+                true,
+            );
+            let dark = footer.logo.iter().filter_map(|l| l.dark.as_deref());
+            inline.extend(
+                footer
+                    .logo
+                    .iter()
+                    .chain(dark)
+                    .map(|l| crate::mailer::InlineImage {
+                        cid: format!("media-{}@newsletter", l.token),
+                        mime: l.mime.clone(),
+                        data: l.data.clone(),
+                    }),
+            );
             Some(system_frame(&body, footer, accent))
         }
         (None, Some(h)) => {
@@ -1139,6 +1174,14 @@ impl Store {
     pub async fn newsletter_page_logo(&self, customer: &Mandant) -> Option<PageLogo> {
         let medium = self.medium(customer.logo_media_id?).await.ok()?;
         let (width, height) = logo_size(medium.width, medium.height);
+        let dark_src = match customer.logo_dark_media_id {
+            Some(id) => self
+                .medium(id)
+                .await
+                .ok()
+                .map(|m| crate::media::path(&m.token, &m.filename)),
+            None => None,
+        };
         Some(PageLogo {
             src: crate::media::path(&medium.token, &medium.filename),
             alt: match medium.alt_text.trim() {
@@ -1147,12 +1190,21 @@ impl Store {
             },
             width,
             height,
+            dark_src,
         })
     }
 
     /// The newsletter's logo with its bytes, if one is chosen. A mail without it rather than none.
     pub async fn newsletter_logo(&self, customer: &Mandant) -> Option<Logo> {
-        let medium = self.medium(customer.logo_media_id?).await.ok()?;
+        let mut logo = self.logo_of(customer, customer.logo_media_id?).await?;
+        if let Some(id) = customer.logo_dark_media_id {
+            logo.dark = self.logo_of(customer, id).await.map(Box::new);
+        }
+        Some(logo)
+    }
+
+    async fn logo_of(&self, customer: &Mandant, id: u64) -> Option<Logo> {
+        let medium = self.medium(id).await.ok()?;
         match self.public_medium(&medium.token).await {
             Ok(Some((mime, data))) => {
                 let (width, height) = logo_size(medium.width, medium.height);
@@ -1167,6 +1219,7 @@ impl Store {
                     data,
                     width,
                     height,
+                    dark: None,
                 })
             }
             Ok(None) => None,

@@ -51,10 +51,10 @@ async function images(name) {
     if (!IMAGES) continue;
     for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
       await setScreenshotColorScheme(p, mode);
-      // The whole window, so the picture shows the page, with "Speichern" in view above the card.
+      // The whole window, so the picture shows on which page the card is.
       await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
-        voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
+        voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
       });
     }
   }
@@ -64,11 +64,10 @@ async function images(name) {
 
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
-await p.goto(`${BASE}/admin/settings`);
+await p.goto(`${BASE}/admin/settings/branding`);
 await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
 // Card F687B460: a person sees before choosing that this saves at once, unlike the fields above "Speichern".
 await card().getByText('Wird beim Wählen sofort gespeichert').waitFor({ timeout: 5000 });
-await p.getByText('Das Symbol darunter wird sofort gespeichert').waitFor({ timeout: 5000 });
 await images('settings-neutral');
 
 // A file that is no image: said in words, and nothing changes.
