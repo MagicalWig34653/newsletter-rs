@@ -180,6 +180,13 @@ async fn rs_each_domain_serves_its_own_symbol() {
             manifest["icons"][1]["src"],
             format!("{prefix}/symbol-512.png")
         );
+        // The name readers see, not the internal one of the newsletter ("Standard" for the first).
+        let shown = if host == Some(VEREIN_HOST) || prefix.ends_with("beispielverein") {
+            "Beispielverein"
+        } else {
+            "Beispielpraxis"
+        };
+        assert_eq!(manifest["name"], shown, "{host:?} {prefix}");
     }
     assert_eq!(
         fetch(&app, Some("fremd.example.test"), "/favicon.ico")
