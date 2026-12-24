@@ -22,6 +22,8 @@ const HINTS = {
   'signup-editor': 'Hier prüfen: Die Anmeldeseite im selben Editor; das Formular ist ein Baustein, verschiebbar, ohne „Löschen“.',
   'signup-published': 'Hier prüfen: Anmeldeseite übernommen; Leser sehen ab jetzt diesen Stand.',
   'signup-page': 'Hier prüfen: Die Anmeldeseite, wie Leser sie sehen, mit eigenem Text über und unter dem Formular.',
+  'signup-error-consent': 'Hier prüfen: Fehlt der Einwilligungstext, ist das Feld rot markiert und die Meldung darunter sagt, was einzutragen ist.',
+  'signup-error-button': 'Hier prüfen: Fehlt die Beschriftung des Knopfs, ist das Feld rot markiert und die Meldung darunter sagt, was einzutragen ist.',
   loading: 'Hier prüfen: Beim Laden stehen Platzhalter in der Form der Liste.',
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
@@ -96,6 +98,8 @@ async function nav(p, name) {
 /** Current state in four versions (desktop/phone, light/dark); checks that nothing overflows on the phone. */
 // `mark`: frame that element and cut the image to the window around it, so the place to check is found at once.
 async function shoot(p, name, { foreign = false, show = null, mark = null, prepare = null, height = 0 } = {}) {
+  // Every picture says what to check, also in runs without pictures.
+  assert.ok(HINTS[name], `${name} has no caption in HINTS`);
   for (const [device, base] of [['rechner', DESKTOP], ['handy', PHONE]]) {
     const vp = { width: base.width, height: height || base.height };
     await p.setViewportSize(vp);
