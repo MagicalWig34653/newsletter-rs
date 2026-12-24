@@ -6089,3 +6089,17 @@ mod tests {
         assert_eq!(herkunft_text("flyer"), "flyer");
     }
 }
+
+#[cfg(test)]
+mod preview_csp_tests {
+    #[test]
+    fn only_a_plain_http_installation_gets_its_own_origin_for_images() {
+        let csp = "default-src 'none'; img-src https:; sandbox";
+        let of = |url| super::preview_csp(csp, url).to_str().unwrap().to_string();
+        assert_eq!(of("https://news.example.test"), csp);
+        assert_eq!(
+            of("http://news.example.test/"),
+            "default-src 'none'; img-src https: http://news.example.test; sandbox"
+        );
+    }
+}

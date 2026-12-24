@@ -2618,7 +2618,8 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     for muss in [
         "default-src 'none'",
         "sandbox",
-        "img-src https:;",
+        // This installation is plain http: its own images load too, no other http origin.
+        &format!("img-src https: {PUBLIC};"),
         "style-src 'unsafe-inline'",
         "form-action 'none'",
         "frame-ancestors 'self'",
