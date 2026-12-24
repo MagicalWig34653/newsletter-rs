@@ -609,6 +609,50 @@ if (!LAYOUT_REPORT_ONLY) {
   }
 }
 
+// ---------------------------------------------------------------- One main button, writing first, true preview (card 43D0909A)
+{
+  const ORANGE = 'rgb(244, 130, 47)';
+  const background = (locator) => locator.evaluate((e) => getComputedStyle(e).backgroundColor);
+  await p.setViewportSize(SIZES[0]);
+  await setScreenshotColorScheme(p, 'light');
+  // Orange marks the one main action of a view, never an action that repeats per row or card.
+  const crowded = [];
+  for (const path of ['', 'recipients', 'tags', 'forms', 'drafts', 'drafts/new', `drafts/${draft}`, 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'people/roles', 'newsletter', 'bot-protection']) {
+    await p.goto(`${BASE}/admin/${path}`);
+    await settle();
+    const labels = await p.locator('main [data-slot="button"]').evaluateAll((all, orange) => all.filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).backgroundColor === orange).map((e) => e.textContent.trim()), ORANGE);
+    if (labels.length > 1) crowded.push(`${path || 'overview'}: ${labels.join(' | ')}`);
+  }
+  assert.deepEqual(crowded, [], 'pages with several main buttons');
+
+  // The picture of the sign-in page shows the page as it is now: orange without an own colour, light and dark.
+  await p.goto(`${BASE}/admin/settings/admin-appearance`);
+  await settle();
+  const picture = p.getByRole('region', { name: 'Vorschau Anmeldung der Verwaltung' });
+  const button = picture.getByTestId('login-preview-button');
+  assert.equal(await background(button), ORANGE, 'preview button without an own colour');
+  const paper = await background(picture.getByTestId('login-preview'));
+  await setScreenshotColorScheme(p, 'dark');
+  assert.notEqual(await background(picture.getByTestId('login-preview')), paper, 'the preview does not follow the dark view');
+  await setScreenshotColorScheme(p, 'light');
+  await p.locator('#admin-color').fill('#0054a3');
+  assert.equal(await background(button), 'rgb(0, 84, 163)', 'preview button with an own colour');
+  await p.locator('#admin-color').fill('');
+
+  // On the phone a new draft starts with writing; the recipients are one tap away.
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto(`${BASE}/admin/drafts/new`);
+  await settle();
+  const canvas = p.getByTestId('mail-canvas');
+  await canvas.waitFor();
+  const top = (await canvas.boundingBox()).y;
+  assert.ok(top < 600, `the mail of a new draft starts at ${Math.round(top)} px on the phone`);
+  const choose = p.getByRole('button', { name: 'Empfänger wählen' });
+  assert.equal(await choose.getAttribute('aria-expanded'), 'false');
+  await choose.click();
+  await p.getByRole('checkbox', { name: /Sommerfest/ }).first().waitFor();
+}
+
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();
 console.log('ok layout: every page fits the screen');

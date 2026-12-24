@@ -1981,6 +1981,76 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     }
 }
 
+/// A planned send is not the last one: the card keeps naming what really went out and carries the planned one apart.
+#[tokio::test]
+async fn overview_names_the_planned_send_apart_from_the_last_one() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let approve = |id: u64, approved: DateTime<Utc>, scheduled: Option<DateTime<Utc>>, status: &str| {
+        let (pool, status) = (e.st.pool().clone(), status.to_string());
+        async move {
+            sqlx::query("UPDATE campaigns SET status = ?, approved_at = ?, scheduled_at = ? WHERE id = ?")
+                .bind(status)
+                .bind(approved.naive_utc())
+                .bind(scheduled.map(|t| t.naive_utc()))
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let planned =
+        e.st.create_campaign("Geplant", "Text", None, e.t())
+            .await
+            .unwrap();
+    approve(planned, e.t(), Some(e.t() + Duration::days(12)), "approved").await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["letzter_versand"], Value::Null, "{u}");
+    assert_eq!(u["next_send"]["id"], planned, "{u}");
+    assert_eq!(u["next_send"]["betreff"], "Geplant", "{u}");
+    assert!(
+        u["next_send"]["zustand"]
+            .as_str()
+            .unwrap()
+            .starts_with("geplant für "),
+        "{u}"
+    );
+    let sent =
+        e.st.create_campaign("Verschickt", "Text", None, e.t())
+            .await
+            .unwrap();
+    approve(sent, e.t() - Duration::days(3), None, "done").await;
+    let u = e.get(Some(&w), "/admin/api/overview").await.json();
+    assert_eq!(u["letzter_versand"]["id"], sent, "{u}");
+    assert_eq!(u["next_send"]["id"], planned, "{u}");
+}
+
+/// An image that still exists is named in the log, not reported as deleted.
+#[tokio::test]
+async fn audit_log_names_an_existing_image() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let r = e
+        .post(
+            Some(&w),
+            "/admin/api/media",
+            json!({"filename": "sommerfest.png", "data": png}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let id: u64 = sqlx::query_scalar("SELECT id FROM media")
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    let label = newsletter::audit::object_label(&e.st, "media", id)
+        .await
+        .unwrap();
+    assert!(label.starts_with("Bild „sommerfest"), "{label}");
+    let log = e.get(Some(&w), "/admin/api/audit-log").await.body;
+    assert!(!log.contains("Bild (gelöscht)"), "{log}");
+}
+
 #[tokio::test]
 async fn uebersicht_einzahl_bei_genau_einem_unzustellbaren() {
     let e = env().await;
