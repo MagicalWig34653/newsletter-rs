@@ -3991,3 +3991,8 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** `Cargo.toml` stand bis dahin auf 0.1.0, das Programm nannte also nie seine Release-Nummer.
 - **Entscheidung:** In der Änderungsliste stehen die bisher unveröffentlichten Punkte unter `[0.29.0]`, darüber
   `[1.0.0]`; beide Daten („noch nicht veröffentlicht“) werden beim jeweiligen Release eingetragen.
+- **Entscheidung:** Der Release-Text liegt als `docs/releases/1.0.0.md` mit kleinen Bildern (`docs/bilder/release-1.0.0/`)
+  im Repo, nicht als Release-Entwurf bei GitHub. **Grund:** So lässt er sich im PR ansehen, und es kann nichts
+  versehentlich veröffentlicht werden.
+- **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
+  und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
