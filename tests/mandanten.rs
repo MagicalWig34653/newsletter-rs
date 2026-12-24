@@ -3486,3 +3486,87 @@ async fn a_server_without_sender_names_the_missing_sender_for_its_test_mail() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert!(r.body.contains("noch keinen Absender"), "{}", r.body);
 }
+
+/// Card 7CEE93AC: logo and symbol of the administration can come from "Medien". The administration keeps its own copy,
+/// and only an image of the chosen newsletter is taken.
+#[tokio::test]
+async fn admin_look_takes_a_copy_of_an_image_from_media() {
+    let e = env().await;
+    let chef = e.chef().await;
+    let second = e.kunde(&chef, "Beispielverein").await;
+    let png = |w, h| {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(w, h)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let add = async |mandant, name: &str, bytes| {
+        let st = e.st.fuer(mandant);
+        st.add_medium(name, bytes, "", Utc::now()).await.unwrap().id
+    };
+    let first = e.st.mandant();
+    let logo = add(first, "logo.png", png(300, 100)).await;
+    let symbol = add(first, "symbol.png", png(200, 200)).await;
+    let wide = add(first, "wide.png", png(400, 200)).await;
+    let foreign = add(second, "foreign.png", png(200, 200)).await;
+    const API: &str = "/admin/api/branding";
+
+    let change = json!({"logo_media_id": logo, "symbol_media_id": symbol});
+    e.post(Some(&chef), API, change).await.ok();
+    for bad in [
+        json!({"logo_media_id": foreign}),
+        json!({"symbol_media_id": foreign}),
+        json!({"logo_media_id": 999_999}),
+        json!({"symbol_media_id": wide}),
+        json!({"logo_media_id": logo, "logo": ""}),
+    ] {
+        let r = e.post(Some(&chef), API, bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+
+    // Deleting the image in "Medien" leaves the copy.
+    let st = e.st.fuer(first);
+    sqlx::query("DELETE FROM media WHERE customer_id = ?")
+        .bind(st.mandant())
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let v = e.get(None, API).await.ok();
+    assert_eq!(
+        (&v["has_logo"], &v["has_symbol"]),
+        (&json!(true), &json!(true))
+    );
+    for picture in ["logo", "symbol"] {
+        let r = e.get(None, &format!("/admin/branding/{picture}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{picture}");
+    }
+
+    // The assistant offers the same, with the newsletter the image belongs to.
+    let s = newsletter::mcp::Server {
+        store: e.st.clone(),
+        mailer: e.mail.clone(),
+        settings: settings(PUBLIC),
+        pruefadressen: vec![],
+        rueckmeldung: vec![],
+        import_dir: None,
+        installation: Installation::neu(false, vec![], TrustedProxies::default()),
+        key: newsletter::schluessel::test_schluessel(),
+    };
+    let user = Some(chef.id);
+    let save = "admin_appearance_save";
+    let args = json!({"logo_media_id": foreign, "newsletter": "Standard"});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(failed && text.starts_with("Logo:"), "{text}");
+    let args = json!({"logo_media_id": foreign});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(failed && text.contains("Für welchen Newsletter"), "{text}");
+    let args = json!({"symbol_media_id": foreign, "newsletter": "Beispielverein"});
+    let (failed, text) = werkzeug(&s, user, save, args).await;
+    assert!(!failed, "{text}");
+}

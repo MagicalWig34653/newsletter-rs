@@ -3996,3 +3996,13 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   versehentlich veröffentlicht werden.
 - **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
   und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – Logo und Symbol der Verwaltung aus „Medien“ (Karte 7CEE93AC)
+
+- **Entscheidung:** „Aussehen der Verwaltung“ nutzt für Logo und Symbol denselben Baustein wie „Branding“ (auswählen
+  oder im Dialog hochladen). Gespeichert wird beim „Speichern“ eine eigene, verkleinerte Kopie in `admin_branding`,
+  kein Verweis auf „Medien“. **Grund:** Medien gehören zu einem Newsletter, dieses Aussehen gilt für alle; das Bild
+  bleibt, wenn es dort gelöscht wird, und ist auch vor der Anmeldung abrufbar.
+- **Entscheidung:** Der Server nimmt nur ein Bild aus „Medien“ des gewählten Newsletters (im Assistenten
+  `logo_media_id`/`symbol_media_id` mit `newsletter`). **Grund:** dieselbe Regel wie beim Branding; die Auswahl zeigt
+  auch nur diese Bilder.

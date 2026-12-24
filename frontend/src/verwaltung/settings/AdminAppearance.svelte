@@ -6,20 +6,21 @@
   import { brand, loadBrand, logoSrc, refreshBrandAssets } from '../brand.svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
   import Feld from '../Feld.svelte';
+  import type { ListedMedium } from '../media';
   import Meldung from '../Meldung.svelte';
+  import ImageField from './ImageField.svelte';
   import { readable } from './model';
 
   type Kind = 'logo' | 'symbol';
   const IMAGES: [Kind, string, string][] = [
-    ['logo', 'Logo', 'Bild für Menü und Anmeldung.'],
+    ['logo', 'Logo', 'Bild für Menü und Anmeldung, gern im Querformat.'],
     ['symbol', 'Symbol (Tab und App auf dem Handy)', 'Quadratisch, ab 180 Pixel.'],
   ];
 
   let name = $state('');
   let color = $state('');
-  /** Chosen files as base64; '' removes the stored one on saving, undefined leaves it. */
-  let chosen = $state<Record<Kind, string | undefined>>({ logo: undefined, symbol: undefined });
-  let inputs: Partial<Record<Kind, HTMLInputElement>> = {};
+  /** Images picked from „Medien“; '' removes the stored one on saving, undefined leaves it. */
+  let chosen = $state<Record<Kind, ListedMedium | '' | undefined>>({ logo: undefined, symbol: undefined });
   let running = $state(false);
   let message = $state<{ art: 'ok' | 'fehler'; text: string } | null>(null);
   /** The stored values are in the fields; filling them later would replace what was typed. */
@@ -50,18 +51,7 @@
     window.removeEventListener('beforeunload', unload);
   });
 
-  async function choose(e: Event, kind: Kind) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    chosen[kind] = btoa(binary);
-  }
-
-  async function send(body: Record<string, string | boolean | undefined>) {
+  async function send(body: Record<string, string | number | boolean | undefined>) {
     running = true;
     message = null;
     const r = await anfrage('POST', 'branding', body);
@@ -77,7 +67,16 @@
   }
   const save = (e: SubmitEvent) => {
     e.preventDefault();
-    void send({ name, color, logo: chosen.logo, symbol: chosen.symbol });
+    const { logo, symbol } = chosen;
+    // The server stores its own copy of a picked image; '' removes the stored one.
+    void send({
+      name,
+      color,
+      logo: logo === '' ? '' : undefined,
+      logo_media_id: logo ? logo.id : undefined,
+      symbol: symbol === '' ? '' : undefined,
+      symbol_media_id: symbol ? symbol.id : undefined,
+    });
   };
   const FIELDS = ['Name', 'Logo', 'Symbol', 'Farbe'];
   const error = (field: string) => (message?.art === 'fehler' && message.text.startsWith(field) ? message.text : null);
@@ -85,16 +84,16 @@
   /** The own colour, once it is complete; without one the orange of the program applies. */
   const own = $derived(/^#[0-9a-f]{6}$/i.test(color) ? color : null);
 
-  /** What is shown for an image: the chosen file, else the stored one; null without one. */
+  /** What is shown for an image: the picked one, else the stored one; null without one. */
   function picture(kind: Kind): string | null {
-    const data = chosen[kind];
-    if (data !== undefined) return data ? `data:image/png;base64,${data}` : null;
+    const picked = chosen[kind];
+    if (picked !== undefined) return picked ? picked.preview : null;
     if (kind === 'logo') return brand.has_logo ? logoSrc() : null;
     return brand.has_symbol ? `/admin/branding/symbol${brand.version ? `?v=${brand.version}` : ''}` : null;
   }
   const asked = $derived(
     asking === 'reset'
-      ? { title: 'Aussehen der Verwaltung zurücksetzen?', action: 'Zurücksetzen', text: 'Name, Logo, Symbol und Farbe gehen auf die des Programms zurück, für alle Newsletter. Die hochgeladenen Bilder werden gelöscht.' }
+      ? { title: 'Aussehen der Verwaltung zurücksetzen?', action: 'Zurücksetzen', text: 'Name, Logo, Symbol und Farbe gehen auf die des Programms zurück, für alle Newsletter. Die Bilder unter „Medien“ bleiben.' }
       : asking === 'symbol'
         ? { title: 'Symbol entfernen?', action: 'Symbol entfernen', text: 'Mit „Speichern“ wird das Symbol gelöscht. Dann gilt wieder das des Programms.' }
         : { title: 'Logo entfernen?', action: 'Logo entfernen', text: 'Mit „Speichern“ wird das Logo gelöscht. Dann gilt wieder das des Programms.' },
@@ -111,24 +110,17 @@
       <h2 id="admin-appearance" class="text-base">Aussehen der Verwaltung</h2>
       <p class="m-0 text-sm text-muted-foreground">Gilt für Anmeldung der Verwaltung, Menü, Browser-Tab und App auf dem Handy. Nur sichtbar mit dem Recht für Servereinstellungen.</p>
     </div>
-    <fieldset class="contents" disabled={!loaded}>
+    <fieldset class="contents" disabled={!loaded || running}>
       <Feld id="admin-name" titel="Name der Verwaltung" hinweis="Bis 40 Zeichen. Leer: Name des Programms." fehler={error('Name')}>
         <Input id="admin-name" autocomplete="off" maxlength={40} placeholder="Newsletter" bind:value={name} />
       </Feld>
       {#each IMAGES as [kind, title, hint] (kind)}
         {@const src = picture(kind)}
-        <div id="admin-{kind}" class="grid gap-1.5" role="group" aria-labelledby="admin-{kind}-title">
-          <span id="admin-{kind}-title" class="text-sm font-medium">{title}</span>
-          <div class="flex flex-wrap items-center gap-2">
-            {#if src}<img class="max-h-16 max-w-48 rounded border bg-white p-2" {src} alt={`Gewählt: ${kind === 'logo' ? 'Logo' : 'Symbol'}`} />{/if}
-            <input bind:this={inputs[kind]} type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1" aria-label={`Datei für das ${kind === 'logo' ? 'Logo' : 'Symbol'} auswählen`} onchange={(e) => choose(e, kind)} />
-            <Button type="button" variant="outline" class="min-h-10" disabled={running || !loaded} onclick={() => inputs[kind]?.click()}>{src ? 'Ändern' : 'Bild wählen'}</Button>
-            {#if src}<Button type="button" variant="ghost" class="min-h-10" disabled={running || !loaded} onclick={() => (asking = kind)}>Entfernen</Button>{/if}
-          </div>
-          <p class="m-0 text-xs text-muted-foreground">{hint}{chosen[kind] === '' ? ' Wird beim Speichern entfernt.' : src ? '' : ' Ohne eigenes: das des Programms.'}</p>
-          {#if error(kind === 'logo' ? 'Logo' : 'Symbol')}<p class="m-0 text-sm text-destructive" role="alert">{error(kind === 'logo' ? 'Logo' : 'Symbol')}</p>{/if}
-        </div>
+        <ImageField id="admin-{kind}" {title} {src} error={error(kind === 'logo' ? 'Logo' : 'Symbol')}
+          hint={`${hint}${chosen[kind] === '' ? ' Wird beim Speichern entfernt.' : src ? '' : ' Ohne eigenes: das des Programms.'}`}
+          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} />
       {/each}
+      <p class="m-0 text-xs text-muted-foreground">Beim Speichern entsteht eine eigene Kopie: Sie bleibt, auch wenn das Bild unter „Medien“ gelöscht wird.</p>
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
         <div class="flex items-center gap-2">
           <input type="color" class="h-10 w-14 shrink-0 cursor-pointer rounded-md border bg-background p-1" aria-label="Farbe wählen" value={own ?? '#f4822f'} oninput={(e) => (color = e.currentTarget.value)} />
@@ -149,7 +141,7 @@
     <h3 class="m-0 text-sm font-semibold">Vorschau Anmeldung der Verwaltung</h3>
     <!-- The look of the sign-in page; a picture, nothing in it can be pressed. -->
     <div class="grid justify-items-stretch gap-3 rounded-xl border bg-background p-5 text-sm text-foreground" data-testid="login-preview">
-      <span class="flex min-w-0 items-center gap-2"><img class="max-h-10 max-w-40 rounded-md" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
+      <span class="flex min-w-0 items-center gap-2"><img class="h-10 w-auto max-w-40 rounded-[10px] object-contain" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
       <span class="font-heading text-2xl font-bold">Willkommen zurück.</span>
       <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">E-Mail-Adresse</span>
       <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">Passwort</span>

@@ -191,19 +191,20 @@
     {#snippet tile()}
       <!-- An own logo of the administration takes the place of the built-in tile. -->
     {#if brand.has_logo}
-      <img class="size-10 shrink-0 rounded-[11px] object-contain" src={logoSrc()} alt="" width="40" height="40" data-testid="app-tile" />
+      <!-- A wide logo keeps its shape and the name moves below it; the narrow strip shows the own symbol if there is one. -->
+      <img class="h-10 shrink-0 rounded-[11px] object-contain {collapsed ? 'w-10' : 'w-auto max-w-full'}" src={collapsed && brand.has_symbol ? `/admin/branding/symbol?v=${brand.version}` : logoSrc()} alt="" height="40" data-testid="app-tile" />
     {:else}
       <span class="grid size-10 shrink-0 place-items-center rounded-[11px] border bg-(--window) text-muted-foreground" data-testid="app-tile"><Send size={23} aria-hidden="true" /></span>
     {/if}
     {/snippet}
     {#snippet names()}
-      <span class="min-w-0 flex-1 leading-tight {collapsed ? 'sr-only' : ''}">
+      <span class="min-w-28 flex-1 leading-tight {collapsed ? 'sr-only' : ''}">
         <strong class="line-clamp-2 font-heading text-[18px] leading-[1.1] font-bold break-words">{name}</strong>
         {#if name !== (brand.name ?? 'Newsletter')}<span class="block text-[13px]">{brand.name ?? 'Newsletter'}</span>{/if}
       </span>
     {/snippet}
     {#snippet home(props: Record<string, unknown>)}
-      <a {...props} class="mb-3 flex items-center gap-3 rounded-[11px] {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>{@render tile()}{@render names()}</a>
+      <a {...props} class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] {collapsed ? 'justify-center' : 'px-2'}" href={href('/')}>{@render tile()}{@render names()}</a>
     {/snippet}
 
     {#if !kunde}
@@ -221,7 +222,7 @@
     {:else}
       <!-- With several newsletters the head is the switch: the choice of the browser lies invisibly over it, so it opens
            with a tap, a click and the keyboard. -->
-      <label class="relative mb-3 flex cursor-pointer items-center gap-3 rounded-[11px] px-2 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
+      <label class="relative mb-3 flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[11px] px-2 hover:bg-accent has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-ring">
         {@render tile()}
         {@render names()}
         <ChevronsUpDown size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
