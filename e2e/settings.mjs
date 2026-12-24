@@ -315,7 +315,7 @@ await p.setViewportSize(PHONE);
 await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 assert.equal(await p.getByRole('textbox', { name: 'Akzentfarbe' }).count(), 0, 'the phone list shows fields');
-await images('phone-list', 'Auf dem Handy zuerst die Liste der Kategorien.');
+await images('phone-list', 'Die Liste der Kategorien: auf dem Handy allein, auf Tablet und Rechner links neben dem Inhalt.');
 await p.setViewportSize(PHONE);
 await category('Anmeldung').click();
 await h1('Anmeldung');
