@@ -5162,28 +5162,31 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
             Err(e) => return failure("Einstellung der Bestätigungs-Mail lesen", e),
         };
     // The switch "Bestätigungs-Mail" belongs to the standard newsletter; the page links to the text of its mail.
-    let confirm_mail = match o.store.fuer(s.mandant).newsletter_liste().await {
-        Ok(l) => l
-            .iter()
-            .find(|n| n.standard == 1)
-            .map(|n| crate::signup_mails::service::key(n.id, crate::signup_mails::Kind::Confirm)),
+    // The words of the signup page are a page of "Mails an Leser" too.
+    let (confirm_mail, signup_mail) = match o.store.fuer(s.mandant).newsletter_liste().await {
+        Ok(l) => {
+            let key = |kind| {
+                l.iter()
+                    .find(|n| n.standard == 1)
+                    .map(|n| crate::signup_mails::service::key(n.id, kind))
+            };
+            (
+                key(crate::signup_mails::Kind::Confirm),
+                key(crate::signup_mails::Kind::PageSignup),
+            )
+        }
         Err(e) => return failure("Newsletter lesen", e),
     };
     let darf = s.rechte.iter().any(|r| r == "kunde.verwalten");
     let mut v = json!({
         "bestaetigungsmail": bestaetigungsmail,
         "confirm_mail": confirm_mail,
+        "signup_mail": signup_mail,
         "absender": a.absender_name(k.id).await,
         "oeffentliche_adresse": o.public_url,
         "akzentfarbe": farbe,
         "einwilligung_version": einwilligung,
-        "consent_text": crate::newsletter::consent_sentence(&a.absender_name(k.id).await),
-        "texte": {
-            "ueberschrift": texte.heading,
-            "einleitung": texte.intro,
-            "knopf": texte.button,
-            "thema": texte.topic,
-        },
+        "texte": {"thema": texte.topic},
         "versuche": o.versand.max_attempts,
         "rueckmeldung_an": k.rueckmeldung().len(),
         "kunde": {
@@ -5219,8 +5222,7 @@ async fn einstellungen(State(a): St, h: HeaderMap) -> Response {
     if darf {
         // Zum Bearbeiten: die eigenen Eingaben (leer = Vorgabe). Geheimnisse nie.
         v["eigene"] = json!({
-            "akzentfarbe": k.akzentfarbe, "ueberschrift": k.ueberschrift, "einleitung": k.einleitung,
-            "knopf": k.knopf, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
+            "akzentfarbe": k.akzentfarbe, "thema": k.thema, "rueckmeldung_an": k.rueckmeldung_an,
             "pruefadressen": k.pruefadressen, "datenschutz_url": k.datenschutz_url,
             "impressum_url": k.impressum_url,
             "contact_name": k.contact_name, "contact_street": k.contact_street,

@@ -1963,7 +1963,7 @@ async fn uebersicht_und_einstellungen_ohne_secrets() {
     assert_eq!(j["absender"], "Beispielpraxis");
     // Versandgrenzen stehen je Mailserver (Seite „Mailserver“), nicht mehr unter den Einstellungen.
     assert!(j.get("grenzen").is_none(), "{j}");
-    assert_eq!(j["texte"]["knopf"], "Anmelden");
+    assert_eq!(j["texte"]["thema"], "");
     for verboten in ["passw", "smtp", "mysql", "database"] {
         assert!(
             !s.body.to_lowercase().contains(verboten),

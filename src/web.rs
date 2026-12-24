@@ -1001,20 +1001,13 @@ async fn settings(
     if seite.is_none() && !q.newsletter.is_empty() {
         return (StatusCode::NOT_FOUND, "Nicht gefunden").into_response();
     }
-    // Texte: die der Seite eines Newsletters, sonst die des einzigen öffentlichen, sonst die des Kunden.
-    let texte = seite
-        .or(match offen.as_slice() {
-            [einer] => Some(einer),
-            _ => None,
-        })
-        .map_or_else(|| m.texte(), |n| n.texte(&m));
+    let shown = page_newsletter(&offen, seite);
+    let thema = shown.map_or_else(|| m.texte(), |n| n.texte(&m)).topic;
     let mut v = json!({
         "absender": a.absender_name(m.id).await,
         "akzentfarbe": m.farbe(),
-        "ueberschrift": texte.heading,
-        "einleitung": texte.intro,
-        "knopf": texte.button,
-        "thema": texte.topic,
+        "signup": signup_form(&a, &m, shown.copied()).await,
+        "thema": thema,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
     });
@@ -1068,6 +1061,63 @@ async fn settings(
     api(StatusCode::OK, v)
 }
 
+/// The newsletter whose signup page is shown: the addressed one, otherwise the standard one.
+fn page_newsletter<'a>(
+    public: &'a [&'a Newsletter],
+    addressed: Option<&'a &'a Newsletter>,
+) -> Option<&'a &'a Newsletter> {
+    addressed
+        .or_else(|| public.iter().find(|n| n.standard == 1))
+        .or_else(|| public.first())
+}
+
+/// The signup page of a newsletter as readers get it (card E2A85267).
+async fn signup_form(
+    a: &App,
+    customer: &Mandant,
+    newsletter: Option<&Newsletter>,
+) -> crate::signup_mails::SignupForm {
+    let sender = a.absender_name(customer.id).await;
+    let signup_url = customer.signup_url(&a.o.public_url);
+    let input = crate::signup_mails::PageInput {
+        customer,
+        newsletter,
+        sender: &sender,
+        signup_url: &signup_url,
+    };
+    crate::signup_mails::signup_page(&a.o.store.fuer(customer.id), &input).await
+}
+
+/// The sentence next to the box of a single newsletter's form, to be recorded with the consent. With several
+/// public newsletters the page asks by its fixed list instead (`None`). A page loaded before the sentence
+/// changed is refused: the record must say what the person saw.
+async fn page_wording(
+    a: &App,
+    customer: &Mandant,
+    seen: Option<&str>,
+) -> Result<Option<String>, Response> {
+    let list =
+        a.o.store
+            .fuer(customer.id)
+            .newsletter_liste()
+            .await
+            .map_err(|e| failure("Read newsletters", e))?;
+    let public: Vec<&Newsletter> = list.iter().filter(|n| n.oeffentlich == 1).collect();
+    if public.len() > 1 {
+        return Ok(None);
+    }
+    let shown = page_newsletter(&public, None).copied();
+    let current = signup_form(a, customer, shown).await.consent_wording();
+    if seen.is_some_and(|s| s != current) {
+        return Err(api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": "Der Text zur Einwilligung wurde gerade geändert. Bitte laden Sie die Seite neu.",
+                   "feld": "einwilligung"}),
+        ));
+    }
+    Ok(consent_sentence(&current))
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct SignupBody {
@@ -1081,6 +1131,8 @@ struct SignupBody {
     newsletters: Option<Vec<String>>,
     /// Answer of the signup protection's widget, if the page shows it.
     protection: String,
+    /// The consent sentence the page showed next to the box.
+    consent_wording: Option<String>,
 }
 
 fn clean_source(s: &str) -> String {
@@ -1286,6 +1338,10 @@ async fn signup(
         Ok(source) => source,
         Err(r) => return r,
     };
+    let wording = match page_wording(&a, &kunde, b.consent_wording.as_deref()).await {
+        Ok(w) => w,
+        Err(r) => return r,
+    };
     let way = if host.is_some() {
         Way::Domain
     } else {
@@ -1305,7 +1361,7 @@ async fn signup(
         ip,
         now,
     };
-    store_signup(&a, &kunde, wahl, input, immediate).await
+    store_signup(&a, &kunde, wahl, input, immediate, wording.as_deref()).await
 }
 
 const PROTECTION_FAILED: &str = "Die Sicherheitsprüfung hat nicht geklappt. Bitte laden Sie die Seite neu und versuchen Sie es noch einmal.";
@@ -1604,6 +1660,7 @@ async fn store_signup(
     wahl: Vec<Newsletter>,
     input: SignupInput,
     sofort: bool,
+    wording: Option<&str>,
 ) -> Response {
     if !a.allow_mails(Some(kunde.id), &limit_key(&input.ip), wahl.len(), input.now) {
         return mails_exhausted();
@@ -1620,7 +1677,7 @@ async fn store_signup(
     let address = input.email.clone();
     let label = input.source.clone();
     let now = input.now;
-    match signup_and_mail(a, kunde, wahl, input, sofort, None, None).await {
+    match signup_and_mail(a, kunde, wahl, input, sofort, None, wording).await {
         Ok(()) => {
             let entry = crate::entries::Entry {
                 way: crate::entries::EntryWay::Signup,
@@ -1991,7 +2048,7 @@ async fn website_signup(
         ip,
         now,
     };
-    store_signup(&a, &kunde, vec![newsletter], input, immediate).await
+    store_signup(&a, &kunde, vec![newsletter], input, immediate, None).await
 }
 
 /// Eintragung für einen Tag, die der Server der Website weiterreicht (Konzept Interessentenliste §3). Nach der

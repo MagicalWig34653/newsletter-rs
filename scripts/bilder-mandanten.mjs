@@ -30,8 +30,7 @@ const { id: vereinServer } = await post('mail-servers', {
 const vereinSender = (await api.get('senders')).senders.find((x) => x.mail_server.id === vereinServer).id;
 await post('senders/assignment', { sender: vereinSender }, verein);
 await post('settings', {
-  akzentfarbe: '#2e7d32', ueberschrift: 'Neues vom Verein', einleitung: 'Termine und Berichte per E-Mail.',
-  knopf: 'Dabei sein', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
+  akzentfarbe: '#2e7d32', thema: 'Neuigkeiten aus dem Verein', rueckmeldung_an: 'vorstand@example.test',
   pruefadressen: 'vorstand@example.test', website_schluessel: 'nur-ein-testschluessel-0123456789abcdef', turnstile_secret: 'nur-ein-test',
 }, verein);
 await post('users', { name: 'Vera Vorstand', email: 'vera.vorstand@example.test', roles: ['Verwaltung'] }, verein);

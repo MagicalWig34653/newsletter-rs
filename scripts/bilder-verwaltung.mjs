@@ -313,23 +313,17 @@ for (const modus of modi) {
       await bild(p, name, modus, geraet);
     }
 
-    // Einstellungen: Fehler, gespeichert, Wirkung auf der Anmeldeseite (danach zurückgesetzt).
+    // Settings: error and saved (reset afterwards).
     await geh(p, '/settings', 'Einstellungen');
     await p.locator('#farbe').fill('rot');
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.locator('#farbe[aria-invalid=true]').waitFor();
     await bild(p, 'einstellungen-fehler', modus, geraet, true, ['#farbe']);
     await p.locator('#farbe').fill('#0054a3');
-    await p.locator('#ueberschrift').fill('Neues aus der Praxis');
     await p.locator('#rueckmeldung').fill('bericht@example.test');
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.getByText('Gespeichert.').waitFor();
-    await bild(p, 'einstellungen-gespeichert', modus, geraet, true, ['#ueberschrift', '#rueckmeldung']);
-    await p.goto(`${BASE}/subscribe`);
-    await p.getByRole('heading', { name: 'Neues aus der Praxis' }).waitFor();
-    await bild(p, 'anmeldeseite-neue-ueberschrift', modus, geraet, false, ['h1']);
-    await geh(p, '/settings', 'Einstellungen');
-    await p.locator('#ueberschrift').fill('Newsletter');
+    await bild(p, 'einstellungen-gespeichert', modus, geraet, true, ['#rueckmeldung']);
     await p.locator('#rueckmeldung').fill('');
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.getByText('Gespeichert.').waitFor();

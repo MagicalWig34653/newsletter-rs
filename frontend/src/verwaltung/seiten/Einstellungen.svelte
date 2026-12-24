@@ -3,7 +3,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Textarea } from '$lib/components/ui/textarea';
-  import { anfrage, app, fassung, href, leave, oderStrich, sitzungLaden } from '../api.svelte';
+  import { anfrage, app, href, leave, oderStrich, sitzungLaden } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Assign from '../Assign.svelte';
@@ -15,7 +15,7 @@
   import SymbolCard from '../SymbolCard.svelte';
 
   type Eigene = Record<
-    'akzentfarbe' | 'ueberschrift' | 'einleitung' | 'knopf' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'share_title' | 'share_description' | 'share_media_id' | 'rueckmeldung_an' | 'pruefadressen',
+    'akzentfarbe' | 'thema' | 'datenschutz_url' | 'impressum_url' | 'contact_name' | 'contact_street' | 'contact_city' | 'contact_phone' | 'contact_email' | 'contact_website' | 'logo_media_id' | 'share_title' | 'share_description' | 'share_media_id' | 'rueckmeldung_an' | 'pruefadressen',
     string | null
   >;
   type LinkPreview = {
@@ -28,12 +28,12 @@
   type Daten = {
     absender: string;
     einwilligung_version: string;
-    /** The sentence next to the checkbox of the signup page. */
-    consent_text: string;
     bestaetigungsmail: boolean;
     /** Key of the standard newsletter's confirmation mail (page „Anmelde-Mails“). */
     confirm_mail: string | null;
-    texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
+    /** Key of the standard newsletter's signup page (page „Mails an Leser“). */
+    signup_mail: string | null;
+    texte: { thema: string };
     versuche: number;
     rueckmeldung_an: number;
     kunde: {
@@ -71,10 +71,10 @@
     symbol_prefix: '',
     absender: 'Beispielpraxis',
     einwilligung_version: '2026-12',
-    consent_text: 'Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.',
     bestaetigungsmail: true,
     confirm_mail: null,
-    texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
+    signup_mail: null,
+    texte: { thema: '' },
     versuche: 4,
     rueckmeldung_an: 0,
     kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
@@ -87,9 +87,6 @@
   let laeuft = $state(false);
   let f = $state<Record<keyof Eigene, string>>({
     akzentfarbe: '',
-    ueberschrift: '',
-    einleitung: '',
-    knopf: '',
     thema: '',
     datenschutz_url: '',
     impressum_url: '',
@@ -125,6 +122,8 @@
   // Das Auswahlfeld kennt nur #rrggbb; sonst zeigt es die geltende Farbe.
   const wahlfarbe = $derived(/^#[0-9a-f]{6}$/i.test(f.akzentfarbe) ? f.akzentfarbe : (d?.kunde.akzentfarbe ?? '#000000'));
   // Der Server nennt das Feld am Anfang der Meldung; so steht sie auch dort.
+  /** Address of the signup page's editor, for people who may change it. */
+  const signupLink = (x: Daten) => (x.signup_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${x.signup_mail}`) : null);
   /** Address of the confirmation mail's text, for people who may change it. */
   const mailLink = (x: Daten) => (x.confirm_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${x.confirm_mail}`) : null);
   const feldfehler = (name: string) => (meldung?.art === 'fehler' && meldung.text.startsWith(name) ? meldung.text : null);
@@ -202,7 +201,6 @@
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="truncate" title={d.kunde.signup_page ? d.kunde.anmeldeseite : undefined}>{#if d.kunde.signup_page}<a class="laden-wert" href={d.kunde.anmeldeseite} target="_blank" rel="noopener">{d.kunde.anmeldeseite}</a>{:else}<span class="laden-wert">ausgeschaltet</span>{/if}</dd>
         <dt class="text-muted-foreground">Akzentfarbe</dt>
         <dd class="flex items-center gap-2"><span class="inline-block size-4 rounded border" style:background-color={d.kunde.akzentfarbe} aria-hidden="true"></span><span>Farbcode <span class="laden-wert">{d.kunde.akzentfarbe}</span></span></dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd><span class="laden-wert block break-words" data-testid="consent-text">{d.consent_text}</span><span class="block text-xs text-muted-foreground">Steht neben dem Häkchen der Anmeldeseite. <span class="laden-wert">{fassung(d.einwilligung_version)}</span>. Der Satz ist Teil des Programms und lässt sich nicht ändern. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span></dd>
       </dl>
     </section>
     <section class="rounded-xl border p-5" aria-labelledby="grenzen">
@@ -237,11 +235,8 @@
 
     {#if !d.eigene}
       <section class="rounded-xl border p-5 lg:col-span-2" aria-labelledby="texte">
-        <h2 id="texte" class="text-base">Texte der Anmeldeseite</h2>
+        <h2 id="texte" class="text-base">Anmeldung</h2>
         <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
-          <dt class="text-muted-foreground">Überschrift</dt><dd class="m-0">{oderStrich(d.texte.ueberschrift)}</dd>
-          <dt class="text-muted-foreground">Einleitung</dt><dd class="m-0 line-clamp-4 break-words whitespace-pre-line" title={d.texte.einleitung}>{oderStrich(d.texte.einleitung)}</dd>
-          <dt class="text-muted-foreground">Knopf</dt><dd class="m-0">{oderStrich(d.texte.knopf)}</dd>
           <dt class="text-muted-foreground">Thema</dt><dd class="m-0">{oderStrich(d.texte.thema)}</dd>
           <dt class="text-muted-foreground">Anmeldeseite</dt><dd class="m-0">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</dd>
           <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd class="m-0">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink(d)} <a class="underline underline-offset-2" href={mailLink(d)}>Text der Mail ansehen</a>{/if}</dd>
@@ -258,6 +253,7 @@
             <h2 id="aendern" class="text-base">Anmeldeseite ändern</h2>
             <p class="m-0 text-sm text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
           </div>
+          {#if signupLink(d)}<p class="m-0 text-sm">Überschrift, Texte, Bilder, Einwilligung und Knopf: <a class="underline underline-offset-2" href={signupLink(d)}>Anmeldeseite bearbeiten</a></p>{/if}
           <MailSchalter
             id="signup-page"
             title="Anmeldeseite"
@@ -292,20 +288,9 @@
               <Input id="farbe" autocomplete="off" placeholder={d.kunde.akzentfarbe} bind:value={f.akzentfarbe} aria-invalid={farbfehler ? 'true' : undefined} />
             </div>
           </Feld>
-          <Feld id="ueberschrift" titel="Überschrift">
-            <Input id="ueberschrift" autocomplete="off" placeholder={d.texte.ueberschrift} bind:value={f.ueberschrift} />
+          <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
+            <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
           </Feld>
-          <Feld id="einleitung" titel="Einleitung" hinweis="Bis 1.000 Zeichen. Zeilenumbrüche bleiben als Absätze erhalten.">
-            <Textarea id="einleitung" rows={6} maxlength={1000} placeholder={d.texte.einleitung} bind:value={f.einleitung} />
-          </Feld>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <Feld id="knopf" titel="Knopf">
-              <Input id="knopf" autocomplete="off" placeholder={d.texte.knopf} bind:value={f.knopf} />
-            </Feld>
-            <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
-              <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
-            </Feld>
-          </div>
           <Feld id="datenschutz" titel="Link zur Datenschutzerklärung" hinweis="Link unten auf der Anmeldeseite und den Seiten zum Bestätigen und Abmelden, außerdem im Code der Formulare ohne eigene Adresse (nach einer Änderung neu einsetzen). Leer: kein Link." fehler={datenschutzfehler}>
             <Input id="datenschutz" type="url" autocomplete="off" placeholder="https://" bind:value={f.datenschutz_url} aria-invalid={datenschutzfehler ? 'true' : undefined} />
           </Feld>

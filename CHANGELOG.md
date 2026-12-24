@@ -5,6 +5,17 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Anmeldeseite wie die anderen Leserseiten bearbeiten
+- Die Anmeldeseite steht unter „Mails an Leser“ im selben Editor: Entwurf, Vorschau, Veröffentlichen, frühere Fassungen
+  und Zurück auf Standard, auch über den Assistenten.
+- Texte, Bilder und Bausteine über und unter dem Formular. Das Formular ist ein fester Baustein: verschiebbar, nicht
+  löschbar; Beschriftung, Platzhalter, Knopf und der Satz neben dem Häkchen sind änderbar. Der Hinweis zur Abmeldung
+  bleibt. Der Nachweis speichert den Satz, den die Person gesehen hat.
+- Die Textfelder in den Einstellungen entfallen; vorhandene Überschrift, Einleitung und Knopfbeschriftung werden beim
+  Update übernommen.
+- Ohne eigenen Absendernamen steht kein „Newsletter von Newsletter“ und keine doppelte Überschrift mehr da.
+- Bilder aus „Medien“ werden jetzt auch auf den Leserseiten angezeigt.
+
 ### Eigenes Symbol je Newsletter auf den Seiten für Leser
 - **Einstellungen → „Symbol“**: Bild hochladen oder aus den Medien wählen; es erscheint im Browser-Tab und auf dem
   Home-Bildschirm, auf jeder eigenen Domain auch unter `/favicon.ico`. Auch der Assistent kann es setzen
