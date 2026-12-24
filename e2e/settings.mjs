@@ -66,6 +66,17 @@ async function images(name, check, page = p, shows = null) {
   await page.setViewportSize(DESKTOP);
 }
 
+/** A wide own logo is shown as it is: wide enough to read, neither squashed nor stretched. */
+async function wideLogo(img, where) {
+  await img.waitFor();
+  const { width, off } = await img.evaluate(async (i) => {
+    await i.decode();
+    const box = i.getBoundingClientRect();
+    return { width: box.width, off: Math.abs(box.width / box.height - i.naturalWidth / i.naturalHeight) };
+  });
+  assert.ok(width >= 100 && off < 0.1, `${where}: the wide logo is ${Math.round(width)}px wide, its shape is off by ${off.toFixed(2)}`);
+}
+
 await passkeyEinrichten(p, ADMIN_LINK);
 await button('Weiter zur Verwaltung').click();
 await h1('Übersicht');
@@ -325,11 +336,31 @@ assert.equal(await actionColor(), 'rgb(122, 46, 107)', 'the own color of the adm
 // The administration has its own copy: deleting both images in „Medien“ leaves logo and symbol.
 for (const m of (await get('media')).media.filter((m) => /^(logo-hell|symbol)\./.test(m.filename))) await post(`media/${m.id}/delete`, { confirm: true });
 for (const picture of ['logo', 'symbol']) assert.equal((await p.request.get(`${BASE}/admin/branding/${picture}`)).status(), 200, `${picture} gone with the medium`);
-await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung, mit der Vorschau ihrer Anmeldung.');
+const menuLogo = () => p.locator('aside img[data-testid="app-tile"]');
+await wideLogo(menuLogo(), 'menu');
+await wideLogo(p.getByTestId('login-preview').getByRole('presentation'), 'preview of the sign-in');
+await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung: Logo im Menü und in der Vorschau der Anmeldung.');
+await p.setViewportSize(PHONE);
+await button('Menü').click();
+await wideLogo(menuLogo(), 'menu on the phone');
+await p.waitForTimeout(400);
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(p, mode);
+    await foto(p, `${IMAGES}/admin-menu-phone-${mode}.png`, { handy: true, caption: 'Hier prüfen: Das breite Logo im Menü am Handy.' });
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+}
+await button('Schließen').click();
+await p.setViewportSize(DESKTOP);
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
 await visitor.getByText('Praxis-Post').first().waitFor();
-await images('admin-login', 'Die Anmeldung der Verwaltung trägt den eigenen Namen und die eigene Farbe.', visitor);
+for (const viewport of [DESKTOP, PHONE]) {
+  await visitor.setViewportSize(viewport);
+  await wideLogo(visitor.locator('img.zeichen:visible'), `sign-in page at ${viewport.width}px`);
+}
+await images('admin-login', 'Die Anmeldung der Verwaltung zeigt das eigene Logo unverzerrt, mit Name und Farbe.', visitor);
 await visitor.context().close();
 // Removing asks first and takes effect with "Speichern"; the typed name stays.
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post 2');
