@@ -1026,3 +1026,43 @@ async fn a_person_without_any_access_left_stays_removed_after_restart() {
         assert_eq!(listed(id).await, Vec::<u64>::new(), "{how}");
     }
 }
+
+/// Somebody who already reappeared (member of the only newsletter, no access): „Entfernen“ there only blocks. Who
+/// manages all newsletters takes the person off that list by adding another newsletter and removing the first.
+#[tokio::test]
+async fn a_reappeared_person_leaves_the_list_through_a_second_newsletter() {
+    use newsletter::people::{self, Action, Outcome};
+    let st = newsletter::store::testdb::fresh().await;
+    let now = chrono::Utc::now();
+    for sql in [
+        "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein')",
+        "INSERT INTO users (id, email, name, superadmin) VALUES (90, 'chef@example.test', 'Chef', 1), \
+         (91, 'ben@example.test', 'Ben', 0)",
+        "INSERT INTO mandant_mitglieder (mandant_id, user_id) VALUES (1, 90), (1, 91)",
+    ] {
+        sqlx::query(sql).execute(st.pool()).await.unwrap();
+    }
+    let change = async |action: Action| {
+        people::change(&st, 91, &action, Some(90), "web", now)
+            .await
+            .unwrap()
+    };
+    let remove = || Action::Remove {
+        customer: 1,
+        block: false,
+    };
+    assert!(matches!(change(remove()).await, Outcome::LastCustomer(_)));
+    let add = Action::Add {
+        customer: 2,
+        roles: Vec::new(),
+    };
+    change(add).await;
+    assert!(matches!(change(remove()).await, Outcome::Saved));
+    st.migrate().await.unwrap();
+    let memberships: Vec<u64> =
+        sqlx::query_scalar("SELECT mandant_id FROM mandant_mitglieder WHERE user_id = 91")
+            .fetch_all(st.pool())
+            .await
+            .unwrap();
+    assert_eq!(memberships, vec![2]);
+}

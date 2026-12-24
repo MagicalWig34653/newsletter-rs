@@ -3941,4 +3941,5 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Grund:** Der Nachzug galt Abbildern vor der Kundentrennung (älter als v0.3.0). Unterstützt ist der Rückweg erst ab
   v0.12.0, und diese Abbilder legen die Mitgliedschaft selbst an.
 - **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
-  bis man sie entfernt. Ein Rückweg auf 0.28.0 oder älter trägt wie bisher nach.
+  (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
+  wie bisher nach.
