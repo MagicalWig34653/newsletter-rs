@@ -5,6 +5,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Vorschau beim Teilen von Links
+- Unter „Einstellungen“ lassen sich Titel, Beschreibung und Bild festlegen, die Messenger und soziale Netze zeigen, wenn
+  jemand die Anmeldeseite verschickt, mit Vorschau. Auch über den Assistenten.
+- Ohne eigene Angaben erscheinen Name und Logo des Newsletters. Seiten hinter persönlichen Links zeigen nur diese.
+
 ### Versand und Absender: kleinere Fehler behoben
 - Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
   Minute und Stunde halten damit auch bei langen Durchgängen.
