@@ -5,6 +5,10 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Absender mit Umlaut-Domain werden gültig unterschrieben
+- Bei Absendern wie `post@prüfung.example.test` war die eigene Unterschrift bisher bei keinem Empfänger gültig. Jetzt
+  geht die Domain in ihrer technischen Schreibweise (`xn--…`) raus; in der Verwaltung bleibt sie wie eingegeben.
+
 ### Anmeldeschutz weist niemanden mehr wegen der Menge ab
 - Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
   bisher wurde ab 128 Aufgaben in 5 Minuten abgewiesen.

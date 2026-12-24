@@ -3689,3 +3689,11 @@ Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und 
 - **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
+
+## 2026-12-24 – Umlaut-Domain geht in ASCII-Form raus, gespeichert bleibt die Eingabe (Karte 0808F5D1)
+
+- **Entscheidung:** `From`, Antwortadresse, Umschlag und `d=` der Unterschrift tragen die Domain als `xn--…`
+  (`senders::ascii_domain`). In der Datenbank und auf den Seiten bleibt die Schreibweise mit Umlaut.
+- **Grund:** Mit Umlaut wurde `d=` als `=?utf-8?b?…` verpackt und die Unterschrift war nie prüfbar; Server ohne
+  SMTPUTF8 nehmen die Adresse nicht. Die Umwandlung beim Versand wirkt auch für schon gespeicherte Absender und
+  Versände, ohne Migration.

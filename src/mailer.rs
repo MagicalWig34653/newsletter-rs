@@ -233,15 +233,17 @@ fn has_crlf(s: &str) -> bool {
 
 /// Absender und Antwort-an eines Mailservers.
 pub fn absender(ms: &Mailserver) -> Result<(Mailbox, Option<Mailbox>), String> {
-    let from: lettre::Address = ms
-        .absender_adresse
+    // An umlaut domain goes out in its ASCII form: servers without SMTPUTF8 and DKIM need that.
+    let from: lettre::Address = crate::senders::ascii_address(&ms.absender_adresse)
         .parse()
         .map_err(|e| format!("Absenderadresse: {e}"))?;
     let antwort = match ms.antwort_an.trim() {
         "" => None,
         a => Some(Mailbox::new(
             None,
-            a.parse().map_err(|e| format!("Antwort-an: {e}"))?,
+            crate::senders::ascii_address(a)
+                .parse()
+                .map_err(|e| format!("Antwort-an: {e}"))?,
         )),
     };
     Ok((Mailbox::new(Some(ms.absender_name.clone()), from), antwort))
