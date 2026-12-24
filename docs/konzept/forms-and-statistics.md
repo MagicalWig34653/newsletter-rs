@@ -43,7 +43,9 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 - Eine Vorlage je Newsletter. Unterschiede stehen als Platzhalter darin: `{{heading}}`, `{{button_label}}`,
   `{{consent_text}}`, `{{privacy_url}}`.
 - **Abweichung je Formular:** beim Formular „Eigene Vorlage“ wählen, dann „Eigene Vorlage bearbeiten“. Zurück geht es
-  mit „Zurück zur Vorlage des Newsletters“.
+  mit „Zurück zur Vorlage des Newsletters“, nach einer Rückfrage. **Das eigene HTML geht dabei nicht verloren:** Es
+  bleibt gespeichert und ist wieder da, wenn man erneut „Eigene Vorlage“ wählt. „Frühere Fassung zurückholen“ gibt es
+  auch im Editor der eigenen Vorlage.
 - Je Formular wählbar: **im Newsletter-System** (empfohlen) oder **fest im Code der Website** (wie heute). In beiden
   Codes steht die Kennung des Formulars genau einmal.
 - **Nur einmal neu einfügen:** Die Website bekommt zwei Zeilen. Aussehen, Texte, Schutz und die neue Zählung ändern
@@ -69,6 +71,8 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 ![Formular bearbeiten](../bilder/forms-design/5-form-settings.webp)
 
 ![Eigene Vorlage](../bilder/forms-design/14-own-template.webp)
+
+![Eigene Vorlage aufgeben](../bilder/forms-design/24-remove-own-template.webp)
 
 ![Code für die Website](../bilder/forms-design/6-embed-code.webp)
 
@@ -101,7 +105,7 @@ Vor dem Bau kommt eine eigene Sicherheitsprüfung der Vorlage und des Ladeskript
 - **Einfach:** die wichtigsten Zahlen in Sätzen, ohne Diagramme und Tabellen (Übersicht, Versandbericht, Schutz vor
   Bots). **Ausführlich:** wie heute.
 - **Keine falsche Entwarnung:** Wurden Anmeldungen von nicht erlaubten Websites abgeschickt, steht bei „Schutz vor
-  Bots“ „Bitte prüfen“ mit Anzahl und Weg zur Liste.
+  Bots“ „Bitte prüfen“ mit Anzahl und Weg zur Liste. „Sie müssen nichts tun“ steht nur, wenn das nicht so ist.
 - In der dunklen Ansicht sind Links heller. Heute sind sie dort schwer lesbar (dunkelblau auf Schwarz, 2,65 : 1);
   beim Bau wird die Akzentfarbe im Dunkeln so weit aufgehellt, dass sie mindestens 4,5 : 1 erreicht.
 
@@ -110,6 +114,10 @@ Vor dem Bau kommt eine eigene Sicherheitsprüfung der Vorlage und des Ladeskript
 ![Versandbericht einfach](../bilder/forms-design/16-report-simple.webp)
 
 ![Schutz vor Bots einfach](../bilder/forms-design/8-statistics-simple-bots.webp)
+
+![Versandbericht einfach: leer, ladend, Fehler](../bilder/forms-design/22-report-states.webp)
+
+![Schutz vor Bots einfach: in Ordnung, leer, ladend, Fehler](../bilder/forms-design/23-bots-simple-states.webp)
 
 ![Einstellung je Person](../bilder/forms-design/9-statistics-setting.webp)
 
