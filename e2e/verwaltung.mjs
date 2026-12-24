@@ -1457,8 +1457,13 @@ await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').w
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-await p.getByText('Beispielpraxis').first().waitFor();
-assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
+for (const name of ['Anmeldung', 'Kontakt und Rechtliches', 'Versand']) {
+  await kategorie(name);
+  await p.getByRole('navigation', { name: 'Kategorien' }).locator('[aria-current="page"]').filter({ hasText: name }).waitFor();
+  await p.locator('main [data-form="formular"]').waitFor({ state: 'detached' });
+  assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), `keine Zugangsdaten unter ${name}`);
+}
+await p.locator('dt:text-is("Absender") + dd').getByText('Beispielpraxis').waitFor();
 
 // ---------------------------------------------------------------- Mailserver und Absender: anlegen, Test-Mail, Wahl im Newsletter
 // Ein Mailserver ist nur der Postausgang; Name, Adresse und DNS-Einträge gehören zum Absender (Karte CE415332).
