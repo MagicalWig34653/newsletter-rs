@@ -229,6 +229,10 @@ await saved().waitFor();
 await p.waitForFunction(() => document.title.includes('Praxis-Post'));
 await p.locator('aside img[src^="/admin/branding/logo"]').first().waitFor();
 await p.locator('aside').getByText('Praxis-Post').first().waitFor();
+// The chosen color reaches the main action of the lab glass look; without one it stays orange.
+const actionColor = () => button('Speichern').evaluate((e) => getComputedStyle(e).backgroundColor);
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(122, 46, 107)', 'the own color of the administration does not reach the buttons');
 await images('admin-look', 'Name und Farbe der Verwaltung, links im Menü sofort sichtbar.');
 const visitor = await newPage();
 await visitor.goto(`${BASE}/admin`);
@@ -239,6 +243,8 @@ await p.reload();
 await button('Auf Standard zurücksetzen').click();
 await saved().waitFor();
 await p.waitForFunction(() => !document.title.includes('Praxis-Post'));
+await p.waitForTimeout(400);
+assert.equal(await actionColor(), 'rgb(244, 130, 47)', 'after the reset the orange of the look is back');
 
 // ---------------------------------------------------------------- Phone: list of categories, one subpage each
 await p.setViewportSize(PHONE);
