@@ -12,7 +12,7 @@
 <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
   {#each sends as s (s.id)}
       <li
-        class="grid items-center gap-x-2 grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto]"
+        class="grid items-center gap-x-2 grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_auto]"
         data-testid="send-bar"
       >
         <span class="flex min-w-0 items-baseline gap-1.5">
