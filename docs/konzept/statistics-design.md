@@ -19,7 +19,7 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 ## 1. Einfach oder ausführlich (52DE217A)
 
 - Betrifft Übersicht, Versandbericht, Schutz vor Bots (später auch „Zustellung“). Der Umschalter steht am Rechner
-  oben rechts neben der Überschrift, am Handy direkt darunter.
+  oben rechts neben der Überschrift, am Handy im Seitenkopf unter der Überschrift.
   Im ausführlichen Versandbericht rücken dafür die beiden Knöpfe in die oberste Zeile.
 - **Einfach:** wenige Zahlen in ganzen Sätzen, keine Fachwörter. **Ausführlich:** Verläufe, Gründe, Websites,
   Formulare.
@@ -42,11 +42,7 @@ Jede Frage lässt sich einzeln beantworten. Der Vorschlag steht zuerst.
 
 ![Wer nur „Einfach“ hat](../bilder/statistics-design/31-simple-only.webp)
 
-![Übersicht](../bilder/statistics-design/7-statistics-simple.webp)
-
 ![Versandbericht einfach](../bilder/statistics-design/16-report-simple.webp)
-
-![Schutz vor Bots einfach](../bilder/statistics-design/8-statistics-simple-bots.webp)
 
 ![Versandbericht: leer, ladend, Fehler](../bilder/statistics-design/22-report-states.webp)
 
