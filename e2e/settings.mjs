@@ -214,6 +214,7 @@ await category('Aussehen der Verwaltung').click();
 await h1('Einstellungen');
 assert.ok(!(await p.getByLabel('Name der Verwaltung').isEditable()), 'typing before the stored values arrived would be overwritten');
 answer();
+await p.waitForFunction(() => !document.querySelector('#admin-name')?.matches(':disabled'));
 await p.unroute(brandingApi);
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post');
 await p.getByRole('textbox', { name: 'Akzentfarbe' }).fill('#7a2e6b');
