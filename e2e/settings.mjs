@@ -11,6 +11,7 @@ const { BASE, ADMIN_LINK, MAILPIT_API, SETTINGS_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && ADMIN_LINK && MAILPIT_API, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+const TABLET = { width: 820, height: 1180 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const browser = await chromium.launch();
@@ -36,7 +37,7 @@ const saved = () => p.getByText('Gespeichert.', { exact: true });
 
 /** The current page in light and dark, desktop and phone; also checks that nothing scrolls sideways. */
 async function images(name, check, page = p) {
-  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['tablet', TABLET], ['phone', PHONE]]) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(400);
     for (const wide of [false, true]) {
@@ -44,6 +45,14 @@ async function images(name, check, page = p) {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     }
     if (!IMAGES) continue;
+    // Pictures show an example host instead of the test server's.
+    await page.evaluate(() => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const t = n.textContent.replace(/http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/g, 'https://newsletter.example.test').replace(/^localhost$/, 'newsletter.example.test');
+        if (t !== n.textContent) n.textContent = t;
+      }
+    });
     for (const mode of ['light', 'dark']) {
       // Public pages have no theme class to wait for.
       if ((await page.evaluate(() => location.pathname)).startsWith('/admin')) await setScreenshotColorScheme(page, mode);
@@ -74,6 +83,7 @@ await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Überschrift').count(), 0, 'signup fields shown under branding');
+await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.');
 await category('Versand').click();
 await h1('Einstellungen');
 await p.getByLabel('Bericht nach dem Versand an').waitFor();
@@ -96,6 +106,7 @@ await p.waitForURL('**/admin/settings/contact*');
 await p.getByLabel('Link zum Impressum').waitFor();
 await search.fill('gibtesnicht');
 await p.getByText('Keine Einstellung gefunden.').waitFor();
+await images('search-empty', 'Die Suche sagt, wenn es keine passende Einstellung gibt.');
 await search.fill('');
 
 // ---------------------------------------------------------------- Save per category, unsaved changes are named
@@ -236,6 +247,53 @@ for (const name of ['signup', 'assign']) {
   await p.locator('section').first().waitFor();
   await images(name, name === 'signup' ? 'Anmeldeseite, Bestätigung und Website in einer Kategorie.' : 'Zuweisen an einen anderen Newsletter.');
 }
+// ---------------------------------------------------------------- A refused value, loading, failure, without the right
+await p.goto(`${BASE}/admin/settings/branding`);
+await color.fill('blau');
+await button('Speichern').click();
+await p.locator('#farbe-fehler').waitFor();
+await images('color-error', 'Ein ungültiger Farbcode: Die Meldung steht am Feld, nichts wird gespeichert.');
+
+const settingsApi = (url) => url.pathname === '/admin/api/settings';
+let release;
+const gate = new Promise((ok) => { release = ok; });
+await p.route(settingsApi, async (route) => { await gate; await route.continue(); });
+p.once('dialog', (d) => d.accept());
+await p.goto(`${BASE}/admin/settings/sending`);
+await p.locator('main [data-form="formular"]').waitFor();
+await images('loading', 'Während des Ladens steht ein Platzhalter in Form der Seite.');
+release();
+await p.getByLabel('Bericht nach dem Versand an').waitFor();
+await p.unroute(settingsApi);
+
+await p.route(settingsApi, (route) => route.fulfill({ status: 409, json: { fehler: 'Die Einstellungen ließen sich nicht laden.' } }));
+await p.reload();
+await button('Erneut versuchen').waitFor();
+await images('load-failure', 'Lässt sich die Seite nicht laden, steht das da, mit „Erneut versuchen“.');
+await p.unroute(settingsApi);
+
+await p.route((url) => url.pathname === '/admin/api/session', async (route) => {
+  const response = await route.fetch();
+  const session = await response.json();
+  session.rechte = (session.rechte ?? []).filter((right) => !['kunde.verwalten', 'superadmin'].includes(right));
+  session.superadmin = false;
+  await route.fulfill({ response, json: session });
+});
+await p.route(settingsApi, async (route) => {
+  const response = await route.fetch();
+  const data = await response.json();
+  delete data.eigene;
+  delete data.logo_choices;
+  await route.fulfill({ response, json: data });
+});
+await p.goto(`${BASE}/admin/settings/branding`);
+await heading('Branding').waitFor();
+await p.getByText('Farbcode').waitFor();
+assert.equal(await button('Speichern').count(), 0, 'save button without the right');
+assert.equal(await category('Aussehen der Verwaltung').count(), 0, 'installation-wide category without the right');
+await images('no-right', 'Ohne das Recht zum Ändern: nur ansehen, keine Felder, kein Speichern.');
+await p.unrouteAll({ behavior: 'ignoreErrors' });
+
 await p.goto(`${BASE}/admin/settings/branding`);
 await heading('Branding').waitFor();
 await useWideFont(p);
