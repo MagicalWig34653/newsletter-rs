@@ -1944,6 +1944,7 @@ await kategorie('Anmeldung');
 await p.getByLabel('Thema').fill('Sommerfesten');
 // The key has one source, the generated key file; no field to type it into.
 assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
+await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 const [keyFile] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Schlüsseldatei erzeugen' }).click()]);
 assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');

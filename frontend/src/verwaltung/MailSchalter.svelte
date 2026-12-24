@@ -26,8 +26,8 @@
       >
         <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
       </Switch.Root>
-      <span class="w-8 text-sm" aria-hidden="true">{checked ? 'An' : 'Aus'}</span>
+      <span class="w-8 text-sm" aria-hidden="true"><span class="laden-wert">{checked ? 'An' : 'Aus'}</span></span>
     </span>
   </div>
-  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground">{checked ? (enabledHint ?? wenn_an) : (disabledHint ?? wenn_aus)}</p>
+  <p id="{id}-hinweis" class="m-0 text-xs text-muted-foreground"><span class="laden-wert">{checked ? (enabledHint ?? wenn_an) : (disabledHint ?? wenn_aus)}</span></p>
 </div>

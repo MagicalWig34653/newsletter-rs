@@ -2,11 +2,13 @@
   // Settings in categories: list on the left and the chosen one on the right; on a phone the list, then one subpage.
   import { onMount, tick } from 'svelte';
   import { ChevronLeft, ChevronRight } from '@lucide/svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { Input } from '$lib/components/ui/input';
   import { anfrage, app, geheZu, href, teilpfad } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Laden from '../Laden.svelte';
+  import Meldung from '../Meldung.svelte';
   import AdminAppearance from '../settings/AdminAppearance.svelte';
   import AssignNewsletter from '../settings/AssignNewsletter.svelte';
   import Branding from '../settings/Branding.svelte';
@@ -24,6 +26,9 @@
   const current = $derived(categories.find((c) => c.id === chosen) ?? categories[0]);
   /** `/settings` itself: on a phone the list of categories. */
   const overview = !chosen;
+  /** List and page side by side; narrower, a chosen category is a page of its own with its name as title. */
+  const wide = new MediaQuery('(min-width: 48rem)');
+  const subpage = $derived(!overview && !wide.current);
   const found = $derived.by(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [];
@@ -73,12 +78,19 @@
 {/snippet}
 
 <!-- One line whatever the name's length: the placeholder does not know it, so the content would jump. -->
-<Kopf titel="Einstellungen">
-  {#snippet details()}<span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>{/snippet}
+{#if subpage}<a class="mb-2 inline-flex min-h-11 items-center gap-1 text-sm" href={href('/settings')}><ChevronLeft size={16} aria-hidden="true" />Einstellungen</a>{/if}
+<Kopf titel={subpage ? current.title : 'Einstellungen'}>
+  {#snippet details()}
+    {#if current.id === 'admin-appearance' && !(overview && !wide.current)}
+      <span class="block truncate">Gilt für alle Newsletter dieser Installation</span>
+    {:else}
+      <span class="block truncate" title={d?.kunde.name}>Für den Newsletter „{d?.kunde.name ?? '…'}“</span>
+    {/if}
+  {/snippet}
 </Kopf>
 
-<div class="grid items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-  <div class="grid gap-3 {overview ? '' : 'hidden lg:grid'}">
+<div class="grid items-start gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
+  <div class="grid gap-3 {overview ? '' : 'hidden md:grid'}">
     <Input type="search" aria-label="Einstellung suchen" placeholder="Einstellung suchen …" autocomplete="off" bind:value={query} />
     {#if query.trim()}
       <ul class="m-0 grid list-none gap-1 rounded-xl border p-2" aria-label="Gefundene Einstellungen">
@@ -93,19 +105,18 @@
       {#each categories as c (c.id)}
         {#if c.id === 'admin-appearance'}<span class="mt-3 px-3 text-xs font-semibold text-muted-foreground">Für alle Newsletter</span>{/if}
         <a
-          class="flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-muted lg:border-transparent {!overview && c.id === current.id ? 'bg-muted' : ''} {overview && c.id === current.id ? 'lg:bg-muted' : ''}"
+          class="flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:bg-muted md:border-transparent {!overview && c.id === current.id ? 'bg-muted' : ''} {overview && c.id === current.id ? 'md:bg-muted' : ''}"
           href={href(`/settings/${c.id}`)}
           aria-current={c.id === current.id ? 'page' : undefined}
         >
           <span class="min-w-0 flex-1"><span class="block font-medium">{c.title}</span><span class="block text-xs text-muted-foreground">{c.summary}</span></span>
-          <ChevronRight size={16} class="shrink-0 text-muted-foreground lg:hidden" aria-hidden="true" />
+          <ChevronRight size={16} class="shrink-0 text-muted-foreground md:hidden" aria-hidden="true" />
         </a>
       {/each}
     </nav>
   </div>
 
-  <div class="min-w-0 {overview ? 'hidden lg:block' : ''}">
-    {#if !overview}<a class="mb-3 inline-flex min-h-11 items-center gap-1 text-sm lg:hidden" href={href('/settings')}><ChevronLeft size={16} aria-hidden="true" />Einstellungen</a>{/if}
+  <div class="min-w-0 {overview ? 'hidden md:block' : ''}">
     {#if current.id === 'admin-appearance'}
       <AdminAppearance />
     {:else if failure}
@@ -114,7 +125,10 @@
       <!-- With the right to change, the placeholder has the form too, so nothing jumps. -->
       <Laden form="formular">{@render content(app.darf('kunde.verwalten') ? { ...EXAMPLE, eigene: {}, logo_choices: [] } : EXAMPLE)}</Laden>
     {:else}
-      <div class="inhalt-ein">{@render content(d)}</div>
+      <div class="inhalt-ein">
+        {#if !d.eigene && current.id !== 'assign'}<div class="mb-4"><Meldung art="info">Sie können die Einstellungen ansehen. Ändern darf, wer den Newsletter verwaltet.</Meldung></div>{/if}
+        {@render content(d)}
+      </div>
     {/if}
   </div>
 </div>

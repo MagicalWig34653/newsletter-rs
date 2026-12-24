@@ -389,6 +389,7 @@ const OEFFENTLICH: &[(&str, &str)] = &[
     ("GET", "/admin/icon/{datei}"),
     // Look of the administration: the sign-in page needs it before anybody is signed in.
     ("GET", "/admin/theme.css"),
+    ("GET", "/admin/theme-preview.css"),
     ("GET", "/admin/branding/{picture}"),
     ("GET", "/admin/api/branding"),
     ("GET", "/admin/{*rest}"),
@@ -686,6 +687,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/signup-mails/{key}/restore", nl, "newsletter.verwalten", json!({"version": 0}), ZUSTAND),
         ("POST", "/admin/api/signup-mails/{key}/enabled", nl, "newsletter.verwalten", json!({"enabled": false}), OK),
         ("GET", "/admin/api/settings", 0, "einstellungen.lesen", leer.clone(), OK),
+        ("POST", "/admin/api/settings/preview", nl, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/signup-protection", 0, "einstellungen.lesen", leer.clone(), OK),
         ("POST", "/admin/api/signup-protection", 0, "kunde.verwalten", json!({"enabled": false}), OK),
         ("POST", "/admin/api/signup-protection/status-line", 0, "kunde.verwalten", json!({"value": "hidden"}), OK),
@@ -1025,6 +1027,7 @@ const NICHTS_GEAENDERT: &[&str] = &[
     "/admin/api/mail-blocks/convert",
     "/admin/api/signup-mails/{key}/preview",
     "/admin/api/mail-blocks/render",
+    "/admin/api/settings/preview",
 ];
 
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
@@ -2615,7 +2618,8 @@ async fn vorschau_zeigt_die_mail_wie_sie_rausgeht_in_enger_sandbox() {
     for muss in [
         "default-src 'none'",
         "sandbox",
-        "img-src https:;",
+        // This installation is plain http: its own images load too, no other http origin.
+        &format!("img-src https: {PUBLIC};"),
         "style-src 'unsafe-inline'",
         "form-action 'none'",
         "frame-ancestors 'self'",
@@ -4032,6 +4036,91 @@ async fn signup_protection_slows_a_busy_address_but_never_refuses_it() {
     assert!(bits[149] > bits[0], "{} then {} bits", bits[0], bits[149]);
 }
 
+/// Card 77D0D146: how often someone got a harder task shows per entry, next to accepted and rejected.
+#[tokio::test]
+async fn signup_protection_counts_harder_tasks_per_entry() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let way = |shown: &Value, name: &str| {
+        shown["ways"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["way"] == name)
+            .unwrap()
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false, "sensitivity":
+            {"system": {"level": "custom", "bits": 10, "seconds": 0.5, "raise_at": 3, "slow_at": 100}}}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    for _ in 0..5 {
+        e.solve_protection(&sitekey).await;
+    }
+    let shown = e.get(Some(&w), path).await.json();
+    assert_eq!(way(&shown, "system")["harder"], 3, "{shown}");
+    assert_eq!(way(&shown, "domain")["harder"], 0, "{shown}");
+    assert_eq!(way(&shown, "forms")["harder"], 0, "{shown}");
+    // A harder task is neither an accepted nor a rejected signup.
+    assert_eq!(way(&shown, "system")["passed"], 0, "{shown}");
+    assert_eq!(way(&shown, "system")["rejected"], 0, "{shown}");
+}
+
+/// Card 77D0D146: the console output of the check is a switch of the newsletter, off unless set; the pages ask for it
+/// with the sitekey of their widget.
+#[tokio::test]
+async fn signup_protection_console_output_is_a_switch_that_is_off() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let path = "/admin/api/signup-protection";
+    let console = async |sitekey: &str| {
+        e.get(None, &format!("/protection/v1/debug?sitekey={sitekey}"))
+            .await
+            .json()["console"]
+            .clone()
+    };
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    let page = e.get(None, "/api/settings").await.json();
+    let sitekey = page["protection"]["sitekey"].as_str().unwrap().to_string();
+    assert_eq!(e.get(Some(&w), path).await.json()["debug_console"], false);
+    assert_eq!(console(&sitekey).await, false);
+    let saved = e
+        .post(
+            Some(&w),
+            path,
+            json!({"enabled": true, "system": true, "forms": false, "debug_console": true}),
+        )
+        .await
+        .ok();
+    assert_eq!(saved["debug_console"], true, "{saved}");
+    assert_eq!(console(&sitekey).await, true);
+    // A save that does not name it keeps it.
+    e.post(
+        Some(&w),
+        path,
+        json!({"enabled": true, "system": true, "forms": false}),
+    )
+    .await
+    .ok();
+    assert_eq!(console(&sitekey).await, true);
+    // Only the newsletter it was set for, and nothing for what does not exist.
+    assert_eq!(console("c999-system").await, false);
+    assert_eq!(console("nonsense").await, false);
+}
+
 /// One recipient with fixed dates (UTC), so the series can be checked against hand-counted values.
 async fn series_contact(
     e: &Env,
@@ -4460,4 +4549,50 @@ async fn newsletter_font_reaches_the_reader_pages() {
             r.body
         );
     }
+}
+
+/// Card 792E646C: the preview in "Branding" is the real signup page, confirmation mail and symbol with the values as
+/// typed; nothing is saved.
+#[tokio::test]
+async fn branding_preview_shows_unsaved_values_and_stores_nothing() {
+    let e = env().await;
+    let (_, w) = e.verwalter().await;
+    let typed = |view: &str| json!({"view": view, "akzentfarbe": "#7a2e6b", "font": "serif"});
+    let preview = |view: &str| e.post(Some(&w), "/admin/api/settings/preview", typed(view));
+    let url = preview("page").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let page = e.get(Some(&w), &url).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body.contains("theme-preview.css?color=%237a2e6b"),
+        "{}",
+        page.body
+    );
+    let css = e
+        .get(None, "/admin/theme-preview.css?color=%237a2e6b&font=serif")
+        .await
+        .body;
+    assert!(css.contains("#7a2e6b") && css.contains("Georgia"), "{css}");
+    let url = preview("mail").await.ok()["url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mail = e.get(Some(&w), &url).await.body;
+    assert!(
+        mail.contains("#7a2e6b") && mail.contains("Georgia"),
+        "{mail}"
+    );
+    let tab = preview("tab").await.ok();
+    assert!(
+        tab["symbol"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"),
+        "{tab}"
+    );
+    let stored = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(stored["kunde"]["akzentfarbe"], "#0054a3", "{stored}");
+    assert_eq!(stored["kunde"]["font"], "sans", "{stored}");
 }

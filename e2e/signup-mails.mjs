@@ -257,7 +257,8 @@ const contactCard = p.getByRole('heading', { name: 'Kontaktdaten', exact: true }
 const saveSettings = p.getByRole('button', { name: 'Speichern', exact: true }).first();
 const field = (name) => p.getByLabel(name, { exact: true });
 await category('Branding');
-await p.locator('#logo-image').selectOption({ label: await p.locator('#logo-image option', { hasText: 'logo-beispiel' }).innerText() });
+await p.locator('#logo-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /logo-beispiel/ }).click();
 await saveSettings.click();
 await p.getByText('Gespeichert.').waitFor();
 await category('Kontakt und Rechtliches');
@@ -290,7 +291,7 @@ await p.reload();
 assert.equal(await field('Telefon').inputValue(), '+49 30 1234567');
 assert.equal(await field('Website').inputValue(), 'https://praxis.example.test');
 await category('Branding');
-assert.notEqual(await p.locator('#logo-image').inputValue(), '', 'logo choice not kept');
+await p.locator('#logo-image').getByRole('img', { name: 'Gewählt: Logo (hell)' }).waitFor();
 const logoSection = p.locator('section[aria-labelledby="branding"]');
 await shoot(p, 'logo-chosen', { show: logoSection, mark: logoSection });
 // ---------------------------------------------------------------- link preview: defaults, live while typing, saved
@@ -309,7 +310,8 @@ await bannerPage.context().close();
 await p.reload();
 await field('Titel').fill('Neues aus der Beispielpraxis');
 await field('Beschreibung').fill('Termine, Öffnungszeiten und Tipps, etwa einmal im Monat per E-Mail.');
-await p.locator('#share-image').selectOption({ label: await p.locator('#share-image option', { hasText: 'titelbild' }).innerText() });
+await p.locator('#share-image').getByRole('button', { name: 'Bild wählen' }).click();
+await p.getByTestId('media-picker').getByRole('button', { name: /titelbild/ }).click();
 assert.equal(await previewTitle.innerText(), 'Neues aus der Beispielpraxis');
 assert.match(await sharePreview.locator('img').getAttribute('src'), /titelbild/);
 await saveSettings.click();

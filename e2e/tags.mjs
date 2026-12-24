@@ -993,6 +993,7 @@ await editor.waitFor({ state: 'hidden' });
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: /^Anmeldung/ }).click();
+await p.getByRole('button', { name: 'Adresse in E-Mails ändern' }).click();
 const addressCard = p.getByRole('region', { name: 'Adresse in E-Mails' });
 await addressCard.getByRole('radio', { name: /^Eigene Domain \(DNS\)/ }).check();
 await addressCard.getByLabel('Eigene Domain', { exact: true }).fill('192.0.2.1');

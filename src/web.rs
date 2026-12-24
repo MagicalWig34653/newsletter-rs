@@ -400,6 +400,7 @@ pub fn router(o: Options) -> Router {
         // Signup protection: the widget and its two requests, also from a customer's website (CORS).
         .route(crate::signup_guard::SCRIPT_PATH, get(protection_script))
         .route("/protection/v1/status-line", get(protection_status_line))
+        .route("/protection/v1/debug", get(protection_debug))
         .route(
             "/protection/v1/challenge",
             post(protection_challenge).options(protection_preflight),
@@ -1407,8 +1408,10 @@ async fn protection_check(
 async fn protection_script() -> Response {
     // The core's widget offers `window.turnstile`; the embed code of forms reads the same object under our own name.
     static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        // The core's widget runs inside the console output's wrapper, which hands it its own `fetch` and `Worker`.
         format!(
-            "{}\n{} = window.turnstile;\n{}",
+            "{}(function (fetch, Worker) {{\n{}\n}});\n{} = window.turnstile;\n{}",
+            include_str!("debug_console.js"),
             verification::WIDGET,
             crate::signup_guard::SCRIPT_GLOBAL,
             include_str!("status_line.js")
@@ -1464,6 +1467,31 @@ async fn protection_status_line(
     }
 }
 
+/// Whether the widget with this sitekey logs its steps to the console; any website may ask (card 77D0D146).
+async fn protection_debug(
+    State(a): St,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let module = match a.protection().await {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
+    match module
+        .debug_console(q.get("sitekey").map_or("", String::as_str))
+        .await
+    {
+        Ok(console) => (
+            [
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            Json(json!({"console": console})),
+        )
+            .into_response(),
+        Err(e) => failure("Read console output setting", e),
+    }
+}
+
 async fn protection_preflight() -> Response {
     (
         StatusCode::NO_CONTENT,
@@ -1495,7 +1523,7 @@ async fn protection_challenge(
     };
     let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
     let ip = visitor_ip(&a, &headers, peer);
-    let answer = module.challenge(&body, origin, ip, (a.o.clock)());
+    let answer = module.challenge(&body, origin, ip, (a.o.clock)()).await;
     protection_answer(&module, &headers, answer)
 }
 

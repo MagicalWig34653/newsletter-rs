@@ -318,6 +318,7 @@ async function assignNow(trigger, name) {
 
 await p.goto(`${BASE}/admin/settings/signup`);
 await h1('Einstellungen');
+await button('Adresse in E-Mails ändern').click();
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
 await Promise.all([p.waitForEvent('download'), button('Schlüsseldatei erzeugen').click()]);
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();

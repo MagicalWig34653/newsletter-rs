@@ -63,6 +63,13 @@ impl Way {
     }
 }
 
+/// Customer and way of a sitekey ([`Way::integration`]).
+fn of_sitekey(sitekey: &str) -> Option<(u64, Way)> {
+    let (customer, key) = sitekey.strip_prefix('c')?.split_once('-')?;
+    let way = Way::ALL.into_iter().find(|w| w.key() == key)?;
+    Some((customer.parse().ok()?, way))
+}
+
 /// How strict the check of one way is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "level", rename_all = "lowercase", deny_unknown_fields)]
@@ -211,6 +218,8 @@ pub struct Switches {
     pub blocked_ips: Option<Vec<String>>,
     /// Public lists (`tor`, `spamhaus_drop`, `datacenter`) whose addresses get a harder task; `None` keeps them.
     pub public_lists: Option<Vec<String>>,
+    /// Every step of the check is logged in the visitor's browser console; `None` keeps the saved value.
+    pub debug_console: Option<bool>,
 }
 
 impl Default for Switches {
@@ -225,6 +234,7 @@ impl Default for Switches {
             exempt_ips: None,
             blocked_ips: None,
             public_lists: None,
+            debug_console: None,
         }
     }
 }
@@ -339,11 +349,12 @@ struct Row {
     exempt_ips: String,
     blocked_ips: String,
     public_lists: String,
+    debug_console: bool,
 }
 
 /// The columns of [`Row`], selected `FROM signup_guard_settings`.
 const COLUMNS: &str = "mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, sensitivity, exempt_ips, blocked_ips, \
-     public_lists";
+     public_lists, debug_console";
 
 /// The lines of a stored list.
 fn entries(stored: &str) -> Vec<String> {
@@ -371,6 +382,7 @@ impl From<Row> for Switches {
             exempt_ips: Some(entries(&r.exempt_ips)),
             blocked_ips: Some(entries(&r.blocked_ips)),
             public_lists: Some(entries(&r.public_lists)),
+            debug_console: Some(r.debug_console),
         }
     }
 }
@@ -388,8 +400,13 @@ pub async fn switches(st: &Store, customer: u64) -> Result<Switches, StoreError>
 
 /// What the audit log says about a save: the switch and the ways that are on, without website addresses.
 fn audit_details(s: &Switches) -> String {
+    let console = if s.debug_console == Some(true) {
+        ", Konsolen-Ausgabe an"
+    } else {
+        ""
+    };
     if !s.enabled {
-        return "Schutz aus".into();
+        return format!("Schutz aus{console}");
     }
     let ways: Vec<&str> = [
         (s.system, "Systemadresse"),
@@ -400,9 +417,9 @@ fn audit_details(s: &Switches) -> String {
     .filter_map(|(on, name)| on.then_some(name))
     .collect();
     if ways.is_empty() {
-        "Schutz an, kein Weg eingeschaltet".into()
+        format!("Schutz an, kein Weg eingeschaltet{console}")
     } else {
-        format!("Schutz an: {}", ways.join(", "))
+        format!("Schutz an: {}{console}", ways.join(", "))
     }
 }
 
@@ -414,11 +431,12 @@ async fn save_switches(
 ) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO signup_guard_settings (mandant_id, enabled, system_on, domain_on, forms_on, form_hosts, \
-         sensitivity, exempt_ips, blocked_ips, public_lists, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), \
+         sensitivity, exempt_ips, blocked_ips, public_lists, debug_console, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), \
          system_on = VALUES(system_on), domain_on = VALUES(domain_on), forms_on = VALUES(forms_on), \
          form_hosts = VALUES(form_hosts), sensitivity = VALUES(sensitivity), exempt_ips = VALUES(exempt_ips), \
-         blocked_ips = VALUES(blocked_ips), public_lists = VALUES(public_lists), updated_at = VALUES(updated_at)",
+         blocked_ips = VALUES(blocked_ips), public_lists = VALUES(public_lists), \
+         debug_console = VALUES(debug_console), updated_at = VALUES(updated_at)",
     )
     .bind(customer)
     .bind(s.enabled)
@@ -430,6 +448,7 @@ async fn save_switches(
     .bind(s.exempt_ips.clone().unwrap_or_default().join("\n"))
     .bind(s.blocked_ips.clone().unwrap_or_default().join("\n"))
     .bind(s.public_lists.clone().unwrap_or_default().join("\n"))
+    .bind(s.debug_console.unwrap_or_default())
     .bind(now)
     .execute(st.pool())
     .await?;
@@ -815,6 +834,7 @@ impl Module {
         checked.exempt_ips = checked.exempt_ips.or(saved.exempt_ips);
         checked.blocked_ips = checked.blocked_ips.or(saved.blocked_ips);
         checked.public_lists = checked.public_lists.or(saved.public_lists);
+        checked.debug_console = checked.debug_console.or(saved.debug_console);
         // nl-ok: scoped by customer
         let needs_website: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM optin_ways WHERE mandant_id = ? AND bot_protection = 'torwache'",
@@ -967,14 +987,38 @@ impl Module {
             .any(|entry| Network::parse(entry).is_some_and(|net| net.contains(ip))))
     }
 
-    pub fn challenge(
+    /// The task for the widget; a task harder than the level of its way is counted for the overview.
+    pub async fn challenge(
         &self,
         body: &[u8],
         origin: Option<&str>,
         ip: IpAddr,
         now: DateTime<Utc>,
     ) -> BrowserAnswer {
-        self.guard.browser_challenge(body, origin, ip, ms(now))
+        let answer = self.guard.browser_challenge(body, origin, ip, ms(now));
+        if let Some((customer, way)) = self.harder(body, &answer) {
+            self.count_own(customer, way.key(), "harder", now).await;
+        }
+        answer
+    }
+
+    /// Whose task this is, if it carries a surcharge on top of the way's own difficulty.
+    fn harder(&self, body: &[u8], answer: &BrowserAnswer) -> Option<(u64, Way)> {
+        let json = |b: &[u8]| serde_json::from_slice::<Value>(b).ok();
+        let bits = json(answer.body.as_bytes())?["bits"].as_u64()?;
+        let request = json(body)?;
+        let sitekey = request["sitekey"].as_str()?;
+        let settings = self.guard.settings();
+        let base = settings.integrations().get(sitekey)?.pow_bits.value;
+        (bits > u64::from(base)).then(|| of_sitekey(sitekey))?
+    }
+
+    /// Does the newsletter behind this sitekey want the steps in the browser console?
+    pub async fn debug_console(&self, sitekey: &str) -> Result<bool, StoreError> {
+        let Some((customer, _)) = of_sitekey(sitekey) else {
+            return Ok(false);
+        };
+        Ok(switches(&self.st, customer).await?.debug_console == Some(true))
     }
 
     pub fn solve(&self, body: &[u8], ip: IpAddr, now: DateTime<Utc>) -> BrowserAnswer {
@@ -1052,6 +1096,7 @@ impl Module {
                         Numbers {
                             passed: slot.passed,
                             rejected: slot.rejected + blocked,
+                            harder: slot.counts.get("harder").copied().unwrap_or_default(),
                             reasons,
                         },
                     );
@@ -1090,6 +1135,7 @@ impl Module {
             "exempt_ips": switches.exempt_ips.unwrap_or_default(),
             "blocked_ips": switches.blocked_ips.unwrap_or_default(),
             "public_lists": switches.public_lists.unwrap_or_default(),
+            "debug_console": switches.debug_console.unwrap_or_default(),
             "lists_loaded": signup_lists::ALL
                 .into_iter()
                 .filter(|l| self.guard.fetched_ms(*l).is_some())
@@ -1130,6 +1176,7 @@ const REASONS: [&str; 12] = [
 struct Numbers {
     passed: u64,
     rejected: u64,
+    harder: u64,
     reasons: BTreeMap<String, u64>,
 }
 
@@ -1146,7 +1193,7 @@ fn entry(
     all_days: impl Iterator<Item = u64>,
     numbers: &BTreeMap<u64, Numbers>,
 ) -> Value {
-    let (mut passed, mut rejected) = (0, 0);
+    let (mut passed, mut rejected, mut harder) = (0, 0, 0);
     let mut totals: BTreeMap<String, u64> = BTreeMap::new();
     let days: Vec<Value> = all_days
         .map(|day| {
@@ -1154,6 +1201,7 @@ fn entry(
             let (p, r) = n.map_or((0, 0), |n| (n.passed, n.rejected));
             passed += p;
             rejected += r;
+            harder += n.map_or(0, |n| n.harder);
             for (reason, count) in n.into_iter().flat_map(|n| &n.reasons) {
                 *totals.entry(reason.clone()).or_default() += count;
             }
@@ -1168,7 +1216,7 @@ fn entry(
         .into_iter()
         .map(|(reason, count)| json!({"reason": reason, "count": count}))
         .collect();
-    json!({"way": way, "state": state, "passed": passed, "rejected": rejected, "reasons": reasons, "days": days})
+    json!({"way": way, "state": state, "passed": passed, "rejected": rejected, "harder": harder, "reasons": reasons, "days": days})
 }
 
 /// Puts a form's changed protection in force at once; other replicas follow within seconds.

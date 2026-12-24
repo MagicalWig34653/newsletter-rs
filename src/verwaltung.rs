@@ -44,6 +44,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/", get(spa))
         .route("/admin/theme.js", get(thema_js))
         .route("/admin/theme.css", get(admin_theme_css))
+        .route("/admin/theme-preview.css", get(preview_theme_css))
         .route("/admin/branding/{picture}", get(branding_picture))
         .route(
             "/admin/api/branding",
@@ -327,6 +328,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/admin/api/settings/preview",
+            post(signup_mails::branding_preview),
+        )
+        .route(
             "/admin/api/signup-protection",
             get(signup_protection).post(signup_protection_save),
         )
@@ -525,6 +530,20 @@ fn cached(typ: &'static str, data: Vec<u8>) -> Response {
         HeaderValue::from_static("max-age=0, must-revalidate"),
     );
     r
+}
+
+#[derive(Deserialize)]
+struct PreviewTheme {
+    color: String,
+    font: String,
+}
+
+/// Stylesheet of the branding preview; made of the two values in the address alone.
+async fn preview_theme_css(Query(q): Query<PreviewTheme>) -> Response {
+    cached(
+        "text/css; charset=utf-8",
+        crate::theme::reader_css(&q.color, Some(&q.font)).into_bytes(),
+    )
 }
 
 /// Colours of the administration: its own if chosen, otherwise those of the first newsletter as before.
@@ -3639,11 +3658,20 @@ async fn stored_preview(
     if let Some(csp) = csp {
         k.insert(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(csp),
+            preview_csp(csp, &a.o.public_url),
         );
     }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+/// A local installation on plain http serves its own images that way; the preview shows them like the sent mail.
+fn preview_csp(csp: &'static str, public_url: &str) -> HeaderValue {
+    let own = public_url.trim_end_matches('/');
+    own.starts_with("http://")
+        .then(|| csp.replace("img-src https:;", &format!("img-src https: {own};")))
+        .and_then(|v| HeaderValue::from_str(&v).ok())
+        .unwrap_or_else(|| HeaderValue::from_static(csp))
 }
 
 /// The HTML of a stored preview of the signed-in person (also the marked mail of "Text ändern").
@@ -6068,5 +6096,19 @@ mod tests {
         assert_eq!(herkunft_text(""), "unbekannt");
         // Eigene Quellen (z. B. ein Flyer) bleiben lesbar.
         assert_eq!(herkunft_text("flyer"), "flyer");
+    }
+}
+
+#[cfg(test)]
+mod preview_csp_tests {
+    #[test]
+    fn only_a_plain_http_installation_gets_its_own_origin_for_images() {
+        let csp = "default-src 'none'; img-src https:; sandbox";
+        let of = |url| super::preview_csp(csp, url).to_str().unwrap().to_string();
+        assert_eq!(of("https://news.example.test"), csp);
+        assert_eq!(
+            of("http://news.example.test/"),
+            "default-src 'none'; img-src https: http://news.example.test; sandbox"
+        );
     }
 }

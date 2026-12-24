@@ -73,12 +73,13 @@ const CAPTIONS = Object.fromEntries(Object.entries({
   'signup-page-success': 'Anmeldeseite, abgeschickt. Hier prüfen: Die Seite bittet, ins Postfach zu schauen.',
   'signup-page-check-retry': 'Anmeldeseite, Prüfung gestört. Hier prüfen: Die Meldung sagt, was man tun kann.',
   'signup-page-check-unavailable': 'Anmeldeseite, Prüfung dauerhaft gestört. Hier prüfen: Die Meldung nennt einen anderen Weg.',
-  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang Schutz, angenommen und abgewiesen, dazu der Grund.',
+  statistics: 'Überblick nach Versuchen. Hier prüfen: Je Eingang angenommen, abgewiesen und wie oft die Aufgabe schwerer war.',
   'sensitivity-error': 'Schutz vor Bots, Empfindlichkeit. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld, um das es geht.',
   sensitivity: 'Empfindlichkeit gespeichert. Hier prüfen: Je Eingang eine Stufe, eigene Werte mit Erklärung.',
   'addresses-error': 'Schutz vor Bots, IP-Adressen. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld „Gesperrte Adressen“.',
   addresses: 'IP-Adressen gespeichert. Hier prüfen: Eigene Listen links oder oben, öffentliche Listen mit Schalter.',
   'addresses-list-failed': 'Die Liste „Tor-Netzwerk“ ist nicht erreichbar. Hier prüfen: Unter dem Schalter steht, dass sie noch nicht wirkt.',
+  'console-switch': 'Schutz vor Bots, „Fehlersuche“. Hier prüfen: Der Schalter für die Browser-Konsole steht an und erklärt, was er tut.',
   'status-line': 'Statuszeile. Hier prüfen: Je Stelle wählbar, und es steht dabei, dass die Wahl sofort gilt.',
   'statistics-way-off': 'Anmeldeseite ohne Schutz. Hier prüfen: Der Eingang sagt „ohne Schutz“ und zählt trotzdem weiter.',
   'overview-unprotected': 'Ein Formular ohne Schutz. Hier prüfen: Es steht als eigener Eingang „ohne Schutz“ da.',
@@ -115,6 +116,19 @@ async function assertTouchable(page, control) {
   assert.ok(height >= 28, `${await control.innerText()}: hit area only ${height} px high`);
   await page.setViewportSize(DESKTOP);
 }
+
+/** Lines of the console output of the check (card 77D0D146). */
+const recordCheck = (page) => {
+  const lines = [];
+  page.on('console', (m) => m.text().includes('[Torwache]') && lines.push(m.text()));
+  return lines;
+};
+/** Every step a successful signup goes through, as the console names it. */
+const STEPS = ['widget set up', 'task requested', 'task received', 'computing started', 'solution found', 'solution sent', 'check passed'];
+const assertSteps = async (page, lines, steps) => {
+  for (let tries = 0; tries < 100 && !steps.every((s) => lines.some((l) => l.includes(s))); tries++) await page.waitForTimeout(100);
+  for (const step of steps) assert.ok(lines.some((l) => l.includes(step)), `console shows "${step}":\n${lines.join('\n')}`);
+};
 
 const [, admin] = await newPage();
 await passkeyEinrichten(admin, ADMIN_LINK);
@@ -360,11 +374,23 @@ await editor.waitFor({ state: 'hidden' });
   assistant('status_line_save', { embed: 'Fußzeile', value: 'default' });
   assistant('status_line_save', { value: 'hidden' });
 
+  // ---- Console output (card 77D0D146): the form on the website logs its steps only while the switch is on.
+  const consoleLines = recordCheck(site);
+  await solved();
+  await site.waitForTimeout(500);
+  assert.deepEqual(consoleLines, [], 'nothing in the console without the switch');
+  assistant('signup_protection_save', { debug_console: true });
+  await solved();
+  await assertSteps(site, consoleLines, STEPS);
+  assistant('signup_protection_save', { debug_console: false });
+
   await siteBrowser.close();
   rmSync(dir, { recursive: true, force: true });
   server.close();
 }
 // ---------------------------------------------------------------- A person signs up: the browser solves the task
+// With "harder from the first attempt" on, this person's task counts as a harder one (card 77D0D146).
+assistant('signup_protection_save', { sensitivity: { system: { level: 'custom', bits: 14, seconds: 1.5, raise_at: 1, slow_at: 1000 } } });
 const [, reader] = await newPage();
 await recordMessages(reader);
 await reader.goto(`${BASE}/subscribe`);
@@ -440,6 +466,8 @@ assistant('status_line_save', { embed: 'signup_page', value: 'visible' });
 }
 assistant('status_line_save', { embed: 'signup_page', value: 'default' });
 
+assistant('signup_protection_save', { sensitivity: { system: { level: 'normal' } } });
+
 // ---------------------------------------------------------------- A program without a task is turned away
 const bot = await reader.evaluate(async (base) => {
   const r = await fetch(`${base}/api/subscribe`, {
@@ -457,6 +485,8 @@ await admin.goto(`${BASE}/admin/bot-protection`);
 await entry('system').getByText('geschützt').waitFor();
 assert.match(await entry('system').innerText(), /1\s*angenommen\s*·\s*1\s*abgewiesen/);
 await entry('forms').getByText('geschützt').waitFor();
+// The person above got a harder task (card 77D0D146).
+assert.match(await entry('system').innerText(), /Schwerere Aufgabe:\s*[1-9]\d*-mal/);
 await admin.getByLabel('Eingang').selectOption('system');
 const reasons = admin.getByTestId('reasons');
 await reasons.getByText('Ohne gelöste Aufgabe abgeschickt').waitFor();
@@ -533,6 +563,53 @@ assert.equal(await everywhere.inputValue(), 'visible');
 assert.equal(await footer.inputValue(), 'hidden');
 await choose(footer, 'default');
 await choose(everywhere, 'hidden');
+
+// ---------------------------------------------------------------- Console output of the check (card 77D0D146)
+await tab('Formulare und Seiten').click();
+const debugSwitch = admin.getByRole('switch', { name: 'Schritte in der Browser-Konsole zeigen' });
+assert.equal(await debugSwitch.getAttribute('aria-checked'), 'false', 'off unless switched on');
+const signupOnce = async (email, prepare) => {
+  const [, page] = await newPage();
+  const lines = recordCheck(page);
+  await prepare?.(page);
+  await page.goto(`${BASE}/subscribe`);
+  await page.fill('#email', email);
+  await page.click('#einwilligung');
+  await page.getByTestId('schutz').locator('.torwache-status[data-state=done]').waitFor({ state: 'attached', timeout: 30000 });
+  return [page, lines];
+};
+{
+  const [page, lines] = await signupOnce('ohne.konsole@example.test');
+  await page.waitForTimeout(500);
+  assert.deepEqual(lines, [], 'nothing in the console without the switch');
+  await page.context().close();
+}
+const debugSaved = async () => {
+  const answered = admin.waitForResponse((r) => r.url().endsWith('/admin/api/signup-protection') && r.request().method() === 'POST');
+  await debugSwitch.click();
+  assert.ok((await answered).ok());
+};
+await debugSaved();
+await admin.getByText('Gespeichert. Gilt für jede Seite, die ab jetzt geöffnet wird.').waitFor();
+assert.equal(await debugSwitch.getAttribute('aria-checked'), 'true');
+await images(admin, 'console-switch', admin.getByTestId('console-settings'));
+{
+  const [page, lines] = await signupOnce('mit.konsole@example.test');
+  await assertSteps(page, lines, STEPS);
+  assert.ok(!lines.some((l) => /@example\.test/.test(l)), 'no address in the console');
+  await page.context().close();
+}
+{
+  // The task cannot be fetched: the failure is in the console too.
+  const [, page] = await newPage();
+  const lines = recordCheck(page);
+  await page.route('**/protection/v1/challenge', (route) => route.fulfill({ status: 500, body: '{}' }));
+  await page.goto(`${BASE}/subscribe`);
+  await assertSteps(page, lines, ['task request failed', 'check failed']);
+  await page.context().close();
+}
+await debugSaved();
+assert.equal(await debugSwitch.getAttribute('aria-checked'), 'false');
 
 // ---------------------------------------------------------------- One way off: no task there, still counted
 await tab('Formulare und Seiten').click();
