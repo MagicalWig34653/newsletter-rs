@@ -294,10 +294,20 @@ await images('admin-picker', 'Der Dialog „Bild wählen“ zeigt die Bilder aus
 await picker().getByRole('button', { name: /logo-hell/ }).click();
 await picker().waitFor({ state: 'detached' });
 await unsaved().waitFor();
+// An image that does not suit is refused at its field, and nothing is saved.
 await button('Bild wählen', group('Symbol (Tab und App auf dem Handy)')).click();
+await picker().getByRole('button', { name: /logo-hell/ }).click();
+await picker().waitFor({ state: 'detached' });
+await button('Speichern').click();
+const refused = p.getByText(/Symbol: bitte ein quadratisches Bild/);
+await refused.waitFor();
+await images('admin-refused', 'Ein nicht quadratisches Bild wird als Symbol abgelehnt, mit Hinweis beim Feld.', p, refused);
+assert.equal((await get('branding')).has_logo, false, 'saved in spite of the refusal');
+await button('Ändern', group('Symbol (Tab und App auf dem Handy)')).click();
 await picker().getByRole('button', { name: 'Hochladen' }).click();
 await p.getByLabel('Bilder auswählen').setInputFiles(symbol);
 await p.getByText(/Hochgeladen:/).waitFor();
+await images('admin-upload', 'Hochladen geht direkt im Dialog; das Bild liegt danach unter „Medien“.', p, p.getByText(/Hochgeladen:/));
 await button('Fertig').click();
 await picker().getByRole('button', { name: /symbol/ }).click();
 await picker().waitFor({ state: 'detached' });
