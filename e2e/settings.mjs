@@ -338,10 +338,10 @@ for (const m of (await get('media')).media.filter((m) => /^(logo-hell|symbol)\./
 for (const picture of ['logo', 'symbol']) assert.equal((await p.request.get(`${BASE}/admin/branding/${picture}`)).status(), 200, `${picture} gone with the medium`);
 const menuLogo = () => p.locator('aside img[data-testid="app-tile"]');
 await wideLogo(menuLogo(), 'menu');
-await wideLogo(p.getByTestId('login-preview').getByRole('presentation'), 'preview of the sign-in');
+await wideLogo(p.getByTestId('login-preview').locator('img'), 'preview of the sign-in');
 await images('admin-look', 'Name, Logo, Symbol und Farbe der Verwaltung: Logo im Menü und in der Vorschau der Anmeldung.');
 await p.setViewportSize(PHONE);
-await button('Menü').click();
+await p.getByRole('button', { name: 'Menü: Navigation öffnen' }).click();
 await wideLogo(menuLogo(), 'menu on the phone');
 await p.waitForTimeout(400);
 if (IMAGES) {

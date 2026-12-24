@@ -82,8 +82,11 @@
   }
   .zeichen {
     display: block;
-    width: 40px;
+    /* A wide own logo keeps its shape; the square tile of the program stays 40 × 40. */
+    width: auto;
     height: 40px;
+    max-width: 160px;
+    object-fit: contain;
     border-radius: 10px;
   }
   .marke strong {

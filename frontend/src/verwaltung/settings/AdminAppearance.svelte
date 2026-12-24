@@ -13,7 +13,7 @@
 
   type Kind = 'logo' | 'symbol';
   const IMAGES: [Kind, string, string][] = [
-    ['logo', 'Logo', 'Bild für Menü und Anmeldung.'],
+    ['logo', 'Logo', 'Bild für Menü und Anmeldung, gern im Querformat.'],
     ['symbol', 'Symbol (Tab und App auf dem Handy)', 'Quadratisch, ab 180 Pixel.'],
   ];
 
@@ -118,7 +118,7 @@
         {@const src = picture(kind)}
         <ImageField id="admin-{kind}" {title} {src} error={error(kind === 'logo' ? 'Logo' : 'Symbol')}
           hint={`${hint}${chosen[kind] === '' ? ' Wird beim Speichern entfernt.' : src ? '' : ' Ohne eigenes: das des Programms.'}`}
-          onpick={(m) => (chosen[kind] = m)} onremove={() => (asking = kind)} />
+          onpick={(m) => ((chosen[kind] = m), (message = null))} onremove={() => (asking = kind)} />
       {/each}
       <p class="m-0 text-xs text-muted-foreground">Beim Speichern entsteht eine eigene Kopie: Sie bleibt, auch wenn das Bild unter „Medien“ gelöscht wird.</p>
       <Feld id="admin-color" titel="Akzentfarbe" hinweis="Leer: Orange, die Farbe des Programms." fehler={error('Farbe')}>
@@ -141,7 +141,7 @@
     <h3 class="m-0 text-sm font-semibold">Vorschau Anmeldung der Verwaltung</h3>
     <!-- The look of the sign-in page; a picture, nothing in it can be pressed. -->
     <div class="grid justify-items-stretch gap-3 rounded-xl border bg-background p-5 text-sm text-foreground" data-testid="login-preview">
-      <span class="flex min-w-0 items-center gap-2"><img class="max-h-10 max-w-40 rounded-md" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
+      <span class="flex min-w-0 items-center gap-2"><img class="h-10 w-auto max-w-40 rounded-[10px] object-contain" src={picture('logo') ?? '/admin/icon/kachel.svg'} alt="" /><strong class="text-base break-all">{name.trim() || 'Newsletter'}</strong></span>
       <span class="font-heading text-2xl font-bold">Willkommen zurück.</span>
       <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">E-Mail-Adresse</span>
       <span class="rounded-lg border border-input px-3 py-2.5 text-muted-foreground">Passwort</span>
