@@ -21,7 +21,7 @@
 <nav class="mb-6 inline-flex flex-wrap rounded-lg bg-muted p-[3px] text-sm" aria-label="Bereiche von Personen & Rechte">
   {#each liste as r (r.id)}
     <a
-      class="rounded-md px-3 py-1.5 font-medium {aktiv === r.id ? 'bg-background text-foreground shadow-sm dark:bg-input/30' : 'text-muted-foreground hover:text-foreground'}"
+      class="rounded-md px-3 py-1.5 font-medium pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center {aktiv === r.id ? 'bg-background text-foreground shadow-sm dark:bg-input/30' : 'text-muted-foreground hover:text-foreground'}"
       href={href(r.id ? `/people/${r.id}` : '/people')}
       aria-current={aktiv === r.id ? 'page' : undefined}>{r.titel}</a
     >
