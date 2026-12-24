@@ -126,9 +126,7 @@ angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösu
 (`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen. Für die Torwache gibt es eine eigene
 Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Listen (Tor, Spamhaus DROP,
 Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
-Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Andere Quellen oder ein
-Spiegel: `NEWSLETTER_IP_LIST_TOR`, `NEWSLETTER_IP_LIST_SPAMHAUS_DROP`, `NEWSLETTER_IP_LIST_DATACENTER` (Adressen mit
-`https://`, durch Komma getrennt). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
+Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
 
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`

@@ -31,15 +31,12 @@ fn urls(list: IpList) -> String {
              https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/datacenter/ipv6.txt",
         ),
     };
-    std::env::var(variable).unwrap_or_else(|_| default.into())
-}
-
-/// `https` only; plain `http` for this machine (a local mirror, tests).
-fn allowed(url: &str) -> bool {
-    url.starts_with("https://")
-        || url
-            .strip_prefix("http://127.0.0.1:")
-            .is_some_and(|rest| !rest.contains('@'))
+    // Test hook like the others: only the E2E build reads it, so no test loads a list from the internet.
+    if cfg!(feature = "e2e") {
+        std::env::var(variable).unwrap_or_else(|_| default.into())
+    } else {
+        default.into()
+    }
 }
 
 /// The files of one list as downloaded.
@@ -53,9 +50,6 @@ pub async fn fetch(list: IpList) -> Result<Vec<String>, String> {
         .map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     for url in urls(list).split(',').map(str::trim) {
-        if !allowed(url) {
-            return Err(format!("{url}: only https addresses"));
-        }
         let mut answer = client.get(url).send().await.map_err(|e| e.to_string())?;
         if !answer.status().is_success() {
             return Err(format!("{url}: HTTP {}", answer.status()));

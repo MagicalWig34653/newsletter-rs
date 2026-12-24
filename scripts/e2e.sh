@@ -95,7 +95,8 @@ protection_browser() {
   echo "Browser E2E: signup protection …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_PROTECTION:-browser_protection}"
-  app_start "$ROOT/target/debug/newsletter" "$TMP/protection.log"
+  # Switched-on lists must not be loaded from the internet by a test.
+  app_start "$ROOT/target/debug/newsletter" "$TMP/protection.log" NEWSLETTER_IP_LIST_TOR=http://127.0.0.1:9/
   PROTECTION_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
   BASE=$BASE ADMIN_LINK=$PROTECTION_ADMIN NEWSLETTER_BIN="$ROOT/target/debug/newsletter" \
     MCP_DATABASE_URL="$APP_DB_URL" MCP_KEY="$TEST_SCHLUESSEL" node "$ROOT/e2e/signup-protection.mjs" ||
