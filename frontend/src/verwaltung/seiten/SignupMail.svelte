@@ -217,6 +217,8 @@
 
   const intro = $derived.by(() => {
     switch (mail?.kind) {
+      case 'page_signup':
+        return 'Hier tragen sich Leser für den Newsletter ein.';
       case 'welcome':
         return 'Geht raus, sobald jemand den Link in der Bestätigungs-Mail geklickt hat.';
       case 'unsubscribe_link':

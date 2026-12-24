@@ -1939,10 +1939,6 @@ await p.getByLabel('Thema').fill('Terminen');
 const hilfe = await p.locator('#thema-hinweis').innerText();
 assert.ok(hilfe.includes('nicht auf der Anmeldeseite') && hilfe.includes('unseren Newsletter mit Terminen.'), `Thema-Hilfe: ${hilfe}`);
 await p.getByLabel('Thema').fill('');
-await p.getByLabel('Überschrift').fill('Neues vom Verein');
-await p.getByLabel('Einleitung').fill('Termine und Berichte per E-Mail.');
-await p.getByLabel('Knopf').fill('Dabei sein');
-await speichern();
 await kategorie('Kontakt und Rechtliches');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
@@ -1955,7 +1951,7 @@ await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
 await speichern();
 await kategorie('Anmeldung');
 // Typed, not yet saved.
-await p.getByLabel('Überschrift').fill('Neues vom Verein!');
+await p.getByLabel('Thema').fill('Sommerfesten');
 // The key has one source, the generated key file; no field to type it into.
 assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
@@ -1964,8 +1960,8 @@ assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
 const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 // What is typed above and not yet saved survives the new key file.
-assert.equal(await p.getByLabel('Überschrift').inputValue(), 'Neues vom Verein!', 'Eingabe nach der Schlüsseldatei verloren');
-await p.getByLabel('Überschrift').fill('Neues vom Verein');
+assert.equal(await p.getByLabel('Thema').inputValue(), 'Sommerfesten', 'Eingabe nach der Schlüsseldatei verloren');
+await p.getByLabel('Thema').fill('');
 // Back to the system address: the card below then has no second button named like the one above.
 await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
@@ -1978,7 +1974,20 @@ await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/subscribe$/ }).getAttribute('href');
 
-// Eigene Anmeldeseite: Absender, Texte, Farbe; Bestätigung und Abmeldung bleiben beim Kunden.
+// The words of the signup page are edited on the page itself, like the other reader pages.
+await p.getByRole('link', { name: 'Anmeldeseite bearbeiten' }).click();
+await h1(p, 'Seite „Anmeldeseite“');
+await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill('Neues vom Verein');
+await p.getByTestId('mail-block').first().click();
+await p.locator('#block-text').fill('Termine und Berichte per E-Mail.');
+await p.getByTestId('mail-block').filter({ hasText: 'E-Mail-Adresse' }).click();
+await p.locator('#block-form-button').fill('Dabei sein');
+await p.getByRole('button', { name: 'Übernehmen' }).click();
+await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+await nav(p, 'Einstellungen');
+await h1(p, 'Einstellungen');
+
+// Own signup page: sender, words, colour; confirmation and unsubscribe stay with the customer.
 const leserin = await neueSeite();
 await leserin.goto(anmeldeseite);
 await h1(leserin, 'Neues vom Verein');

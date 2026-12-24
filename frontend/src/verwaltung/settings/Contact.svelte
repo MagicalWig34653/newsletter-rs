@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Input } from '$lib/components/ui/input';
-  import { fassung, oderStrich } from '../api.svelte';
+  import { oderStrich } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import { categoryForm } from './form.svelte';
   import type { Data } from './model';
@@ -30,14 +30,6 @@
   const lines = $derived(Object.values(d.kunde.contact ?? {}).filter(Boolean));
 </script>
 
-{#snippet consent()}
-  <div id="consent" class="text-sm">
-    <span class="block text-muted-foreground">Einwilligungstext</span>
-    <span class="block break-words" data-testid="consent-text">{d.consent_text}</span>
-    <span class="block text-xs text-muted-foreground">Steht neben dem Häkchen der Anmeldeseite. {fassung(d.einwilligung_version)}. Der Satz ist Teil des Programms und lässt sich nicht ändern. Jede Anmeldung speichert den Stand, dem zugestimmt wurde.</span>
-  </div>
-{/snippet}
-
 <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="contact">
   <div>
     <h2 id="contact" class="text-base">Kontaktdaten</h2>
@@ -59,7 +51,6 @@
       <Feld id="impressum" titel="Link zum Impressum" hinweis="Steht an derselben Stelle. Leer: kein Link." fehler={form.error('Impressum')}>
         <Input id="impressum" type="url" autocomplete="off" placeholder="https://" bind:value={f.impressum_url} aria-invalid={form.error('Impressum') ? 'true' : undefined} />
       </Feld>
-      {@render consent()}
       <SaveBar {form} />
     </form>
   {:else}
@@ -68,6 +59,5 @@
       <dt class="text-muted-foreground">Datenschutzerklärung</dt><dd>{oderStrich(d.kunde.datenschutz_url ?? '')}</dd>
       <dt class="text-muted-foreground">Impressum</dt><dd>{oderStrich(d.kunde.impressum_url ?? '')}</dd>
     </dl>
-    {@render consent()}
   {/if}
 </section>

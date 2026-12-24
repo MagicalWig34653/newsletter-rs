@@ -528,12 +528,7 @@ async fn cd_website_key_comes_only_from_the_key_file_and_settings_stay_saveable(
     assert_eq!(s, 200, "{a}");
     let key = a["key"].as_str().unwrap().to_string();
     let (s, a) = app
-        .k_post(
-            &chef,
-            1,
-            "settings",
-            json!({"ueberschrift": "Neue Überschrift"}),
-        )
+        .k_post(&chef, 1, "settings", json!({"thema": "Neues Thema"}))
         .await;
     assert_eq!(s, 200, "{a}");
 

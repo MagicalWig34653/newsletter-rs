@@ -18,6 +18,10 @@ const run = Date.now().toString(36);
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'settings-signup-page': 'Hier prüfen (rosa umrandet): In den Einstellungen stehen keine Textfelder mehr, nur der Verweis zur Anmeldeseite.',
+  'signup-editor': 'Hier prüfen: Die Anmeldeseite im selben Editor; das Formular ist ein Baustein, verschiebbar, ohne „Löschen“.',
+  'signup-published': 'Hier prüfen: Anmeldeseite übernommen; Leser sehen ab jetzt diesen Stand.',
+  'signup-page': 'Hier prüfen: Die Anmeldeseite, wie Leser sie sehen, mit eigenem Text über und unter dem Formular.',
   loading: 'Hier prüfen: Beim Laden stehen Platzhalter in der Form der Liste.',
   'load-error': 'Hier prüfen: Lädt die Liste nicht, steht das da, mit „Erneut versuchen“.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
@@ -63,8 +67,6 @@ const HINTS = {
   'system-mail': 'Hier prüfen: Die echte Mail mit dem neuen Abmelde-Link, mit dem übernommenen Text.',
   'reader-unsubscribed': 'Hier prüfen: Die geänderte Seite „Abgemeldet“.',
   'reader-expired': 'Hier prüfen: Die geänderte Seite „Link abgelaufen“ mit dem Knopf zur Anmeldung.',
-  'settings-signup-page': 'Hier prüfen: Einstellungen. Unter „Einwilligungstext“ steht der Satz neben dem Häkchen (nur zum Lesen); der Satz ist Teil des Programms.',
-  'signup-page': 'Hier prüfen: Öffentliche Anmeldeseite mit der langen Einleitung in zwei Absätzen; darunter der Satz neben dem Häkchen.',
   'no-right': 'Hier prüfen: Ohne das Recht fehlt der Punkt in der Leiste, die Adresse erklärt das.',
 };
 
@@ -365,7 +367,7 @@ const row = (name) => p.getByRole('listitem').filter({ has: p.getByText(name, { 
 for (const [section, names] of [
   ['Anmeldung', ['Bestätigungs-Mail', 'Willkommens-Mail']],
   ['Systemmails', ['Neuer Abmelde-Link']],
-  ['Seiten', ['Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
+  ['Seiten', ['Anmeldeseite', 'Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
 ]) {
   const region = p.getByRole('region', { name: section, exact: true });
   for (const name of names) await region.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) }).getByText('Standardtext').waitFor();
@@ -705,26 +707,71 @@ await p.getByRole('switch', { name: 'Bestätigungs-Mail' }).click();
 await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
 await p.getByText('Gespeichert.').waitFor();
 
-// ---------------------------------------------------------------- signup page: long introduction, consent sentence
+// ---------------------------------------------------------------- signup page: same editor, the form as a fixed block
 const INTRO = 'Einmal im Monat schreiben wir Ihnen, was in der Beispielpraxis neu ist: Sprechzeiten, neue Angebote und Hinweise zur Vorsorge.\n\n'
-  + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter. Sie können sich jederzeit mit einem Klick abmelden.';
+  + 'Ihre E-Mail-Adresse nutzen wir nur für diesen Newsletter.';
+const BELOW = 'Fragen dazu beantwortet Ihnen gern unser Empfang.';
+const TITLE = IMAGES ? 'Neues aus der Praxis' : `Neues aus der Praxis ${run}`;
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 await category('Anmeldung');
-await p.getByLabel('Einleitung').fill(INTRO);
-await p.getByRole('button', { name: 'Speichern', exact: true }).first().click();
-await p.getByText('Gespeichert.').waitFor();
-await category('Kontakt und Rechtliches');
-const consent = p.getByTestId('consent-text');
-await consent.filter({ hasText: 'Ich möchte' }).waitFor();
-await shoot(p, 'settings-signup-page', { show: consent });
+assert.equal(await p.getByLabel('Einleitung').count(), 0, 'the old text fields are still in the settings');
+const editLink = p.getByRole('link', { name: 'Anmeldeseite bearbeiten' });
+await editLink.waitFor();
+await shoot(p, 'settings-signup-page', { show: editLink, mark: editLink });
+await editLink.click();
+await h1(p, 'Seite „Anmeldeseite“');
+await p.getByText('Hier tragen sich Leser für den Newsletter ein.').waitFor();
+const blocks = p.getByTestId('mail-block');
+const formBlock = blocks.filter({ hasText: 'E-Mail-Adresse' }).filter({ hasText: 'Die Abmeldung ist jederzeit' });
+await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill(TITLE);
+await blocks.first().click();
+await p.locator('#block-text').fill(INTRO);
+await formBlock.click();
+// The form can be moved, but not copied or deleted.
+assert.equal(await formBlock.getByRole('button', { name: 'Löschen' }).count(), 0, 'the form block can be deleted');
+assert.equal(await formBlock.getByRole('button', { name: 'Kopieren' }).count(), 0, 'the form block can be copied');
+assert.equal(await formBlock.getByRole('button', { name: 'Nach oben' }).isEnabled(), true, 'the form block cannot be moved');
+await p.locator('#block-form-button').fill('Jetzt anmelden');
+// A block below the form.
+await p.getByTestId('block-palette').getByRole('button', { name: /^Text/ }).click();
+await p.locator('#block-text').fill(BELOW);
+await pageFrame().getByText(BELOW).waitFor();
+await pageFrame().getByRole('button', { name: 'Jetzt anmelden' }).waitFor();
+assert.equal(await editor.getByRole('button', { name: 'HTML', exact: true }).count(), 0, 'a page offers HTML');
+await formBlock.click();
+await shoot(p, 'signup-editor', { show: formBlock });
+await publish.click();
+await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+await shoot(p, 'signup-published');
+
 const signup = await newPage();
 await signup.goto(`${BASE}/subscribe`);
-await signup.getByTestId('einleitung').filter({ hasText: 'Einmal im Monat' }).waitFor();
-assert.equal(await signup.getByTestId('einleitung').innerText(), INTRO, 'paragraphs of the introduction');
-// The page writes the sentence itself; the administration must show exactly it.
-assert.equal((await signup.locator('label[for=einwilligung]').innerText()).replace(/\s+/g, ' ').trim(), (await consent.innerText()).trim());
+await h1(signup, TITLE);
+assert.equal(await signup.getByTestId('signup-above').innerText(), INTRO, 'text above the form');
+assert.equal(await signup.getByTestId('signup-below').innerText(), BELOW, 'text below the form');
+assert.match(await signup.getByTestId('consent').innerText(), /Die Abmeldung ist jederzeit/);
 await shoot(signup, 'signup-page');
+const later = `signup-page-${run}@example.test`;
+await signup.fill('#email', later);
+await signup.click('#einwilligung');
+await signup.getByRole('button', { name: 'Jetzt anmelden' }).click();
+await h1(signup, `Fast da ${run}`);
+// Whatever the confirmation mail is called by now: it carries the link.
+link(await mail(later, ''), '/confirm');
+
+// Without an own sender name the page says its title once, never „Newsletter von Newsletter“.
+const bare = await newPage();
+await bare.route((url) => url.pathname.endsWith('/api/settings'), async (route) => {
+  const response = await route.fetch();
+  const json = await response.json();
+  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', logo: null, signup: { ...json.signup, title: 'Newsletter' } } });
+});
+await bare.goto(`${BASE}/subscribe`);
+await h1(bare, 'Newsletter');
+assert.equal(await bare.getByTestId('marke').count(), 0, 'the preset sender doubles the heading');
+assert.equal(await bare.title(), 'Newsletter');
+assert.doesNotMatch(await bare.locator('body').innerText(), /Newsletter von Newsletter/);
 
 // ---------------------------------------------------------------- without the right
 const limited = await newPage();

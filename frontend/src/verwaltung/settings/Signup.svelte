@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
-  import { Textarea } from '$lib/components/ui/textarea';
   import { app, href, oderStrich } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import LinkAddressCard from '../LinkAddressCard.svelte';
@@ -14,10 +13,12 @@
   let { d, reload }: { d: Data; reload: () => Promise<void> } = $props();
   const text = (key: string) => String(d.eigene?.[key] ?? '');
   const form = categoryForm(
-    () => ({ signup_page: d.kunde.signup_page, bestaetigungsmail: d.bestaetigungsmail, ueberschrift: text('ueberschrift'), einleitung: text('einleitung'), knopf: text('knopf'), thema: text('thema') }),
+    () => ({ signup_page: d.kunde.signup_page, bestaetigungsmail: d.bestaetigungsmail, thema: text('thema') }),
     () => reload(),
   );
   const f = form.values;
+  /** Address of the signup page's editor, for people who may change it. */
+  const signupLink = $derived(d.signup_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${d.signup_mail}`) : null);
   /** Address of the confirmation mail's text, for people who may change it. */
   const mailLink = $derived(d.confirm_mail && app.darf('newsletter.verwalten') ? href(`/reader-mails/${d.confirm_mail}`) : null);
 </script>
@@ -55,28 +56,14 @@
             ein. Bis dahin werden dort Anmeldungen abgewiesen.
           </Meldung>
         {/if}
-        <p class="m-0 text-xs text-muted-foreground">Ein leeres Feld nimmt die Vorgabe.</p>
-        <Feld id="ueberschrift" titel="Überschrift">
-          <Input id="ueberschrift" autocomplete="off" placeholder={d.texte.ueberschrift} bind:value={f.ueberschrift} />
+        {#if signupLink}<p id="signup-editor" class="m-0 text-sm">Überschrift, Texte, Bilder, Einwilligung und Knopf: <a class="underline underline-offset-2" href={signupLink}>Anmeldeseite bearbeiten</a></p>{/if}
+        <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
+          <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
         </Feld>
-        <Feld id="einleitung" titel="Einleitung" hinweis="Bis 1.000 Zeichen. Zeilenumbrüche bleiben als Absätze erhalten.">
-          <Textarea id="einleitung" rows={6} maxlength={1000} placeholder={d.texte.einleitung} bind:value={f.einleitung} />
-        </Feld>
-        <div class="grid gap-4 sm:grid-cols-2">
-          <Feld id="knopf" titel="Knopf">
-            <Input id="knopf" autocomplete="off" placeholder={d.texte.knopf} bind:value={f.knopf} />
-          </Feld>
-          <Feld id="thema" titel="Thema" hinweis={`Steht nicht auf der Anmeldeseite, sondern nach der Bestätigung (Seite und Willkommens-Mail): „… erhalten Sie unseren Newsletter mit ${f.thema.trim() || d.texte.thema || '…'}.“`}>
-            <Input id="thema" autocomplete="off" placeholder={d.texte.thema} bind:value={f.thema} />
-          </Feld>
-        </div>
         <SaveBar {form} />
       </form>
     {:else}
       <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr] [&>dd]:m-0">
-        <dt class="text-muted-foreground">Überschrift</dt><dd>{oderStrich(d.texte.ueberschrift)}</dd>
-        <dt class="text-muted-foreground">Einleitung</dt><dd class="break-words whitespace-pre-line">{oderStrich(d.texte.einleitung)}</dd>
-        <dt class="text-muted-foreground">Knopf</dt><dd>{oderStrich(d.texte.knopf)}</dd>
         <dt class="text-muted-foreground">Thema</dt><dd>{oderStrich(d.texte.thema)}</dd>
         <dt class="text-muted-foreground">Anmeldeseite</dt><dd>{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</dd>
         <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd>{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}{#if mailLink} <a class="underline underline-offset-2" href={mailLink}>Text der Mail ansehen</a>{/if}</dd>

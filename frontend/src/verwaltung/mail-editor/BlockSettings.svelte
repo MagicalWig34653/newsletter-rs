@@ -76,6 +76,22 @@
         {/each}
       </div>
     </div>
+  {:else if block.type === 'form'}
+    <p class="m-0 text-xs text-muted-foreground">Das Formular steht immer auf der Anmeldeseite. Sie können es verschieben und beschriften.</p>
+    <Feld label="Beschriftung über dem E-Mail-Feld" id="block-form-label">
+      <Input id="block-form-label" value={block.email_label} maxlength={100} oninput={(e) => set({ email_label: e.currentTarget.value })} />
+    </Feld>
+    <Feld label="Platzhalter im E-Mail-Feld (freiwillig)" id="block-form-placeholder">
+      <Input id="block-form-placeholder" value={block.email_placeholder} maxlength={100} placeholder="z. B. name@beispiel.de" oninput={(e) => set({ email_placeholder: e.currentTarget.value })} />
+    </Feld>
+    <Feld label="Einwilligungstext" id="block-form-consent">
+      <textarea id="block-form-consent" class="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" maxlength={500} value={block.consent_text} oninput={(e) => set({ consent_text: e.currentTarget.value.replace(/[\r\n]+/g, ' ') })}></textarea>
+    </Feld>
+    <p class="m-0 text-xs text-muted-foreground">Dahinter steht immer: „Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.“ Der Wortlaut wird bei jeder Anmeldung als Nachweis gespeichert.</p>
+    <Feld label="Beschriftung des Knopfs" id="block-form-button">
+      <Input id="block-form-button" value={block.button_label} maxlength={40} oninput={(e) => set({ button_label: e.currentTarget.value })} />
+    </Feld>
+    {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
   {:else if block.type === 'html'}
     <p class="m-0 text-sm text-muted-foreground">
       Dieser Teil stammt aus der eingefügten Mail und bleibt, wie er war. Verschieben, kopieren oder löschen geht in der Mail.

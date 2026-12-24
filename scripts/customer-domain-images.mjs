@@ -23,7 +23,7 @@ const first = await data.newPage();
 await passkeyEinrichten(first, process.env.VERWALTER_LINK);
 const { post } = await verwaltungsApi(data, BASE, fresh);
 await post('customers/1', { name: 'Beispielpraxis' });
-await post('settings', { akzentfarbe: '#0054a3', ueberschrift: 'Neues aus der Beispielpraxis' });
+await post('settings', { akzentfarbe: '#0054a3' });
 const tag = await post('tags', { name: 'Kurse' });
 await post('ways', { name: 'Kursseite', tag_id: tag.id ?? tag.tag?.id });
 const state = await data.storageState();

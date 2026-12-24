@@ -12,12 +12,12 @@ export type LinkPreview = {
 export type Data = {
   absender: string;
   einwilligung_version: string;
-  /** The sentence next to the checkbox of the signup page. */
-  consent_text: string;
   bestaetigungsmail: boolean;
   /** Key of the standard newsletter's confirmation mail (page „Mails an Leser“). */
   confirm_mail: string | null;
-  texte: { ueberschrift: string; einleitung: string; knopf: string; thema: string };
+  /** Key of the standard newsletter's signup page (page „Mails an Leser“). */
+  signup_mail: string | null;
+  texte: { thema: string };
   versuche: number;
   rueckmeldung_an: number;
   kunde: {
@@ -47,10 +47,10 @@ export const EXAMPLE: Data = {
   absender: 'Beispielpraxis',
   symbol_prefix: '',
   einwilligung_version: '2026-12',
-  consent_text: 'Ich möchte den Newsletter von Beispielpraxis per E-Mail erhalten. Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.',
   bestaetigungsmail: true,
   confirm_mail: null,
-  texte: { ueberschrift: '', einleitung: '', knopf: '', thema: '' },
+  signup_mail: null,
+  texte: { thema: '' },
   versuche: 4,
   rueckmeldung_an: 0,
   kunde: { name: 'Beispielpraxis', anmeldeseite: 'https://newsletter.beispielpraxis.example.test/anmeldung', signup_page: true, akzentfarbe: '#0054a3', datenschutz_url: null, impressum_url: null, contact: {}, website: false },
@@ -85,9 +85,7 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['branding', 'share', 'Vorschau beim Teilen von Links', 'opengraph titel beschreibung bild messenger soziale netze'],
   ['signup', 'signup-page', 'Anmeldeseite an oder aus', 'adresse seite'],
   ['signup', 'bestaetigungsmail', 'Bestätigungs-Mail', 'double opt-in bestätigen'],
-  ['signup', 'ueberschrift', 'Überschrift der Anmeldeseite', 'text titel'],
-  ['signup', 'einleitung', 'Einleitung der Anmeldeseite', 'text'],
-  ['signup', 'knopf', 'Beschriftung des Knopfs', 'button'],
+  ['signup', 'signup-editor', 'Anmeldeseite bearbeiten', 'überschrift einleitung knopf beschriftung einwilligung text bilder'],
   ['signup', 'thema', 'Thema', 'willkommen'],
   ['signup', 'link-address', 'Adresse in E-Mails', 'domain eigene adresse website sdk schlüssel'],
   ['signup', 'website', 'Anmeldung über die eigene Website', 'anbindung schlüssel php'],
@@ -98,7 +96,6 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['contact', 'contact_name', 'Kontaktdaten', 'name einrichtung straße ort telefon e-mail website fuß'],
   ['contact', 'datenschutz', 'Link zur Datenschutzerklärung', 'rechtliches'],
   ['contact', 'impressum', 'Link zum Impressum', 'rechtliches'],
-  ['contact', 'consent', 'Einwilligungstext', 'häkchen einwilligung'],
   ['assign', 'zuweisen', 'Newsletter zuweisen', 'anderer newsletter verschieben'],
   ['admin-appearance', 'admin-name', 'Name, Logo und Symbol der Verwaltung', 'app icon anmeldung aussehen farbe'],
 ];

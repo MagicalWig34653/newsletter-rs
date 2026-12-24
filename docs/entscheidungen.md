@@ -3837,8 +3837,9 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Fünf Kategorien** statt der sechs der Karte: „Schutz“ ist schon die eigene Seite „Schutz vor Bots“; eine zweite
   Stelle dafür gäbe es sonst doppelt. „Zuweisen“ und „Aussehen der Verwaltung“ sieht nur, wer alle Newsletter verwaltet.
 - **Website-Anbindung „Zuweisen“** steht nur unter „Zuweisen“, nicht mehr zusätzlich bei der Anbindung.
-- **Überschrift, Einleitung, Knopf und Thema** bleiben unter „Anmeldung“, bis der Seiteneditor (Karte E2A85267) sie
-  übernimmt.
+- **Überschrift, Einleitung, Knopf und Einwilligung** hat der Seiteneditor (Karte E2A85267, inzwischen auf main)
+  übernommen. „Anmeldung“ verweist dorthin („Anmeldeseite bearbeiten“) und behält nur das Thema, das auf der
+  Bestätigungsseite und in der Willkommens-Mail steht. Die Vorschau unter „Branding“ zeigt deshalb Vorgabetexte.
 - **Symbol je Newsletter** (Karte F687B460, inzwischen auf main) steht unter „Branding“ und speichert weiter für sich,
   sofort beim Wählen; „Zurücksetzen“ nimmt es mit.
 - **Vorschau beim Teilen von Links** (Karte 6E3E358F, inzwischen auf main) steht unter „Branding“ und wird mit der
@@ -3872,3 +3873,16 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   Datenbanken besondere Rechte) und kein Startlauf.
 - **Entscheidung:** Beim Start wird nur noch dem ersten Newsletter zugeordnet, wer weder Mitgliedschaft noch eigene
   Rechte hat. **Grund:** Sonst kam eine entfernte Person mit Zugang über eine Newsletter-Gruppe zurück.
+
+## 2026-12-24 – Anmeldeseite als Seite von „Mails an Leser“ (Karte E2A85267)
+
+- **Entscheidung:** Die Anmeldeseite ist eine Seitenart (`page_signup`) wie die anderen Leserseiten, mit dem Formular
+  als eigenem Baustein, den es genau einmal gibt. Die Textfelder in den Einstellungen und am Assistenten
+  (`customer_save`) entfallen. **Grund:** jede Funktion genau einmal (Lino 22.12.).
+- **Entscheidung:** Der Hinweis „Die Abmeldung ist jederzeit …“ ist fest. Der Nachweis speichert den veröffentlichten
+  Satz samt Hinweis; weicht der gezeigte Satz ab, wird die Seite neu geladen. **Grund:** gespeichert werden darf nur,
+  was die Person gelesen hat.
+- **Entscheidung:** Bei mehreren öffentlichen Listen auf einer Seite bleibt der feste Einwilligungssatz. **Grund:** ein
+  eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
+- **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
+  Vorversion.

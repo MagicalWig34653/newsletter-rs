@@ -1296,7 +1296,7 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     mail_aus_newsletter(&e, &w).await;
     assert_eq!(lesen().await, json!(false));
     // Ein Speichern ohne das Feld lässt den Schalter stehen.
-    e.post(Some(&w), "/admin/api/settings", json!({"knopf": "Los"}))
+    e.post(Some(&w), "/admin/api/settings", json!({"thema": "Termine"}))
         .await
         .ok();
     assert_eq!(lesen().await, json!(false));
@@ -5721,7 +5721,7 @@ async fn form_without_tag_keeps_the_agreed_wording() {
     e.post(None, "/api/confirm", json!({"token": t})).await.ok();
     let csv = proofs().await;
     assert!(csv.contains("AGREED_SENTENCE"), "{csv}");
-    // Signing up again on the own page, which has a fixed sentence of the program: the form's wording no longer applies.
+    // Signing up again on the signup page: its published sentence replaces the form's wording.
     e.weiter(Duration::days(1));
     leave(&e, "reader@example.test").await;
     join(&e, "reader@example.test").await;
@@ -5729,7 +5729,13 @@ async fn form_without_tag_keeps_the_agreed_wording() {
         .fetch_one(e.st.pool())
         .await
         .unwrap();
-    assert_eq!(kept, None);
+    assert_eq!(
+        kept.as_deref(),
+        Some(
+            "Ich möchte den Newsletter von der Beispielpraxis per E-Mail erhalten. \
+             Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich."
+        )
+    );
 }
 
 async fn join(e: &Env, email: &str) {

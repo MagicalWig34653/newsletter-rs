@@ -75,9 +75,6 @@ pub struct Newsletter {
     pub standard: u64,
     /// Zahl der Newsletter seines Kunden.
     pub anzahl: u64,
-    ueberschrift: Option<String>,
-    einleitung: Option<String>,
-    knopf: Option<String>,
     thema: Option<String>,
     einwilligung_version: Option<String>,
     absender_name: Option<String>,
@@ -91,7 +88,7 @@ macro_rules! select_newsletter {
             "CAST(n.oeffentlich = 1 AND n.archiviert_am IS NULL AS UNSIGNED) AS oeffentlich, ",
             "CAST(COALESCE(n.standard, 0) AS UNSIGNED) AS standard, ",
             "CAST((SELECT COUNT(*) FROM newsletters x WHERE x.mandant_id = n.mandant_id) AS UNSIGNED) AS anzahl, ",
-            "n.ueberschrift, n.einleitung, n.knopf, n.thema, n.einwilligung_version, n.absender_name, n.antwort_an ",
+            "n.thema, n.einwilligung_version, n.absender_name, n.antwort_an ",
             "FROM newsletters n ",
             $rest
         )
@@ -117,21 +114,14 @@ impl Newsletter {
         ms
     }
 
-    /// Texte seiner Seite: eigene, leere Felder vom Kunden. Bei nur einem Newsletter gelten die des Kunden
-    /// (die Kopie aus Stufe B veraltet, sobald jemand die Angaben des Kunden ändert).
+    /// Its topic: the own one, otherwise the customer's. With a single newsletter the customer's applies (the
+    /// copy of stage B goes stale as soon as someone changes the customer's details).
     pub fn texte(&self, kunde: &Mandant) -> Texts {
         let mut t = kunde.texte();
-        if self.anzahl > 1 {
-            for (feld, eigen) in [
-                (&mut t.heading, &self.ueberschrift),
-                (&mut t.intro, &self.einleitung),
-                (&mut t.button, &self.knopf),
-                (&mut t.topic, &self.thema),
-            ] {
-                if let Some(e) = eigen {
-                    feld.clone_from(e);
-                }
-            }
+        if self.anzahl > 1
+            && let Some(e) = &self.thema
+        {
+            t.topic.clone_from(e);
         }
         t
     }

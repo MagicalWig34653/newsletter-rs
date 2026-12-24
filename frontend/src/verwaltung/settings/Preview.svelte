@@ -2,9 +2,7 @@
   // Live preview of the signup page and of a mail with the chosen branding, before saving.
   import { FONTS, readable } from './model';
 
-  let { name, color, font, logo, heading, intro, button }: {
-    name: string; color: string; font: string; logo: string | null; heading: string; intro: string; button: string;
-  } = $props();
+  let { name, color, font, logo }: { name: string; color: string; font: string; logo: string | null } = $props();
   let tab = $state<'page' | 'mail'>('page');
   const accent = $derived(readable(color).color);
   const family = $derived(FONTS.find((f) => f.value === font) ?? FONTS[0]);
@@ -25,10 +23,9 @@
   <div class="grid gap-3 rounded-lg border bg-white p-4 text-sm text-neutral-900" style:font-family={tab === 'page' ? pageFont : mailFont}>
     {#if logo}<img class="max-h-14 max-w-48 justify-self-start" src={logo} alt={`Logo ${name}`} />{:else}<strong class="text-base" style:color={accent}>{name}</strong>{/if}
     {#if tab === 'page'}
-      <strong class="text-lg leading-tight">{heading || `Newsletter von ${name}`}</strong>
-      {#if intro}<p class="m-0 line-clamp-3 whitespace-pre-line">{intro}</p>{/if}
+      <strong class="text-lg leading-tight">Newsletter von {name}</strong>
       <div class="rounded-md border border-neutral-300 px-3 py-2 text-neutral-500">Ihre E-Mail-Adresse</div>
-      <span class="justify-self-start rounded-md px-4 py-2 font-semibold text-white" data-testid="preview-button" style:background-color={accent} style:font-family={pageFont}>{button || 'Anmelden'}</span>
+      <span class="justify-self-start rounded-md px-4 py-2 font-semibold text-white" data-testid="preview-button" style:background-color={accent} style:font-family={pageFont}>Anmelden</span>
     {:else}
       <div class="grid gap-3" data-testid="preview-mail">
         <strong class="text-lg leading-tight">Bitte bestätigen Sie Ihre Anmeldung</strong>

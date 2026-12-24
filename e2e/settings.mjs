@@ -82,7 +82,7 @@ await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
 for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
-assert.equal(await p.getByLabel('Überschrift').count(), 0, 'signup fields shown under branding');
+assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
 await images('branding-empty', 'So sieht „Branding“ aus, solange nichts Eigenes eingestellt ist.');
 await category('Versand').click();
 await h1('Einstellungen');
@@ -206,8 +206,15 @@ await button('Speichern').click();
 await saved().waitFor();
 
 // ---------------------------------------------------------------- Look of the administration and its login page
+const brandingApi = (url) => url.pathname === '/admin/api/branding';
+let answer;
+const held = new Promise((ok) => { answer = ok; });
+await p.route(brandingApi, async (route) => { await held; await route.continue(); });
 await category('Aussehen der Verwaltung').click();
 await h1('Einstellungen');
+assert.ok(!(await p.getByLabel('Name der Verwaltung').isEditable()), 'typing before the stored values arrived would be overwritten');
+answer();
+await p.unroute(brandingApi);
 await p.getByLabel('Name der Verwaltung').fill('Praxis-Post');
 await p.getByRole('textbox', { name: 'Akzentfarbe' }).fill('#7a2e6b');
 const square = await newPage({ width: 192, height: 192 });
@@ -240,7 +247,7 @@ assert.equal(await p.getByRole('textbox', { name: 'Akzentfarbe' }).count(), 0, '
 await images('phone-list', 'Auf dem Handy zuerst die Liste der Kategorien.');
 await p.setViewportSize(PHONE);
 await category('Anmeldung').click();
-await p.getByLabel('Überschrift').waitFor();
+await p.getByLabel('Thema').waitFor();
 assert.equal(await categories().count(), 0, 'list and subpage at once');
 await p.getByRole('link', { name: 'Einstellungen', exact: true }).filter({ visible: true }).last().click();
 await category('Versand').waitFor();

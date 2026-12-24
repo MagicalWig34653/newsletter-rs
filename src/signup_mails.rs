@@ -28,6 +28,8 @@ pub enum Kind {
     UnsubscribeLink,
     /// "Schon angemeldet": a confirmed subscriber enters a form again, maybe with a new tag.
     AlreadySubscribed,
+    /// The signup page itself (card E2A85267): blocks above and below the form, which is a block of its own.
+    PageSignup,
     /// Page after signing up: please confirm in the mail.
     PagePending,
     /// Page after the confirmation link.
@@ -40,11 +42,12 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
         Kind::AlreadySubscribed,
+        Kind::PageSignup,
         Kind::PagePending,
         Kind::PageConfirmed,
         Kind::PageUnsubscribed,
@@ -57,6 +60,7 @@ impl Kind {
             Kind::Welcome => "welcome",
             Kind::UnsubscribeLink => "unsubscribe_link",
             Kind::AlreadySubscribed => "already_subscribed",
+            Kind::PageSignup => "page_signup",
             Kind::PagePending => "page_pending",
             Kind::PageConfirmed => "page_confirmed",
             Kind::PageUnsubscribed => "page_unsubscribed",
@@ -75,6 +79,7 @@ impl Kind {
             Kind::Welcome => "Willkommens-Mail",
             Kind::UnsubscribeLink => "Neuer Abmelde-Link",
             Kind::AlreadySubscribed => "Schon angemeldet",
+            Kind::PageSignup => "Anmeldeseite",
             Kind::PagePending => "Bitte bestätigen",
             Kind::PageConfirmed => "Anmeldung bestätigt",
             Kind::PageUnsubscribed => "Abgemeldet",
@@ -86,7 +91,8 @@ impl Kind {
     pub fn is_page(self) -> bool {
         matches!(
             self,
-            Kind::PagePending
+            Kind::PageSignup
+                | Kind::PagePending
                 | Kind::PageConfirmed
                 | Kind::PageUnsubscribed
                 | Kind::PageLinkExpired
@@ -169,6 +175,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::UnsubscribeLink => vec![CUSTOMER, NEWSLETTER, UNSUBSCRIBE_LINK],
         Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC],
+        Kind::PageSignup => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PagePending => vec![CUSTOMER, NEWSLETTER, VALID_DAYS],
         Kind::PageConfirmed => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PageUnsubscribed => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
@@ -187,6 +194,11 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
             "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
         }
         Kind::AlreadySubscribed => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
+        Kind::PageSignup => {
+            "Anmeldeformular (verschiebbar, nicht löschbar) mit E-Mail-Feld, Einwilligung samt Hinweis zur \
+             Abmeldung und Knopf, Sicherheitsprüfung, Rahmen mit Logo, Absender und Akzentfarbe, Kontaktdaten, \
+             Links zu Impressum und Datenschutz"
+        }
         Kind::PageUnsubscribed => {
             "Rahmen mit Absender und Akzentfarbe, Liste weiterer Newsletter mit „Auch von allen anderen \
              abmelden“, Kontaktdaten, Links zu Impressum und Datenschutz"
@@ -235,6 +247,15 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
         if t.blocks.as_ref().is_none_or(|b| b.is_empty()) {
             return Err(("blocks", "Bitte mindestens einen Baustein einfügen.".into()));
         }
+    }
+    let forms = t.blocks.as_deref().map_or(0, |b| {
+        b.iter().filter(|b| matches!(b, Block::Form { .. })).count()
+    });
+    if kind == Kind::PageSignup && forms != 1 {
+        return Err((
+            "blocks",
+            "Die Anmeldeseite braucht genau ein Anmeldeformular.".into(),
+        ));
     }
     if t.subject.contains(CONFIRM_LINK.code) {
         return Err((
@@ -404,6 +425,20 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 text_block("Nicht selbst eingetragen? Dann ignorieren Sie diese E-Mail einfach."),
             ],
         ),
+        Kind::PageSignup => page(
+            "Newsletter",
+            vec![
+                text_block(
+                    "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein.",
+                ),
+                Block::Form {
+                    email_label: "Ihre E-Mail-Adresse".into(),
+                    email_placeholder: String::new(),
+                    button_label: "Anmelden".into(),
+                    consent_text: "Ich möchte den Newsletter von {{customer}} per E-Mail erhalten.".into(),
+                },
+            ],
+        ),
         Kind::PagePending => page(
             "Bitte prüfen Sie Ihr Postfach",
             vec![
@@ -529,6 +564,53 @@ pub fn render_page(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) 
     Page {
         title: fill(&t.subject, v, false),
         html: fill(&html, v, true),
+    }
+}
+
+/// The signup page as readers get it: heading, the HTML above and below the form and the words of the form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignupForm {
+    pub title: String,
+    pub above: String,
+    pub below: String,
+    pub email_label: String,
+    pub email_placeholder: String,
+    pub button: String,
+    pub consent: String,
+    pub consent_hint: &'static str,
+}
+
+impl SignupForm {
+    /// The sentence next to the box, as it is recorded with every consent.
+    pub fn consent_wording(&self) -> String {
+        format!("{} {}", self.consent, self.consent_hint)
+    }
+}
+
+pub fn render_signup(t: &Template, v: &Values, ctx: &crate::mail_blocks::Context) -> SignupForm {
+    let blocks = t.blocks.as_deref().unwrap_or_default();
+    let at = blocks.iter().position(|b| matches!(b, Block::Form { .. }));
+    let (above, rest) = blocks.split_at(at.unwrap_or(blocks.len()));
+    let (email_label, email_placeholder, button_label, consent_text) = match rest.first() {
+        Some(Block::Form {
+            email_label,
+            email_placeholder,
+            button_label,
+            consent_text,
+        }) => (email_label, email_placeholder, button_label, consent_text),
+        // A saved page always has its form (`validate`).
+        _ => return render_signup(&default_template(Kind::PageSignup, false, false), v, ctx),
+    };
+    let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, ctx), v, true);
+    SignupForm {
+        title: fill(&t.subject, v, false),
+        above: html(above),
+        below: html(&rest[1..]),
+        email_label: fill(email_label, v, false),
+        email_placeholder: fill(email_placeholder, v, false),
+        button: fill(button_label, v, false),
+        consent: fill(consent_text, v, false),
+        consent_hint: crate::mail_blocks::CONSENT_HINT,
     }
 }
 
@@ -1718,8 +1800,8 @@ pub struct PageInput<'a> {
     pub signup_url: &'a str,
 }
 
-/// A confirmation page as readers get it now: the newsletter's own published version, otherwise the default.
-pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
+/// The newsletter's own published version of a page, otherwise the default, with its placeholder values.
+async fn live_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> (Template, Values) {
     let first;
     let n = match p.newsletter {
         Some(n) => Some(n),
@@ -1742,8 +1824,36 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             .unwrap_or_else(default),
         None => default(),
     };
+    let values = Values {
+        // On the signup page the contact name stands in for a sender that only says "Newsletter".
+        customer: match kind {
+            Kind::PageSignup => sender_name(p.sender, &p.customer.contact()),
+            _ => p.sender.into(),
+        },
+        newsletter: n.map(newsletter_name).unwrap_or_default(),
+        topic: topic.clone(),
+        signup_link: p.signup_url.to_string(),
+        ..Values::default()
+    };
+    (t, values)
+}
+
+/// Colour and images of a page. Images load from the address the page is on.
+pub(crate) async fn page_context(
+    store: &Store,
+    t: &Template,
+    accent: &str,
+) -> crate::mail_blocks::Context {
+    store
+        .mail_context(t.blocks.as_deref().unwrap_or_default(), "")
+        .await
+        .unwrap_or_else(|_| crate::mail_blocks::Context::new(accent))
+}
+
+/// A confirmation page as readers get it now.
+pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
+    let (mut t, values) = live_page(store, kind, p).await;
     // No signup page, no way back to it: blocks that link there are left out.
-    let mut t = t;
     if !p.customer.signup_page
         && let Some(blocks) = t.blocks.as_mut()
     {
@@ -1751,18 +1861,15 @@ pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
             !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
         });
     }
-    let values = Values {
-        customer: p.sender.into(),
-        newsletter: n.map(newsletter_name).unwrap_or_default(),
-        topic: topic.clone(),
-        signup_link: p.signup_url.to_string(),
-        ..Values::default()
-    };
-    render_page(
-        &t,
-        &values,
-        &crate::mail_blocks::Context::new(p.customer.farbe()),
-    )
+    let ctx = page_context(store, &t, p.customer.farbe()).await;
+    render_page(&t, &values, &ctx)
+}
+
+/// The signup page as readers get it now.
+pub async fn signup_page(store: &Store, p: &PageInput<'_>) -> SignupForm {
+    let (t, values) = live_page(store, Kind::PageSignup, p).await;
+    let ctx = page_context(store, &t, p.customer.farbe()).await;
+    render_signup(&t, &values, &ctx)
 }
 
 /// The page after signing up for several newsletters at once (fixed text).
@@ -2117,6 +2224,7 @@ mod tests {
         assert_eq!(
             pages,
             vec![
+                Kind::PageSignup,
                 Kind::PagePending,
                 Kind::PageConfirmed,
                 Kind::PageUnsubscribed,

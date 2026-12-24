@@ -95,7 +95,7 @@
       </dl>
     {/if}
   </section>
-  <Preview name={d.kunde.name} {color} font={editable ? f.font : (d.kunde.font ?? 'sans')} {logo} heading={d.texte.ueberschrift} intro={d.texte.einleitung} button={d.texte.knopf} />
+  <Preview name={d.kunde.name} {color} font={editable ? f.font : (d.kunde.font ?? 'sans')} {logo} />
 </div>
 
 <section class="grid gap-4 rounded-xl border p-5" aria-labelledby="share">
