@@ -511,15 +511,17 @@ await editor.getByRole('group', { name: 'Schutz vor Bots' }).getByRole('radio', 
 const siteKey = editor.getByRole('textbox', { name: 'Site Key' });
 const secretKey = editor.getByLabel('Secret Key', { exact: true });
 await siteKey.fill('0x4AAAA-beispiel');
+await secretKey.fill('turnstile-geheim');
+await images(admin, 'form-turnstile-keys', siteKey, false, {
+  caption: 'Hier prüfen: Site Key und Secret Key stehen direkt am Formular, benannt wie in Cloudflare.',
+});
+await secretKey.fill('');
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Für die Sicherheitsprüfung fehlt der Secret Key von Cloudflare Turnstile.').waitFor();
 await images(admin, 'form-turnstile-secret-missing', secretKey, false, {
   caption: 'Hier prüfen: Ohne Secret Key lässt sich ein Formular mit Turnstile nicht speichern.',
 });
 await secretKey.fill('turnstile-geheim');
-await images(admin, 'form-turnstile-keys', siteKey, false, {
-  caption: 'Hier prüfen: Site Key und Secret Key stehen direkt am Formular, benannt wie in Cloudflare.',
-});
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Code für „Kontaktseite“').waitFor();
 await admin.keyboard.press('Escape');
