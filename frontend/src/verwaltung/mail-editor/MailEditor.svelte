@@ -541,8 +541,10 @@
                       <span class="px-1 text-xs font-medium">{blockLabel(b.type)}</span>
                       <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === 0} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
                       <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
-                      <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+                      {#if b.type !== 'form'}
+                        <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
+                        <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
+                      {/if}
                     </div>
                   {/if}
                 </div>

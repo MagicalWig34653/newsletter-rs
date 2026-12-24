@@ -89,7 +89,19 @@ pub enum Block {
     Html {
         html: String,
     },
+    /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
+    /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
+    Form {
+        email_label: String,
+        #[serde(default)]
+        email_placeholder: String,
+        button_label: String,
+        consent_text: String,
+    },
 }
+
+/// Always shown behind the consent sentence and part of the recorded wording: without it no consent.
+pub const CONSENT_HINT: &str = "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.";
 
 /// What the program knows of an image from "Medien" when it builds a mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +128,8 @@ impl ImageRef {
 pub struct Context {
     pub accent: String,
     pub images: std::collections::HashMap<u64, ImageRef>,
+    /// Set for the signup page only: everywhere else a `Block::Form` is refused.
+    pub allow_form: bool,
 }
 
 impl Context {
@@ -123,6 +137,7 @@ impl Context {
         Context {
             accent: accent.to_string(),
             images: Default::default(),
+            allow_form: false,
         }
     }
 
@@ -221,6 +236,7 @@ impl Block {
             Block::Image { .. } => "Bild",
             Block::Columns { .. } => "Zwei Spalten",
             Block::Html { .. } => "HTML-Stück",
+            Block::Form { .. } => "Anmeldeformular",
         }
     }
 }
@@ -309,6 +325,31 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Divider | Block::Spacer { .. } => {}
+            Block::Form {
+                email_label,
+                email_placeholder,
+                button_label,
+                consent_text,
+            } => {
+                if !ctx.allow_form {
+                    return fail("Das Anmeldeformular gibt es nur auf der Anmeldeseite.");
+                }
+                for (value, name, max, required) in [
+                    (email_label, "die Beschriftung des E-Mail-Felds", 100, true),
+                    (email_placeholder, "der Platzhalter", 100, false),
+                    (button_label, "die Knopfbeschriftung", 40, true),
+                    (consent_text, "der Einwilligungstext", 500, true),
+                ] {
+                    if required && value.trim().is_empty() {
+                        return fail(&format!("Bitte {name} eintragen."));
+                    }
+                    if value.chars().count() > max || value.contains(['\r', '\n']) {
+                        return fail(&format!(
+                            "Höchstens {max} Zeichen in einer Zeile für {name}."
+                        ));
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -486,6 +527,29 @@ fn block_html(b: &Block, ctx: &Context) -> String {
             )
         }
         Block::Html { html } => format!("{}\n", html.trim()),
+        // Never in a mail (`validate` refuses it): this is the form as the editor shows it.
+        Block::Form {
+            email_label,
+            email_placeholder,
+            button_label,
+            consent_text,
+        } => {
+            use crate::hilfe::html_escape as esc;
+            let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
+            format!(
+                "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
+                 <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
+                 font-family:{FONT};font-size:15px;color:#6b7280\">{}&#8203;</p>\
+                 <p style=\"{text}\">&#9744; {} {CONSENT_HINT}</p>\
+                 <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
+                 border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
+                 color:#ffffff\">{}</span></p></div>\n",
+                esc(email_label),
+                esc(email_placeholder),
+                esc(consent_text),
+                esc(button_label),
+            )
+        }
     }
 }
 
@@ -664,6 +728,8 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 "<div class=\"page-note\">{}</div>\n",
                 page_paragraphs(text, "").trim_end()
             ),
+            // The reader app builds the real form at this place.
+            Block::Form { .. } => continue,
             Block::Divider => "<hr class=\"page-divider\">\n".to_string(),
             Block::Spacer { size } => {
                 let size = match size {
@@ -798,6 +864,17 @@ pub fn render_text(blocks: &[Block]) -> String {
                 Some(crate::html_read::plain_text(&crate::html_read::parse(html)))
                     .filter(|t| !t.is_empty())
             }
+            Block::Form {
+                email_label,
+                button_label,
+                consent_text,
+                ..
+            } => Some(format!(
+                "[Anmeldeformular]\n{}\n[ ] {} {CONSENT_HINT}\n[{}]",
+                email_label.trim(),
+                consent_text.trim(),
+                button_label.trim()
+            )),
         })
         .collect();
     let mut text = parts.join("\n\n");

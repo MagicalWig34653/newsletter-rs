@@ -46,6 +46,31 @@ async fn sql(st: &Store, q: &str) {
         .unwrap_or_else(|e| panic!("{e}: {q}"));
 }
 
+/// Publishes a signup page with this heading for the newsletter.
+async fn publish_signup_page(st: &Store, newsletter_key: &str, title: &str) {
+    use newsletter::signup_mails::{Kind, default_template};
+    let st = st.fuer(1);
+    let id = st
+        .newsletter_liste()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|n| n.kennung == newsletter_key)
+        .unwrap()
+        .id;
+    let mut page = default_template(Kind::PageSignup, true, false);
+    page.subject = title.into();
+    st.signup_mail_save(id, Kind::PageSignup, &page, "test", Utc::now())
+        .await
+        .unwrap();
+    st.signup_mail_tested(id, Kind::PageSignup, Utc::now())
+        .await
+        .unwrap();
+    st.signup_mail_publish(id, Kind::PageSignup, "test", Utc::now())
+        .await
+        .unwrap();
+}
+
 /// Drei Newsletter beim ersten Kunden: „praxis“ (Standard), „rezepte“ und das nicht öffentliche „intern“.
 /// Angelegt wird direkt in der Datenbank; die Verwaltung dafür kommt mit Stufe D.
 async fn env() -> Env {
@@ -60,6 +85,7 @@ async fn env() -> Env {
          INSERT INTO newsletters (mandant_id, kennung, name, oeffentlich) VALUES (1, 'intern', 'Nur Team', 0)",
     )
     .await;
+    publish_signup_page(&st, "rezepte", "Rezepte aus der Küche").await;
     let (url, _) = turnstile_attrappe().await;
     newsletter::mandanten::angaben_setzen(
         &st,
@@ -232,12 +258,11 @@ async fn auswahlseite_und_einzelseite_zeigen_nur_oeffentliche_newsletter() {
     assert_eq!(v["liste"][1]["beschreibung"], "Monatliche Ernährungstipps");
     assert_eq!(v["newsletter"], Value::Null);
 
-    // Die Seite eines Newsletters hat dessen Texte, leere Felder die des Kunden.
+    // Each newsletter has its own signup page.
     let v = e.get_json("/api/settings?newsletter=rezepte").await;
     assert_eq!(v["newsletter"], "rezepte");
-    assert_eq!(v["ueberschrift"], "Rezepte aus der Küche");
-    assert_eq!(v["einleitung"], "Jeden Monat ein Rezept.");
-    assert_eq!(v["knopf"], "Anmelden");
+    assert_eq!(v["signup"]["title"], "Rezepte aus der Küche");
+    assert_eq!(v["signup"]["button"], "Anmelden");
 
     for unbekannt in ["intern", "gibtsnicht"] {
         let (s, _) = e
@@ -593,13 +618,13 @@ async fn ein_newsletter_bleibt_wie_bisher_auch_nach_geaenderten_kundentexten() {
     sql(&e.st, "DELETE FROM newsletters WHERE kennung <> 'praxis'").await;
     sql(
         &e.st,
-        "UPDATE newsletters SET ueberschrift = 'Alte Kopie' WHERE kennung = 'praxis';
-         UPDATE mandanten SET ueberschrift = 'Neues aus der Beispielpraxis' WHERE id = 1",
+        "UPDATE newsletters SET thema = 'Alte Kopie' WHERE kennung = 'praxis';
+         UPDATE mandanten SET thema = 'Neues aus der Beispielpraxis' WHERE id = 1",
     )
     .await;
     for uri in ["/api/settings", "/api/settings?newsletter=praxis"] {
         let v = e.get_json(uri).await;
-        assert_eq!(v["ueberschrift"], "Neues aus der Beispielpraxis", "{uri}");
+        assert_eq!(v["thema"], "Neues aus der Beispielpraxis", "{uri}");
     }
     let (s, b) = e
         .post(

@@ -8,6 +8,7 @@ export type Kind =
   | 'welcome'
   | 'unsubscribe_link'
   | 'already_subscribed'
+  | 'page_signup'
   | 'page_pending'
   | 'page_confirmed'
   | 'page_unsubscribed'
@@ -65,7 +66,7 @@ export type MailDetail = MailSummary & {
 export const sections: { id: Section; title: string; hint: string }[] = [
   { id: 'signup', title: 'Anmeldung', hint: 'Die Mails nach dem Eintragen und nach dem Klick auf den Bestätigungslink.' },
   { id: 'system', title: 'Systemmails', hint: 'Mails, die Leser selbst anfordern.' },
-  { id: 'pages', title: 'Seiten', hint: 'Was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
+  { id: 'pages', title: 'Seiten', hint: 'Die Anmeldeseite und was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
 ];
 
 export function stateLabel(state: MailState): string {

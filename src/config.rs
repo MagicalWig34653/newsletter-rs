@@ -11,37 +11,15 @@ pub enum SmtpTls {
     None,
 }
 
-/// Texte der Anmeldeseite und der Willkommens-Mail; jeder Einsatz liefert seine eigenen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a newsletter is about. The words of the signup page are blocks of "Mails an Leser" (card E2A85267).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Texts {
-    /// Überschrift der Anmeldeseite.
-    pub heading: String,
-    /// Einleitungssatz der Anmeldeseite.
-    pub intro: String,
-    /// Beschriftung des Anmeldeknopfs.
-    pub button: String,
     /// Worüber der Newsletter informiert („… unseren Newsletter mit {topic}.“); leer: ohne Zusatz.
     pub topic: String,
 }
 
-impl Default for Texts {
-    fn default() -> Self {
-        Texts {
-            heading: "Newsletter".into(),
-            intro: "Möchten Sie Neuigkeiten von uns per E-Mail erhalten? Dann tragen Sie sich hier ein."
-                .into(),
-            button: "Anmelden".into(),
-            topic: String::new(),
-        }
-    }
-}
-
 /// Höchstlänge der Texte in Zeichen.
 pub const MAX_TEXT: usize = 200;
-/// The introduction of the signup page as entered under "Einstellungen"; it may have paragraphs.
-pub const MAX_INTRO: usize = 1000;
-/// Höchstlänge der Knopfbeschriftung in Zeichen.
-pub const MAX_BUTTON: usize = 40;
 
 /// Gesamte Konfiguration des Programms.
 #[derive(Debug, Clone, PartialEq, Eq)]
