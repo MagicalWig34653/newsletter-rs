@@ -9,7 +9,11 @@ Mailserver, Vorlagen, Medien, Einstellungen, Texte der Anmeldeseite und schon ve
 Update, nach dem Rückweg mit `deploy/compose/update.sh --rollback` und nach dem zweiten Update gleich; nach jedem Schritt
 geht ein neuer Versand raus.
 
-Nicht Teil der Probe: der Weg im Swarm. Die Betriebsdateien unter `deploy/` sind seit 0.28.0 unverändert.
+Derselbe Ablauf im Swarm (`--swarm`, Wegwerf-Swarm in einem eigenen Container, linux/amd64 auf GitHub, Lauf
+51623294009 auf Commit `9f1c63a3`) ist ebenfalls **bestanden**: Update mit `deploy/swarm/update.sh`, Rückweg mit
+`--rollback`, zweites Update.
+
+Die Betriebsdateien unter `deploy/` sind seit 0.28.0 unverändert.
 Die Datenbankänderungen seit 0.28.0 (0089 bis 0093) laufen beim Update mit; der Rückweg startet 0.28.0 mit
 derselben, bereits geänderten Datenbank.
 
