@@ -3787,6 +3787,17 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Grund:** Die Grenze zählt jeden Versuch, auch einen gescheiterten. Die alten Sätze setzten eine verschickte Mail
   voraus, die es dann nie gab. Ein neutraler Satz stimmt in beiden Fällen und braucht keinen neuen Zustand.
 
+## 2026-12-24 – Vorschau beim Teilen von Links (OpenGraph, Karte 6E3E358F)
+
+- **Entscheidung:** Titel, Beschreibung und Bild gehören zum Newsletter (`mandanten`), wie Logo und Kontaktdaten, und
+  stehen in „Einstellungen“ sowie in `newsletter_settings(_save)`. **Grund:** ein Ort je Angabe, keine zweite Seite.
+- **Entscheidung:** Die Angaben schreibt der Server in den Kopf der Seite; die Anmeldeseite trägt die eigenen, jede
+  andere Leserseite nur Name und Logo, ohne `og:url`. **Grund:** Vorschau-Dienste führen kein JavaScript aus, und ein
+  persönlicher Link darf weder Adresse noch Token weitergeben.
+- **Entscheidung:** Ohne eigene Angaben Name und Logo, keine Beschreibung (Karte). Heißt der erste Newsletter noch
+  „Standard“ (interner Vorgabename), steht der Absendername dort. Bilder und `og:url` nutzen die Adresse des
+  Newsletters; bei Anbindung über die Website (SDK) die des Systems, weil nur dort die Seiten und Dateien liegen.
+
 ## 2026-12-24 – Nachweis je Anmeldung bleibt erhalten (Karten 1F1EAA95, 069805FA, 378860DB, B707C666)
 
 - **Entscheidung:** Der Zustimmungstext steht an der Anmeldung (`abos.consent_wording`); vor dem Überschreiben einer
@@ -3821,5 +3832,5 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   was die Person gelesen hat.
 - **Entscheidung:** Bei mehreren öffentlichen Listen auf einer Seite bleibt der feste Einwilligungssatz. **Grund:** ein
   eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
-- **Entscheidung:** Migration 0086 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
+- **Entscheidung:** Migration 0087 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.

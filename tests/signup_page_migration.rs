@@ -1,6 +1,6 @@
-//! Migration 0086 (card E2A85267): heading, intro and button from the settings become the published signup page of
+//! Migration 0087 (card E2A85267): heading, intro and button from the settings become the published signup page of
 //! each newsletter; newsletters without own words keep the default page. Real MariaDB (`TEST_DATABASE_URL`),
-//! database at migration 0085 with invented data.
+//! database at migration 0086 with invented data.
 
 use newsletter::mail_blocks::Block;
 use newsletter::signup_mails::Kind;
@@ -32,9 +32,9 @@ async fn own_words_from_the_settings_become_the_published_signup_page() {
         .await
         .unwrap();
     sqlx::migrate!("./migrations")
-        .run_to(85, &pool)
+        .run_to(86, &pool)
         .await
-        .expect("migrations up to 0085");
+        .expect("migrations up to 0086");
     sqlx::raw_sql(sqlx::AssertSqlSafe(BEFORE.to_string()))
         .execute(&pool)
         .await

@@ -16,6 +16,11 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Ohne eigenen Absendernamen steht kein „Newsletter von Newsletter“ und keine doppelte Überschrift mehr da.
 - Bilder aus „Medien“ werden jetzt auch auf den Leserseiten angezeigt.
 
+### Vorschau beim Teilen von Links
+- Unter „Einstellungen“ lassen sich Titel, Beschreibung und Bild festlegen, die Messenger und soziale Netze zeigen, wenn
+  jemand die Anmeldeseite verschickt, mit Vorschau. Auch über den Assistenten.
+- Ohne eigene Angaben erscheinen Name und Logo des Newsletters. Seiten hinter persönlichen Links zeigen nur diese.
+
 ### Anmeldung, Abmeldung und Nachweis
 - Die Empfängerseite und der Assistent zeigen bei mehreren Newslettern jede Anmeldung einzeln, mit Status, Verlauf und
   dem Text, dem die Person zugestimmt hat.
