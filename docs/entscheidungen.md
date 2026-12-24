@@ -3955,3 +3955,13 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 - **Entscheidung:** Die Seite „Formulare“ lädt den Stand des Bot-Schutzes zusammen mit den Formularen; erst danach gibt
   es „Neues Formular“. **Grund:** Wer sofort klickte, bekam „Kein Bot-Schutz“ statt „Torwache“ vorausgewählt (roter
   CI-Lauf 51549886386).
+
+## 2026-12-24 – Release 1.0.0 vorbereitet: eine Nummer, Entwurf bis zu Linos Ja (Karte 43D0909A)
+
+- **Entscheidung (Lino):** Das neue Aussehen erscheint als 1.0.0, vorher kommt es in kein 0.x. Der Stand bleibt ein
+  Entwurfs-PR, bis 0.29.0 veröffentlicht ist und Lino die Bilder abgenommen hat.
+- **Entscheidung:** `Cargo.toml`, Oberflächen-Paket und der neueste Abschnitt der Änderungsliste tragen dieselbe Nummer;
+  `tests/version.rs` prüft das. Ab 1.0.0 gehört zu jedem Release auch die neue Nummer in `Cargo.toml`.
+  **Grund:** `Cargo.toml` stand bis dahin auf 0.1.0, das Programm nannte also nie seine Release-Nummer.
+- **Entscheidung:** In der Änderungsliste stehen die bisher unveröffentlichten Punkte unter `[0.29.0]`, darüber
+  `[1.0.0]`; beide Daten („noch nicht veröffentlicht“) werden beim jeweiligen Release eingetragen.
