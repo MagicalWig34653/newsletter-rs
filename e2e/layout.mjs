@@ -299,6 +299,7 @@ if (RELEASE_IMAGES) {
     [true, 'mail-server-new', dialog('mail-servers', { name: 'Mailserver anlegen' })],
     [true, 'mail-server-edit', dialog('mail-servers', { name: /bearbeiten$/ })],
     [true, 'person-new', dialog('people', { name: 'Person anlegen' })],
+    [true, 'appearance-pick-image', dialog('settings/admin-appearance', { name: 'Bild wählen' })],
     ...['forms', 'sensitivity', 'addresses'].map((tab) => [true, `bot-protection-${tab}`, async (page) => {
       await open('bot-protection')(page);
       await page.locator(`#bot-tab-${tab}`).click();
