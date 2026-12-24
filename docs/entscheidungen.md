@@ -3921,7 +3921,7 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
 
 ## 2026-12-24 – Entwurf: Abweisungen aufschlüsseln, HTML-Vorlage, einfache Statistik (Karten 3D2D4F65, 656D40E8, 52DE217A)
 
-- **Annahme:** Entwurf in `docs/konzept/forms-and-statistics.md`, noch nichts gebaut und noch nicht freigegeben.
+- **Annahme:** Entwurf in `docs/konzept/forms-design.md` und `docs/konzept/statistics-design.md`, noch nichts gebaut und noch nicht freigegeben.
   Vorgeschlagen: Vorlage im Newsletter-System ohne Prüfsumme; bestehende Personen bleiben bei der ausführlichen
   Statistik, neue starten einfach. **Grund:** Nur so muss die Website den Code einmal einfügen, und für niemanden
   ändert sich die Ansicht ungefragt. Nach der Abnahme ergänzt: Die einfache Ansicht gibt keine Entwarnung, wenn
@@ -3941,3 +3941,14 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   **Grund:** ein Speichern je Kategorie und nur ein hervorgehobener Knopf.
 - Damit ist die Zeile „Die Karte ‚Symbol‘ speichert weiter beim Wählen“ (F687B460) überholt: Das Symbol speichert nicht
   mehr sofort, der Hinweis darauf entfällt.
+
+## 2026-12-24 – Entwurf Formulare und Statistik: zwei Teile, an die Karten angeglichen (656D40E8, 52DE217A, 3D2D4F65)
+
+- **Entscheidung (Brain nach HITL):** Zwei getrennte Entwürfe, A Formulare und B Statistik, mit eigenen Fragen; die
+  Bilder im Aussehen „Laborglas“. **Grund:** Ein offener Punkt soll nicht beides aufhalten.
+- **Überholt** aus dem ersten Eintrag vom 24.12.: Die Stufen je Person heißen „Einfach“ und „Einfach und ausführlich“
+  (mit Umschalter auf den Seiten) und gelten auch auf dem Server und über MCP, nicht nur in der Anzeige. Für das HTML
+  ist ein eigenes Recht vorgeschlagen; die Vorschau mit dem Aussehen der Website gehört in die erste Fassung.
+  **Grund:** So steht es in den Karten.
+- **Annahme:** Weiter nur Entwurf; offene Punkte stehen als Fragen A1–A6 und B1–B5 auf Seite 1.
+
