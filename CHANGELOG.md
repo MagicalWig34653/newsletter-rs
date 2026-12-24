@@ -22,6 +22,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 ### Verlauf eines Empfängers
 - Lässt sich die Bestätigungs-Mail beim Hinzufügen oder Ändern einer Adresse nicht verschicken, sagt das die
   Verwaltung, und im Verlauf steht nicht mehr „Bestätigungs-Mail verschickt“.
+- Greift die Sperrfrist, sprechen Verlauf und Meldung von Versuchen statt von verschickten Mails. Nach „Adresse ändern“
+  bei einer unbestätigten Adresse nennt die Fehlermeldung die mögliche Wartezeit von 15 Minuten.
 
 ### Newsletter zur Wunschzeit versenden
 - **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von

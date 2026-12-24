@@ -47,8 +47,8 @@ impl NoMail {
                 "erneut hinzugefügt, keine Mail verschickt: die Adresse ist schon bestätigt"
             }
             NoMail::Cooldown => {
-                "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Bestätigungs-Mails liegen mindestens \
-                 15 Minuten, je Adresse höchstens 5 in 24 Stunden"
+                "erneut hinzugefügt, keine Mail verschickt: zwischen zwei Versuchen liegen mindestens 15 Minuten, \
+                 je Adresse höchstens 5 Versuche in 24 Stunden"
             }
         }
     }
