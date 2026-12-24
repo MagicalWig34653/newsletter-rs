@@ -3830,3 +3830,27 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** In „Entwürfe“ und „Versände“ zeigt der Umschlag den ganzen Betreff und wird bei langem Betreff höher;
   ersetzt die Kürzung nach zwei Zeilen aus der Vorlage. Der Umschlag der Übersicht bleibt, der Betreff steht dort daneben.
   **Grund:** Befund K3 der angenommenen HIG-Prüfung (FF25E07D) gilt weiter.
+
+## 2026-12-24 – Nachweis je Anmeldung bleibt erhalten (Karten 1F1EAA95, 069805FA, 378860DB, B707C666)
+
+- **Entscheidung:** Der Zustimmungstext steht an der Anmeldung (`abos.consent_wording`); vor dem Überschreiben einer
+  früheren Anmeldung wandert deren Nachweis nach `consent_history`. **Grund:** Am Kontakt gab es nur einen Text und eine
+  Anmeldung, eine zweite oder erneute Anmeldung hat den früheren Nachweis überschrieben.
+- **Entscheidung:** Eine nicht versendete Bestätigungs-Mail aus dem Formular kommt in die vorhandene Warteschlange
+  (`confirmation_queue`), jetzt je Kontakt, Tag und Newsletter. **Grund:** kein zweiter Wiederholweg.
+
+## 2026-12-24 – Rechte im Assistenten wie in der Verwaltung (Fehlersuche Rechte, F2 und F3)
+
+- **Entscheidung:** `tag_setzen`, das nur vom Newsletter abmeldet (`reason: unwanted`, ohne `all`), braucht
+  `kontakte.abmelden` statt `kontakte.aendern`; alles andere bleibt. **Grund:** dieselbe Handlung, dasselbe Recht.
+- **Entscheidung:** Name, Beschreibung und Rechte einer Rolle werden in einer Transaktion gespeichert. **Grund:** Eine
+  abgelehnte Änderung darf nichts halb ändern.
+
+## 2026-12-24 – Rückweg und Update (Fehlersuche Update, Funde 2 bis 4)
+
+- **Entscheidung:** `mandanten.default_global_mailserver_id` wird mit der Absenderwahl mitgeschrieben;
+  `server_choice_seen` merkt, was diese Version geschrieben hat. Ein abweichender Wert stammt von der Vorversion nach
+  einem Rückweg und gilt (Sicht `customer_senders`, Migration 0085). **Grund:** kein Trigger (braucht bei manchen
+  Datenbanken besondere Rechte) und kein Startlauf.
+- **Entscheidung:** Beim Start wird nur noch dem ersten Newsletter zugeordnet, wer weder Mitgliedschaft noch eigene
+  Rechte hat. **Grund:** Sonst kam eine entfernte Person mit Zugang über eine Newsletter-Gruppe zurück.

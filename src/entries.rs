@@ -59,6 +59,12 @@ impl Store {
     }
 
     async fn try_record_entry(&self, e: &Entry<'_>) -> Result<(), StoreError> {
+        // A deleted and blocked address is not stored again, only its check value stays.
+        let mut conn = self.pool().acquire().await?;
+        if crate::removal::is_blocked(&mut conn, self.mandant(), e.email).await? {
+            return Ok(());
+        }
+        drop(conn);
         let key = norm_key(e.email);
         let label: String = e.label.chars().take(190).collect();
         let tag: Option<String> = e.tag_name.map(|t| t.chars().take(100).collect());

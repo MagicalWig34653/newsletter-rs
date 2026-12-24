@@ -27,6 +27,7 @@
     herkunft: string;
     herkunft_text: string;
     einwilligung_version: string | null;
+    consent_wording: string | null;
     angemeldet_am: string | null;
     anmelde_ip: string | null;
     bestaetigt_am: string | null;
@@ -56,6 +57,16 @@
   let vormerkungen = $state<Vormerkung[]>([]);
   type NewsletterTag = { name: string; state: 'active' | 'waiting' | 'unsubscribed'; without_confirmation?: boolean };
   let newsletterTag = $state<NewsletterTag | null>(null);
+  // Only with several newsletters: one entry per subscription.
+  type Subscription = {
+    newsletter: string;
+    status: string;
+    signed_up_at: string | null;
+    confirmed_at: string | null;
+    unsubscribed_at: string | null;
+    consent_wording: string | null;
+  };
+  let subscriptions = $state<Subscription[]>([]);
   type Proof = { status: string; consent_text_version: string | null; signup_at: string | null; confirmed_at: string | null };
   let merged = $state<{ at: string; from: string; proofs: Proof[] }[]>([]);
   let tagFehler = $state<string | null>(null);
@@ -102,7 +113,7 @@
 
   async function laden() {
     fehler = null;
-    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null }>('GET', `recipients/${encodeURIComponent(id)}`);
+    const r = await anfrage<{ kontakt: Kontakt; verlauf: Eintrag[]; tags?: KontaktTag[]; vormerkungen?: Vormerkung[]; merged?: typeof merged; newsletter_tag?: NewsletterTag | null; subscriptions?: Subscription[] }>('GET', `recipients/${encodeURIComponent(id)}`);
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
@@ -111,6 +122,7 @@
       vormerkungen = r.daten.vormerkungen ?? [];
       newsletterTag = r.daten.newsletter_tag ?? null;
       merged = r.daten.merged ?? [];
+      subscriptions = r.daten.subscriptions ?? [];
     } else {
       nichtDa = r.status === 404;
       fehler = nichtDa ? 'Diesen Empfänger gibt es nicht.' : r.fehler;
@@ -328,13 +340,23 @@
   <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
     <section class="rounded-xl border p-5" aria-labelledby="nachweis">
       <h2 id="nachweis" class="text-base">Einwilligung</h2>
-      {#if k.status === 'ohne'}
+      {#if subscriptions.length}
+        <ul class="m-0 flex list-none flex-col gap-4 p-0 text-sm" data-testid="subscriptions">
+          {#each subscriptions as x (x.newsletter)}
+            <li class="[overflow-wrap:anywhere]">
+              <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} /></p>
+              <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
+              {#if x.consent_wording}<p class="m-0 text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{/if}
+            </li>
+          {/each}
+        </ul>
+      {:else if k.status === 'ohne'}
         <p class="m-0 text-sm text-muted-foreground">Für den Newsletter nicht angemeldet. Nachweise zu Tags stehen unter „Eintragungen zu Tags“.</p>
       {:else}
       <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt class="text-muted-foreground">Eingetragen am</dt><dd class="m-0">{zeit(k.angemeldet_am)}{k.anmelde_ip ? ` · IP‑Adresse ${k.anmelde_ip}` : ''}</dd>
         <dt class="text-muted-foreground">Bestätigt</dt><dd class="m-0">{#if k.ohne_bestaetigung}Nein, ohne Bestätigungs-Mail angemeldet{:else}{zeit(k.bestaetigt_am)}{k.bestaetigungs_ip ? ` · IP‑Adresse ${k.bestaetigungs_ip}` : ''}{/if}</dd>
-        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0">{fassung(k.einwilligung_version)}</dd>
+        <dt class="text-muted-foreground">Einwilligungstext</dt><dd class="m-0 [overflow-wrap:anywhere]">{k.consent_wording ? `„${k.consent_wording}“` : fassung(k.einwilligung_version)}</dd>
         {#if k.abgemeldet_am}<dt class="text-muted-foreground">Abgemeldet</dt><dd class="m-0">{zeit(k.abgemeldet_am)}</dd>{/if}
       </dl>
       {/if}

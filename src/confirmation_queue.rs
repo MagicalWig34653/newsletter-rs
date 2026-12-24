@@ -15,6 +15,40 @@ struct Row {
     tag_id: u64,
     token: String,
     attempts: u32,
+    confirm_base: Option<String>,
+}
+
+/// A public confirmation mail that is queued if it cannot be sent at once.
+pub(crate) struct Later {
+    pub(crate) store: Store,
+    /// The link of the open request.
+    pub(crate) token: String,
+    /// Confirm address of the form the request came from.
+    pub(crate) confirm_base: Option<String>,
+    pub(crate) now: DateTime<Utc>,
+}
+
+impl Later {
+    /// Errors are only logged: the public answer has long been given.
+    pub(crate) async fn queue(self, error: &str) {
+        // nl-frei: Öffentlicher Weg: the request is found by its own link
+        let queued = sqlx::query(
+            "REPLACE INTO confirmation_queue (mandant_id, contact_id, tag_id, newsletter_id, token, confirm_base, \
+               attempts, next_attempt_at, last_error) \
+             SELECT c.mandant_id, a.contact_id, 0, a.newsletter_id, ?, ?, 1, ?, ? FROM abos a \
+             JOIN contacts c ON c.id = a.contact_id WHERE a.confirm_token = ?",
+        )
+        .bind(&self.token)
+        .bind(&self.confirm_base)
+        .bind(millis(self.now + retry_delay(1)))
+        .bind(short(error))
+        .bind(&self.token)
+        .execute(self.store.pool())
+        .await;
+        if let Err(e) = queued {
+            tracing::error!("Queue confirmation mail: {e}");
+        }
+    }
 }
 
 /// One confirmation mail that could not be delivered.
@@ -79,7 +113,7 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
     let due: Vec<Row> = sqlx::query_as(
-        "SELECT id, mandant_id, contact_id, tag_id, token, attempts FROM confirmation_queue \
+        "SELECT id, mandant_id, contact_id, tag_id, token, attempts, confirm_base FROM confirmation_queue \
          WHERE sent_at IS NULL AND failed_at IS NULL AND locked_at IS NULL AND next_attempt_at <= ? \
          AND mandant_id NOT IN (SELECT id FROM mandanten WHERE archived_at IS NOT NULL) \
          ORDER BY next_attempt_at, id LIMIT 200",
@@ -206,7 +240,8 @@ async fn give_up(
         // nl-frei: Systemlauf (send loop, no person asks)
         sqlx::query(
             "UPDATE abos SET confirm_token = NULL, confirm_expires_at = NULL, request_at = NULL, \
-             request_source = NULL, request_consent_version = NULL WHERE contact_id = ? AND confirm_token = ?",
+             request_source = NULL, request_consent_version = NULL, request_consent_wording = NULL \
+             WHERE contact_id = ? AND confirm_token = ?",
         )
         .bind(row.contact_id)
         .bind(&row.token)
@@ -309,7 +344,10 @@ async fn build(
                 .execute(store.pool())
                 .await?;
         }
-        let link = crate::links::confirm_link(&base, &row.token);
+        let link = crate::links::confirm_link(
+            &customer.confirm_basis(&s.public_url, row.confirm_base.as_deref()),
+            &row.token,
+        );
         let n = store.newsletter(id).await?;
         return Ok(Some(
             crate::signup_mails::newsletter_confirm(store, &customer, &n, sender, &email, &link)
