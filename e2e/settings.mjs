@@ -416,7 +416,7 @@ await p.goto(`${BASE}/admin/settings/branding`);
 await p.locator('strong', { hasText: LONG }).waitFor();
 await images('long-name', 'Ein sehr langer Newsletter-Name bricht um, nichts läuft aus der Seite.');
 await group('Logo (hell)').getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
-await picker().getByText('praxis-bild-24.png').waitFor();
+await picker().getByText(/praxis-bild-24\./).first().waitFor();
 await images('many-media', 'Bildauswahl mit vielen Bildern aus „Medien“.');
 await p.keyboard.press('Escape');
 for (const [path] of PAGES) {
