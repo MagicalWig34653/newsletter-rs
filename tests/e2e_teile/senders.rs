@@ -118,6 +118,49 @@ async fn sd_provider_key_is_only_checked_never_signed() {
     );
 }
 
+/// A sender with an umlaut domain (card 0808F5D1): the mail goes out with the ASCII form, and both a foreign
+/// verifier and the page „Absender“ accept its signature.
+#[tokio::test(flavor = "multi_thread")]
+async fn sd_umlaut_domain_sender_signature_is_valid() {
+    let table = fake_net::Table::default();
+    let dns = fake_net::dns_from(table.clone()).await.to_string();
+    let app = start_with(None, None, &[("NEWSLETTER_DNS_SERVER", &dns)]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let id = sender_on_mailpit(&app, &chef, "post@prüfung.example.test", "own", "").await;
+    let record = own_record(&app, &chef, &id).await;
+    table.lock().unwrap().insert(
+        format!("TXT nl{id}._domainkey.xn--prfung-4ya.example.test"),
+        vec![record.clone()],
+    );
+    assert_eq!(own_record(&app, &chef, &id).await, record);
+
+    let (s, r) = app
+        .v_post(&chef, &format!("senders/{id}/test"), json!({}))
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["result"], "sent", "{r}");
+    let mail = app
+        .mail_id(r["to"].as_str().unwrap(), "Test-Mail von")
+        .await;
+    let raw = String::from_utf8(raw_mail(&app, &mail).await).unwrap();
+    let unfolded = raw.replace("\r\n ", " ");
+    assert!(unfolded.contains("d=xn--prfung-4ya.example.test;"), "{raw}");
+    assert!(
+        unfolded.contains("post@xn--prfung-4ya.example.test"),
+        "{raw}"
+    );
+    assert_eq!(dkim_check::verify(raw.as_bytes(), &record).await, Ok(()));
+    let (s, r) = app
+        .v_post(
+            &chef,
+            &format!("senders/{id}/signature"),
+            json!({"mail": raw}),
+        )
+        .await;
+    assert_eq!(s, 200, "{r}");
+    assert_eq!(r["valid"], true, "{r}");
+}
+
 /// The bytes Mailpit received over SMTP.
 async fn raw_mail(app: &App, id: &str) -> Vec<u8> {
     let r = app

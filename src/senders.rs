@@ -88,6 +88,23 @@ pub fn domain_of(address: &str) -> String {
         .unwrap_or_default()
 }
 
+/// An internationalized domain in its ASCII form (`xn--…`), as mail headers, DKIM and DNS need it; anything else
+/// stays as it is. Stored and shown is what the person typed.
+pub fn ascii_domain(domain: &str) -> String {
+    match url::Host::parse(domain) {
+        Ok(url::Host::Domain(d)) if !domain.is_ascii() => d,
+        _ => domain.to_string(),
+    }
+}
+
+/// The address with its domain in ASCII form (see [`ascii_domain`]).
+pub fn ascii_address(address: &str) -> String {
+    match address.rsplit_once('@') {
+        Some((local, domain)) => format!("{local}@{}", ascii_domain(domain)),
+        None => address.to_string(),
+    }
+}
+
 /// The selector of the program's own key: `nl<number of the sender>`.
 pub fn own_selector(id: u64) -> String {
     format!("nl{id}")
@@ -306,7 +323,7 @@ pub fn sign(msg: &mut lettre::Message, ms: &Mailserver, key: &Schluessel) -> Res
     let value = dkim::signature(
         &msg.formatted(),
         &pem,
-        &s.domain,
+        &ascii_domain(&s.domain),
         &s.selector,
         chrono::Utc::now().timestamp(),
     )?;
@@ -472,7 +489,7 @@ pub fn return_address(ms: &Mailserver) -> Option<lettre::Address> {
         })?;
     (!account
         .domain()
-        .eq_ignore_ascii_case(&domain_of(&ms.absender_adresse)))
+        .eq_ignore_ascii_case(&ascii_domain(&domain_of(&ms.absender_adresse))))
     .then_some(account)
 }
 
@@ -1156,13 +1173,22 @@ mod tests {
         html: Option<&str>,
         inline: Vec<crate::mailer::InlineImage>,
     ) -> (String, String) {
+        signed_as("post@verein.example.test", body, html, inline)
+    }
+
+    fn signed_as(
+        address: &str,
+        body: &str,
+        html: Option<&str>,
+        inline: Vec<crate::mailer::InlineImage>,
+    ) -> (String, String) {
         let (pem, public) = generate_key().expect("key");
         let k = crate::schluessel::test_schluessel();
         let mut ms = crate::mailserver::test_mailserver();
-        ms.absender_adresse = "post@verein.example.test".into();
+        ms.absender_adresse = address.into();
         ms.dkim = Some(Signing {
             selector: "nl7".into(),
-            domain: "verein.example.test".into(),
+            domain: domain_of(address),
             encrypted_key: k.verschluesseln(&pem),
         });
         let (from, _) = crate::mailer::absender(&ms).expect("from");
@@ -1202,6 +1228,19 @@ mod tests {
             "{raw}"
         );
         assert!(record.starts_with("v=DKIM1; k=rsa; p=MII"));
+        check(&raw, &record).await;
+    }
+
+    #[tokio::test]
+    async fn an_umlaut_domain_gets_a_valid_own_signature() {
+        let (raw, record) = signed_as("post@Prüfung.example.test", "Hallo\r\n", None, vec![]);
+        let unfolded = raw.replace("\r\n ", " ");
+        assert!(unfolded.contains("d=xn--prfung-4ya.example.test;"), "{raw}");
+        assert!(
+            unfolded.contains("post@xn--prfung-4ya.example.test"),
+            "{raw}"
+        );
+        assert!(raw.is_ascii(), "{raw}");
         check(&raw, &record).await;
     }
 

@@ -3710,6 +3710,18 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
 - **Grund:** Am 23.12. war das Release 0.27.0 ab 20:17 öffentlich, das Abbild erst ab 20:45; das Update brach mit
   „manifest unknown“ ab, nachdem die Betriebsdateien schon gewechselt waren.
 
+## 2026-12-24 – Schutz vor Bots: Sperrliste und öffentliche Listen (Karte 91DB21BA)
+
+- **Entscheidung:** Die eigene Sperrliste prüft das Programm beim Absenden selbst, nicht der Torwache-Kern. **Grund:**
+  Der Kern kennt bewusst keine Sperrliste (KONZEPT torwache, Punkt 9); so bleibt er unverändert.
+- **Entscheidung:** Öffentliche Listen nutzt der Kern (nur `raise`), geladen nur, solange ein Newsletter sie
+  eingeschaltet hat, im Arbeitsspeicher. **Grund:** Keine Abrufe nach außen, die niemand wollte; nach einem Neustart
+  wird neu geladen.
+- **Entscheidung:** Ist der alte Turnstile-Schlüssel des Newsletters hinterlegt, heißt die Wahl „ohne Torwache“ bei der
+  PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
+- **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
+  Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).
+
 ## 2026-12-23: Anmeldeschutz auf aktuellem Torwache-Kern, Siegel noch aus (Karte 29214EA5)
 Entscheidung: `verification` steht auf torwache `1556194`. Die Rate je Adresse erschwert nur noch, sie weist nicht
 mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im Absendeknopf ist im Newsletter
@@ -3727,17 +3739,13 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
 
-## 2026-12-24 – Schutz vor Bots: Sperrliste und öffentliche Listen (Karte 91DB21BA)
+## 2026-12-24 – Umlaut-Domain geht in ASCII-Form raus, gespeichert bleibt die Eingabe (Karte 0808F5D1)
 
-- **Entscheidung:** Die eigene Sperrliste prüft das Programm beim Absenden selbst, nicht der Torwache-Kern. **Grund:**
-  Der Kern kennt bewusst keine Sperrliste (KONZEPT torwache, Punkt 9); so bleibt er unverändert.
-- **Entscheidung:** Öffentliche Listen nutzt der Kern (nur `raise`), geladen nur, solange ein Newsletter sie
-  eingeschaltet hat, im Arbeitsspeicher. **Grund:** Keine Abrufe nach außen, die niemand wollte; nach einem Neustart
-  wird neu geladen.
-- **Entscheidung:** Ist der alte Turnstile-Schlüssel des Newsletters hinterlegt, heißt die Wahl „ohne Torwache“ bei der
-  PHP-Bibliothek ohne Formular „Cloudflare Turnstile“. **Grund:** Genau das passiert dann; „kein Bot-Schutz“ wäre falsch.
-- **Offen (nicht im angenommenen Konzept):** Debug-Ausgabe im Torwache-Widget (`data-debug`, Änderung am Kern) und die
-  Zahl der erschwerten Aufgaben je Eingang (Kartenkommentar 5444766D).
+- **Entscheidung:** `From`, Antwortadresse, Umschlag und `d=` der Unterschrift tragen die Domain als `xn--…`
+  (`senders::ascii_domain`). In der Datenbank und auf den Seiten bleibt die Schreibweise mit Umlaut.
+- **Grund:** Mit Umlaut wurde `d=` als `=?utf-8?b?…` verpackt und die Unterschrift war nie prüfbar; Server ohne
+  SMTPUTF8 nehmen die Adresse nicht. Die Umwandlung beim Versand wirkt auch für schon gespeicherte Absender und
+  Versände, ohne Migration.
 
 ## 2026-12-24 – Verlauf nennt eine Bestätigungs-Mail erst, wenn sie verschickt ist (Karte 56DAEE03)
 

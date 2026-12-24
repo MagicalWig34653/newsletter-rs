@@ -10,7 +10,7 @@ use mail_auth::{
 };
 use serde::Serialize;
 
-use crate::senders::{DkimMode, Sender, own_selector};
+use crate::senders::{DkimMode, Sender, ascii_domain, own_selector};
 
 /// Longest mail that is read; a test mail is a few kilobytes.
 const LIMIT: usize = 1_000_000;
@@ -95,14 +95,16 @@ pub async fn check(dns_server: Option<SocketAddr>, sender: &Sender, text: &str) 
              Angaben ganz oben.",
         );
     };
-    if !has_own_signature(head, &domain, &selector) {
+    // The signature and the DNS question carry the ASCII form; the messages name the domain as typed.
+    let signed_domain = ascii_domain(&domain);
+    if !has_own_signature(head, &signed_domain, &selector) {
         return invalid(
             "In dieser Mail steckt keine Unterschrift dieses Absenders. Bitte das Original der Test-Mail nehmen, \
              die diese Seite verschickt hat.",
         );
     }
 
-    let name = format!("{selector}._domainkey.{domain}");
+    let name = format!("{selector}._domainkey.{signed_domain}");
     let Some(records) = crate::mail_check::txt_records(dns_server, &name).await else {
         return Verdict {
             valid: false,
@@ -130,7 +132,7 @@ pub async fn check(dns_server: Option<SocketAddr>, sender: &Sender, text: &str) 
         });
     };
 
-    match verify(mail.as_bytes(), record, &domain, &selector).await {
+    match verify(mail.as_bytes(), record, &signed_domain, &selector).await {
         Some(DkimResult::Pass) => Verdict {
             valid: true,
             undecided: false,
