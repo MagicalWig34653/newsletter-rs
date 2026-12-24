@@ -6641,9 +6641,7 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
     };
 
     let added = unique("refused");
-    let (status, j) = app
-        .v_post(&w, "recipients", json!({"email": added}))
-        .await;
+    let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
     assert_eq!(j["grund"], "versand_fehlgeschlagen", "{j}");
@@ -6653,11 +6651,18 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
     app.kontakt(&old, "subscribed").await;
     let id = app.store.contact_by_email(&old).await.unwrap().id;
     let (status, j) = app
-        .v_post(&w, &format!("recipients/{id}/address"), json!({"email": new}))
+        .v_post(
+            &w,
+            &format!("recipients/{id}/address"),
+            json!({"email": new}),
+        )
         .await;
     assert_eq!(status, 200, "{j}");
     assert_eq!(j["ergebnis"], "versand_fehlgeschlagen", "{j}");
-    check(staff_history(&app, &w, &old).await, "neue Adresse eingetragen");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
 
     let mut mcp = app.mcp(&[]);
     let added = unique("mcp-refused");
@@ -6672,7 +6677,10 @@ async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
         json!({"email": old, "new_email": new}),
     );
     assert!(failed, "{text}");
-    check(staff_history(&app, &w, &old).await, "neue Adresse eingetragen");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
 }
 
 #[tokio::test]
