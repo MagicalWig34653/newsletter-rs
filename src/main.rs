@@ -318,7 +318,9 @@ async fn campaign(cfg: &Config, args: &[String]) -> Result<(), Fehler> {
             ))?;
             println!(
                 "{}",
-                store.approve_tested_campaign(id(1)?, code, now).await?
+                store
+                    .approve_tested_campaign(id(1)?, code, now, None)
+                    .await?
             );
         }
         Some("pause") => store.pause_campaign(id(1)?).await?,
