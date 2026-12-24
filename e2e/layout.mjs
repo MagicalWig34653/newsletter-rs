@@ -3,8 +3,8 @@
 // account) are not overview pages: their heights are printed, not checked. Started by scripts/e2e.sh (own instance;
 // sets BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK). With LAYOUT_IMAGES=<dir> it also writes one image per page, size
 // and colour scheme (only what fits on the screen). LAYOUT_REPORT_ONLY=1 measures and takes images without failing.
-// With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop and phone,
-// light and dark, and stops there.
+// With RELEASE_IMAGES=<dir> (make release-images) it takes every page of the administration instead, laptop, tablet and
+// phone, light and dark, with dialogs, tabs, the empty and the loading lists, and stops there.
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import { execFileSync } from 'node:child_process';
@@ -32,6 +32,46 @@ await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.locator('h1').filter({ hasText: 'Übersicht' }).waitFor();
 const { post, get } = await verwaltungsApi(ctx, BASE);
+
+// Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
+const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+const settle = async (page = p) => {
+  await page.locator('main h1').first().waitFor();
+  await quiet(page);
+  // Every placeholder is gone (the preview keeps its own until the mail has arrived) and nothing is still flying in.
+  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
+    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
+};
+
+const DEVICES = {
+  laptop: { viewport: SIZES[0] },
+  tablet: { viewport: { width: 820, height: 1180 }, hasTouch: true },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+};
+// Release pictures of every list with nothing entered yet, and while its data never arrives.
+if (RELEASE_IMAGES) {
+  mkdirSync(RELEASE_IMAGES, { recursive: true });
+  const storageState = await ctx.storageState();
+  const lists = ['', 'recipients', 'tags', 'forms', 'drafts', 'campaigns', 'media', 'templates', 'senders', 'mail-servers', 'people', 'audit-log'];
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const state of ['empty', 'loading']) {
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, storageState });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      if (state === 'loading') await page.route(/\/admin\/api\/(?!session)/, () => {});
+      for (const path of lists) {
+        await page.goto(`${BASE}/admin/${path}`);
+        if (state === 'empty') await settle(page);
+        else await page.waitForTimeout(1200);
+        for (const mode of ['light', 'dark']) {
+          await setScreenshotColorScheme(page, mode);
+          await foto(page, `${RELEASE_IMAGES}/${state}-${path || 'overview'}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+        }
+      }
+      await context.close();
+    }
+  }
+}
 
 // ---------------------------------------------------------------- Data as after some months of use
 const [host, port] = SMTP_ADDR.split(':');
@@ -157,16 +197,6 @@ const ROUTES = [
   ['account', 'account'],
 ];
 
-// Some pages poll (mails still on their way), so a quiet network is waited for only briefly.
-const quiet = (page) => page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
-const settle = async (page = p) => {
-  await page.locator('main h1').first().waitFor();
-  await quiet(page);
-  // Every placeholder is gone (the preview keeps its own until the mail has arrived) and nothing is still flying in.
-  await page.waitForFunction(() => !document.querySelector('[data-testid="platzhalter"]') &&
-    !document.getAnimations().some((a) => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity));
-};
-
 // ---------------------------------------------------------------- Every page, for the release pictures
 if (RELEASE_IMAGES) {
   mkdirSync(RELEASE_IMAGES, { recursive: true });
@@ -217,10 +247,6 @@ if (RELEASE_IMAGES) {
     ['settings-admin', 'settings/admin-appearance'],
   ];
   const login = await ctx.storageState();
-  const DEVICES = {
-    laptop: { viewport: SIZES[0] },
-    phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
-  };
   for (const [device, options] of Object.entries(DEVICES)) {
     for (const [signedIn, list] of [[true, pages], [false, [['sign-in', '']]]]) {
       const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, ...(signedIn ? { storageState: login } : {}) });
@@ -233,9 +259,9 @@ if (RELEASE_IMAGES) {
         assert.equal(await page.getByText('gibt es nicht').count(), 0, `error on the page: ${path}`);
         for (const mode of ['light', 'dark']) {
           await setScreenshotColorScheme(page, mode);
-          // The phone picture shows the whole page, the laptop one what the screen shows.
-          await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: device === 'phone', handy: device === 'phone' });
-          if (device === 'phone') await page.setViewportSize(options.viewport);
+          // Phone and tablet pictures show the whole page, the laptop one what the screen shows.
+          await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: device !== 'laptop', handy: device === 'phone' });
+          if (device !== 'laptop') await page.setViewportSize(options.viewport);
         }
         const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (wide > 0) console.log(`  TOO WIDE ${name} ${device}: ${wide} px`);
