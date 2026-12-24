@@ -36,12 +36,12 @@ fi
 # E2E_ONLY_LAYOUT=1: only the check that no page needs scrolling.
 # E2E_NUR_MAILCHECK=1: only the connection and DNS check. E2E_NUR_IMPORT=1: only the Mailchimp import.
 # E2E_NUR_EDIT=1: only "everything stays editable". E2E_NUR_AUDIT=1: only the audit log. E2E_ONLY_MEDIA=1: only the page „Medien“. E2E_ONLY_SELECTION=1: only ticking several drafts. E2E_ONLY_TEMPLATES=1: only templates.
-# E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
+# E2E_ONLY_SETTINGS=1: only settings and branding. E2E_NUR_EDITOR=1: only the draft view. E2E_ONLY_TEXT_EDIT=1: only "Text ändern". E2E_ONLY_MAIL_EDITOR=1: only the mail editor. E2E_ONLY_CONVERT=1: only converting a pasted mail. E2E_NUR_REMOVE=1: only deactivating and deleting a newsletter. E2E_ONLY_PROTECTION=1: only the signup protection. E2E_ONLY_GROUPS=1: only the newsletter groups. E2E_ONLY_ADDRESS=1: only the address of the signup page. E2E_ONLY_SIGNUP_MAILS=1: only the page "Mails an Leser".
 # E2E_ONLY_FILTERS=1: only the recipient filter bar (with FILTER_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_SYMBOL=1: only the symbol of the reader pages (with SYMBOL_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_FORMS=1: only the embed code of forms (with FORM_IMAGES=<folder> it also writes the images).
 # E2E_ONLY_ACCESS=1: only access by role. E2E_ONLY_RESUBSCRIBE=1: only resubscribing unsubscribed addresses. E2E_ONLY_CONTACT_DELETE=1: only deleting recipients. E2E_ONLY_OVERVIEW=1: only the overview charts.
-NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SYMBOL:-}"
+NUR="${E2E_ONLY_PAGE_LOADING:-}${E2E_ONLY_ACCESS:-}${E2E_ONLY_RESUBSCRIBE:-}${E2E_ONLY_OVERVIEW:-}${E2E_ONLY_MAIL_EDITOR:-}${E2E_ONLY_GROUPS:-}${E2E_ONLY_ADDRESS:-}${E2E_ONLY_PROTECTION:-}${E2E_NUR_ENTWUERFE:-}${E2E_NUR_TAGS:-}${E2E_NUR_ASSIGN:-}${E2E_NUR_MAILSERVERS:-}${E2E_NUR_MAILCHECK:-}${E2E_NUR_IMPORT:-}${E2E_ONLY_LAYOUT:-}${E2E_NUR_EDIT:-}${E2E_NUR_EDITOR:-}${E2E_NUR_AUDIT:-}${E2E_ONLY_MEDIA:-}${E2E_ONLY_SELECTION:-}${E2E_ONLY_TEMPLATES:-}${E2E_NUR_REMOVE:-}${E2E_ONLY_SIGNUP_MAILS:-}${E2E_ONLY_CONTACT_DELETE:-}${E2E_ONLY_FILTERS:-}${E2E_ONLY_TEXT_EDIT:-}${E2E_ONLY_CONVERT:-}${E2E_ONLY_AI_ASSIST:-}${E2E_ONLY_FORMS:-}${E2E_ONLY_SCHEDULE:-}${E2E_ONLY_SETTINGS:-}${E2E_ONLY_SYMBOL:-}"
 # E2E_PART runs one part of the full run, so the CI can run them side by side: rust, browser-core, browser-admin or
 # browser-content. Empty = everything (scripts/test-e2e-parts.sh: the parts together are exactly the full run).
 PART=${E2E_PART:-}
@@ -173,6 +173,16 @@ audit_browser() {
     { tail -40 "$TMP/audit.log"; exit 1; }
 }
 if [[ -n "${E2E_NUR_AUDIT:-}" ]]; then audit_browser; echo "E2E (audit log only) green."; exit 0; fi
+settings_browser() {
+  echo "Browser E2E: settings and branding …"
+  if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
+  neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_SETTINGS:-browser_settings}"
+  app_start "$ROOT/target/debug/newsletter" "$TMP/settings.log"
+  SETTINGS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
+  BASE=$BASE MAILPIT_API=$E2E_MAILPIT_API ADMIN_LINK=$SETTINGS_ADMIN node "$ROOT/e2e/settings.mjs" ||
+    { tail -40 "$TMP/settings.log"; exit 1; }
+}
+if [[ -n "${E2E_ONLY_SETTINGS:-}" ]]; then settings_browser; echo "E2E (settings only) green."; exit 0; fi
 media_browser() {
   echo "Browser E2E: media …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
@@ -527,6 +537,7 @@ if [[ -z "${E2E_NUR_ENTWUERFE:-}" ]]; then signup_mails_browser; fi
 editability_browser
 audit_browser
 media_browser
+settings_browser
 selection_browser
 groups_browser
 symbol_browser

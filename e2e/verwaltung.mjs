@@ -1447,8 +1447,13 @@ await p.getByText('Personen einladen, sperren, entfernen und Rollen zuweisen').w
 // Einstellungen ohne Zugangsdaten.
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
-await p.getByText('Beispielpraxis').first().waitFor();
-assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), 'keine Zugangsdaten');
+for (const name of ['Anmeldung', 'Kontakt und Rechtliches', 'Versand']) {
+  await p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  await p.getByRole('navigation', { name: 'Kategorien' }).locator('[aria-current="page"]').filter({ hasText: name }).waitFor();
+  await p.locator('main [data-form="formular"]').waitFor({ state: 'detached' });
+  assert.ok(!/smtp|passwort|password|mysql/i.test(await p.locator('main').innerText()), `keine Zugangsdaten unter ${name}`);
+}
+await p.locator('dt:text-is("Absender") + dd').getByText('Beispielpraxis').waitFor();
 
 // ---------------------------------------------------------------- Mailserver und Absender: anlegen, Test-Mail, Wahl im Newsletter
 // Ein Mailserver ist nur der Postausgang; Name, Adresse und DNS-Einträge gehören zum Absender (Karte CE415332).
@@ -1899,7 +1904,12 @@ await h1(p, 'Absender');
 await p.getByLabel('Dieser Newsletter versendet als').selectOption({ label: 'Beispielverein <beispielverein@example.test>' });
 await p.getByText('Dieser Newsletter versendet jetzt als „Beispielverein“ <beispielverein@example.test>.', { exact: false }).waitFor();
 
-// Farbe, Texte und Website-Anbindung unter „Einstellungen“.
+// Color, texts, legal links and website connection under „Einstellungen“, each in its category.
+const kategorie = (name) => p.getByRole('navigation', { name: 'Kategorien' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+const speichern = async () => {
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText('Gespeichert.', { exact: true }).waitFor();
+};
 await nav(p, 'Einstellungen');
 await h1(p, 'Einstellungen');
 // Ungültige Farbe: die Meldung steht am Feld.
@@ -1911,12 +1921,15 @@ assert.ok(await p.locator('#farbe-fehler').isVisible(), 'Farbfehler nicht am Fel
 const wahlfeld = p.getByLabel('Farbe wählen');
 await wahlfeld.fill('#aa3366');
 assert.equal(await p.getByLabel('Akzentfarbe').inputValue(), '#aa3366', 'Code folgt der Auswahl nicht');
+await p.getByLabel('Akzentfarbe').fill('#2e7d32');
+await speichern();
+await kategorie('Anmeldung');
 // „Thema“ sagt, wo es erscheint, und zeigt den Satz mit dem eingegebenen Wert.
 await p.getByLabel('Thema').fill('Terminen');
 const hilfe = await p.locator('#thema-hinweis').innerText();
 assert.ok(hilfe.includes('nicht auf der Anmeldeseite') && hilfe.includes('unseren Newsletter mit Terminen.'), `Thema-Hilfe: ${hilfe}`);
 await p.getByLabel('Thema').fill('');
-await p.getByLabel('Akzentfarbe').fill('#2e7d32');
+await kategorie('Kontakt und Rechtliches');
 // Datenschutz und Impressum (Karte 92CD8770): nur ganze Adressen mit http(s); die Meldung steht am Feld.
 await p.getByLabel('Link zur Datenschutzerklärung').fill('javascript:alert(1)');
 await p.getByRole('button', { name: 'Speichern', exact: true }).click();
@@ -1925,6 +1938,10 @@ const DATENSCHUTZ = 'https://verein.example.test/datenschutz';
 const IMPRESSUM = 'https://verein.example.test/impressum';
 await p.getByLabel('Link zur Datenschutzerklärung').fill(DATENSCHUTZ);
 await p.getByLabel('Link zum Impressum').fill(IMPRESSUM);
+await speichern();
+await kategorie('Anmeldung');
+// Typed, not yet saved.
+await p.getByLabel('Thema').fill('Sommerfesten');
 // The key has one source, the generated key file; no field to type it into.
 assert.equal(await p.getByLabel('Website-Schlüssel').count(), 0, 'Tippfeld für den Website-Schlüssel');
 await p.getByRole('radio', { name: /Über Ihre Website/ }).check();
@@ -1933,9 +1950,8 @@ assert.equal(keyFile.suggestedFilename(), 'newsletter-key.txt');
 const websiteKey = (await readFile(await keyFile.path(), 'utf8')).trim();
 await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 // What is typed above and not yet saved survives the new key file.
-assert.equal(await p.getByLabel('Link zum Impressum').inputValue(), IMPRESSUM, 'Eingabe nach der Schlüsseldatei verloren');
-// Without Turnstile the connection already counts as set up.
-await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+assert.equal(await p.getByLabel('Thema').inputValue(), 'Sommerfesten', 'Eingabe nach der Schlüsseldatei verloren');
+await p.getByLabel('Thema').fill('');
 // Back to the system address: the card below then has no second button named like the one above.
 await p.getByRole('radio', { name: /Adresse des Newsletter-Systems/ }).check();
 // Without Turnstile the page still saves (card FB752439).
@@ -1944,7 +1960,7 @@ await p.getByText('Gespeichert.').waitFor();
 // The Turnstile secret key belongs to each form (page "Formulare"), not to the settings.
 assert.equal(await p.getByLabel('Turnstile-Geheimnis').count(), 0, 'Turnstile-Geheimnis in den Einstellungen');
 // Geheimnisse kommen nie zurück; die Seite sagt nur, dass sie hinterlegt sind.
-await p.locator('dt:text-is("Anbindung der Website") + dd > span:text-is("eingerichtet")').waitFor();
+await p.getByText('Ein Schlüssel ist eingerichtet.').first().waitFor();
 assert.ok(!(await p.content()).includes(websiteKey), 'Schlüssel sichtbar');
 const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/subscribe$/ }).getAttribute('href');
 
@@ -1999,6 +2015,8 @@ await h1(leserin, 'Sie sind abgemeldet');
 // Auch nach dem Formular (Bestätigen, Abmelden) bleiben die Links erreichbar.
 assert.equal((await linksVon(leserin)).length, 2);
 // Nur eines eingetragen: nur dieser Link. Beide leer: die Zeile verschwindet.
+await nav(p, 'Einstellungen');
+await kategorie('Kontakt und Rechtliches');
 for (const [datenschutz, erwartet] of [['', [['Impressum', IMPRESSUM, '_blank']]], [null, []]]) {
   await p.getByLabel(datenschutz === null ? 'Link zum Impressum' : 'Link zur Datenschutzerklärung').fill('');
   await p.getByRole('button', { name: 'Speichern', exact: true }).click();

@@ -46,7 +46,7 @@
     <Meldung art="info">
       Die Links laufen über die Adresse dieses Systems.
       {#if app.darf('einstellungen.lesen')}
-        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
+        Für Links über Ihre eigene Adresse richten Sie in den <a class="underline" href={href('/settings/signup#link-address')}>Einstellungen</a> die „Adresse in E-Mails“ ein.
       {:else}
         Eine eigene Adresse richtet eine Person mit Zugang zu den Einstellungen ein.
       {/if}

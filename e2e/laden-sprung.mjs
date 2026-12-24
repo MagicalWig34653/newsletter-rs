@@ -94,18 +94,14 @@ export const ansichten = ({ versandNr }) => [
     ],
   ].map(([titel, angepasst]) => ({
     name: `Einstellungen${titel}`,
-    pfad: '/settings',
+    pfad: '/settings/sending',
     api: /\/admin\/api\/settings(\?|$)/,
     platz: `${P}[data-form="formular"]`,
     ...(angepasst ? { angepasst } : {}),
-    anker: (breit) => [
+    anker: () => [
       ['Kopf', KOPF, KOPF],
-      ['Karte 1', `${P} section[aria-labelledby="absender"]`, 'main section[aria-labelledby="absender"]'],
-      ...['Newsletter', 'Absender', 'Anmeldeseite', 'Akzentfarbe'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
-      breit
-        ? ['Karte 2', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]']
-        : ['Karte 2 (darunter)', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],
-      ...['Zustellversuche je Mail', 'Bericht per E-Mail nach dem Versand', 'Anbindung der Website'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
+      ['Karte', `${P} section[aria-labelledby="grenzen"]`, 'main section[aria-labelledby="grenzen"]'],
+      ...['Absender', 'Zustellversuche je Mail'].map((z) => [`Zeile „${z}“`, `${P} dt:text-is("${z}") + dd`, `main dt:text-is("${z}") + dd`]),
     ],
   })),
   ...[

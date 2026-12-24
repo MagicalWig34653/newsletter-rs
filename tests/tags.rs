@@ -4719,8 +4719,10 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
         json!({"confirmation": "email", "contacts": ids}),
     )
     .await;
-    // The test clock, not the real one: with the real time the confirmation period ran out on 2026-12-24.
-    let marks = e.st.tag_marks(&[left], e.t()).await.unwrap();
+    let marks =
+        e.st.tag_marks(&[left], e.t() + Duration::minutes(17))
+            .await
+            .unwrap();
     assert_eq!(marks[&left][0]["state"], "waiting", "{marks:?}");
 }
 

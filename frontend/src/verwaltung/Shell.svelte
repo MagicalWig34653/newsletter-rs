@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { brand, loadBrand, logoSrc } from './brand.svelte';
+  void loadBrand();
   import { tick, type Snippet } from 'svelte';
   import { Tooltip } from 'bits-ui';
   import { ChevronsUpDown, LogOut, Menu, Moon, PanelLeft, Send, UserRound, X } from '@lucide/svelte';
@@ -60,7 +62,7 @@
   // kein Name, dann steht dort nur „Newsletter“.
   const name = $derived.by(() => {
     const s = app.sitzung;
-    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return 'Newsletter';
+    if (!s || (s.mandanten.length < 2 && s.mandant.name === 'Standard')) return brand.name ?? 'Newsletter';
     return s.mandant.name;
   });
   // Der Umschalter sortiert nach den Gruppen, die der Betreiber angelegt hat; ohne Gruppe stehen sie oben.
@@ -115,7 +117,7 @@
   });
 
   $effect(() => {
-    document.title = `${titel} · Newsletter-Verwaltung`;
+    document.title = `${titel} · ${brand.name ?? 'Newsletter-Verwaltung'}`;
   });
 
   function taste(e: KeyboardEvent) {
@@ -187,12 +189,17 @@
       </div>
     {/if}
     {#snippet tile()}
+      <!-- An own logo of the administration takes the place of the built-in tile. -->
+    {#if brand.has_logo}
+      <img class="size-10 shrink-0 rounded-[11px] object-contain" src={logoSrc()} alt="" width="40" height="40" data-testid="app-tile" />
+    {:else}
       <span class="grid size-10 shrink-0 place-items-center rounded-[11px] border bg-(--window) text-muted-foreground" data-testid="app-tile"><Send size={23} aria-hidden="true" /></span>
+    {/if}
     {/snippet}
     {#snippet names()}
       <span class="min-w-0 flex-1 leading-tight {collapsed ? 'sr-only' : ''}">
         <strong class="line-clamp-2 font-heading text-[18px] leading-[1.1] font-bold break-words">{name}</strong>
-        {#if name !== 'Newsletter'}<span class="block text-[13px]">Newsletter</span>{/if}
+        {#if name !== (brand.name ?? 'Newsletter')}<span class="block text-[13px]">{brand.name ?? 'Newsletter'}</span>{/if}
       </span>
     {/snippet}
     {#snippet home(props: Record<string, unknown>)}

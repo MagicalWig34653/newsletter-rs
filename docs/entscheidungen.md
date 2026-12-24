@@ -3875,6 +3875,25 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   „Standard“ (interner Vorgabename), steht der Absendername dort. Bilder und `og:url` nutzen die Adresse des
   Newsletters; bei Anbindung über die Website (SDK) die des Systems, weil nur dort die Seiten und Dateien liegen.
 
+## 2026-12-24 – Einstellungen in Kategorien, eigenes Branding (Karte 792E646C)
+
+Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
+- **Fünf Kategorien** statt der sechs der Karte: „Schutz“ ist schon die eigene Seite „Schutz vor Bots“; eine zweite
+  Stelle dafür gäbe es sonst doppelt. „Zuweisen“ und „Aussehen der Verwaltung“ sieht nur, wer alle Newsletter verwaltet.
+- **Website-Anbindung „Zuweisen“** steht nur unter „Zuweisen“, nicht mehr zusätzlich bei der Anbindung.
+- **Überschrift, Einleitung, Knopf und Einwilligung** hat der Seiteneditor (Karte E2A85267, inzwischen auf main)
+  übernommen. „Anmeldung“ verweist dorthin („Anmeldeseite bearbeiten“) und behält nur das Thema, das auf der
+  Bestätigungsseite und in der Willkommens-Mail steht. Die Vorschau unter „Branding“ zeigt deshalb Vorgabetexte.
+- **Symbol je Newsletter** (Karte F687B460, inzwischen auf main) steht unter „Branding“ und speichert weiter für sich,
+  sofort beim Wählen; „Zurücksetzen“ nimmt es mit.
+- **Vorschau beim Teilen von Links** (Karte 6E3E358F, inzwischen auf main) steht unter „Branding“ und wird mit der
+  Kategorie gespeichert: Sie ist Teil des Auftritts je Newsletter. „Zurücksetzen“ lässt ihre Texte stehen.
+- **Schrift** ist eine Auswahl aus drei Schriften, die ohne Nachladen überall vorhanden sind (Systemschrift bzw. Arial,
+  Georgia, Verdana): Mail-Programme laden keine fremden Schriften.
+- **Schwer lesbare Farbe** wird nicht abgelehnt, sondern wie bisher abgedunkelt verwendet; die Seite sagt das.
+- **Kategorien haben eigene Adressen** (`/admin/settings/branding` …); die früheren Sprungmarken (`#logo`, `#contact`
+  …) führen dorthin. Rechte unverändert.
+
 ## 2026-12-24 – Nachweis je Anmeldung bleibt erhalten (Karten 1F1EAA95, 069805FA, 378860DB, B707C666)
 
 - **Entscheidung:** Der Zustimmungstext steht an der Anmeldung (`abos.consent_wording`); vor dem Überschreiben einer
@@ -3911,3 +3930,10 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   eigener Satz je Liste passt nicht zu einem gemeinsamen Häkchen.
 - **Entscheidung:** Migration 0090 übernimmt nur eigene Texte; die alten Spalten bleiben. **Grund:** Rückweg auf die
   Vorversion.
+
+## 2026-12-24 – Eigene Farbe der Verwaltung im Laborglas-Look (Karte 68614D67)
+
+- **Entscheidung:** Ohne eigene Farbe bleibt das Orange der Vorlage. Ist unter „Aussehen der Verwaltung“ eine Farbe
+  gewählt, färbt sie die Hauptknöpfe; ein eigenes Logo ersetzt das Zeichen oben im Menü.
+  **Grund:** Die Einstellung aus Karte 792E646C soll mit dem neuen Aussehen nicht wirkungslos werden.
+

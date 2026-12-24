@@ -563,6 +563,7 @@ async fn falscher_scope_403_und_gefilterte_werkzeuge() {
     assert_eq!(
         w,
         vec![
+            "admin_appearance".to_string(),
             "audit_log".to_string(),
             "bericht".to_string(),
             "campaign_list".to_string(),

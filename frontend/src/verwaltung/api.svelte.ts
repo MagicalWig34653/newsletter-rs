@@ -396,7 +396,7 @@ export function verweiseAbfangen(event: MouseEvent) {
   const u = new URL(a.href, location.href);
   if (u.origin !== location.origin || !u.pathname.startsWith(BASIS) || u.pathname.startsWith(`${API}/`)) return;
   event.preventDefault();
-  geheZu(u.pathname + u.search);
+  geheZu(u.pathname + u.search + u.hash);
 }
 
 window.addEventListener('popstate', (event) => {

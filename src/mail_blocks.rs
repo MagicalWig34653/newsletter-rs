@@ -127,6 +127,8 @@ impl ImageRef {
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     pub accent: String,
+    /// Font choice of the newsletter; `None`: the font mails always had.
+    pub font: Option<String>,
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
@@ -136,9 +138,14 @@ impl Context {
     pub fn new(accent: &str) -> Context {
         Context {
             accent: accent.to_string(),
+            font: None,
             images: Default::default(),
             allow_form: false,
         }
+    }
+
+    fn font(&self) -> &'static str {
+        crate::theme::mail_font(self.font.as_deref())
     }
 
     fn color(&self) -> String {
@@ -388,8 +395,9 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
          style=\"background:#f4f4f5\"><tr><td align=\"center\" style=\"padding:24px 12px\">\n\
          <table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:600px;background:#ffffff;border-radius:8px\">\
-         <tr><td style=\"padding:32px 32px 16px;font-family:{FONT};font-size:16px;line-height:1.6;color:{INK}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
+         <tr><td style=\"padding:32px 32px 16px;font-family:{font};font-size:16px;line-height:1.6;color:{INK}\">\n\
+         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n",
+        font = ctx.font()
     )
 }
 
@@ -418,9 +426,10 @@ fn align_css(a: Align) -> &'static str {
 
 fn block_html(b: &Block, ctx: &Context) -> String {
     let accent = &ctx.color();
+    let font = ctx.font();
     match b {
         Block::Heading { text, align } => format!(
-            "<h1 style=\"margin:0 0 16px;font-family:{FONT};font-size:26px;line-height:1.3;color:{INK};\
+            "<h1 style=\"margin:0 0 16px;font-family:{font};font-size:26px;line-height:1.3;color:{INK};\
              text-align:{}\">{}</h1>\n",
             align_css(*align),
             inline_html(text, accent)
@@ -433,7 +442,7 @@ fn block_html(b: &Block, ctx: &Context) -> String {
              style=\"margin:0 0 16px\"><tr><td align=\"{a}\">\
              <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
              <td bgcolor=\"{accent}\" style=\"border-radius:6px;background:{accent}\">\
-             <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{FONT};font-size:16px;\
+             <a href=\"{}\" style=\"display:inline-block;padding:12px 24px;font-family:{font};font-size:16px;\
              font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px\">{}</a>\
              </td></tr></table></td></tr></table>\n",
             crate::hilfe::html_escape(url.trim()),
@@ -1015,7 +1024,9 @@ impl crate::store::Store {
         blocks: &[Block],
         public_url: &str,
     ) -> Result<Context, crate::store::StoreError> {
-        let mut ctx = Context::new(self.kunde().await?.farbe());
+        let customer = self.kunde().await?;
+        let mut ctx = Context::new(customer.farbe());
+        ctx.font = customer.font;
         for id in media_ids(blocks) {
             // An image deleted from "Medien" is missing here; `validate` names the block.
             let Ok(m) = self.medium(id).await else {

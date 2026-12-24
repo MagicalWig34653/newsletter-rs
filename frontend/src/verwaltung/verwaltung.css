@@ -746,6 +746,12 @@ html[data-slide='back']::view-transition-new(page) {
   padding-right: 2rem;
 }
 
+/* An own color of the administration (settings) takes the place of the orange of the main actions. */
+:root[data-own-color] {
+  --action: var(--akzent);
+  --action-ink: var(--auf-akzent);
+}
+
 /* A locked box must not look like a free one, also in the dark view: dashed and filled. */
 input[type='checkbox']:disabled,
 input[type='radio']:disabled {

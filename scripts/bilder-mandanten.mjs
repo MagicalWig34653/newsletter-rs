@@ -89,15 +89,15 @@ for (const [modus, colorScheme] of [['hell', 'light'], ['dunkel', 'dark']]) {
     await s.keyboard.press('Escape');
     await seite('/admin/recipients', 'anna.mitglied@example.test');
     await bild('empfaenger-zweiter-kunde');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     await bild('einstellungen');
     await s.getByLabel('Akzentfarbe').fill('gruen');
     await s.getByRole('button', { name: 'Speichern' }).click();
     await s.locator('#farbe-fehler').waitFor();
-    await s.getByRole('heading', { name: 'Anmeldeseite ändern' }).evaluate((e) => e.scrollIntoView());
+    await s.getByRole('heading', { name: 'Branding', exact: true }).evaluate((e) => e.scrollIntoView());
     await s.evaluate(() => window.scrollBy(0, -80));
     await bild('fehler-farbe');
-    await seite('/admin/settings', 'Anmeldeseite ändern');
+    await seite('/admin/settings', 'Branding');
     const anbindung = s.locator('section[aria-labelledby="website"]');
     await anbindung.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await markiere(s, anbindung, 'Website-Schlüssel und Turnstile gelten nur für Beispielverein.');
