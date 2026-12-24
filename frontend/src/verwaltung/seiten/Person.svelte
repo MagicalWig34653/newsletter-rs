@@ -28,6 +28,7 @@
       removed: boolean;
       set_up: boolean;
       manages_all: boolean;
+      statistics_level: 'simple' | 'detailed';
       created_at: string;
       last_login_at: string | null;
       block: { reason: string; by: string | null; at: string } | null;
@@ -288,6 +289,10 @@
         </dl>
       </section>
     {/each}
+    <section class="min-w-0 rounded-xl border p-4">
+      <h2 class="m-0 mb-2 text-base">Statistiken</h2>
+      <div class="grid gap-2 text-sm"><span class="laden-wert min-h-11">Einfach</span><span class="laden-wert min-h-11">Einfach und ausführlich</span></div>
+    </section>
     <section class="min-w-0">
       <h2 class="m-0 mb-2 text-base">Newsletter und Rollen</h2>
       <div class="grid gap-2 rounded-xl border p-3 text-sm">
@@ -377,6 +382,21 @@
             <span>Verwaltet alle Newsletter<span class="block text-xs text-muted-foreground">Darf bei jedem Newsletter alles, auch ohne Rolle.</span></span>
           </label>
         {/if}
+      </section>
+
+      <section class="min-w-0 rounded-xl border p-4">
+        <fieldset class="m-0 grid gap-2 border-0 p-0" disabled={busy || page.own || !!page.may.account}>
+          <legend class="float-left mb-2 w-full p-0 text-base font-semibold">Statistiken</legend>
+          {#each [['simple', 'Einfach'], ['detailed', 'Einfach und ausführlich']] as const as [level, label] (level)}
+            <label class="clear-both flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-checked:border-key">
+              <input type="radio" name="statistics-level" class="size-4 shrink-0 accent-[var(--color-brand)]" checked={person.statistics_level === level} onchange={() => change(people('statistics-level'), { level }, () => 'Gespeichert. Gilt ab sofort.')} />
+              <span>{label}</span>
+            </label>
+          {/each}
+        </fieldset>
+        <p class="m-0 mt-2 text-xs text-muted-foreground">
+          {#if page.own}Die eigenen Statistiken stellt jemand anderes für Sie um.{:else}Einfach: die wichtigsten Zahlen in Sätzen, ohne Umschalter. Einfach und ausführlich: oben auf jeder Statistik-Seite umschalten. Gilt in allen Newslettern, auch für den Assistenten dieser Person.{/if}
+        </p>
       </section>
 
       <section class="min-w-0 rounded-xl border p-4" aria-label="Anmeldung und Geräte">

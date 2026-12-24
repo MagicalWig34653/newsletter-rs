@@ -4031,3 +4031,22 @@ Vorarbeit ohne Oberfläche auf `brain/stats-level-52de217a`; nach `main` erst na
 - **Offen für den Oberflächen-Auftrag:** Die heutigen Seiten kennen die Stufe noch nicht: Bei „Einfach“ zeigen die
   Diagramm-Kacheln den Hinweis des Servers, „Schutz vor Bots“ keine Kacheln je Weg und ein leeres 30-Tage-Diagramm mit Nullen. Der Zweig darf deshalb nicht
   ohne die Oberfläche veröffentlicht werden.
+
+## 2026-12-25 – Statistiken „Einfach“ und „Einfach und ausführlich“: Oberfläche nach Entwurf B (Karte 52DE217A)
+
+Lino hat Entwurf B am 24.12. angenommen (B1 bis B7). Die offenen Punkte der Vorarbeit vom 24.12. sind damit erledigt.
+
+- **Entscheidung:** „Einfach“ zeigt „Bitte prüfen“, wenn Versuche von nicht erlaubten Websites kamen; „Sie müssen
+  nichts tun“ steht dann nicht da. Gesagt wird „Anmeldeversuche“, nicht „Anmeldungen abgeschickt“. **Grund:** Die
+  Torwache zählt eine fremde Website schon beim Holen der Aufgabe, nicht erst beim Absenden.
+- **Entscheidung:** Statt „Websites ansehen“ (B6) steht „Erlaubte Websites prüfen“ und führt zu „Formulare und
+  Seiten“. Wer nur „Einfach“ hat, liest ohne Knopf „Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut.“
+  **Grund:** Die Liste der Websites gehört zu Karte 3D2D4F65 und ist noch nicht gebaut; ein Knopf darauf liefe ins
+  Leere. Mit ihr kommt der Wortlaut des Entwurfs zurück.
+- **Entscheidung:** Der Versandbericht in „Einfach“ nennt keine Adressen und Gründe, auch nicht über Server und
+  Assistent; das ersetzt „für beide gleich“ vom 24.12. **Grund:** Entwurf B, „Gilt auch auf dem Server und über MCP“.
+- **Entscheidung:** Anhalten, Fortsetzen, Planen und alle Warnungen zum Versand bleiben in „Einfach“. **Grund:** Das
+  sind keine Statistiken, und einen laufenden Versand muss man stoppen können.
+- **Entscheidung:** Die gewählte Ansicht merkt sich der Browser, nicht der Server; wer beide Stufen hat, beginnt mit
+  „Ausführlich“. **Grund:** Es ist eine Ansicht wie hell/dunkel, das Recht selbst setzt der Server durch.
+

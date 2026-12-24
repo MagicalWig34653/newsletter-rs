@@ -1,7 +1,7 @@
 <script lang="ts">
   // Page "Schutz vor Bots" (cards 93BCF6BA, 91DB21BA): what protects each entry, what was turned away and why, the switches of the
   // signup pages and the website, sensitivity, address lists and status line of the built-in check.
-  import { onMount, tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { Switch } from 'bits-ui';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -10,6 +10,8 @@
   import PageHeader from '../Kopf.svelte';
   import Field from '../Feld.svelte';
   import Alert from '../Meldung.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
+  import { statistics } from '../statistics.svelte';
 
   type Protection = 'none' | 'torwache' | 'turnstile';
   type WayKey = 'system' | 'domain' | 'forms' | 'turnstile' | 'unprotected';
@@ -34,6 +36,9 @@
     own_turnstile_key: boolean;
     status_line: StatusLine;
     ways: Way[];
+    totals: { passed: number; rejected: number; foreign_website: number };
+    protected: boolean;
+    unprotected_forms: number;
   };
   type Line = 'default' | 'visible' | 'hidden';
   type StatusLine = {
@@ -145,7 +150,11 @@
     }
     take(r.data);
   }
-  onMount(() => void load());
+  // The simple statistics come without the entries and their reasons: fetch again on switching.
+  $effect(() => {
+    statistics.view;
+    untrack(() => void load());
+  });
 
   function open(key: (typeof TABS)[number][0]) {
     tab = key;
@@ -289,8 +298,51 @@
   {#if editable}<div><Button type="submit" disabled={busy}>{busy ? 'Speichert …' : 'Speichern'}</Button></div>{/if}
 {/snippet}
 
-<PageHeader title="Schutz vor Bots" description="Programme, die massenhaft Adressen eintragen, werden abgewiesen. Menschen merken davon kaum etwas." />
+<!-- "Einfach": two sentences and, if signups got lost, what to do. The settings behind the tabs belong to "Ausführlich". -->
+{#snippet simple()}
+  <div class="grid max-w-2xl content-start gap-4" data-testid="simple-protection">
+    {#if failed}
+      <Ladefehler text="Die Zahlen konnten nicht geladen werden. Der Schutz arbeitet weiter." erneut={load} />
+    {:else if !d?.totals}
+      <div class="grid gap-4" aria-busy="true" aria-label="Wird geladen">
+        <div class="h-32 animate-pulse rounded-xl bg-muted"></div>
+      </div>
+    {:else}
+      {@const t = d.totals}
+      <section class="grid gap-3 rounded-xl border p-5">
+        <h2 class="m-0 text-sm font-semibold">Letzte 30 Tage</h2>
+        {#if t.passed + t.rejected === 0}
+          <p class="m-0 text-sm">Noch keine Anmeldeversuche. Sobald jemand ein Formular benutzt, stehen hier die Zahlen.</p>
+          {#if hasPermission('newsletter.verwalten')}<div><Button href={href('/forms')}>Formulare ansehen</Button></div>{/if}
+        {:else}
+          <p class="m-0 text-lg">In den letzten 30 Tagen {t.passed === 1 ? 'wurde' : 'wurden'} <strong>{count(t.passed)}</strong> {t.passed === 1 ? 'Anmeldung' : 'Anmeldungen'} angenommen. <strong>{count(t.rejected)}</strong> {t.rejected === 1 ? 'Versuch' : 'Versuche'} hat der Schutz abgewiesen.</p>
+        {/if}
+        <p class="m-0 text-sm">
+          Der Schutz ist {d.protected ? 'an' : 'aus'}.{d.protected && !t.foreign_website && !d.unprotected_forms && t.passed + t.rejected > 0 ? ' Sie müssen nichts tun.' : ''}
+          {#if d.unprotected_forms}<strong>Achtung: Mindestens ein Formular läuft ohne Schutz.</strong>{/if}
+        </p>
+      </section>
+      {#if t.foreign_website}
+        <section class="grid gap-3 rounded-xl border p-5" data-testid="please-check">
+          <h2 class="m-0 text-sm font-semibold">Bitte prüfen</h2>
+          <p class="m-0 text-sm">Von Websites, die Sie nicht erlaubt haben, {t.foreign_website === 1 ? 'kam' : 'kamen'} {count(t.foreign_website)} {t.foreign_website === 1 ? 'Anmeldeversuch. Er ist' : 'Anmeldeversuche. Sie sind'} <strong>nicht angekommen</strong>.</p>
+          {#if statistics.mayDetail}
+            <p class="m-0 text-sm">Gehört eine Website Ihnen, tragen Sie ihre Adresse ein.</p>
+            <div><Button onclick={() => { statistics.set('detailed'); open('forms'); }}>Erlaubte Websites prüfen</Button></div>
+          {:else}
+            <p class="m-0 text-sm">Bitte geben Sie der Person Bescheid, die Ihre Formulare betreut.</p>
+          {/if}
+        </section>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
 
+<PageHeader title="Schutz vor Bots" description="Programme, die massenhaft Adressen eintragen, werden abgewiesen. Menschen merken davon kaum etwas." statistics />
+
+{#if statistics.simple}
+  {@render simple()}
+{:else}
 <div class="mb-5 flex flex-wrap gap-1 border-b" role="tablist" aria-label="Bereiche">
   {#each TABS as [key, label] (key)}
     <button type="button" role="tab" id="bot-tab-{key}" aria-controls="bot-panel" aria-selected={tab === key} tabindex={tab === key ? 0 : -1} class="min-h-11 shrink-0 cursor-pointer border-b-2 px-3 text-sm active:opacity-60 {tab === key ? 'border-primary font-medium' : 'border-transparent text-muted-foreground'}" onclick={() => open(key)} onkeydown={arrows}>{label}</button>
@@ -301,7 +353,7 @@
 
 {#if failed}
   <Alert art="fehler">Die Seite lässt sich gerade nicht laden. <button type="button" class="-my-2 inline-block cursor-pointer py-2 underline underline-offset-4 active:opacity-60" onclick={load}>Erneut versuchen</button></Alert>
-{:else if !d}
+{:else if !d || !d.ways.length}
   <div class="grid gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Wird geladen">
     <div class="h-80 animate-pulse rounded-xl bg-muted lg:col-span-2"></div>
     <div class="h-80 animate-pulse rounded-xl bg-muted"></div>
@@ -501,6 +553,7 @@
   {/if}
 {/if}
 </div>
+{/if}
 
 <style>
   :global(:root) {

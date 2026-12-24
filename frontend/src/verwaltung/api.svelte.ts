@@ -12,6 +12,7 @@ export type Benutzer = {
   letzte_anmeldung: string | null;
   angelegt: string;
   eingerichtet: boolean;
+  statistics_level?: 'simple' | 'detailed';
   roles: string[];
   group_roles: string[];
   /** In the list of people: may the signed-in person change this one, and remove them here? */

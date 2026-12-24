@@ -76,6 +76,8 @@
   and dark (`target/access-images/`), also a browser test
 - `make page-loading-images` – no page stays in its loading state: message with „Erneut versuchen“ when no usable answer comes,
   390 px and desktop, light and dark (`target/page-loading-images/`), also a browser test
+- `make statistics-images` – statistics „Einfach“ and „Einfach und ausführlich“ (overview, send report, bot protection,
+  page of a person; fill states), 390 px and desktop, light and dark (`target/statistics-images/`), also a browser test
 - `make symbol-images` – symbol of a newsletter on its reader pages (settings card, reader page, tab and home screen) to
   `target/symbol-images/`, also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` als PDF (ohne Docker); nach jeder Konzeptänderung neu bauen und an
