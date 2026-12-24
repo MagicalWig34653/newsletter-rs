@@ -3654,11 +3654,20 @@ async fn stored_preview(
     if let Some(csp) = csp {
         k.insert(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(csp),
+            preview_csp(csp, &a.o.public_url),
         );
     }
     k.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
+}
+
+/// A local installation on plain http serves its own images that way; the preview shows them like the sent mail.
+fn preview_csp(csp: &'static str, public_url: &str) -> HeaderValue {
+    let own = public_url.trim_end_matches('/');
+    own.starts_with("http://")
+        .then(|| csp.replace("img-src https:;", &format!("img-src https: {own};")))
+        .and_then(|v| HeaderValue::from_str(&v).ok())
+        .unwrap_or_else(|| HeaderValue::from_static(csp))
 }
 
 /// The HTML of a stored preview of the signed-in person (also the marked mail of "Text ändern").
