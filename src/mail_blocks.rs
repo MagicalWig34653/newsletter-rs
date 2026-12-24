@@ -1112,6 +1112,31 @@ mod tests {
     }
 
     #[test]
+    fn signup_form_errors_are_correct_german() {
+        let ctx = Context {
+            allow_form: true,
+            ..Context::new("#0054a3")
+        };
+        let error = |email: &str, button: &str, consent: &str| {
+            validate(
+                &[Block::Form {
+                    email_label: email.into(),
+                    email_placeholder: String::new(),
+                    button_label: button.into(),
+                    consent_text: consent.into(),
+                }],
+                &ctx,
+            )
+            .unwrap_err()
+        };
+        assert!(error("", "b", "c").ends_with("Bitte die Beschriftung des E-Mail-Felds eintragen."));
+        assert!(error("a", "", "c").ends_with("Bitte die Knopfbeschriftung eintragen."));
+        assert!(error("a", "b", "").ends_with("Bitte den Einwilligungstext eintragen."));
+        assert!(error("a", "b", &"x".repeat(501))
+            .ends_with("Der Einwilligungstext darf höchstens 500 Zeichen in einer Zeile haben."));
+    }
+
+    #[test]
     fn parse_reads_all_kinds_with_defaults() {
         let b = sample();
         assert_eq!(b.len(), 6);
