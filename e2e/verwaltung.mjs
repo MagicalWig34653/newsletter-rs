@@ -1405,6 +1405,9 @@ await shootConfirmation(p, 'cancelled-role');
 assert.ok(!(await renameRight.isChecked()), 'selection lost after cancelling');
 const roleDesktop = p.viewportSize();
 await p.setViewportSize({ width: 390, height: 844 });
+// Roles are closed on the phone (card FF25E07D).
+const openRole = () => gKarte.getByRole('button', { name: 'Adresspflege', expanded: false }).click();
+await openRole();
 await saveRights.click();
 await confirmDialog(p).getByRole('button', { name: 'Abbrechen' }).click();
 await confirmDialog(p).waitFor({ state: 'hidden' });
@@ -1420,6 +1423,8 @@ await p.getByRole('heading', { name: 'Adresspflege', level: 3 }).waitFor();
 assert.ok(!(await renameRight.isChecked()), 'change not saved');
 // Back to the old rights, on the phone.
 await p.setViewportSize({ width: 390, height: 844 });
+// The reload closed it again.
+await openRole();
 await renameRight.check();
 sqlAusfuehren('UPDATE sessions SET confirmed_at = UTC_TIMESTAMP(3)');
 await saveRights.click();

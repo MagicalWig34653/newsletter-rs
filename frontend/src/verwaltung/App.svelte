@@ -30,6 +30,7 @@
   import Import from './seiten/Import.svelte';
   import Personen from './seiten/Personen.svelte';
   import Person from './seiten/Person.svelte';
+  import BotProtection from './seiten/BotProtection.svelte';
   import Einstellungen from './seiten/Einstellungen.svelte';
   import Mailserver from './seiten/Mailserver.svelte';
   import Senders from './seiten/Senders.svelte';
@@ -117,6 +118,8 @@
         <Newsletters />
       {:else if bereich.id === 'server'}
         <ServerSeite />
+      {:else if bereich.id === 'bot-protection'}
+        <BotProtection />
       {:else if bereich.id === 'einstellungen'}
         <Einstellungen />
       {/if}

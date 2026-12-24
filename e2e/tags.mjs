@@ -523,11 +523,11 @@ assert.equal((await refused).status(), 503);
 await h1(unprotected, 'Das hat leider nicht geklappt');
 await unprotected.close();
 
-const protection = p.getByRole('region', { name: 'Schutz vor automatischen Anmeldungen' });
-await protection.getByRole('switch', { name: 'Schutz einschalten' }).click();
-await protection.getByRole('switch', { name: 'Formulare auf Ihrer Website' }).click();
-await protection.getByRole('button', { name: 'Schutz speichern' }).click();
-await protection.getByText('Gespeichert. Der Schutz gilt ab sofort').waitFor();
+await nav(p, 'Schutz vor Bots');
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
+await p.getByRole('switch', { name: 'Anmeldeseite unter der Systemadresse' }).click();
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
 const gast = await neueSeite();
 await gast.goto(`${BASE}/subscribe`);
 const direkt = `tags-direkt-${lauf}@example.test`;
@@ -595,7 +595,23 @@ await bilder(p, 'forms-tag-mail-on');
 await mailSwitch.focus();
 await p.keyboard.press('Space');
 assert.equal(await mailSwitch.getAttribute('aria-checked'), 'false');
+// Without the mail "Kein Bot-Schutz" is not selectable, so the dialog moves to Torwache by itself.
+assert.equal(await editor.getByRole('radio', { name: /^Kein Bot-Schutz/ }).isChecked(), false);
+assert.equal(await editor.getByRole('radio', { name: /^Torwache/ }).isChecked(), true);
 await bilder(p, 'forms-php-setup');
+// Torwache needs the website address first.
+await editor.getByRole('button', { name: 'Anlegen' }).click();
+await editor.getByRole('alert').filter({ hasText: /fehlt die Adresse Ihrer Website/ }).first().waitFor();
+await p.keyboard.press('Escape');
+await editor.waitFor({ state: 'hidden' });
+await p.goto(`${BASE}/admin/bot-protection`);
+await p.getByRole('tab', { name: 'Formulare und Seiten' }).click();
+await p.getByLabel('Adressen Ihrer Website').fill('127.0.0.1');
+await p.getByRole('button', { name: 'Speichern' }).click();
+await p.getByText('Gespeichert. Gilt ab sofort').waitFor();
+await p.goto(`${BASE}/admin/forms`);
+await fillForm(phpName, 'php');
+await mailSwitch.click();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${phpName}“`).waitFor();
 await editor.getByText(/öffentlichen Webordner.*signup\.php/).waitFor();
@@ -614,12 +630,12 @@ await editor.waitFor({ state: 'hidden' });
 await formRow(phpName).getByText(/ohne Bestätigungs-Mail/).waitFor();
 
 await fillForm(domainName, 'domain');
-const turnstileSwitch = editor.getByRole('switch', { name: /Sicherheitsprüfung/ });
-await turnstileSwitch.click();
+const protectionChoice = (name) => editor.getByRole('group', { name: 'Schutz vor Bots' }).getByRole('radio', { name });
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText('Für die Sicherheitsprüfung fehlt der Site Key von Cloudflare Turnstile.').waitFor();
 await bilder(p, 'forms-turnstile-error');
-await turnstileSwitch.click();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Anlegen' }).click();
 await editor.getByText(`Code für „${domainName}“`).waitFor();
 await editor.getByText(/innerhalb von <body>/).waitFor();
@@ -848,7 +864,7 @@ for (const name of [livePlain, skipTest]) {
 // Several forms with Turnstile on one page (card 2C527233): api.js comes once, and nothing runs before someone uses a form.
 const secured = 'Mit Sicherheitsprüfung';
 await fillForm(secured, 'domain', { immediate: true });
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
+await protectionChoice(/^Cloudflare Turnstile/).check();
 await editor.getByLabel('Site Key', { exact: true }).fill('0x4AAAA-e2e');
 await editor.getByLabel('Secret Key', { exact: true }).fill('e2e-secret-key');
 await bilder(p, 'forms-turnstile-keys');
@@ -918,8 +934,7 @@ await editor.waitFor({ state: 'hidden' });
 }
 // Card 58A2A8A5: saved with Site Key and Secret Key, later switched off: the code says nothing about Turnstile any more.
 await formRow(secured).getByRole('button', { name: `„${secured}“ bearbeiten` }).click();
-await editor.getByRole('switch', { name: /Sicherheitsprüfung/ }).click();
-await editor.getByText('Cloudflare Turnstile ist für dieses Formular ausgeschaltet.').waitFor();
+await protectionChoice(/^(Ohne|Kein)/).check();
 await editor.getByRole('button', { name: 'Speichern' }).click();
 await editor.waitFor({ state: 'hidden' });
 await formRow(secured).getByRole('button', { name: `Code für „${secured}“ anzeigen` }).click();

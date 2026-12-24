@@ -3667,6 +3667,19 @@ Changes the decision of 2026-12-21 (card FCE7E435) "old page out in 120 ms".
   `required` bleibt im HTML. **Grund:** Eine Meldung an einer Stelle statt Sprechblase plus Meldung; ohne Skript prüft
   weiter der Browser.
 
+## 2026-12-23 – Schutz vor Bots: konzeptunabhängige Teile (Karte 93BCF6BA)
+
+- **Entscheidung:** Das Feld `turnstile` wird in Verwaltungs-API und MCP weiter angenommen, die alte Spalte läuft mit.
+  **Grund:** Bestehende Aufrufe und ein Zurück auf die alte Version funktionieren.
+- **Entscheidung:** Der Hauptschalter entfällt nur in der Oberfläche; `enabled` ist an, sobald ein Eingang geschützt
+  ist. **Grund:** Je Eingang genügt eine Wahl.
+- **Entscheidung:** Die PHP-Bibliothek ohne Formular behält den Schalter für Website-Formulare. Ein neues Formular
+  bekommt die Torwache, wenn dieser an ist. **Grund:** Bisheriges Verhalten bleibt.
+- **Entscheidung:** Abgelehnt wird nur eine ausdrücklich gewählte, unmögliche Kombination ohne Bestätigungs-Mail.
+  **Grund:** Bestehende Formulare bleiben speicherbar.
+- **Nicht gebaut (offen bis zum Konzept):** eigene IP-Sperrliste, öffentliche Listen, Verlauf je Eintrag (nur
+  Tageszahlen). Die Wahl je Formular liegt vorläufig im Formular-Dialog.
+
 ## 2026-12-23 – Release erst sichtbar, wenn das Abbild da ist (Karte 14B52CFB)
 
 - **Entscheidung:** Ein Release wird als Entwurf angelegt. `image.yml` legt nach dem Multi-Arch-Manifest den Tag
@@ -3684,6 +3697,11 @@ mehr ab; `Retry-After` an den Widget-Routen entfällt damit. Das neue Siegel im 
 abgeschaltet (`seal: "off"` im ausgelieferten Skript).
 Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und kommt erst nach Linos Ja.
 
+## 2026-12-24 – Schutz vor Bots: „Deutlich schwerer ab“ statt „Abweisen ab“ (Karte 91DB21BA)
+
+Entscheidung: Die eigenen Werte heißen `raise_at` und `slow_at`; die Stufen sprechen nur noch von schwereren Aufgaben.
+Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Menge ab; „abweisen“ wäre falsch.
+
 ## 2026-12-23 – Newsletter wechseln nur in der Seitenleiste (Karte 02CD2017)
 
 - **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
@@ -3697,3 +3715,13 @@ Grund: Der Pilot wies vielgenutzte Adressen ab. Das Siegel ist sichtbar neu und 
 - **Grund:** Mit Umlaut wurde `d=` als `=?utf-8?b?…` verpackt und die Unterschrift war nie prüfbar; Server ohne
   SMTPUTF8 nehmen die Adresse nicht. Die Umwandlung beim Versand wirkt auch für schon gespeicherte Absender und
   Versände, ohne Migration.
+
+## 2026-12-24 – Zwei kürzere Seiten am Handy (Karte FF25E07D)
+
+- **Entscheidung:** Unter 640 px steht „Anderem Newsletter zuweisen“ bei Tags und Formularen nicht mehr in der Zeile,
+  sondern in „Bearbeiten“. Tablet und Rechner behalten den Knopf in der Zeile; auf jeder Größe gibt es genau einen Weg.
+  **Grund:** Review BFB660F1 (Lino 23.12.) betraf die langen Handy-Seiten.
+- **Entscheidung:** Der Knopf wird per CSS ausgeblendet, nicht entfernt. **Grund:** Sonst schließt das Drehen des
+  Handys das offene Zuweisen-Fenster.
+- **Entscheidung:** Unter 640 px sind die Rollen zugeklappt und einzeln aufklappbar; eine neu angelegte ist offen,
+  eine ungespeicherte Auswahl wird auch zugeklappt angezeigt.

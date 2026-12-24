@@ -361,6 +361,10 @@ for (const [name, integration] of [['domain plain', 'domain'], ['domain turnstil
 
 // ---------------------------------------------------------------- The same with the signup protection
 assistant('signup_protection_save', { enabled: true, forms: true, system: true, form_hosts: ['www.example.test'] });
+// Each form names its own protection (card 93BCF6BA).
+for (const integration of ['domain', 'php']) {
+  assistant('optin_way_save', { way: `${integration} plain`, name: `${integration} plain`, tag: 'Veranstaltungen', integration, bot_protection: 'torwache' });
+}
 await warte(11000); // the running program reads changes of another process every ten seconds
 for (const [name, integration] of [['domain plain', 'domain'], ['php plain', 'php']]) {
   const page = await newPage();
