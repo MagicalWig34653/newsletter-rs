@@ -56,6 +56,8 @@
   desktop, light and dark (`docs/bilder/convert/`), also a browser test
 - `make signup-address-images` – address of the signup page (new, change, errors, own domain), all states
   (`target/signup-address-images/`), also a browser test
+- `make schedule-images` – scheduled send (plan, change, cancel, goes out by itself), 390 px and desktop, light and
+  dark (`target/scheduled-send-images/`), also a browser test
 - `make rights-images` – Bilder zu den Grenzen beim Vergeben und Entfernen von Rechten (`docs/bilder/rights/`)
 - `make signup-mail-images` – Bilder der Seite „Mails an Leser“ (Mails und Seiten an Leser) samt Zuständen (`docs/bilder/signup-mails/`), nebenbei Browser-Test
 - `make system-mail-images` – the four system mails and reader pages as readers get them, phone and desktop, light and

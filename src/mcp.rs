@@ -52,6 +52,8 @@ nichts. Oben in der Test-Mail steht ein Freigabe-Code, den nur die Person sieht.
 3. freigeben erst, wenn die Person die Test-Mail gesehen hat, ausdrücklich den Versand an alle genannten Empfänger verlangt \
 und dir den Freigabe-Code aus der Test-Mail nennt. Jede Änderung braucht eine neue Test-Mail und damit \
 einen neuen Code. \
+Nennt die Person eine Wunschzeit, gib sie bei freigeben als send_at an (deutsche Zeit); send_reschedule ändert sie, \
+send_cancel bricht die Planung ab. \
 4. Der Versand läuft in Portionen im Hintergrund, je nach Zahl der Empfänger Minuten bis Stunden; nenn \
 keine Dauer, den Stand zeigt bericht; anhalten und fortsetzen steuern ihn. Bereits verschickte \
 Mails lassen sich nicht zurückholen. \
@@ -207,6 +209,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "draft_text_replace"
         | "test_mail_senden"
         | "freigeben"
+        | "send_reschedule"
+        | "send_cancel"
         | "anhalten"
         | "fortsetzen"
         | "import_mailchimp"
@@ -316,7 +320,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "newsletter_settings_save" | "signup_protection_save" | "status_line_save" => {
             Some("kunde.verwalten")
         }
-        "freigeben" | "anhalten" | "fortsetzen" => Some("versand.freigeben"),
+        "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen" => {
+            Some("versand.freigeben")
+        }
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
         | "contact_resubscribe"
@@ -828,6 +834,8 @@ impl Server {
             "draft_text_replace" => s.draft_text_replace(args, &u, user).await,
             "test_mail_senden" => s.test_mail(args, &u).await,
             "freigeben" => s.freigeben(args, &u).await,
+            "send_reschedule" => s.reschedule(args, &u).await,
+            "send_cancel" => s.cancel_planned(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
             "bericht" => s.bericht(args, &u).await,
@@ -1434,9 +1442,10 @@ impl Server {
         self.versand_pruefen(id, a, umfang).await?;
         let code = text(a, "freigabe_code")?;
         self.tag_draft_gate(id, umfang).await?;
+        let send_at = send_time(a)?;
         let n = self
             .store
-            .approve_tested_campaign(id, code, chrono::Utc::now())
+            .approve_tested_campaign(id, code, chrono::Utc::now(), send_at)
             .await
             .map_err(|e| meldung(e, id))?;
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
@@ -1455,13 +1464,58 @@ impl Server {
             .as_ref()
             .map(|w| format!("\n\nAbsender: {w}"))
             .unwrap_or_default();
+        let how = match send_at {
+            Some(at) => format!(
+                "Der Versand ist geplant für {}. Bis dahin ändert send_reschedule die Zeit, send_cancel bricht ab.",
+                crate::german_time::german_moment(at)
+            ),
+            None => "Der Versand läuft in Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, \
+                     anhalten stoppt den Rest."
+                .into(),
+        };
+        Ok((
+            format!("Newsletter {id} freigegeben für {audience}. {how} {danach}{sender}"),
+            json!({"id": id, "empfaenger": n, "sender_warning": warning, "scheduled_at": send_at}),
+        ))
+    }
+
+    async fn reschedule(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        // Required, so that a forgotten field never sends at once: `null` says "now" on purpose.
+        if a.get("send_at").is_none() {
+            return Err("send_at fehlt: die neue Zeit, oder null für sofort.".into());
+        }
+        let send_at = send_time(a)?;
+        self.store
+            .reschedule_send(id, send_at, chrono::Utc::now())
+            .await
+            .map_err(|e| meldung(e, id))?;
+        let text = match send_at {
+            Some(at) => format!(
+                "Newsletter {id} ist jetzt geplant für {}.",
+                crate::german_time::german_moment(at)
+            ),
+            None => format!("Der Versand von Newsletter {id} beginnt jetzt."),
+        };
+        Ok((text, json!({"id": id, "scheduled_at": send_at})))
+    }
+
+    async fn cancel_planned(&self, a: &Value, umfang: &Umfang) -> Ergebnis {
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        self.tag_draft_gate(id, umfang).await?;
+        self.store
+            .cancel_send(id, chrono::Utc::now())
+            .await
+            .map_err(|e| meldung(e, id))?;
         Ok((
             format!(
-                "Newsletter {id} freigegeben für {audience}. Der Versand läuft in \
-                 Portionen im Hintergrund; den Stand zeigt das Werkzeug bericht, anhalten stoppt den \
-                 Rest. {danach}{sender}"
+                "Planung abgebrochen, nichts verschickt. Newsletter {id} ist wieder ein Entwurf; \
+                 zum Freigeben braucht es eine neue Test-Mail."
             ),
-            json!({"id": id, "empfaenger": n, "sender_warning": warning}),
+            json!({"id": id}),
         ))
     }
 
@@ -1491,12 +1545,9 @@ impl Server {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
         let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
-        let mut t = format!(
-            "Newsletter {id}: {}. {}",
-            versand::zustand(&r.status),
-            zahlen(&r)
-        );
         let c = self.store.campaign(id).await.map_err(|e| meldung(e, id))?;
+        let now = chrono::Utc::now();
+        let mut t = format!("Newsletter {id}: {}. {}", c.state_phrase(now), zahlen(&r));
         if r.status == "draft" {
             t.push_str(&format!(
                 " Bei Freigabe jetzt an {}.",
@@ -1528,6 +1579,7 @@ impl Server {
         }
         // Dem Assistenten nur den einfachen Grund geben, nie den Rohtext des Mailservers.
         let mut v = serde_json::to_value(&r).map_err(|e| e.to_string())?;
+        v["scheduled_at"] = json!(c.planned(now));
         v["tags"] = tag_names(&c);
         v["tag_match"] = tag_match(&c);
         v["failed"] = r
@@ -1558,7 +1610,7 @@ impl Server {
                 "\n- Nr. {}: „{}“ – {}, angelegt {}. {}",
                 c.id,
                 c.subject,
-                versand::zustand(&c.status),
+                c.state_phrase(chrono::Utc::now()),
                 zeit_de(c.created_at),
                 zahlen(&r)
             ));
@@ -1685,6 +1737,18 @@ fn zeit_de(utc: chrono::NaiveDateTime) -> String {
     german_time(utc.and_utc())
         .format("%d.%m.%Y, %H:%M Uhr")
         .to_string()
+}
+
+/// `send_at` of a call: absent or null = now.
+fn send_time(a: &Value) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+    match &a["send_at"] {
+        Value::Null => Ok(None),
+        v => v
+            .as_str()
+            .and_then(crate::german_time::parse_send_time)
+            .map(Some)
+            .ok_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into()),
+    }
 }
 
 /// The assistant may read the data instead of the text, where a time without an offset passes for German time:
@@ -1922,9 +1986,27 @@ fn werkzeuge() -> Value {
                             verlangt und den Freigabe-Code aus der Test-Mail genannt hat.",
             "inputSchema": {"type": "object", "properties": {
                 "id": id,
-                "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"}
+                "freigabe_code": {"type": "string", "description": "Code, den die Person aus der letzten Test-Mail nennt"},
+                "send_at": {"type": "string", "description": "Wunschzeit, z. B. 2026-12-28T08:00 (ohne Versatz: deutsche Zeit). Weglassen = sofort."}
             }, "required": ["id", "freigabe_code"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
+        },
+        {
+            "name": "send_reschedule",
+            "title": "Versandzeit ändern",
+            "description": "Ändert die Zeit eines geplanten, noch nicht begonnenen Versands; send_at null verschickt sofort an alle. \
+                            Nur auf ausdrücklichen Wunsch der Person.",
+            "inputSchema": {"type": "object", "properties": {"id": id,
+                "send_at": {"type": ["string", "null"], "description": "Neue Zeit, z. B. 2026-12-28T10:00 (ohne Versatz: deutsche Zeit), oder null = jetzt"}
+            }, "required": ["id", "send_at"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
+        },
+        {
+            "name": "send_cancel",
+            "title": "Geplanten Versand abbrechen",
+            "description": "Bricht einen geplanten, noch nicht begonnenen Versand ab: nichts wird verschickt, der Newsletter ist wieder ein Entwurf.",
+            "inputSchema": {"type": "object", "properties": {"id": id}, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
         },
         {
             "name": "anhalten",

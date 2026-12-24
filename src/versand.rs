@@ -20,6 +20,8 @@ pub struct Campaign {
     pub finished_at: Option<NaiveDateTime>,
     /// Gewählter Mailserver; `None` = Standard-Mailserver zum Zeitpunkt des Versands.
     pub mailserver_id: Option<u64>,
+    /// Time chosen at release; `None` = sent at once.
+    pub scheduled_at: Option<NaiveDateTime>,
     /// Audience switch: `None` = the newsletter's subscribers, a number = that tag, `0` = several tags.
     pub tag_id: Option<u64>,
     /// Only for an older image reading the same row: all tags are in the bucket "all" and there are several.
@@ -207,6 +209,21 @@ fn quoted(tags: &[&CampaignTag], word: &str) -> String {
 }
 
 impl Campaign {
+    /// The chosen time of a send that is still waiting for it.
+    pub fn planned(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.scheduled_at
+            .map(|t| t.and_utc())
+            .filter(|t| *t > now && matches!(self.status.as_str(), "approved" | "paused"))
+    }
+
+    /// The state in words; a planned send names its time.
+    pub fn state_phrase(&self, now: DateTime<Utc>) -> String {
+        match self.planned(now).filter(|_| self.status == "approved") {
+            Some(at) => format!("geplant für {}", crate::german_time::german_moment(at)),
+            None => zustand(&self.status).to_string(),
+        }
+    }
+
     /// Sets the audience: no tag = the subscribers.
     pub fn set_tags(&mut self, tags: Vec<CampaignTag>) {
         self.tag_id = match tags.as_slice() {
@@ -604,7 +621,7 @@ pub fn audience_filter(c: &Campaign, excluded: bool) -> String {
 }
 
 // nl-frei: Baustein für `list_campaigns` (setzt den Umfang ein) und `campaign` nach `versand_gate`/`versand_pruefen`
-const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id, tag_id, tag_match_all \
+const SELECT_CAMPAIGN: &str = "SELECT id, mandant_id, subject, body_text, body_html, status, created_at, approved_at, finished_at, mailserver_id, scheduled_at, tag_id, tag_match_all \
                                FROM campaigns WHERE mandant_id = ? AND id = ?";
 
 /// Nach so vielen falschen Freigabe-Codes gilt der Code nicht mehr.
@@ -993,7 +1010,7 @@ impl Store {
         if c.status != "draft" {
             return Ok(0);
         }
-        let n = approve_locked(&mut tx, &c, now).await?;
+        let n = approve_locked(&mut tx, &c, now, None).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -1023,7 +1040,9 @@ impl Store {
         id: u64,
         freigabe_code: &str,
         now: DateTime<Utc>,
+        send_at: Option<DateTime<Utc>>,
     ) -> Result<u64, StoreError> {
+        check_send_time(send_at, now)?;
         let mut tx = self.pool().begin().await?;
         let c = lock_campaign(&mut tx, self.mandant(), id).await?;
         if c.status != "draft" {
@@ -1033,9 +1052,57 @@ impl Store {
             )));
         }
         let mut tx = check_release_code(tx, &c, freigabe_code).await?;
-        let n = approve_locked(&mut tx, &c, now).await?;
+        let n = approve_locked(&mut tx, &c, now, send_at).await?;
         tx.commit().await?;
         Ok(n)
+    }
+
+    /// Moves a planned send to another time; `None` = now. Text and recipients stay, so no new code.
+    pub async fn reschedule_send(
+        &self,
+        id: u64,
+        send_at: Option<DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        check_send_time(send_at, now)?;
+        let mut tx = self.pool().begin().await?;
+        lock_planned(&mut tx, self.mandant(), id, now).await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET scheduled_at = ? WHERE id = ?")
+            .bind(send_at.map(millis))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE deliveries SET next_attempt_at = ? WHERE campaign_id = ?")
+            .bind(millis(send_at.unwrap_or(now)))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Cancels a planned send: nothing has gone out, the newsletter is a draft again and needs a new test mail.
+    pub async fn cancel_send(&self, id: u64, now: DateTime<Utc>) -> Result<(), StoreError> {
+        let mut tx = self.pool().begin().await?;
+        lock_planned(&mut tx, self.mandant(), id, now).await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query("DELETE FROM deliveries WHERE campaign_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // nl-frei: send level: the caller checked the send (`versand_gate`, `versand_pruefen`)
+        sqlx::query(
+            "UPDATE campaigns SET status = 'draft', approved_at = NULL, scheduled_at = NULL, tested_hash = NULL, \
+             test_code = NULL, test_code_fails = 0, approved_config = NULL, server_label = NULL, \
+             mailserver_id = NULL, pause_reason = NULL, release_pending = FALSE WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Zahl der Empfänger, die der Versand `id` bei einer Freigabe jetzt bekäme (nur die seines Newsletters).
@@ -1250,7 +1317,9 @@ impl Store {
         freeze_server(&mut tx, &c).await?;
         // nl-frei: Anhalten und Fortsetzen nach `versand_gate`/`versand_pruefen`
         sqlx::query(
-            "UPDATE campaigns SET status = 'sending', release_pending = FALSE WHERE id = ?",
+            "UPDATE campaigns SET status = IF(scheduled_at IS NOT NULL AND NOT EXISTS \
+             (SELECT 1 FROM deliveries d WHERE d.campaign_id = campaigns.id AND d.status <> 'pending'), \
+             'approved', 'sending'), release_pending = FALSE WHERE id = ?",
         )
         .bind(id)
         .execute(&mut *tx)
@@ -1465,6 +1534,47 @@ async fn check_release_code(
     Ok(tx)
 }
 
+pub const ALREADY_STARTED: &str = "Der Versand hat schon begonnen. Zeit ändern und Abbrechen gehen nicht \
+                                   mehr. Mit „Anhalten“ stoppen Sie den Rest.";
+const ALREADY_FINISHED: &str =
+    "Der Versand ist schon abgeschlossen. Zeit ändern und Abbrechen gehen nicht mehr.";
+const ALREADY_PAUSED: &str =
+    "Der Versand ist angehalten. Zeit ändern und Abbrechen gehen nicht mehr.";
+
+fn check_send_time(send_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<(), StoreError> {
+    match send_at {
+        Some(at) if at <= now => Err(StoreError::State(
+            "Diese Zeit ist schon vorbei. Bitte eine spätere wählen.".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Locks a send that is planned and has not started: the send loop skips it meanwhile.
+async fn lock_planned(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    mandant: u64,
+    id: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let c = lock_campaign(tx, mandant, id).await?;
+    if c.status == "draft" {
+        return Err(StoreError::State(
+            "Für diesen Newsletter ist kein Versand geplant.".into(),
+        ));
+    }
+    if c.planned(now).is_none() {
+        // Name only what is still possible.
+        let message = match c.status.as_str() {
+            "done" => ALREADY_FINISHED,
+            "paused" => ALREADY_PAUSED,
+            _ => ALREADY_STARTED,
+        };
+        return Err(StoreError::State(message.into()));
+    }
+    Ok(())
+}
+
 async fn lock_campaign(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     mandant: u64,
@@ -1538,6 +1648,7 @@ async fn approve_locked(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     c: &Campaign,
     now: DateTime<Utc>,
+    send_at: Option<DateTime<Utc>>,
 ) -> Result<u64, StoreError> {
     let id = c.id;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`; `recipient_condition` wählt den Newsletter des Versands
@@ -1575,18 +1686,21 @@ async fn approve_locked(
          WHERE k.id = ? AND {} ORDER BY c.id",
         recipient_condition(c)
     )))
-    .bind(millis(now))
+    .bind(millis(send_at.unwrap_or(now)))
     .bind(id)
     .execute(&mut **tx)
     .await?
     .rows_affected();
     freeze_server(tx, c).await?;
     // nl-frei: Freigabe nach `versand_gate`/`versand_pruefen`
-    sqlx::query("UPDATE campaigns SET status = 'approved', approved_at = ? WHERE id = ?")
-        .bind(millis(now))
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query(
+        "UPDATE campaigns SET status = 'approved', approved_at = ?, scheduled_at = ? WHERE id = ?",
+    )
+    .bind(millis(now))
+    .bind(send_at.map(millis))
+    .bind(id)
+    .execute(&mut **tx)
+    .await?;
     Ok(n)
 }
 
@@ -2514,12 +2628,14 @@ async fn pass(
                 sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE deliveries d JOIN campaigns c ON c.id = d.campaign_id \
                      SET d.next_attempt_at = ?, d.last_error = ? WHERE d.status = 'pending' \
-                     AND d.next_attempt_at < ? AND COALESCE(c.mailserver_id, {standard}) = ?"
+                     AND d.next_attempt_at < ? AND COALESCE(c.mailserver_id, {standard}) = ? \
+                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= ?)"
                 )))
                 .bind(until)
                 .bind(format!("{WARTET_VORSATZ}Der Mailserver antwortet nicht."))
                 .bind(until)
                 .bind(ms_id)
+                .bind(millis(now))
                 .execute(pool)
                 .await?;
                 // nl-frei: Systemlauf: Versandschleife arbeitet Sendungen ab, keine Sicht einer Person
