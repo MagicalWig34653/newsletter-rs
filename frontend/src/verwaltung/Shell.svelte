@@ -221,7 +221,9 @@
         <select
           class="feld-auswahl absolute inset-0 size-full cursor-pointer text-base text-foreground opacity-0"
           aria-label="Newsletter"
-          onchange={(e) => kundeWechseln(Number(e.currentTarget.value))}
+          onchange={(e) => {
+              if (!kundeWechseln(Number(e.currentTarget.value))) e.currentTarget.value = String(app.sitzung?.mandant.id);
+            }}
         >
           {#each ohneGruppe as m (m.id)}
             <option value={m.id} selected={m.id === app.sitzung?.mandant.id}>{m.name}</option>

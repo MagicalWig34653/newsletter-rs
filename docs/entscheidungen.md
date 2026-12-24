@@ -3796,6 +3796,14 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
   ausliefert. **Grund:** `sqlx` spielt beim Update jede noch fehlende Migration ein, auch eine mit kleinerer Nummer; die
   Migration ergänzt nur eine eigene Spalte und hängt an keiner der späteren.
 
+## 2026-12-24 – Rückfrage auf jedem Weg aus ungespeicherten Eingaben (Karte 3200D68D)
+
+- **Entscheidung:** Neben Menü, Verweisen und Tab schließen fragen auch Zurück/Vorwärts des Browsers, „Abmelden“ und
+  der Newsletter-Wechsel. Alle nutzen `leave.ask`. Bleibt die Person nach „Zurück“, wird die Adresse der Seite neu in
+  den Verlauf gelegt (die Vorwärts-Einträge entfallen).
+- **Grund:** Abnahme f-f2772987: Über „Zurück“ und „Abmelden“ ging der Text ohne Frage verloren. Beim Wechsel des
+  Newsletters wurde die neue Wahl vor der Frage gemerkt; wer blieb, hätte im falschen Newsletter angelegt.
+
 ## 2026-12-24 – Versand und Absender: Zeitpunkt je Mail, Abschluss, Zahlen, Auswahl (Karte 250EDFA8)
 
 - **Entscheidung:** Im Durchgang zählt für jede Mail die Startzeit plus die seither vergangene Zeit (`RoundClock`):

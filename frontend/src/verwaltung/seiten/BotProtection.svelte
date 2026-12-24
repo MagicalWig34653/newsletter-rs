@@ -29,6 +29,7 @@
     blocked_ips: string[];
     public_lists: string[];
     lists_loaded: string[];
+    lists_failed: string[];
     own_turnstile_key: boolean;
     status_line: StatusLine;
     ways: Way[];
@@ -54,7 +55,9 @@
     turnstile: 'Website mit Cloudflare Turnstile',
     unprotected: 'Formulare ohne Schutz',
   };
-  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'aus', not_set_up: 'noch nicht eingerichtet', unprotected: 'nichts geprüft' };
+  const STATE: Record<Way['state'], string> = { on: 'geschützt', off: 'ohne Schutz', not_set_up: 'noch nicht eingerichtet', unprotected: 'ohne Schutz' };
+  // The form entries say whether any form uses them; "off" there does not mean that something is open.
+  const stateText = (w: Way) => (w.state === 'off' && (w.way === 'forms' || w.way === 'turnstile') ? 'nicht genutzt' : STATE[w.state]);
   const REASONS: Record<string, string> = {
     blocked: 'Von einer gesperrten Adresse',
     bad_signature: 'Ohne gelöste Aufgabe abgeschickt',
@@ -230,7 +233,7 @@
   const peak = $derived(Math.max(1, ...shown.days.map((x) => x.passed + x.rejected)));
   const count = (n: number) => n.toLocaleString('de-DE');
   const dayLabel = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
-  const selectClass = 'field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30 disabled:cursor-not-allowed disabled:opacity-50';
+  const selectClass = 'field-select h-10 w-full min-w-0 rounded-lg border border-input bg-transparent px-3 text-sm dark:bg-input/30 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 dark:disabled:bg-input/80';
 </script>
 
 {#snippet toggle(id: string, title: string, hint: string, checked: boolean, disabled: boolean, stateText: string, change: (v: boolean) => void)}
@@ -291,7 +294,7 @@
         {#each d.ways as w (w.way)}
           <li class="grid content-start gap-2 rounded-xl border p-4" data-testid="protection-way-{w.way}">
             <span class="text-sm font-medium">{ENTRIES[w.way]}</span>
-            <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{STATE[w.state]}</span>
+            <span class="justify-self-start rounded-full border px-2.5 py-0.5 text-xs {w.state === 'on' ? 'font-medium' : 'text-muted-foreground'}">{stateText(w)}</span>
             <span class="text-sm"><strong class="text-lg">{count(w.passed)}</strong> angenommen · <strong class="text-lg">{count(w.rejected)}</strong> abgewiesen</span>
             {#if w.way === 'unprotected'}<button type="button" class="min-h-11 cursor-pointer justify-self-start text-sm underline underline-offset-4" onclick={() => open('forms')}>Formulare ansehen</button>{/if}
           </li>
@@ -313,7 +316,7 @@
         </div>
       {:else}
         <div class="grid gap-4 lg:grid-cols-3">
-          <section class="grid min-w-0 content-start gap-3 rounded-xl border p-5 lg:col-span-2">
+          <section class="grid min-w-0 grid-cols-1 content-start gap-3 rounded-xl border p-5 lg:col-span-2">
             <p class="m-0 flex flex-wrap items-baseline gap-x-6 gap-y-1">
               <span><strong class="text-2xl">{count(shown.passed)}</strong> <span class="swatch passed-bg" aria-hidden="true"></span> angenommen</span>
               <span><strong class="text-2xl">{count(shown.rejected)}</strong> <span class="swatch rejected-bg" aria-hidden="true"></span> abgewiesen</span>
@@ -329,7 +332,7 @@
             <div class="flex justify-between text-xs text-muted-foreground" aria-hidden="true"><span>{dayLabel(shown.days[0].day)}</span><span>heute</span></div>
             <details class="text-xs">
               <summary class="cursor-pointer text-muted-foreground">Zahlen je Tag</summary>
-              <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
+              <table class="mt-2 w-full text-left [&_td]:py-1 [&_td]:pr-2 [&_th]:pr-2 [&_td:last-child]:pr-0 [&_th:last-child]:pr-0">
                 <thead><tr><th scope="col">Tag</th><th scope="col">angenommen</th><th scope="col">abgewiesen</th><th scope="col">häufigster Grund</th></tr></thead>
                 <tbody>
                   {#each shown.days.filter((x) => x.passed + x.rejected > 0).reverse() as day (day.day)}
@@ -400,7 +403,7 @@
     </form>
     <section class="mt-5 grid max-w-2xl content-start gap-3 rounded-xl border p-5" data-testid="status-line-settings">
       <h2 class="text-base">Meldung „Sicherheitsprüfung abgeschlossen.“</h2>
-      <p class="m-0 text-sm text-muted-foreground">Versteckt ist die Vorgabe. Fehler der Prüfung sehen Besucher in jedem Fall.</p>
+      <p class="m-0 text-sm text-muted-foreground">Versteckt ist die Vorgabe. Eine Wahl gilt sofort, ohne „Speichern“. Fehler der Prüfung sehen Besucher in jedem Fall.</p>
       <div class="grid divide-y">
         <div class="flex flex-wrap items-center justify-between gap-2 py-3">
           <label class="min-w-0 text-sm font-medium" for="line-newsletter">Statuszeile für den ganzen Newsletter</label>
@@ -459,7 +462,7 @@
           <h2 class="text-base">Öffentliche Listen</h2>
           <p class="m-0 text-sm text-muted-foreground">Besucher aus diesen Netzen werden nicht abgewiesen, sie bekommen eine schwerere Aufgabe. Die Listen lädt das Programm täglich.</p>
           {#each PUBLIC_LISTS as [key, title, hint] (key)}
-            {@render toggle(`list-${key}`, title, d.public_lists.includes(key) && !d.lists_loaded.includes(key) ? `${hint} Die Liste wird gerade geladen und wirkt danach.` : hint, lists.includes(key), !editable, '', (v) => (lists = v ? [...lists, key] : lists.filter((l) => l !== key)))}
+            {@render toggle(`list-${key}`, title, d.public_lists.includes(key) && !d.lists_loaded.includes(key) ? `${hint} ${d.lists_failed.includes(key) ? 'Die Liste ließ sich nicht laden und wirkt noch nicht. Das Programm versucht es stündlich erneut.' : 'Die Liste wird gerade geladen und wirkt danach.'}` : hint, lists.includes(key), !editable, '', (v) => (lists = v ? [...lists, key] : lists.filter((l) => l !== key)))}
           {/each}
         </section>
       </div>

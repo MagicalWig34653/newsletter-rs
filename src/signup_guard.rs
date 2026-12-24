@@ -6,7 +6,7 @@
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
 use crate::signup_lists;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -550,6 +550,8 @@ pub enum Verdict {
 pub struct Module {
     /// When each public list is fetched again, in milliseconds.
     next_fetch: std::sync::Mutex<BTreeMap<&'static str, u64>>,
+    /// Public lists whose last download or take-over failed.
+    failed_lists: std::sync::Mutex<BTreeSet<&'static str>>,
     guard: Guard,
     st: Store,
     /// Derives the secret of each way; never leaves the program.
@@ -601,6 +603,7 @@ impl Module {
                     st: st.fuer(crate::mailserver::MANDANT),
                     secret_key: key,
                     next_fetch: std::sync::Mutex::default(),
+                    failed_lists: std::sync::Mutex::default(),
                     system_host: crate::host_routing::system_host(public_url),
                 });
                 module.reload().await?;
@@ -666,7 +669,10 @@ impl Module {
             }
             let taken = match signup_lists::fetch(list).await {
                 Ok(files) => self.take_list(list, &files, now),
-                Err(e) => Err(e),
+                Err(e) => {
+                    self.note_list(list, false);
+                    Err(e)
+                }
             };
             let hours = match taken {
                 Ok(entries) => {
@@ -687,9 +693,18 @@ impl Module {
 
     /// Hands a downloaded list to the core, which checks it; the number of entries.
     pub fn take_list(&self, list: IpList, files: &[String], now_ms: u64) -> Result<usize, String> {
-        self.guard
-            .update_list(list, files, now_ms)
-            .map_err(|e| e.to_string())
+        let taken = self.guard.update_list(list, files, now_ms);
+        self.note_list(list, taken.is_ok());
+        taken.map_err(|e| e.to_string())
+    }
+
+    fn note_list(&self, list: IpList, ok: bool) {
+        let mut failed = self.failed_lists.lock().expect("failed lists");
+        if ok {
+            failed.remove(signup_lists::key(list));
+        } else {
+            failed.insert(signup_lists::key(list));
+        }
     }
 
     /// Runs a call of the guard that may reach the database.
@@ -1079,6 +1094,13 @@ impl Module {
                 .into_iter()
                 .filter(|l| self.guard.fetched_ms(*l).is_some())
                 .map(signup_lists::key)
+                .collect::<Vec<_>>(),
+            // Only those without a working copy: an older one stays in effect.
+            "lists_failed": signup_lists::ALL
+                .into_iter()
+                .filter(|l| self.guard.fetched_ms(*l).is_none())
+                .map(signup_lists::key)
+                .filter(|k| self.failed_lists.lock().expect("failed lists").contains(k))
                 .collect::<Vec<_>>(),
             "own_turnstile_key": own_key.is_some_and(|k| !k.is_empty()),
             "ways": ways,

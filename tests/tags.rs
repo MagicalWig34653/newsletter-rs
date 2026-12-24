@@ -5529,6 +5529,13 @@ async fn a_public_list_makes_the_task_harder_only_while_switched_on() {
     assert!(bits().await > plain, "the list is switched on");
     let shown = e.get(Some(&w), PROTECTION).await.ok();
     assert_eq!(shown["lists_loaded"], json!(["tor"]), "{shown}");
+    assert_eq!(shown["lists_failed"], json!([]), "{shown}");
+    // A list that cannot be taken over is named; an older copy that still works is not.
+    for list in [IpList::Datacenter, IpList::Tor] {
+        assert!(module.take_list(list, &["nonsense".into()], now).is_err());
+    }
+    let shown = e.get(Some(&w), PROTECTION).await.ok();
+    assert_eq!(shown["lists_failed"], json!(["datacenter"]), "{shown}");
 }
 
 /// The migration's data rules (the columns already exist here, so only its UPDATE statements run again).
