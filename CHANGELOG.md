@@ -25,6 +25,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
   und Akzentfarbe, mit Vorschau von Anmeldeseite und Mail vor dem Speichern und „Auf Standard zurücksetzen“.
 - Für die ganze Installation (nur Verwaltung aller Newsletter): Name, Logo, Symbol und Farbe der Verwaltung samt
   Anmeldeseite und App-Symbol. Alles auch über den Assistenten-Zugang.
+- Bilder werden direkt am Feld gewählt oder hochgeladen, auch das Symbol; es wird mit „Speichern“ übernommen.
+  Entfernen und Zurücksetzen fragen vorher nach, und vor dem Neuladen wird an Ungespeichertes erinnert.
 - Bestehende Einstellungen bleiben beim Update, wie sie sind.
 
 ### Anmeldeseite wie die anderen Leserseiten bearbeiten

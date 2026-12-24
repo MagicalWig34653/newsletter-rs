@@ -370,6 +370,52 @@ pub async fn preview(
     Ok((target.sample_of(&t, ctx.public_url, ""), sender))
 }
 
+/// Branding tried out before it is saved; `None` keeps what is stored.
+#[derive(Debug, Default)]
+pub struct Look {
+    pub accent: Option<String>,
+    pub font: Option<String>,
+    /// Chosen images; `Some(None)` is "no image".
+    pub logo: Option<Option<u64>>,
+    pub logo_dark: Option<Option<u64>>,
+}
+
+/// What readers get today (published text or default), dressed in `look`: the signup page.
+pub async fn branding_page(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    look: Look,
+) -> Result<(Page, PageFrame), Error> {
+    let target = dressed(ctx, newsletter, Kind::PageSignup, look).await?;
+    let t = target.current();
+    Ok(page_of(ctx, &target, &t).await)
+}
+
+/// The confirmation mail dressed in `look`, with sample values.
+pub async fn branding_mail(ctx: &Ctx<'_>, newsletter: u64, look: Look) -> Result<Mail, Error> {
+    let target = dressed(ctx, newsletter, Kind::Confirm, look).await?;
+    Ok(target.sample_of(&target.current(), ctx.public_url, ""))
+}
+
+async fn dressed(ctx: &Ctx<'_>, newsletter: u64, kind: Kind, look: Look) -> Result<Target, Error> {
+    let mut target = target(ctx, newsletter, kind).await?;
+    let c = &mut target.customer;
+    if look.accent.is_some() {
+        c.akzentfarbe = look.accent;
+    }
+    if look.font.is_some() {
+        c.font = look.font;
+    }
+    if let Some(id) = look.logo {
+        c.logo_media_id = id;
+    }
+    if let Some(id) = look.logo_dark {
+        c.logo_dark_media_id = id;
+    }
+    target.logo = ctx.store.newsletter_logo(&target.customer).await;
+    Ok(target)
+}
+
 /// Unsaved page with sample values, for the preview in the reader frame; saves nothing.
 pub async fn page_preview(
     ctx: &Ctx<'_>,
@@ -383,8 +429,12 @@ pub async fn page_preview(
     }
     let t = build(ctx.store, kind, input, target.customer.farbe()).await?;
     validate(kind, &t).map_err(|(f, m)| Error::Field(f, m))?;
-    let signup = match kind {
-        Kind::PageSignup => Some(target.sample_signup(ctx.store, &t, ctx.public_url).await),
+    Ok(page_of(ctx, &target, &t).await)
+}
+
+async fn page_of(ctx: &Ctx<'_>, target: &Target, t: &Template) -> (Page, PageFrame) {
+    let signup = match target.kind {
+        Kind::PageSignup => Some(target.sample_signup(ctx.store, t, ctx.public_url).await),
         _ => None,
     };
     let frame = PageFrame {
@@ -395,10 +445,10 @@ pub async fn page_preview(
         logo: ctx.store.newsletter_page_logo(&target.customer).await,
         signup,
     };
-    Ok((
-        target.sample_page(ctx.store, &t, ctx.public_url).await,
+    (
+        target.sample_page(ctx.store, t, ctx.public_url).await,
         frame,
-    ))
+    )
 }
 
 /// Imprint and privacy policy, in the same order on reader pages and in mails.

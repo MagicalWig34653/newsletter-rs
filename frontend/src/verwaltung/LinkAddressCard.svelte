@@ -85,7 +85,7 @@
   }
 </script>
 
-<section class="grid gap-4 rounded-xl border p-5 lg:col-span-2" aria-labelledby="link-address">
+<section class="grid gap-4 rounded-xl border p-4" aria-labelledby="link-address">
   <div>
     <h2 id="link-address" class="text-base">Adresse in E-Mails</h2>
     <p class="m-0 text-sm text-muted-foreground">Über diese Adresse laufen die Links zum Bestätigen und Abmelden in allen Mails an Ihre Leser. Ein Formular kann für seinen Bestätigungslink eine eigene Adresse haben (unter „Formulare“).</p>
@@ -149,8 +149,8 @@
         </Feld>
       {/if}
       {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
-      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
-      <p class="m-0 text-xs text-muted-foreground">Dieser Knopf speichert nur diese Karte. Die Felder oberhalb haben einen eigenen Speichern-Knopf.</p>
+      <div><Button type="submit" variant="outline" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
+      <p class="m-0 text-xs text-muted-foreground">Dieser Knopf speichert nur diese Karte. „Speichern“ am Ende der Seite gehört zu den anderen Angaben.</p>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">

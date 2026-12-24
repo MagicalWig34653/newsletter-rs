@@ -26,7 +26,7 @@ p.on('pageerror', (e) => errors.push(String(e)));
 const colourOf = (page, url) =>
   page.evaluate(async (u) => {
     const img = new Image();
-    img.src = `${u}${u.includes('?') ? '&' : '?'}t=${Math.random()}`;
+    img.src = u.startsWith('data:') ? u : `${u}${u.includes('?') ? '&' : '?'}t=${Math.random()}`;
     await img.decode();
     const c = document.createElement('canvas');
     c.width = img.naturalWidth;
@@ -37,12 +37,24 @@ const colourOf = (page, url) =>
   }, url);
 const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
 
-const card = () => p.getByRole('region', { name: 'Symbol' });
+const card = () => p.getByRole('region', { name: 'Branding', exact: true });
+const field = () => p.getByRole('group', { name: 'Symbol (Browser-Tab und Home-Bildschirm)' });
+const picker = () => p.locator('[data-testid="media-picker"][data-state="open"]');
+/** Opens the upload of "Medien" from the symbol field and hands it one file. */
+async function upload(file) {
+  await field().getByRole('button', { name: /^(Bild wählen|Ändern)$/ }).click();
+  await picker().getByRole('button', { name: 'Hochladen' }).click();
+  await p.getByLabel('Bilder auswählen').setInputFiles(file);
+}
+const save = async () => {
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText('Gespeichert.', { exact: true }).waitFor();
+};
 /** What a person checks on each picture. */
 const CAPTIONS = {
-  'settings-neutral': 'ohne eigenes Bild. Hier prüfen: Die Karte „Symbol“ sagt, dass sie sofort speichert, ohne „Speichern“.',
-  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung unten in der Karte „Symbol“ nennt die erlaubten Formate.',
-  'settings-own': 'Bild gewählt. Hier prüfen: Die Vorschau zeigt das neue Symbol, darunter steht „Gespeichert“.',
+  'settings-neutral': 'ohne eigenes Bild. Hier prüfen: Unter „Symbol“ steht, was ohne eigenes Bild erscheint.',
+  'settings-error': 'falsche Datei gewählt. Hier prüfen: Die Meldung im Fenster „Hochladen“ sagt, warum die Datei nicht geht.',
+  'settings-own': 'Bild gewählt. Hier prüfen: Das neue Symbol steht im Feld „Symbol“ und ist gespeichert.',
 };
 async function images(name) {
   for (const [device, viewport, label] of [['desktop', DESKTOP, 'Rechner'], ['tablet', TABLET, 'Tablet'], ['phone', PHONE, 'Handy']]) {
@@ -52,9 +64,12 @@ async function images(name) {
     for (const [mode, scheme] of [['light', 'hell'], ['dark', 'dunkel']]) {
       await setScreenshotColorScheme(p, mode);
       // The whole window, so the picture shows on which page the card is.
-      await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      // Both previews loaded: until then the home screen one still shows the old symbol.
-      await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      // With the upload window open the card behind it is out of reach and the window itself is the picture.
+      if (await card().count()) {
+        await card().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        // Both previews loaded: until then the home screen one still shows the old symbol.
+        await card().locator('img').evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode())));
+      }
       await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, {
         voll: false, handy: device === 'phone', caption: `Seite „Einstellungen“ → „Branding“ (${label}, ${scheme}), ${CAPTIONS[name]}`,
       });
@@ -67,16 +82,17 @@ async function images(name) {
 await passkeyEinrichten(p, ADMIN_LINK);
 await p.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await p.goto(`${BASE}/admin/settings/branding`);
-await card().getByText('Ohne eigenes Bild steht dort der Anfangsbuchstabe').waitFor();
-// Card F687B460: a person sees before choosing that this saves at once, unlike the fields above "Speichern".
-await card().getByText('Wird beim Wählen sofort gespeichert').waitFor({ timeout: 5000 });
+await field().getByText('Ohne eigenes: der Anfangsbuchstabe').waitFor();
 await images('settings-neutral');
 
 // A file that is no image: said in words, and nothing changes.
-await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
-await card().getByRole('alert').waitFor();
-assert.equal(await card().getByRole('button', { name: 'Symbol entfernen' }).count(), 0, 'a broken file became the symbol');
+await upload({ name: 'kein-bild.png', mimeType: 'image/png', buffer: Buffer.from('no image') });
+await p.getByRole('dialog').getByRole('alert').waitFor();
 await images('settings-error');
+await p.getByRole('button', { name: 'Fertig' }).click();
+await p.keyboard.press('Escape');
+await picker().waitFor({ state: 'detached' });
+assert.equal(await field().getByRole('button', { name: 'Entfernen' }).count(), 0, 'a broken file became the symbol');
 
 // A drawn example symbol: a white leaf on green.
 const png = await p.evaluate(([r, g, b]) => {
@@ -93,13 +109,16 @@ const png = await p.evaluate(([r, g, b]) => {
   x.fill();
   return c.toDataURL('image/png').split(',')[1];
 }, GREEN);
-await card().getByLabel('Bild für das Symbol auswählen').setInputFiles({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
-await card().getByText('Gespeichert. Leser sehen das neue Symbol').waitFor();
-await card().getByRole('button', { name: 'Symbol entfernen' }).waitFor();
-const tab = card().getByRole('img', { name: 'Symbol im Browser-Tab' });
-assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the upload');
-const home = card().getByRole('img', { name: 'Symbol auf dem Home-Bildschirm' });
-assert.ok(near(await colourOf(p, await home.getAttribute('src')), GREEN), 'home screen preview does not show the upload');
+await upload({ name: 'praxis-symbol.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+await p.getByRole('button', { name: 'Fertig' }).click();
+await picker().getByRole('button', { name: /praxis-symbol/ }).click();
+await field().getByRole('button', { name: 'Entfernen' }).waitFor();
+const preview = p.getByRole('region', { name: 'Vorschau', exact: true });
+await preview.getByRole('tab', { name: 'Browser-Tab' }).click();
+const tab = preview.getByRole('img', { name: 'Symbol im Browser-Tab' });
+for (let i = 0; i < 100 && !near(await colourOf(p, await tab.getAttribute('src')), GREEN); i++) await p.waitForTimeout(100);
+assert.ok(near(await colourOf(p, await tab.getAttribute('src')), GREEN), 'preview does not show the chosen image before saving');
+await save();
 await images('settings-own');
 
 // What a reader gets: the page names the files and they carry the uploaded image.
@@ -140,8 +159,8 @@ if (IMAGES) {
   }
 }
 
-await card().getByRole('button', { name: 'Symbol entfernen' }).click();
-await card().getByText('Entfernt. Leser sehen wieder den Anfangsbuchstaben.').waitFor();
+await field().getByRole('button', { name: 'Entfernen' }).click();
+await save();
 assert.ok(!near(await colourOf(reader, '/favicon.ico'), GREEN), 'the removed symbol is still served');
 
 assert.deepEqual(errors, [], 'console errors');
