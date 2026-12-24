@@ -149,8 +149,12 @@ await preview.getByRole('tab', { name: 'Mail' }).click();
 await preview.getByTestId('preview-mail').waitFor();
 await unsaved().waitFor();
 await images('branding-changed', 'Farbe, Schrift und Logo wirken sofort in der Vorschau, noch vor dem Speichern.');
+const tabSymbol = p.getByRole('img', { name: 'Symbol im Browser-Tab' });
+const symbolBefore = await tabSymbol.getAttribute('src');
 await button('Speichern').click();
 await saved().waitFor();
+// The neutral symbol carries the accent color, so its preview is fetched again.
+await p.waitForFunction((before) => document.querySelector('img[alt="Symbol im Browser-Tab"]')?.getAttribute('src') !== before, symbolBefore, { timeout: 5000 });
 await images('branding', 'Branding des Newsletters: Logo hell und dunkel, Farbe, Schrift, Vorschau.');
 
 // It reaches the signup page as readers see it, with the dark logo on a dark device.
