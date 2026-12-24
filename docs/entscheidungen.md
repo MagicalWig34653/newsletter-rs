@@ -3996,3 +3996,16 @@ Gebaut nach dem am 22.12. angenommenen Entwurf (Review 985D51EF).
   versehentlich veröffentlicht werden.
 - **Entscheidung:** Die Oberfläche bekommt dafür keine Anzeige der Versionsnummer. **Grund:** Sie zeigt bisher keine,
   und das Release soll nur die vorhandenen Stellen auf 1.0.0 bringen.
+
+## 2026-12-24 – Seitenwechsel ohne Bewegung und ohne leeren Moment (Karte C2E11FB9)
+
+- **Ursache (nachgestellt):** Ein Wechsel zeigte bis zu drei Bilder nacheinander: die neue Seite gleitet leer herein,
+  nach 200 ms fliegt der Platzhalter ein, dann blendet der Inhalt ein; dazu wechselt die Breite.
+- **Entscheidung:** Die Gleit-Übergänge (View Transitions) und die Einblendungen von Platzhalter und Inhalt entfallen
+  ganz. **Grund:** Lino: „Buggt immer noch bei Seitenwechsel“; zwei Nachbesserungen (2B88EEE3, 360BE715) hatten nicht
+  gereicht. **Ändert** „short sideways page transitions“ vom 21.12. (FCE7E435).
+- **Entscheidung:** Die bisherige Seite bleibt stehen (nicht bedienbar), bis die nächste ihren Inhalt hat, höchstens
+  500 ms; dann erscheint die nächste mit ruhigem Platzhalter (`Pages.svelte`). Der Menüpunkt reagiert sofort.
+  **Grund:** Unter einer halben Sekunde sieht die Person nur alt und neu; länger soll sie sehen, dass geladen wird.
+- **Entscheidung:** „Zurück“ und „Vorwärts“ stellen die Stelle in der Liste selbst wieder her, jeder andere Wechsel
+  beginnt oben. **Grund:** Der Inhalt kommt nach der Adresse, der Browser trifft die Stelle nicht.
