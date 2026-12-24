@@ -3707,3 +3707,14 @@ Grund: Der Torwache-Kern weist seit Karte 29214EA5 niemanden mehr wegen der Meng
 - **Entscheidung:** Der Knopf „Wechseln“ auf der Seite „Newsletter“ ist entfernt. Gewechselt wird nur über die Auswahl
   in der Seitenleiste; die Seite zeigt weiter „gerade gewählt“.
 - **Grund:** Jede Funktion genau einmal (Linos Regel vom 18.12.).
+
+## 2026-12-24 – Verlauf nennt eine Bestätigungs-Mail erst, wenn sie verschickt ist (Karte 56DAEE03)
+
+- **Stand:** Den Fall der Karte (schon bestätigt, Sperrfrist) behebt seit 21.12. PR #219. Offen war der Fall, dass der
+  Versand selbst scheitert: Der Verlauf nannte trotzdem „Bestätigungs-Mail verschickt“.
+- **Entscheidung:** „Empfänger hinzufügen“ und „Adresse ändern“ schicken die Bestätigungs-Mail in der Verwaltung sofort
+  (höchstens 30 Sekunden) statt über die Warteschlange; der Verlaufseintrag entsteht erst danach und nennt das Ergebnis.
+  Die Oberfläche sagt es, wenn die Mail nicht rausging. Der Assistent (MCP) nutzt dieselbe Stelle (`web::MailRecord`).
+- **Grund:** Nur so steht das Ergebnis fest, wenn der Eintrag geschrieben wird (wie beim Code zur Adresse in E-Mails).
+  Die öffentliche Anmeldung bleibt bei der Warteschlange, sonst verriete die Antwortzeit, wer angemeldet ist.
+- **Grenze:** „verschickt“ heißt: vom Mailserver angenommen. Eine spätere Rückläufer-Mail ändert den Eintrag nicht.
