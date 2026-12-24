@@ -115,7 +115,10 @@ assert.ok(await domainSwitch.isDisabled());
 await admin.getByText('Noch nicht eingerichtet', { exact: true }).waitFor();
 await admin.getByLabel('Schutz für die PHP-Bibliothek ohne Formular').selectOption('torwache');
 await save();
-await admin.getByRole('alert').getByText('fehlt die Adresse Ihrer Website').waitFor();
+// The message stands at the field it is about, not below the cards (card 91DB21BA).
+await admin.locator('#hosts-fehler').getByText('fehlt die Adresse Ihrer Website').waitFor();
+assert.equal(await admin.getByRole('alert').count(), 1, 'the message shows exactly once');
+assert.equal(await admin.getByLabel('Adressen Ihrer Website').getAttribute('aria-invalid'), 'true');
 await images(admin, 'website-missing', null);
 await admin.getByLabel('Adressen Ihrer Website').fill('www.example.test');
 await save();
@@ -421,21 +424,58 @@ await admin.getByLabel('Empfindlichkeit: Formulare auf Ihrer Website').selectOpt
 await admin.getByLabel('Deutlich schwerer ab').fill('5');
 await admin.getByLabel(/^Schwerer ab/).fill('9');
 await save();
-await admin.getByRole('alert').getByText('mindestens so groß').waitFor();
+await admin.locator('#forms-slow-fehler').getByText('mindestens so groß').waitFor();
+assert.equal(await admin.getByRole('alert').count(), 1, 'the message shows exactly once');
+assert.ok(await admin.locator('#forms-slow').evaluate((e) => e === document.activeElement), 'the field with the message has the focus');
+await images(admin, 'sensitivity-error', admin.locator('#forms-raise'), false, { caption: 'Schutz vor Bots, Empfindlichkeit. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld, um das es geht.' });
+await admin.getByText('höchstens 200 Bestätigungs-Mails je Stunde').waitFor();
 await admin.getByLabel('Deutlich schwerer ab').fill('90');
 await save();
 await saved();
 await images(admin, 'sensitivity', null);
-await tab('Ausnahmen').click();
-await admin.getByLabel('Adressen ohne Bremse').fill('198.51.100.0/24');
+await tab('IP-Adressen').click();
+await admin.getByLabel('Gesperrte Adressen').fill('keine adresse');
+await save();
+await admin.locator('#blocked-fehler').getByText('ist keine Adresse').waitFor();
+assert.equal(await admin.getByRole('alert').count(), 1, 'the message shows exactly once');
+await images(admin, 'addresses-error', null, false, { caption: 'Schutz vor Bots, IP-Adressen. Hier prüfen: Die Fehlermeldung steht direkt unter dem Feld „Gesperrte Adressen“.' });
+await admin.getByLabel('Gesperrte Adressen').fill('203.0.113.0/24');
+await admin.getByLabel('Ausnahmen').fill('198.51.100.0/24');
+const tor = admin.getByRole('switch', { name: 'Tor-Netzwerk' });
+assert.equal(await tor.getAttribute('aria-checked'), 'false', 'public lists are off unless switched on');
+await tor.click();
 await save();
 await saved();
-await images(admin, 'exceptions', null);
+await images(admin, 'addresses', null);
 await admin.reload();
-await tab('Ausnahmen').click();
-assert.equal(await admin.getByLabel('Adressen ohne Bremse').inputValue(), '198.51.100.0/24');
-await tab('Empfindlichkeit').click();
-assert.equal(await admin.getByLabel('Deutlich schwerer ab').inputValue(), '90');
+await tab('IP-Adressen').click();
+assert.equal(await admin.getByLabel('Gesperrte Adressen').inputValue(), '203.0.113.0/24');
+assert.equal(await admin.getByLabel('Ausnahmen').inputValue(), '198.51.100.0/24');
+assert.equal(await tor.getAttribute('aria-checked'), 'true');
+// No download from the real sources in a test: switch it off again right away.
+await tor.click();
+await save();
+await saved();
+
+// ---------------------------------------------------------------- The status line, for everything and per place
+await tab('Formulare und Seiten').click();
+const everywhere = admin.getByLabel('Statuszeile für den ganzen Newsletter');
+const footer = admin.getByLabel('Statuszeile im Formular „Fußzeile“');
+const choose = async (select, value) => {
+  const answered = admin.waitForResponse((r) => r.url().includes('signup-protection/status-line'));
+  await select.selectOption(value);
+  assert.ok((await answered).ok());
+};
+await choose(everywhere, 'visible');
+assert.equal(await admin.getByLabel('Statuszeile auf der Anmeldeseite').inputValue(), 'default');
+await choose(footer, 'hidden');
+await images(admin, 'status-line', admin.getByTestId('status-line-settings'));
+await admin.reload();
+await tab('Formulare und Seiten').click();
+assert.equal(await everywhere.inputValue(), 'visible');
+assert.equal(await footer.inputValue(), 'hidden');
+await choose(footer, 'default');
+await choose(everywhere, 'hidden');
 
 // ---------------------------------------------------------------- One way off: no task there, still counted
 await tab('Formulare und Seiten').click();
