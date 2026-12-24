@@ -351,8 +351,8 @@ app_start "$ROOT/target/debug/newsletter" "$TMP/abos.log"
 ABOS_PID=$APP_PID BASE_ABOS=$BASE
 docker exec "$SQL_CONTAINER" mariadb -uroot -p"$DB_ROOT_PW" "${E2E_BROWSER_DB_ABOS:-browser_abos}" -e \
   "UPDATE newsletters SET name = 'Praxis-Neuigkeiten', beschreibung = 'Neues aus der Praxis, etwa einmal im Monat';
-   INSERT INTO newsletters (mandant_id, kennung, name, beschreibung, ueberschrift, einleitung) VALUES
-     (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps', 'Rezepte aus der Küche', 'Jeden Monat ein Rezept.')"
+   INSERT INTO newsletters (mandant_id, kennung, name, beschreibung) VALUES
+     (1, 'rezepte', 'Rezepte & Tipps', 'Monatliche Ernährungstipps')"
 # Ab hier gilt wieder die zweite Instanz samt ihrer Datenbank (`app_befehl` für den ersten Verwalter).
 APP_PID=$APP_BROWSER_PID BASE=$APP_BROWSER_BASE APP_DB_URL=$APP_BROWSER_DB_URL
 BASE=$BASE BASE_TEXTE=$BASE_TEXTE BASE_ABOS=$BASE_ABOS MAILPIT_API=$E2E_MAILPIT_API node "$ROOT/e2e/browser.mjs" ||
