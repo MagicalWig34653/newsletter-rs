@@ -12,7 +12,10 @@ use crate::mandanten;
 use crate::newsletter_groups;
 use crate::rechte::Umfang;
 use crate::store::{Store, StoreError, millis};
-use crate::web::{App, Assets, St, api, client_ip, failure, limit_key};
+use crate::web::{
+    ADD_MAIL_FAILED, App, Assets, CHANGE_MAIL_FAILED, MailRecord, St, api, client_ip, failure,
+    limit_key,
+};
 use crate::{import, links, versand};
 use axum::Router;
 use axum::body::Bytes;
@@ -1922,7 +1925,7 @@ async fn uebersicht_daten(
             .bind(id)
             .fetch_one(st.pool())
             .await?;
-            let fehl = r.failed.len() as u64;
+            let fehl = r.failed_count();
             let zustell = if r.sent + fehl > 0 {
                 Some(r.sent as f64 / (r.sent + fehl) as f64)
             } else {
@@ -2418,10 +2421,10 @@ async fn empfaenger_daten(
         let wer: String = z
             .get::<Option<String>, _>(2)
             .unwrap_or_else(|| "System".into());
-        // An entry for adding a recipient has details only when no confirmation mail went out: they say why.
+        // Entries for adding a recipient or a new address have details only when no confirmation mail went out: they say why.
         let added = z.get::<Option<String>, _>(3).unwrap_or_default();
         let was = match z.get::<String, _>(1).as_str() {
-            "kontakt.anlegen" if !added.is_empty() => added.as_str(),
+            "kontakt.anlegen" | "kontakt.aendern" if !added.is_empty() => added.as_str(),
             "kontakt.anlegen" => "hinzugefügt, Bestätigungs-Mail verschickt",
             "kontakt.abmelden" => "abgemeldet",
             "kontakt.aendern" => "neue Adresse eingetragen, Bestätigungs-Mail verschickt",
@@ -2620,7 +2623,8 @@ async fn empfaenger_anlegen(
         Ok(added) => added,
         Err(e) => return failure("Empfänger anlegen", e),
     };
-    let gesendet = added.token.is_some();
+    let mut gesendet = false;
+    let mut failed = false;
     if let Some(tok) = added.token {
         let mail = crate::signup_mails::newsletter_confirm(
             &st,
@@ -2631,28 +2635,45 @@ async fn empfaenger_anlegen(
             &links::confirm_link(&kunde.basis(&a.o.public_url), &tok),
         )
         .await;
-        if let Some(k) = klick {
+        let record = MailRecord {
+            store: st.clone(),
+            user: Some(s.benutzer.id),
+            channel: "web",
+            action: "kontakt.anlegen",
+            contact: added.id,
+            failed: ADD_MAIL_FAILED,
+            now: (a.o.clock)(),
+        };
+        gesendet = record.send(a.o.mailer.clone(), ms, mail).await;
+        failed = !gesendet;
+        if gesendet && let Some(k) = klick {
             k.fertig();
         }
-        a.outbox.send("Bestätigungs-Mail", ms, mail);
+    } else {
+        let detail = match no_mail {
+            Some(reason) => reason.log_detail(),
+            None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+        };
+        log(
+            &a,
+            &s,
+            "kontakt.anlegen",
+            ("contact", Some(added.id)),
+            detail,
+        )
+        .await;
     }
-    let detail = match no_mail {
-        _ if gesendet => "",
-        Some(reason) => reason.log_detail(),
-        None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+    let grund = if failed {
+        Some("versand_fehlgeschlagen")
+    } else if gesendet {
+        None
+    } else {
+        no_mail.map(crate::abos::NoMail::code)
     };
-    log(
-        &a,
-        &s,
-        "kontakt.anlegen",
-        ("contact", Some(added.id)),
-        detail,
-    )
-    .await;
     ok(json!({
         "id": added.id,
         "bestaetigung_gesendet": gesendet,
-        "grund": if gesendet { None } else { no_mail.map(crate::abos::NoMail::code) },
+        "grund": grund,
     }))
 }
 
@@ -2894,11 +2915,21 @@ async fn empfaenger_adresse(
         &links::confirm_link(&kunde.basis(&a.o.public_url), &token),
     )
     .await;
+    let record = MailRecord {
+        store: st.clone(),
+        user: Some(s.benutzer.id),
+        channel: "web",
+        action: "kontakt.aendern",
+        contact: id,
+        failed: CHANGE_MAIL_FAILED,
+        now: (a.o.clock)(),
+    };
+    if !record.send(a.o.mailer.clone(), ms, mail).await {
+        return ok(json!({"ergebnis": "versand_fehlgeschlagen", "email": email}));
+    }
     if let Some(k) = klick {
         k.fertig();
     }
-    a.outbox.send("Bestätigungs-Mail", ms, mail);
-    log(&a, &s, "kontakt.aendern", ("contact", Some(id)), "").await;
     ok(json!({"ergebnis": "bestaetigung_gesendet", "email": email}))
 }
 
@@ -3181,7 +3212,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         .collect();
     ok(json!({
         "versand": v,
-        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
+        "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
         "hinweis": versand::hinweis_adressen(&bericht.failed),
         "empfaenger_bei_freigabe": audience.recipients,
         "without_proof": audience.without_proof,
@@ -5224,6 +5255,10 @@ async fn signup_protection_save(State(a): St, h: HeaderMap, body: Bytes) -> Resp
         Err(crate::signup_guard::SaveError::Invalid(t)) => {
             fehler(StatusCode::UNPROCESSABLE_ENTITY, &t)
         }
+        Err(crate::signup_guard::SaveError::Field(field, t)) => api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": t, "text": t, "field": field}),
+        ),
         Err(crate::signup_guard::SaveError::Store(e)) => store_fehler("Anmeldeschutz speichern", e),
     }
 }
@@ -5235,7 +5270,10 @@ async fn status_line_save(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let now = (a.o.clock)();
     match crate::status_line::save(&st, &b, (Some(s.benutzer.id), "web"), now).await {
         Ok(()) => {}
-        Err(crate::signup_guard::SaveError::Invalid(t)) => {
+        Err(
+            crate::signup_guard::SaveError::Invalid(t)
+            | crate::signup_guard::SaveError::Field(_, t),
+        ) => {
             return fehler(StatusCode::UNPROCESSABLE_ENTITY, &t);
         }
         Err(crate::signup_guard::SaveError::Store(e)) => {

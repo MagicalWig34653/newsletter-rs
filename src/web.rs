@@ -115,6 +115,69 @@ impl Outbox {
     }
 }
 
+/// The history entry that belongs to a confirmation mail staff asked for.
+pub(crate) struct MailRecord {
+    pub(crate) store: Store,
+    pub(crate) user: Option<u64>,
+    pub(crate) channel: &'static str,
+    pub(crate) action: &'static str,
+    pub(crate) contact: u64,
+    /// Detail of the entry if the mail could not be sent; empty detail means it was sent.
+    pub(crate) failed: &'static str,
+    pub(crate) now: DateTime<Utc>,
+}
+
+impl MailRecord {
+    /// Sends the mail and only then writes the entry, so the history never names a mail that did not go out. Runs in
+    /// its own task: a caller that goes away leaves neither the mail nor the entry behind.
+    pub(crate) async fn send(
+        self,
+        mailer: Arc<dyn Mailer>,
+        ms: Mailserver,
+        mail: mailer::Mail,
+    ) -> bool {
+        tokio::spawn(async move {
+            let limit = std::time::Duration::from_secs(30);
+            let sent = match tokio::time::timeout(limit, mailer.send(&ms, mail)).await {
+                Ok(Ok(())) => true,
+                Ok(Err(e)) => {
+                    tracing::error!("Confirmation mail: {e}");
+                    false
+                }
+                Err(e) => {
+                    tracing::error!("Confirmation mail: {e}");
+                    false
+                }
+            };
+            let detail = if sent { "" } else { self.failed };
+            if let Err(e) = crate::benutzer::protokollieren(
+                self.store.pool(),
+                self.store.mandant(),
+                self.user,
+                self.channel,
+                self.action,
+                ("contact", Some(self.contact)),
+                detail,
+                self.now,
+            )
+            .await
+            {
+                tracing::error!("Audit log: {e}");
+            }
+            sent
+        })
+        .await
+        .unwrap_or(false)
+    }
+}
+
+/// Detail of the history entry when the confirmation mail for a new recipient could not be sent.
+pub(crate) const ADD_MAIL_FAILED: &str =
+    "hinzugefügt, die Bestätigungs-Mail ließ sich nicht verschicken";
+/// The same for a new address.
+pub(crate) const CHANGE_MAIL_FAILED: &str =
+    "neue Adresse eingetragen, die Bestätigungs-Mail ließ sich nicht verschicken";
+
 pub(crate) struct App {
     pub(crate) o: Options,
     pub(crate) outbox: Outbox,
@@ -1163,7 +1226,7 @@ async fn signup(
         Ok(mode) => mode,
         Err(response) => return response,
     };
-    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, now, immediate).await {
+    if let Err(r) = protection_check(&a, kunde.id, way, &b.protection, &ip, now, immediate).await {
         return r;
     }
     let input = SignupInput {
@@ -1192,10 +1255,16 @@ async fn protection_check(
     customer: u64,
     way: Way,
     token: &str,
+    ip: &str,
     now: DateTime<Utc>,
     required: bool,
 ) -> Result<(), Response> {
-    match a.protection().await?.check(customer, way, token, now).await {
+    match a
+        .protection()
+        .await?
+        .check(customer, way, token, ip, now)
+        .await
+    {
         Verdict::Passed => Ok(()),
         Verdict::NotProtected if !required => Ok(()),
         Verdict::NotProtected => Err(api(
@@ -1654,11 +1723,12 @@ async fn torwache_check(
     a: &App,
     customer: u64,
     answer: &str,
+    ip: &str,
     disturbed: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, Response> {
     let module = a.protection().await?;
-    match module.check(customer, Way::Forms, answer, now).await {
+    match module.check(customer, Way::Forms, answer, ip, now).await {
         Verdict::Passed => Ok(true),
         Verdict::NotProtected => Ok(false),
         Verdict::Rejected => Err(form_field_error("turnstile", PROTECTION_FAILED)),
@@ -1686,7 +1756,7 @@ async fn website_check(
             .map_err(|e| failure("Read signup protection", e))?;
         if switches.enabled
             && switches.forms
-            && torwache_check(a, customer.id, answer, disturbed, now).await?
+            && torwache_check(a, customer.id, answer, ip, disturbed, now).await?
         {
             return Ok(());
         }
@@ -1708,7 +1778,7 @@ async fn website_check(
             Ok(())
         }
         BotProtection::Torwache => {
-            if torwache_check(a, customer.id, answer, disturbed, now).await? {
+            if torwache_check(a, customer.id, answer, ip, disturbed, now).await? {
                 Ok(())
             } else {
                 Err(form_error(StatusCode::SERVICE_UNAVAILABLE, disturbed))
@@ -2214,7 +2284,16 @@ async fn submit_way(
     match protection {
         BotProtection::None => count_unprotected(a, customer.id, now).await,
         BotProtection::Torwache => {
-            match torwache_check(a, customer.id, &entry.turnstile, VORMERKEN_GESTOERT, now).await {
+            match torwache_check(
+                a,
+                customer.id,
+                &entry.turnstile,
+                &ip,
+                VORMERKEN_GESTOERT,
+                now,
+            )
+            .await
+            {
                 Ok(true) => {}
                 // Chosen but not running: never let it through unchecked.
                 Ok(false) => {

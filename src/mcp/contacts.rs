@@ -8,6 +8,7 @@ use crate::{
     rechte::{Umfang, Zugriff},
     removal::{self, ContactRef, DeleteContacts},
     verwaltung::{ContactFilter, contact_page},
+    web::{ADD_MAIL_FAILED, CHANGE_MAIL_FAILED, MailRecord},
 };
 use serde_json::{Value, json};
 
@@ -323,16 +324,17 @@ impl Server {
             .await
             .map_err(tag_error)?;
         let sent = added.token.is_some();
-        let detail = match no_mail {
-            _ if sent => "",
-            Some(reason) => reason.log_detail(),
-            None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
-        };
-        self.protokoll(user, "kontakt.anlegen", ("contact", added.id), detail)
-            .await;
         if let Some(token) = &added.token {
-            self.send_confirmation(&customer, &newsletter, ms, &added.email, token)
+            let record = self.mail_record(user, "kontakt.anlegen", added.id, ADD_MAIL_FAILED);
+            self.send_confirmation(record, &customer, &newsletter, ms, &added.email, token)
                 .await?;
+        } else {
+            let detail = match no_mail {
+                Some(reason) => reason.log_detail(),
+                None => "hinzugefügt, keine Bestätigungs-Mail verschickt",
+            };
+            self.protokoll(user, "kontakt.anlegen", ("contact", added.id), detail)
+                .await;
         }
         let text = match no_mail {
             _ if sent => format!(
@@ -343,8 +345,8 @@ impl Server {
                 format!("{email} ist schon angemeldet und bestätigt. Es geht keine Mail raus.")
             }
             Some(NoMail::Cooldown) => format!(
-                "{email} steht schon in der Liste. Es geht keine weitere Bestätigungs-Mail raus: zwischen zwei \
-                 Mails liegen mindestens 15 Minuten, je Adresse höchstens 5 in 24 Stunden."
+                "{email} steht schon in der Liste. Jetzt geht keine Bestätigungs-Mail raus: zwischen zwei Versuchen \
+                 liegen mindestens 15 Minuten, je Adresse höchstens 5 Versuche in 24 Stunden."
             ),
             None => format!("{email} eingetragen, es ging keine Bestätigungs-Mail raus."),
         };
@@ -406,9 +408,8 @@ impl Server {
                 json!({"id": id, "confirmation_sent": false}),
             ));
         };
-        self.protokoll(user, "kontakt.aendern", ("contact", id), "")
-            .await;
-        self.send_confirmation(&customer, &standard, ms, &new, &token)
+        let record = self.mail_record(user, "kontakt.aendern", id, CHANGE_MAIL_FAILED);
+        self.send_confirmation(record, &customer, &standard, ms, &new, &token)
             .await?;
         // A confirmed address stays in use until the click; a never confirmed one is replaced at once.
         let note = if self.store.contact_by_email(&old).await.is_ok() {
@@ -466,8 +467,27 @@ impl Server {
             .map_err(|e| e.to_string())
     }
 
+    fn mail_record(
+        &self,
+        user: Option<u64>,
+        action: &'static str,
+        contact: u64,
+        failed: &'static str,
+    ) -> MailRecord {
+        MailRecord {
+            store: self.store.clone(),
+            user,
+            channel: "mcp",
+            action,
+            contact,
+            failed,
+            now: chrono::Utc::now(),
+        }
+    }
+
     async fn send_confirmation(
         &self,
+        record: MailRecord,
         customer: &Mandant,
         newsletter: &Newsletter,
         ms: Mailserver,
@@ -484,12 +504,15 @@ impl Server {
             &link,
         )
         .await;
-        self.mailer.send(&ms, mail).await.map_err(|e| {
-            tracing::error!("Confirmation mail: {e}");
-            "Die Adresse ist gespeichert, aber die Bestätigungs-Mail ließ sich nicht verschicken. Versuch es in \
-             15 Minuten noch einmal."
-                .to_string()
-        })
+        if record.send(self.mailer.clone(), ms, mail).await {
+            Ok(())
+        } else {
+            Err(
+                "Die Adresse ist gespeichert, aber die Bestätigungs-Mail ließ sich nicht verschicken. Versuch es in \
+                 15 Minuten noch einmal."
+                    .to_string(),
+            )
+        }
     }
 
     pub(super) async fn contacts(

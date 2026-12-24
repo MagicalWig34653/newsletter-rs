@@ -119,17 +119,19 @@ Bilder aller Seitenzustände: [`docs/bilder/stufe1/`](docs/bilder/stufe1/).
 Für Container-Healthchecks prüft `newsletter healthcheck` `/ready` selbst (das Abbild enthält weder Shell
 noch curl): Exit-Code 0 nur bei Status 200. Es braucht nur `NEWSLETTER_LISTEN`.
 
-**Schutz vor Bots** (Karten C613767C, 93BCF6BA): eigene Seite in der Verwaltung. Sie zeigt je Eingang (Anmeldeseite
+**Schutz vor Bots** (Karten C613767C, 93BCF6BA, 91DB21BA): eigene Seite in der Verwaltung. Sie zeigt je Eingang (Anmeldeseite
 unter der Systemadresse, unter der eigenen Domain, Formulare mit Torwache, Formulare mit Turnstile), was in den letzten
 30 Tagen angenommen und warum abgewiesen wurde. Jedes Formular hat genau einen Schutz: keinen, die eingebaute Torwache
 oder Cloudflare Turnstile (`bot_protection`: `none`, `torwache`, `turnstile`; das alte Feld `turnstile` wird weiter
 angenommen). Mit Torwache löst der Browser eine kurze Rechenaufgabe, ohne Lösung antwortet `/api/subscribe` mit `422`
-(`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen, dazu gelten Ausnahmen für einzelne
-IP-Adressen oder Netze. Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
+(`feld: "protection"`). Je Eingang lässt sich die Empfindlichkeit wählen. Für die Torwache gibt es eine eigene
+Sperrliste (von dort wird nichts angenommen), Ausnahmen und drei öffentliche Listen (Tor, Spamhaus DROP,
+Rechenzentren), die in der Vorgabe aus sind und nur die Aufgabe schwerer machen. Eine eingeschaltete Liste lädt das
+Programm täglich (Spamhaus DROP: © The Spamhaus Project SLU; Rechenzentren: X4BNet/lists_vpn). Per MCP: `signup_protection`, `signup_protection_save` und `optin_way_save`.
 
 Die Statuszeile „Sicherheitsprüfung abgeschlossen.“ ist in der Vorgabe unsichtbar; Fehler der Prüfung stehen immer da.
 Einblenden lässt sie sich je Newsletter und je Einbindung (Anmeldeseite, einzelnes Formular) mit `status_line_save`
-(`value`: `visible`, `hidden`, `default`) oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
+(`value`: `visible`, `hidden`, `default`), auf der Seite „Schutz vor Bots“ oder `POST /admin/api/signup-protection/status-line`; eingebaute Formulare
 folgen ohne neuen Code (Ausnahme: Code aus Version 0.22 bis 0.24 bleibt versteckt, bis er neu eingefügt wird). Ein
 eigenes `data-status` am Feld `nl-check` hat Vorrang: `screen-reader` zeigt nur Fehler, `hide-complete` blendet die
 Abschlussmeldung aus, `always` oder `visible` zeigt sie.

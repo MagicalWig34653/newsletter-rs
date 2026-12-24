@@ -377,25 +377,26 @@ async fn voruebergehender_fehler_wird_mit_wachsendem_abstand_wiederholt() {
         .await
         .unwrap();
         assert_eq!(att, versuch);
-        assert_eq!(next, (t + Duration::minutes(abstand)).naive_utc());
+        // The pause counts from the attempt, a few milliseconds into the round.
+        let next = Utc.from_utc_datetime(&next);
+        let pause = next - t - Duration::minutes(abstand);
+        assert!(
+            pause >= Duration::zero() && pause < Duration::seconds(30),
+            "{next}"
+        );
         assert!(err.unwrap().contains("451"));
         assert_eq!(status_der_sendungen(&st, id).await, vec!["pending"]);
         // Vor Ablauf des Abstands passiert nichts.
-        versand::run_once(
-            &st,
-            &m,
-            &s,
-            t + Duration::minutes(abstand) - Duration::seconds(1),
-        )
-        .await
-        .unwrap();
+        versand::run_once(&st, &m, &s, next - Duration::seconds(1))
+            .await
+            .unwrap();
         let att2: u32 = sqlx::query_scalar("SELECT attempts FROM deliveries WHERE campaign_id = ?")
             .bind(id)
             .fetch_one(st.pool())
             .await
             .unwrap();
         assert_eq!(att2, versuch, "zu früh wiederholt");
-        t += Duration::minutes(abstand);
+        t = next;
     }
     // Dritter und letzter Versuch scheitert: endgültig fehlgeschlagen.
     versand::run_once(&st, &m, &s, t).await.unwrap();

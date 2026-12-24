@@ -162,6 +162,11 @@
       wechsel = false;
       // Erst neu laden, damit Meldung und Hinweis nie nebeneinander widersprechen.
       await laden();
+      if (r.daten.ergebnis === 'versand_fehlgeschlagen') {
+        // A never confirmed address is already replaced; only adding it again sends a new mail then.
+        aktionsfehler = `${ersetzt ? 'Adresse geändert' : 'Neue Adresse gespeichert'}, aber die Bestätigungs-Mail an ${r.daten.email} ließ sich nicht verschicken. Bitte den Mailserver prüfen und ${ersetzt ? 'die Adresse unter „Empfänger hinzufügen“ noch einmal eintragen, frühestens 15 Minuten nach dem letzten Versuch: Vorher geht unter Umständen keine Mail raus' : '„Adresse ändern“ noch einmal wählen'}.`;
+        return;
+      }
       ok =
         r.daten.ergebnis === 'verworfen'
           ? 'Die neue Adresse ist verworfen. Der Link aus der Mail gilt nicht mehr.'

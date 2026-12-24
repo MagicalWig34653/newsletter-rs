@@ -9,6 +9,26 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Die Rückfrage kommt jetzt auch bei der Zurück- und Vorwärts-Taste des Browsers, bei „Abmelden“ und beim Wechsel des
   Newsletters im Menü.
 
+### Versand und Absender: kleinere Fehler behoben
+- Jede Mail wird mit der Uhrzeit festgehalten, zu der sie rausging (nicht mit dem Beginn des Durchgangs). Die Grenzen je
+  Minute und Stunde halten damit auch bei langen Durchgängen.
+- Wer während der letzten Mail anhält, findet den Versand trotzdem abgeschlossen, mit Rückmeldung.
+- Gescheiterte Adressen, die danach gelöscht wurden, zählen im Bericht weiter mit; die Seite nennt ihre Zahl.
+- Ein geänderter DKIM-Selector oder Server-Name setzt die DNS-Anzeige auf „noch nicht geprüft“.
+- Der vorgeschlagene SPF-Eintrag endet auf „~all“, auch wenn der vorhandene jedem das Senden erlaubt.
+- Wird das Anlegen eines Mailservers wegen des Absenders abgelehnt, bleibt kein halber Server zurück.
+- Wird der ausgewählte Absender zum Standard, zeigt die Auswahl „Standard“ statt nichts, und der Newsletter folgt ihm.
+
+### Absender mit Umlaut-Domain werden gültig unterschrieben
+- Bei Absendern wie `post@prüfung.example.test` war die eigene Unterschrift bisher bei keinem Empfänger gültig. Jetzt
+  geht die Domain in ihrer technischen Schreibweise (`xn--…`) raus; in der Verwaltung bleibt sie wie eingegeben.
+
+### Verlauf eines Empfängers
+- Lässt sich die Bestätigungs-Mail beim Hinzufügen oder Ändern einer Adresse nicht verschicken, sagt das die
+  Verwaltung, und im Verlauf steht nicht mehr „Bestätigungs-Mail verschickt“.
+- Greift die Sperrfrist, sprechen Verlauf und Meldung von Versuchen statt von verschickten Mails. Nach „Adresse ändern“
+  bei einer unbestätigten Adresse nennt die Fehlermeldung die mögliche Wartezeit von 15 Minuten.
+
 ### Newsletter zur Wunschzeit versenden
 - **„Jetzt“ oder „Am … um … Uhr“** beim Freigeben. Der geplante Newsletter geht zur gewählten Zeit (deutsche Zeit) von
   selbst raus; bis dahin lassen sich auf seiner Seite die Zeit ändern oder die Planung abbrechen (dann liegt er wieder in
@@ -26,9 +46,13 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 - Jedes Formular hat genau einen Schutz (keinen, Torwache oder Cloudflare Turnstile). Die bisherige Wahl wird beim
   Update übernommen.
 - Empfindlichkeit je Eingang und Ausnahmen für IP-Adressen.
+- Eigene Sperrliste für IP-Adressen und öffentliche Listen (Tor, Spamhaus DROP, Rechenzentren; in der Vorgabe aus, sie
+  machen nur die Aufgabe schwerer und werden täglich geladen).
+- Die Meldung „Sicherheitsprüfung abgeschlossen.“ lässt sich jetzt auch auf der Seite ein- und ausblenden.
+- Fehlermeldungen stehen direkt am Feld.
 - Anmeldungen über Formulare ohne Schutz stehen als eigener Eingang „Formulare ohne Schutz“ in der Übersicht.
-- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit und Ausnahmen
-  gelten dort nicht.
+- **Rückweg:** Eine ältere Version schützt Formulare wieder nach den alten Schaltern; Empfindlichkeit, Ausnahmen,
+  Sperrliste und öffentliche Listen gelten dort nicht.
 
 ### Anmeldeschutz weist niemanden mehr wegen der Menge ab
 - Kommen viele Anmeldungen von derselben Adresse (Mobilfunk, Büro), wird die Prüfung im Browser nur aufwendiger;
@@ -40,7 +64,8 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ### Behoben
 - Ein neues Release erscheint erst, wenn sein Abbild fertig ist. Fehlt es trotzdem, sagt `update.sh`
-  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts.
+  „Version X wird noch gebaut, bitte später erneut“ und ändert nichts. Bei der Erstinstallation prüft
+  `setup.sh` das, bevor es etwas anlegt; später denselben Befehl erneut ausführen.
 
 ## [0.27.0] – 2026-12-23
 

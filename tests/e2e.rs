@@ -71,6 +71,9 @@ mod removed_variables;
 mod roles;
 #[path = "e2e_teile/scheduled_send.rs"]
 mod scheduled_send;
+#[path = "e2e_teile/send_findings.rs"]
+mod send_findings;
+
 #[path = "e2e_teile/senders.rs"]
 mod senders;
 #[path = "e2e_teile/severe_fixes.rs"]
@@ -6611,7 +6614,96 @@ async fn recipient_history_reports_only_confirmation_mails_that_went_out() {
     assert!(h[0].ends_with(&format!("hinzugefügt, {sent}")), "{h:?}");
     assert!(!h[1].contains(sent), "{h:?}");
     assert!(h[1].contains("mindestens 15 Minuten"), "{h:?}");
+    assert!(!h[1].contains("Bestätigungs-Mails"), "{h:?}");
     assert_eq!(app.mail_anzahl(&recent).await, 1, "no second mail");
+}
+
+/// Card 56DAEE03: a mail the mail server refused is not reported as sent, neither in the administration nor over MCP.
+// Several threads: the rejecting SMTP server runs in this process while the MCP call waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn recipient_history_says_when_the_confirmation_mail_could_not_be_sent() {
+    let smtp = ablehnender_smtp().await;
+    let app = start_with(None, Some(smtp), &[]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    async fn staff_history(app: &App, w: &Verwalter, email: &str) -> String {
+        let id = app.store.contact_by_email(email).await.unwrap().id;
+        let (status, j) = app.v_get(w, &format!("recipients/{id}")).await;
+        assert_eq!(status, 200, "{j}");
+        j["verlauf"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no history in {j}"))
+            .iter()
+            .filter(|e| e["art"] == "mitarbeiter")
+            .map(|e| e["text"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let check = |history: String, what: &str| {
+        assert!(!history.contains("Mail verschickt"), "{history}");
+        assert!(
+            history.contains(&format!(
+                "{what}, die Bestätigungs-Mail ließ sich nicht verschicken"
+            )),
+            "{history}"
+        );
+    };
+
+    let added = unique("refused");
+    let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["bestaetigung_gesendet"], false, "{j}");
+    assert_eq!(j["grund"], "versand_fehlgeschlagen", "{j}");
+    check(staff_history(&app, &w, &added).await, "hinzugefügt");
+
+    // Trying again within the lock time: no mail ever went out, so neither history nor answer may suppose one.
+    let attempts = "zwischen zwei Versuchen liegen mindestens 15 Minuten";
+    let (status, j) = app.v_post(&w, "recipients", json!({"email": added})).await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["grund"], "sperrfrist", "{j}");
+    let history = staff_history(&app, &w, &added).await;
+    assert!(history.contains(attempts), "{history}");
+    assert!(!history.contains("Bestätigungs-Mails"), "{history}");
+    let (failed, text, _) = app
+        .mcp(&[])
+        .werkzeug("contact_add", json!({"email": added}));
+    assert!(!failed, "{text}");
+    assert!(text.contains(attempts), "{text}");
+    assert!(!text.contains("keine weitere"), "{text}");
+
+    let (old, new) = (unique("old"), unique("new"));
+    app.kontakt(&old, "subscribed").await;
+    let id = app.store.contact_by_email(&old).await.unwrap().id;
+    let (status, j) = app
+        .v_post(
+            &w,
+            &format!("recipients/{id}/address"),
+            json!({"email": new}),
+        )
+        .await;
+    assert_eq!(status, 200, "{j}");
+    assert_eq!(j["ergebnis"], "versand_fehlgeschlagen", "{j}");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
+
+    let mut mcp = app.mcp(&[]);
+    let added = unique("mcp-refused");
+    let (failed, text, _) = mcp.werkzeug("contact_add", json!({"email": added}));
+    assert!(failed, "{text}");
+    check(staff_history(&app, &w, &added).await, "hinzugefügt");
+
+    let (old, new) = (unique("mcp-old"), unique("mcp-new"));
+    app.kontakt(&old, "subscribed").await;
+    let (failed, text, _) = mcp.werkzeug(
+        "contact_change_address",
+        json!({"email": old, "new_email": new}),
+    );
+    assert!(failed, "{text}");
+    check(
+        staff_history(&app, &w, &old).await,
+        "neue Adresse eingetragen",
+    );
 }
 
 #[tokio::test]

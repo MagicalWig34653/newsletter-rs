@@ -4,7 +4,7 @@
 
 use crate::mailer::{Mailer, SendError};
 use crate::store::{Store, StoreError, confirm_ttl, millis, norm_key};
-use crate::versand::{Settings, retry_delay};
+use crate::versand::{RoundClock, Settings, retry_delay};
 use chrono::{DateTime, Duration, Utc};
 
 #[derive(sqlx::FromRow)]
@@ -61,9 +61,10 @@ pub(crate) async fn pass(
     store: &Store,
     mailer: &dyn Mailer,
     s: &Settings,
-    now: DateTime<Utc>,
+    clock: &RoundClock,
 ) -> Result<usize, StoreError> {
     let pool = store.pool();
+    let now = clock.now();
     // Stuck after a crash: delivery unknown, so it counts as failed and can be asked again by hand.
     sqlx::query(
         "UPDATE confirmation_queue SET failed_at = ?, locked_at = NULL, last_error = 'unterbrochen' \
@@ -88,6 +89,7 @@ pub(crate) async fn pass(
     .await?;
     let mut sent = 0;
     for row in due {
+        let now = clock.now();
         let customer = store.fuer(row.mandant_id);
         let Some(mut server) = customer.mailserver_fuer(None).await? else {
             continue;
@@ -121,7 +123,9 @@ pub(crate) async fn pass(
         .execute(pool)
         .await?;
         let attempt = row.attempts + 1;
-        match mailer.send(&server, mail).await {
+        let result = mailer.send(&server, mail).await;
+        let now = clock.now();
+        match result {
             Ok(()) => {
                 sent += 1;
                 sqlx::query(
