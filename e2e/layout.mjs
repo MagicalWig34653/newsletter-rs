@@ -243,6 +243,67 @@ if (RELEASE_IMAGES) {
       await context.close();
     }
   }
+  // Dialogs, tabs and the pages before sign-in: states that have no address of their own.
+  await post('users', { name: 'Ada Muster', email: 'ada.muster@example.test', roles: ['Theke'] });
+  const invite = link(await mail('ada.muster@example.test', 'Ihr Zugang'), '/setup');
+  const registered = await (await ctx.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Beispiel-Assistent', redirect_uris: ['https://assistent.example.test/zurueck'] } })).json();
+  const connect = `${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: registered.client_id, redirect_uri: 'https://assistent.example.test/zurueck', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', resource: `${BASE}/mcp`, state: 'bilder' })}`;
+  const open = (path) => async (page) => {
+    await page.goto(`${BASE}/admin/${path}`);
+    await settle(page);
+  };
+  const dialog = (path, button) => async (page) => {
+    await open(path)(page);
+    await page.getByRole('button', button).first().click();
+    await page.getByRole('dialog').waitFor();
+    await quiet(page);
+  };
+  const atHeading = (url, then) => async (page) => {
+    await page.goto(url);
+    await page.locator('h1').first().waitFor();
+    await then?.(page);
+    await quiet(page);
+  };
+  const STATES = [
+    [true, 'forms-new', dialog('forms', { name: 'Neues Formular' })],
+    [true, 'forms-edit', dialog('forms', { name: /bearbeiten$/ })],
+    [true, 'forms-code', dialog('forms', { name: /^Einbau und Test für/ })],
+    [true, 'sender-new', dialog('senders', { name: 'Absender anlegen' })],
+    [true, 'sender-edit', dialog('senders', { name: /bearbeiten$/ })],
+    [true, 'mail-server-new', dialog('mail-servers', { name: 'Mailserver anlegen' })],
+    [true, 'mail-server-edit', dialog('mail-servers', { name: /bearbeiten$/ })],
+    [true, 'person-new', dialog('people', { name: 'Person anlegen' })],
+    ...['forms', 'sensitivity', 'addresses'].map((tab) => [true, `bot-protection-${tab}`, async (page) => {
+      await open('bot-protection')(page);
+      await page.locator(`#bot-tab-${tab}`).click();
+      await settle(page);
+    }]),
+    [true, 'compare-sends', async (page) => {
+      await open('')(page);
+      await page.getByTestId('chart-open-sends').click();
+      await page.getByRole('dialog').waitFor();
+      await quiet(page);
+    }],
+    [false, 'forgot-password', atHeading(`${BASE}/admin`, (page) => page.getByRole('button', { name: /Link per E-Mail anfordern/ }).click())],
+    [false, 'setup', atHeading(invite, (page) => page.getByRole('heading', { name: /Willkommen/ }).waitFor())],
+    [false, 'setup-password', atHeading(invite, (page) => page.getByRole('button', { name: /^Passwort/ }).click())],
+    [false, 'connect-assistant', atHeading(connect)],
+  ];
+  for (const [device, options] of Object.entries(DEVICES)) {
+    for (const [signedIn, name, reach] of STATES) {
+      // A dialog scrolls inside itself, so the phone window is tall enough to show it whole.
+      const viewport = device === 'phone' ? { width: 390, height: 1300 } : options.viewport;
+      const context = await browser.newContext({ locale: 'de-DE', timezoneId: 'Europe/Berlin', ...options, viewport, ...(signedIn ? { storageState: login } : {}) });
+      const page = await context.newPage();
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await reach(page);
+      for (const mode of ['light', 'dark']) {
+        await setScreenshotColorScheme(page, mode);
+        await foto(page, `${RELEASE_IMAGES}/${name}-${device}-${mode}.png`, { voll: false, handy: device === 'phone' });
+      }
+      await context.close();
+    }
+  }
   assert.deepEqual(errors, []);
   await browser.close();
   console.log(`release pictures written to ${RELEASE_IMAGES}`);
